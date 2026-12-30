@@ -4,7 +4,6 @@ import type {
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { z } from "zod";
 import { safeStructuredClone } from "../../util/polyfill";
 import { presetTemplate } from "../presets/presetDefaults";
@@ -32,9 +31,7 @@ import {
 } from "./normalization/runtime";
 import { assignDefaultIfMissing } from "./normalization/normalizeUtils";
 
-export type SettingsInput = {
-  [K in keyof DatabaseSettings]?: unknown;
-};
+export type SettingsInput = DeepPartial<DatabaseSettings>;
 
 export type ValidatedSettingsDefaults = CoreValidatedDefaults &
   ContentValidatedDefaults &
@@ -50,36 +47,26 @@ export type NormalizedSettingsState = Partial<DatabaseSettings> &
 
 const NON_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
-/**
- * Validates that an input is a non-array object and returns it unchanged.
- * 입력이 배열이 아닌 객체인지 검증하고 변경 없이 반환함.
- */
-const objectInputSchema = z.looseObject({});
-const personaEntrySchema = z.looseObject({
+const personaEntrySchema = z.strictObject({
   largePortrait: z.unknown().optional(),
 });
-const portablePresetEntrySchema = z.looseObject({
+const portablePresetEntrySchema = z.strictObject({
   promptTemplate: z.unknown().optional(),
   openrouterProvider: z.unknown().optional(),
   localNetworkMode: z.unknown().optional(),
   localNetworkTimeoutSec: z.unknown().optional(),
 });
-const characterChatsSchema = z.looseObject({
+const characterChatsSchema = z.strictObject({
   chats: z.unknown().optional(),
 });
-const pluginsInputSchema = z.object({
+const pluginsInputSchema = z.strictObject({
   plugins: z.unknown().optional(),
 });
 
 function requireObject(input: unknown, label: string): object {
-  const parsed = objectInputSchema.safeParse(input);
-  if (!parsed.success) {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
     throw new TypeError(`${label} must be a non-array object`);
   }
-  if (input === null || typeof input !== "object") {
-    throw new TypeError(`${label} must be a non-array object`);
-  }
-
   return input;
 }
 
@@ -145,8 +132,7 @@ export type DatabaseInput = Omit<
   DeepPartial<Database>,
   keyof LegacyDatabaseOverrides
 > &
-  LegacyDatabaseOverrides &
-  JsonObject;
+  LegacyDatabaseOverrides;
 //TODO 이게 전부다 Database 객체에 포함되어야 하지 않았을까....
 type AggregateDatabaseTarget = {
   username?: unknown;
@@ -178,8 +164,8 @@ export type NormalizedDatabaseInput = DatabaseInput &
       | "enabledModules"
     >
   > & {
-    moduleFolders: JsonValue[];
-    moduleSandboxGroups: JsonValue[];
+    moduleFolders: NonNullable<Database["moduleFolders"]>;
+    moduleSandboxGroups: NonNullable<Database["moduleSandboxGroups"]>;
   };
 
 type LegacyPresetFieldTarget = {

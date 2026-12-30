@@ -34,7 +34,7 @@ export interface PostgresConfigRouteDependencies {
   createFailure: (error: unknown) => PrimaryStorageFailure;
 }
 
-const postgresConfigBodySchema = z.object({
+const postgresConfigBodySchema = z.strictObject({
   enabled: z.boolean(),
   connectionString: z.string().optional(),
   poolMax: z.union([z.number(), z.string()]).optional(),

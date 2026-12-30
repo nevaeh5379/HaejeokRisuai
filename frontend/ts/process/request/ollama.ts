@@ -8,7 +8,6 @@ import {
   DEFAULT_OLLAMA_CLOUD_CHAT_URL,
   resolveOllamaCloudTransportUrl,
 } from "@risuai/chat-core/ollamaProvider.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { unstringlizeChat } from "../chat/stringlize";
 import { requestClaude } from "./anthropic";
 import type {
@@ -26,17 +25,15 @@ import { readPresetFields } from "./openAI/shared";
 
 type OllamaThinkMode = boolean | "low" | "medium" | "high";
 
-const ollamaMessageSchema = z.object({
+const ollamaMessageSchema = z.strictObject({
   role: z.string().optional(),
   content: z.string().optional(),
   thinking: z.string().optional(),
 });
 
-const ollamaResponseSchema = z.object({
+const ollamaResponseSchema = z.strictObject({
   message: ollamaMessageSchema.optional(),
 });
-
-const jsonObjectSchema = z.object({}).catchall(z.json());
 
 const fetchMethodSchema = z.enum(["POST", "GET", "PUT", "DELETE", "PATCH"]);
 
@@ -321,11 +318,6 @@ async function prepareOllamaRequest(
   return { requestBody, customHeaders };
 }
 
-function toWireJsonObject(value: object): JsonObject {
-  const serialized: unknown = JSON.parse(JSON.stringify(value));
-  return jsonObjectSchema.parse(serialized);
-}
-
 type OllamaExecutionContext = {
   arg: RequestDataArgumentExtended;
   target: OllamaTarget;
@@ -352,7 +344,7 @@ async function tryOllamaNodeTransport(
     LLMFormat.Ollama,
     {
       api: "native",
-      body: toWireJsonObject(nonStreamingRequest),
+      body: nonStreamingRequest,
       headers: {
         "Content-Type": "application/json",
         ...customHeaders,

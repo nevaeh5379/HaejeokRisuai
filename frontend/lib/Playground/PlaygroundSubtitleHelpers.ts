@@ -97,17 +97,17 @@ const VIDEO_FILE_EXTENSIONS: readonly string[] = [
   "mov",
 ];
 
-const whisperChunkSchema = z.object({
+const whisperChunkSchema = z.strictObject({
   timestamp: z.tuple([z.number(), z.number()]),
   text: z.string(),
 });
 
-const whisperOutputSchema = z.object({
+const whisperOutputSchema = z.strictObject({
   text: z.string(),
   chunks: z.array(whisperChunkSchema).optional(),
 });
 
-const whisperProgressSchema = z.looseObject({
+const whisperProgressSchema = z.strictObject({
   name: z.string(),
   file: z.string(),
   status: z.string(),

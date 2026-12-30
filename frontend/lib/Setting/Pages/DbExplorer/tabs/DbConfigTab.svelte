@@ -17,7 +17,6 @@
         type SqlVendorConnectionParams,
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
     import { parseNumberLike, readJsonNumberLike, readJsonString } from '../dbExplorerHelpers'
 
     interface Props {
@@ -284,26 +283,6 @@
         return buildSqlVendorParams(vendor, getBackupFormValues(vendor))
     }
 
-    /**
-     * Converts vendor connection parameters into a plain JSON object for backup configuration.
-     * 백업 구성용 일반 JSON 객체로 벤더 연결 매개변수를 변환함.
-     *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
-     * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체.
-     */
-    function backupParamsToJson(params: SqlVendorConnectionParams): JsonObject {
-        const result: JsonObject = {}
-        const keys = [
-            'connectionString', 'server', 'database', 'user', 'password',
-            'tnsAlias', 'walletPath', 'walletPassword', 'port', 'poolMax',
-        ] as const
-        for (const key of keys) {
-            const value = params[key]
-            if (value !== undefined) result[key] = value
-        }
-        return result
-    }
-
     function isBackupParamsComplete(vendor: DbVendor): boolean {
         return isSqlVendorParamsComplete(vendor, getBackupFormValues(vendor))
     }
@@ -386,7 +365,7 @@
         try {
             backup = await getNodeStorage().sql.configureBackup({
                 vendor: backupVendor,
-                params: backupParamsToJson(buildBackupParams(backupVendor)),
+                params: buildBackupParams(backupVendor),
                 mirroring: { enabled: backupMirroring },
                 snapshot: { enabled: backupSnapshotEnabled, intervalMinutes: backupSnapshotInterval },
             })

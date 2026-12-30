@@ -26,7 +26,6 @@
         type SqlVendorConnectionParams,
         type SqlVendorFormValues
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts"
 
     interface Props {
         busy: boolean
@@ -81,19 +80,19 @@
      * @param value - Raw JSON value. 원시 JSON 값.
      * @returns The string value, or an empty string. 문자열 값, 없을 시 빈 문자열.
      */
-    function jsonString(value: JsonValue): string {
+    function jsonString(value: unknown): string {
         return typeof value === "string" ? value : ""
     }
 
     /**
-     * Reads a nonzero number field from untyped SQL vendor params JSON.
-     * 타입 없는 SQL 벤더 파라미터 JSON에서 0이 아닌 숫자 필드를 읽음.
+     * Reads a nonzero number field from SQL vendor params.
+     * SQL 벤더 파라미터에서 0이 아닌 숫자 필드를 읽음.
      *
-     * @param value - Raw JSON value. 원시 JSON 값.
+     * @param value - Raw param value. 원시 파라미터 값.
      * @param fallback - Value used when the field is not a nonzero number. 0이 아닌 숫자가 아닐 때 사용할 값.
      * @returns The numeric value or the fallback. 숫자 값 또는 대체값.
      */
-    function jsonNumber(value: JsonValue, fallback: number): number {
+    function jsonNumber(value: unknown, fallback: number): number {
         return typeof value === "number" && value !== 0 ? value : fallback
     }
 
@@ -102,9 +101,9 @@
      * 벤더별 연결 파라미터로 백업 폼 필드를 채움.
      *
      * @param vendor - Selected SQL vendor. 선택된 SQL 벤더.
-     * @param params - Raw vendor params JSON. 원시 벤더 파라미터 JSON.
+     * @param params - Vendor connection params. 벤더 연결 파라미터.
      */
-    function applyVendorParams(vendor: DbVendor, params: JsonObject) {
+    function applyVendorParams(vendor: DbVendor, params: SqlVendorConnectionParams) {
         backupPgConnectionString = jsonString(params.connectionString)
         backupPoolMax = jsonNumber(params.poolMax, 10)
         if (vendor === 'oracle') {

@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-const embeddingSchema = z.object({ embedding: z.array(z.number()) });
-const embeddingsResponseSchema = z.object({ data: z.array(embeddingSchema) });
-const groupedEmbeddingsSchema = z.object({
-  data: z.array(z.object({ data: z.array(embeddingSchema) })),
+const embeddingSchema = z.strictObject({ embedding: z.array(z.number()) });
+const embeddingsResponseSchema = z.strictObject({ data: z.array(embeddingSchema) });
+const groupedEmbeddingsSchema = z.strictObject({
+  data: z.array(z.strictObject({ data: z.array(embeddingSchema) })),
 });
-const choiceTextSchema = z.object({
-  choices: z.array(z.object({ text: z.string() })),
+const choiceTextSchema = z.strictObject({
+  choices: z.array(z.strictObject({ text: z.string() })),
 });
 
 /**

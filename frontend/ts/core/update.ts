@@ -17,7 +17,7 @@ const UPDATE_REMINDER_KEY = "risu_update_reminder";
 
 type ListenerHandle = { remove(): Promise<void> };
 
-const androidUpdate = z.object({
+const androidUpdate = z.strictObject({
   available: z.boolean(),
 });
 
@@ -48,7 +48,7 @@ const nativeUpdater = isCapacitorAndroid
   ? registerPlugin<NativeUpdaterPlugin>("NativeUpdater")
   : null;
 
-const reminderSchema = z.object({
+const reminderSchema = z.strictObject({
   version: z.string(),
   until: z.number().optional(),
   ignored: z.boolean().optional(),

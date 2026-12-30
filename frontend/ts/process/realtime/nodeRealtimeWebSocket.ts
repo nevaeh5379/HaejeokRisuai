@@ -7,7 +7,7 @@ export type NodeRealtimeWebSocketFrame = {
   data?: unknown;
 };
 
-const frameEnvelopeSchema = z.object({
+const frameEnvelopeSchema = z.strictObject({
   event: z.string().min(1),
   id: z.unknown().optional(),
   data: z.unknown().optional(),

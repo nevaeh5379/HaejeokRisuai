@@ -9,28 +9,28 @@ import type {
   NormalizedCreateModelJobRequest,
 } from "../../../../shared/protocol/modelJobs.ts";
 
-const nullableStringField = z.string().nullable().catch(null);
-const nullableNumberField = z.number().nullable().catch(null);
+const nullableStringField = z.string().nullable();
+const nullableNumberField = z.number().nullable();
 
-const modelJobRecordSchema = z.object({
+const modelJobRecordSchema = z.strictObject({
   id: z.string(),
   chatId: z.string(),
   status: z.enum(MODEL_JOB_STATUSES),
   generationId: nullableStringField,
-  protocol: z.string().catch("unknown"),
+  protocol: z.string(),
   model: nullableStringField,
   speakerId: nullableStringField,
-  streaming: z.boolean().catch(false),
-  recoverable: z.boolean().catch(true),
+  streaming: z.boolean(),
+  recoverable: z.boolean(),
   upstreamStatus: nullableNumberField,
-  contentType: nullableStringField,
+  contentType: nullableStringField.optional(),
   error: nullableStringField,
-  createdAt: z.number().catch(0),
-  endedAt: nullableNumberField,
-  bytes: z.number().catch(0),
-  claimed: z.boolean().catch(false),
-  targetOrigin: z.string().optional().catch(undefined),
-  sourceClientId: z.string().optional().catch(undefined),
+  createdAt: z.number(),
+  endedAt: nullableNumberField.optional(),
+  bytes: z.number().optional(),
+  claimed: z.boolean().optional(),
+  targetOrigin: z.string().optional(),
+  sourceClientId: z.string().optional(),
 });
 
 /** Parses an untrusted sidecar entry into a durable record, or null if invalid. 외부 사이드카 항목을 내구성 레코드로 파싱한다 (유효하지 않으면 null). */

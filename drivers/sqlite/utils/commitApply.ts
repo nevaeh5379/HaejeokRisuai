@@ -7,9 +7,7 @@ import type {
   SqlPresetUpsert,
 } from "../../../shared/protocol/src/sqlCommit.ts";
 import { pluginMetadataSchema } from "../../common/domainSchemas.ts";
-import { encodeJsonValue } from "../codecs/jsonCodec.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import {
   detachMessagesFromBranchGraph,
@@ -133,14 +131,22 @@ async function applyPluginStorage(
   }
 }
 
+/** Returns `value` when it is a plain non-array object, otherwise `{}`. 일반 객체이면 그대로, 아니면 `{}`를 반환한다. */
+function plainObject(value: unknown): object {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  return value;
+}
+
 /** Inserts or updates one preset row. */
 async function insertPresetRow(
   trx: Transaction<PostgresDatabase>,
   item: SqlPresetUpsert,
   pos: number,
 ): Promise<void> {
-  const dataObj = parseJsonObject(item.data) ?? {};
-  delete dataObj.id;
+  const dataObj: object = { ...plainObject(item.data) };
+  Reflect.deleteProperty(dataObj, "id");
   const serialized = JSON.stringify(encodeJsonValue(dataObj));
   const contentHash = await sha256Hex(serialized);
   const name = entryText(dataObj, "name") ?? "";
@@ -266,7 +272,7 @@ async function applyModuleCommit(
         trx,
         item.id,
         pos,
-        parseJsonObject(item.data) ?? {},
+        plainObject(item.data),
       );
     }
   }
@@ -325,14 +331,13 @@ async function applyPluginCommit(
       .execute();
   }
   if (plugins.upserts.length > 0) {
-    const pluginMetas = plugins.upserts.map((item) => {
-      const meta: JsonObject = {
-        ...(parseJsonObject(item.data) ?? {}),
+    const pluginMetas = plugins.upserts.map((item) =>
+      pluginMetadataSchema.parse({
+        ...plainObject(item.data),
         id: item.id,
         position: item.position ?? 0,
-      };
-      return pluginMetadataSchema.parse(meta);
-    });
+      }),
+    );
     await upsertPluginsInTrx(trx, pluginMetas);
   }
   await applyPluginDetails(trx, plugins);

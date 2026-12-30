@@ -1,6 +1,6 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
 import {
   splitCharacter,
   splitChat,
@@ -34,7 +34,7 @@ import {
   type SqliteMigrationProgressCallback,
 } from "./migrationHelpers.ts";
 
-export const legacyCharacterBaseSchema = z.object({
+export const legacyCharacterBaseSchema = z.strictObject({
   id: z.string(),
   position: z.number(),
   kind: z.string(),
@@ -47,7 +47,7 @@ const characterRowSchema = legacyCharacterBaseSchema.extend({
   creation_time: sqliteNullableTimestampSchema,
   modification_time: sqliteNullableTimestampSchema,
 });
-export const legacyChatBaseSchema = z.object({
+export const legacyChatBaseSchema = z.strictObject({
   id: z.string(),
   character_id: z.string(),
   position: z.number(),
@@ -58,7 +58,7 @@ export const legacyChatBaseSchema = z.object({
 const chatRowSchema = legacyChatBaseSchema.extend({
   note: z.string(),
 });
-export const legacyMessageBaseSchema = z.object({
+export const legacyMessageBaseSchema = z.strictObject({
   id: z.string(),
   position: z.number(),
   role: z.string(),
@@ -75,7 +75,7 @@ const messageRowSchema = legacyMessageBaseSchema.extend({
 const keyedExtensionNodeRowSchema = extensionNodeRowSchema.extend({
   message_id: z.string(),
 });
-const messageNodeCountRowSchema = z.object({
+const messageNodeCountRowSchema = z.strictObject({
   message_id: z.string(),
   node_count: z.union([z.number(), z.string()]),
 });
@@ -93,8 +93,8 @@ type LegacyV3MessageRow = z.infer<typeof messageRowSchema>;
 function buildCharacterBase(
   row: z.infer<typeof characterRowSchema>,
   tags: string[],
-): JsonObject {
-  const base: JsonObject = {
+): SqlRow {
+  const base: SqlRow = {
     type: row.kind === "group" ? "group" : "character",
     name: row.name,
     tags,
@@ -210,7 +210,7 @@ async function migrateSingleLegacyV3Chat(
   const row = chatRowSchema.parse(firstRow);
   if (!migratedCharacterIds.has(row.character_id)) return false;
 
-  const base: JsonObject = { name: row.name, note: row.note };
+  const base: SqlRow = { name: row.name, note: row.note };
   if (row.folder_id !== null) base.folderId = row.folder_id;
   if (row.last_message_time !== null) base.lastDate = row.last_message_time;
 
@@ -287,15 +287,15 @@ export async function migrateLegacyV3Chats(
  */
 function buildMessageDocument(
   row: LegacyV3MessageRow,
-  decoded: JsonObject | null,
-): JsonObject {
+  decoded: SqlRow | null,
+): SqlRow {
   const base = decoded ?? {};
   const content =
     row.content_encoded !== null
       ? decodeUtf16LeBase64(row.content_encoded)
       : (row.content_text ?? "");
 
-  const merged: JsonObject = {
+  const merged: SqlRow = {
     ...base,
     role: row.role === "char" ? "char" : "user",
     data: content,
@@ -358,7 +358,7 @@ async function loadSmallMessageNodeBatch(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
   messageIds: readonly string[],
-  target: Map<string, JsonObject>,
+  target: Map<string, SqlRow>,
 ): Promise<void> {
   if (messageIds.length === 0) return;
   const placeholders = sql.join(
@@ -406,11 +406,11 @@ async function decodeMessageExtensionObjects(
   chatId: string,
   messages: readonly LegacyV3MessageRow[],
 ): Promise<{
-  readonly smallDecoded: Map<string, JsonObject>;
+  readonly smallDecoded: Map<string, SqlRow>;
   readonly largeIds: Set<string>;
 }> {
   const counts = await countMessageExtensionNodes(trx, chatId, messages);
-  const smallDecoded = new Map<string, JsonObject>();
+  const smallDecoded = new Map<string, SqlRow>();
   const largeIds = new Set<string>();
   let batchIds: string[] = [];
   let batchNodes = 0;
@@ -488,7 +488,7 @@ async function migrateMessagePage(
   };
   const decoded = options.hasNodes
     ? await decodeMessageExtensionObjects(trx, chatId, messages)
-    : { smallDecoded: new Map<string, JsonObject>(), largeIds: new Set<string>() };
+    : { smallDecoded: new Map<string, SqlRow>(), largeIds: new Set<string>() };
   const buffers = createMessageBatchBuffers();
 
   for (const message of messages) {

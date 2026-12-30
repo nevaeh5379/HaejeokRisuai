@@ -15,9 +15,8 @@ import { convertOffSpecCards } from "./convert";
 import { importCardSpec } from "./importCardSpec";
 import { getLastCharacterIndex, setImportProgress } from "./importShared";
 import {
-  jsonBoolean,
   parseJsonText,
-  toJsonObject,
+  parseRccCardMetadata,
   toLegacyCard,
 } from "./importParse";
 import { normalizeCardInput } from "./importNormalize";
@@ -149,8 +148,7 @@ async function readPngChunks(
  */
 function parseRccMetaData(base64Text: string): RccCardMetaData {
   const text = Buffer.from(base64Text, "base64").toString("utf-8");
-  const obj = toJsonObject(parseJsonText(text));
-  return { usePassword: jsonBoolean(obj, "usePassword") };
+  return parseRccCardMetadata(text);
 }
 
 /**

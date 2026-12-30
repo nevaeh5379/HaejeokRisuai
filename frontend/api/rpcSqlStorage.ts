@@ -2,6 +2,7 @@
 import type { z } from "zod";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type { SqlCommit, SqlCommitResult } from "../../shared/protocol/src/sqlCommit.ts";
+import type { StorageRpcResult } from "../../shared/protocol/src/storageRpc.ts";
 import type {
   IPluginStorage,
   ISqlStorage,
@@ -20,7 +21,7 @@ import {
 import type { FetchTransport } from "./transport.ts";
 import type {
   StorageRpcSocketTransport,
-  StorageRpcWireArg,
+  StorageRpcArgs,
 } from "./storageRpcWebSocket.ts";
 import type { RpcDomainContext } from "./rpc/domainContext.ts";
 import { HttpRpcSender } from "./rpc/httpRpcSender.ts";
@@ -150,18 +151,18 @@ export class RpcSqlStorage implements ISqlStorage {
         domain: string,
         method: string,
         schema: z.ZodType<T>,
-        args?: StorageRpcWireArg[],
+        args?: StorageRpcArgs,
       ): Promise<T> => this.rpc(domain, method, schema, args),
       rpcVoid: (
         domain: string,
         method: string,
-        args?: StorageRpcWireArg[],
+        args?: StorageRpcArgs,
       ): Promise<void> => this.rpcVoid(domain, method, args),
       rpcRaw: (
         domain: string,
         method: string,
-        args?: StorageRpcWireArg[],
-      ): Promise<unknown> => this.rpcRaw(domain, method, args),
+        args?: StorageRpcArgs,
+      ): Promise<StorageRpcResult> => this.rpcRaw(domain, method, args),
       noteRevision: (revision: number) => {
         this.currentRevision = revision;
       },
@@ -177,7 +178,7 @@ export class RpcSqlStorage implements ISqlStorage {
     domain: string,
     method: string,
     schema: z.ZodType<T>,
-    args: StorageRpcWireArg[] = [],
+    args: StorageRpcArgs = [],
   ): Promise<T> {
     return schema.parse(await this.executor.call(domain, method, args));
   }
@@ -189,7 +190,7 @@ export class RpcSqlStorage implements ISqlStorage {
   private async rpcVoid(
     domain: string,
     method: string,
-    args: StorageRpcWireArg[] = [],
+    args: StorageRpcArgs = [],
   ): Promise<void> {
     await this.executor.call(domain, method, args);
   }
@@ -202,8 +203,8 @@ export class RpcSqlStorage implements ISqlStorage {
   private rpcRaw(
     domain: string,
     method: string,
-    args: StorageRpcWireArg[] = [],
-  ): Promise<unknown> {
+    args: StorageRpcArgs = [],
+  ): Promise<StorageRpcResult> {
     return this.executor.call(domain, method, args);
   }
 
@@ -242,7 +243,12 @@ export class RpcSqlStorage implements ISqlStorage {
   async close(): Promise<void> {
     this.enabled = false;
     this.wsTransport?.close();
-    await this.rpcVoid("root", "close").catch(() => {});
+    try {
+      await this.rpcVoid("root", "close");
+    } catch {
+      // Ignore transport failures while closing the storage backend.
+      // 저장소 백엔드를 닫는 동안의 전송 실패는 무시함.
+    }
     this.onClose?.();
   }
 

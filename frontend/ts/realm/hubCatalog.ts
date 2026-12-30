@@ -46,7 +46,7 @@ const nullableOptionalString = z
  * 숫자형 `hidden`, null 가능한 선택 DB 컬럼만 선별적으로 처리함.
  */
 export const hubTypeSchema: z.ZodType<hubType> = z
-  .object({
+  .strictObject({
     name: z.string(),
     desc: z.string(),
     download: z.union([z.string(), z.number()]).transform(String),
@@ -101,7 +101,7 @@ const hubCardListSchema = z.array(z.unknown()).transform((items): hubType[] => {
 
 const hubListResponseSchema = z.union([
   hubCardListSchema,
-  z.object({
+  z.strictObject({
     additionalHTML: z.string().nullish(),
     cards: hubCardListSchema.nullish(),
   }),

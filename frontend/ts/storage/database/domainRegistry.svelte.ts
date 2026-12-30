@@ -1,5 +1,4 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import type { JsonRecord } from "@risuai/protocol/json.ts";
 import { SvelteMap } from "svelte/reactivity";
 import { z } from "zod";
 
@@ -235,7 +234,9 @@ export const PresetDomainHandler: DomainHandler<PresetAssetList> = {
   },
 };
 
-export const PluginStorageDomainHandler: DomainHandler<JsonRecord> = {
+export const PluginStorageDomainHandler: DomainHandler<
+  Database["pluginCustomStorage"]
+> = {
   key: "pluginCustomStorage",
   collectAssets() {
     // Plugin custom storage does not reference core managed asset files directly
@@ -245,7 +246,7 @@ export const PluginStorageDomainHandler: DomainHandler<JsonRecord> = {
   },
 };
 
-const folderImageItemSchema = z.object({
+const folderImageItemSchema = z.strictObject({
   name: z.unknown().optional(),
   img: z.unknown().optional(),
   imgFile: z.unknown().optional(),

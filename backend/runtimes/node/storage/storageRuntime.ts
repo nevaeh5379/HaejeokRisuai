@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { z } from "zod";
 import type {
   PrimaryStorageFailure,
   PrimaryStorageRuntime,
@@ -26,7 +27,6 @@ import {
   startupErrorHint,
 } from "../http/startupDiagnostics.ts";
 import { toServerError } from "../http/serverError.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import {
   parseBooleanFlag,
   parseStoredDbConfig,
@@ -160,24 +160,30 @@ interface BootstrapHints {
   bootstrapUrl: string;
 }
 
+/** Stored legacy `__postgres_config.json` schema. 저장된 레거시 `__postgres_config.json` 스키마. */
+const storedPostgresConfigSchema = z.strictObject({
+  enabled: z.boolean().nullable().optional(),
+  connectionString: z.string().nullable().optional(),
+  poolMax: z.number().nullable().optional(),
+});
+
 /** Reads the legacy `__postgres_config.json` file. 레거시 `__postgres_config.json` 파일을 읽는다. */
 function readStoredPostgresConfig(configPath: string): PostgresServerConfig {
   if (!existsSync(configPath)) {
     return { enabled: false, connectionString: "", poolMax: 10 };
   }
   try {
-    const parsed = parseJsonObject(
+    const parsed = storedPostgresConfigSchema.safeParse(
       JSON.parse(readFileSync(configPath, "utf8")),
     );
-    if (!parsed) {
+    if (!parsed.success) {
       return { enabled: false, connectionString: "", poolMax: 10 };
     }
-    const connectionString = parsed.connectionString;
-    const poolMax = parsed.poolMax;
+    const connectionString = parsed.data.connectionString;
+    const poolMax = parsed.data.poolMax;
     return {
-      enabled: parsed.enabled === true,
-      connectionString:
-        typeof connectionString === "string" ? connectionString : "",
+      enabled: parsed.data.enabled === true,
+      connectionString: connectionString ?? "",
       poolMax:
         typeof poolMax === "number" &&
         Number.isSafeInteger(poolMax) &&

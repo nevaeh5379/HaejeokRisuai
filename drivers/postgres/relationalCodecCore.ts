@@ -3,16 +3,11 @@
 // the concrete JSON/SQL shapes the writers and readers need, throwing on
 // values the previous `any`-based codec would have handed to PostgreSQL.
 
-import { z } from "zod";
 import { decodeJsonValue, encodeJsonValue } from "./jsonCodec.ts";
-import { parseJsonObject, parseJsonValue } from "../../shared/protocol/jsonValue.ts";
-import { asUnknownArray } from "../common/relationalRows.ts";
-import { projectFields } from "../common/fieldProjection.ts";
-import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
-
-const positionRowSchema = z.looseObject({
-  position: z.unknown().optional(),
-});
+import {
+  type AttributeRow,
+} from "../common/relationalRows.ts";
+import { withProperty } from "../common/fieldProjection.ts";
 
 /**
  * Reads an own enumerable property from an object by key.
@@ -25,23 +20,7 @@ function readOwnField(source: object, key: string): unknown {
   return undefined;
 }
 
-/** Converts an arbitrary value into a stored JSON value (null when absent). */
-export function jsonValue(value: unknown): JsonValue {
-  return parseJsonValue(value) ?? null;
-}
-
-/** Encodes then re-parses a value so stored JSON keeps NUL-string wrappers. */
-export function jsonColumn(value: unknown): JsonValue {
-  return parseJsonValue(encodeJsonValue(value)) ?? null;
-}
-
 /** Parses JSON text, letting malformed input throw like the legacy codec. */
-export function parseJsonLoose(text: string): unknown {
-  const parsed: unknown = JSON.parse(text);
-  return parsed;
-}
-
-export { projectFields };
 
 /** Deep-checks a value (including object keys) for NUL code points. */
 export function containsNul(
@@ -58,9 +37,10 @@ export function containsNul(
 }
 
 /** Reads one field of a runtime item as a stored JSON value. */
-export function itemField(item: unknown, key: string): JsonValue {
+export function itemField(item: unknown, key: string): unknown {
   if (!item || typeof item !== "object") return null;
-  return jsonValue(readOwnField(item, key));
+  const value = readOwnField(item, key);
+  return value === undefined ? null : value;
 }
 
 /** Reads one field of a runtime item as nullable text. */
@@ -79,23 +59,31 @@ export function itemText(item: unknown, key: string): string {
 }
 
 /** Sorts relation rows by their `position` column like the legacy codec. */
-export function positionOf(value: JsonValue): number {
-  const parsed = positionRowSchema.safeParse(value);
-  if (!parsed.success) return 0;
-  return Number(parsed.data.position);
+export function positionOf(value: { position?: number | string | null }): number {
+  const pos = value.position;
+  if (typeof pos === "number" && Number.isFinite(pos)) return pos;
+  if (typeof pos === "string" && pos.trim().length > 0) {
+    const parsed = Number(pos);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
 }
 
-/** Applies decoded attribute rows onto a rebuilt JSON object. */
-export function applyAttributes(target: JsonObject, rows: unknown): void {
-  if (!Array.isArray(rows)) return;
-  for (const raw of rows) {
-    const row = parseJsonObject(raw);
-    if (row === null) continue;
-    const key = Object.hasOwn(row, "key") ? row.key : undefined;
-    if (typeof key !== "string") continue;
-    const value = Object.hasOwn(row, "value") ? row.value : undefined;
-    target[key] = jsonValue(decodeJson(value));
+/** Applies decoded attribute rows onto a rebuilt object. */
+export function applyAttributes<T extends object>(
+  target: T,
+  rows: readonly { key: string; value: unknown }[] | undefined,
+): T {
+  if (!rows) return target;
+  let result = target;
+  for (const row of rows) {
+    result = withProperty(
+      result,
+      row.key,
+      decodeJson(row.value) ?? null,
+    );
   }
+  return result;
 }
 
 /** Decodes a stored JSON payload that may still be serialized text. */
@@ -213,29 +201,36 @@ export function coreBoolean(value: unknown, fallback: boolean): boolean {
 }
 
 /** Reads one relation list out of a runtime source, rejecting NUL values. */
-export function relationalList(source: object, property: string): JsonValue[] {
+export function relationalList(source: object, property: string): unknown {
   const value = readOwnField(source, property);
   if (!value) return [];
   if (containsNul(value)) throw new Error("includes \\0.");
-  const list = asUnknownArray(value);
-  if (!list) {
+  if (!Array.isArray(value)) {
     throw new Error(`PostgreSQL field "${property}" must be an array`);
   }
-  return list;
+  return value;
 }
 
-/** Reads one related list, defaulting anything non-array to empty. */
-export function relatedList(source: object, key: string): JsonValue[] {
-  return asUnknownArray(readOwnField(source, key)) ?? [];
+/** Reads one related list of row objects, defaulting anything non-array to empty. */
+export function relatedList(source: object, key: string): object[] {
+  const value = readOwnField(source, key);
+  if (!Array.isArray(value)) return [];
+  const rows: object[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item: unknown = value[i];
+    if (item !== null && typeof item === "object") rows.push(item);
+  }
+  return rows;
 }
 
 /** Maps list items through a row builder, skipping non-conforming items. */
 export function mappedRows<T>(
-  list: readonly JsonValue[],
-  row: (item: JsonValue, position: number) => T | null,
+  list: unknown,
+  row: (item: unknown, position: number) => T | null,
 ): T[] {
+  if (!Array.isArray(list)) return [];
   const rows: T[] = [];
-  list.forEach((item, position) => {
+  list.forEach((item: unknown, position) => {
     const built = row(item, position);
     if (built !== null) rows.push(built);
   });
@@ -244,7 +239,7 @@ export function mappedRows<T>(
 
 /** Maps a list of strings through a row builder, skipping non-strings. */
 export function stringRows<T>(
-  list: readonly JsonValue[],
+  list: unknown,
   row: (text: string, position: number) => T,
 ): T[] {
   return mappedRows(list, (item, position) =>
@@ -254,7 +249,7 @@ export function stringRows<T>(
 
 /** Shallow-copies runtime splitter input into a usable object. */
 export function splitSource(data: unknown): object {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("Splitter input data must be an object");
   }
   return data;
@@ -269,11 +264,11 @@ export function markConsumed(consumed: Set<string>, keys: readonly string[]): vo
 export function remainingAttributeRows(
   source: object,
   consumed: ReadonlySet<string>,
-): Array<{ key: string; value: JsonValue }> {
-  const rows: Array<{ key: string; value: JsonValue }> = [];
+): AttributeRow[] {
+  const rows: AttributeRow[] = [];
   for (const [key, value] of Object.entries(source)) {
     if (consumed.has(key)) continue;
-    rows.push({ key, value: jsonColumn(value) });
+    rows.push({ key, value: encodeJsonValue(value) ?? null });
   }
   return rows;
 }

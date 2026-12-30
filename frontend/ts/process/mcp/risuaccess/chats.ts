@@ -8,7 +8,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
 import { z } from "zod";
 
-const getChatHistoryArgsSchema = z.object({
+const getChatHistoryArgsSchema = z.strictObject({
   id: z.string().optional().catch(undefined),
   count: z.number().optional().catch(undefined),
   offset: z.number().optional().catch(undefined),

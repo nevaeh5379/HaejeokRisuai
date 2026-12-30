@@ -14,14 +14,14 @@ import {
   loadActiveScriptingCharacter,
 } from "./helpers";
 import { runScripted } from "./index";
-import type { Chat } from "./types";
+import type { Chat, ScriptMeta } from "./types";
 
-const rawTriggerEffectSchema = z.looseObject({
+const rawTriggerEffectSchema = z.strictObject({
   type: z.string(),
   code: z.string().optional(),
 });
 
-const rawTriggerSchema = z.looseObject({
+const rawTriggerSchema = z.strictObject({
   effect: z.array(rawTriggerEffectSchema).optional(),
   lowLevelAccess: z.boolean().optional(),
   subModel: z.string().optional(),
@@ -32,7 +32,7 @@ const rawTriggerSchema = z.looseObject({
   sandboxModuleIds: z.array(z.string()).optional(),
 });
 
-const luaChatMessageSchema = z.object({
+const luaChatMessageSchema = z.strictObject({
   role: z.enum(["system", "user", "assistant", "function"]),
   content: z.string(),
   memo: z.string().optional(),
@@ -70,7 +70,7 @@ type TriggerInvocation = {
   char: TriggerCharacter;
   chat?: Chat;
   chatTarget?: ChatExecutionTarget;
-  meta?: object;
+  meta?: ScriptMeta;
 };
 
 
@@ -396,7 +396,7 @@ export async function runLuaEditTrigger(
   mode: string,
   content: string,
   ...options: [
-    meta?: object,
+    meta?: ScriptMeta,
     chatTarget?: ChatExecutionTarget,
     preloadedModules?: readonly RisuModule[],
   ]
@@ -406,7 +406,7 @@ export async function runLuaEditTrigger(
   mode: string,
   content: OpenAIChat[],
   ...options: [
-    meta?: object,
+    meta?: ScriptMeta,
     chatTarget?: ChatExecutionTarget,
     preloadedModules?: readonly RisuModule[],
   ]
@@ -416,7 +416,7 @@ export async function runLuaEditTrigger(
   mode: string,
   content: string | OpenAIChat[],
   ...options: [
-    meta?: object,
+    meta?: ScriptMeta,
     chatTarget?: ChatExecutionTarget,
     preloadedModules?: readonly RisuModule[],
   ]
@@ -468,7 +468,7 @@ export async function runLuaInteractionTrigger(
   type: "button" | "form",
   char: TriggerCharacter,
   triggerKey: string,
-  ...options: [meta?: object, chatTarget?: ChatExecutionTarget]
+  ...options: [meta?: ScriptMeta, chatTarget?: ChatExecutionTarget]
 ): Promise<Awaited<ReturnType<typeof runScripted>> | undefined> {
   const [meta, chatTarget] = options;
   const mode = type === "button" ? "onButtonClick" : "onFormSubmit";

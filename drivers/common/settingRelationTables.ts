@@ -3,21 +3,60 @@
  * `settingRelations.ts` to keep both files within the line budget.
  */
 
-import type { JsonObject } from "../../shared/protocol/json.ts";
+import type { Selectable } from "kysely";
+import type { SystemTables } from "../../shared/protocol/tables/system.ts";
+
+/** Table names of the projected setting relation definitions. */
+export type SettingRelationTableName =
+  | "system.personas"
+  | "system.modules"
+  | "system.plugins"
+  | "system.global_lorebooks"
+  | "system.global_lore_entries"
+  | "system.global_lore_cache_items"
+  | "system.translator_presets"
+  | "system.hotkeys"
+  | "system.custom_models"
+  | "system.custom_model_flags"
+  | "system.loadouts"
+  | "system.loadout_character_refs"
+  | "system.loadout_module_refs"
+  | "system.loadout_variables"
+  | "system.loadout_icons"
+  | "system.custom_sidebar_items"
+  | "system.ordered_text_settings"
+  | "system.ordered_number_settings"
+  | "system.string_map_settings"
+  | "system.bias_entries"
+  | "system.additional_parameters"
+  | "system.fallback_models"
+  | "system.openrouter_provider_rules";
+
+/** One projected relation row; `setting_key` stays a runtime string. */
+type SettingRelationRowOf<TName extends SettingRelationTableName> = Omit<
+  Selectable<SystemTables[TName]>,
+  "setting_key"
+> & { setting_key: string };
 
 /** One projected setting relation table declared by the settings codec. */
-type SettingRelationDefinition = {
-  table: string;
-  columns: string[];
+export type RelationDefinition<T extends SettingRelationTableName = SettingRelationTableName> = {
+  [Name in T]: {
+  table: Name;
+  columns: (keyof RelationRows[Name][number] & string)[];
   types: string[];
   settingKeys: string[];
-};
+  };
+}[T];
 
 /** Base table declarations; `settingKeys` is attached from the key map. */
-type BaseRelationDefinition = Omit<SettingRelationDefinition, "settingKeys">;
+type BaseRelationDefinition = {
+  [Name in SettingRelationTableName]: Omit<RelationDefinition<Name>, "settingKeys">;
+}[SettingRelationTableName];
 
 /** Per-table projected rows, keyed by table name. */
-export type RelationRows = Record<string, JsonObject[]>;
+export type RelationRows = {
+  [TName in SettingRelationTableName]: SettingRelationRowOf<TName>[];
+};
 
 export const ORDERED_TEXT_KEYS = new Set([
   "formatingOrder",
@@ -313,7 +352,7 @@ const BASE_DEFINITIONS: BaseRelationDefinition[] = [
 ];
 
 
-const TABLE_SETTING_KEYS: Record<string, string[]> = {
+const TABLE_SETTING_KEYS: Record<SettingRelationTableName, string[]> = {
   "system.personas": ["personas"],
   "system.modules": ["modules"],
   "system.plugins": ["plugins", "pluginV2"],
@@ -340,7 +379,7 @@ const TABLE_SETTING_KEYS: Record<string, string[]> = {
 };
 
 
-export const SETTING_RELATION_DEFINITIONS: SettingRelationDefinition[] = BASE_DEFINITIONS.map(
+export const SETTING_RELATION_DEFINITIONS: RelationDefinition[] = BASE_DEFINITIONS.map(
   (definition) => ({
     ...definition,
     settingKeys: TABLE_SETTING_KEYS[definition.table],

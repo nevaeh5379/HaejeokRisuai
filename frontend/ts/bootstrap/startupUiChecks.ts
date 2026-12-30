@@ -3,11 +3,11 @@ import { alertError, alertMd, waitAlert } from "../gui/alert";
 import { installFetchErrorStackCapture } from "../util/fetchDiagnostics";
 import * as m from "src/paraglide/messages";
 
-const errorTargetFieldSchema = z.object({
-  target: z.unknown(),
+const errorTargetFieldSchema = z.strictObject({
+  target: z.instanceof(Worker),
 });
 
-const standaloneNavigatorSchema = z.object({
+const standaloneNavigatorSchema = z.strictObject({
   standalone: z.literal(true),
 });
 
@@ -27,8 +27,7 @@ export function updateErrorHandling() {
     const error: unknown = event.error;
     console.error(error);
     if (!error) return;
-    const targetParsed = errorTargetFieldSchema.safeParse(error);
-    if (targetParsed.success && targetParsed.data.target instanceof Worker) {
+    if (errorTargetFieldSchema.safeParse(error).success) {
       return;
     }
     void alertError(error);

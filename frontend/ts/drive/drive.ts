@@ -65,10 +65,47 @@ interface DriveImageRestoreContext {
   checkImageExists: (images: string) => Promise<boolean>;
 }
 
-const DriveFileSchema = z.object({
+const DriveFileSchema = z.strictObject({
   mimeType: z.string().optional(),
   name: z.string(),
   id: z.string(),
+  kind: z.string().optional(),
+});
+
+const driveTokenResponseSchema = z.strictObject({
+  access_token: z.string(),
+  refresh_token: z.string().optional(),
+  expires_in: z.number().optional(),
+  scope: z.string().optional(),
+  token_type: z.string().optional(),
+  id_token: z.string().optional(),
+  refresh_token_expires_in: z.number().optional(),
+});
+
+const driveFileListResponseSchema = z.strictObject({
+  files: z.array(DriveFileSchema).optional(),
+  nextPageToken: z.string().optional(),
+  kind: z.string().optional(),
+  incompleteSearch: z.boolean().optional(),
+});
+
+const driveApiErrorDetailSchema = z.strictObject({
+  message: z.string().optional(),
+  domain: z.string().optional(),
+  reason: z.string().optional(),
+  location: z.string().optional(),
+  locationType: z.string().optional(),
+});
+
+const driveApiErrorResponseSchema = z.strictObject({
+  error: z
+    .strictObject({
+      code: z.number().optional(),
+      message: z.string(),
+      status: z.string().optional(),
+      errors: z.array(driveApiErrorDetailSchema).optional(),
+    })
+    .optional(),
 });
 
 const CLIENT_ID =
@@ -158,8 +195,8 @@ async function handleDriveRedirectCode(
     return true;
   }
 
-  const json = parseJsonObjectLike(await res.json());
-  const accessToken = readDriveAccessToken(json);
+  const tokenResponse = driveTokenResponseSchema.parse(await res.json());
+  const accessToken = tokenResponse.access_token;
   const da = loc.get("state");
   if (da === "save") await backupDrive(accessToken);
   else if (da === "load") await loadDrive(accessToken, "backup");
@@ -171,28 +208,10 @@ async function handleDriveRedirectCode(
   } else if (da === "accesstauri") {
     alertStore.set({
       type: "wait2",
-      msg: JSON.stringify(json ?? {}),
+      msg: JSON.stringify(tokenResponse),
     });
   }
   return true;
-}
-
-/**
- * Parses an unknown JSON value into a loose JSON object, or `null`.
- * 알 수 없는 JSON 값을 느슨한 JSON 객체로 파싱하고 실패 시 `null`을 반환함.
- */
-function parseJsonObjectLike(value: unknown) {
-  const parsed = z.looseObject({}).safeParse(value);
-  if (!parsed.success) return null;
-  return parsed.data;
-}
-
-type DriveJsonObject = NonNullable<ReturnType<typeof parseJsonObjectLike>>;
-
-function readDriveAccessToken(json: DriveJsonObject | null): string {
-  if (json === null || !("access_token" in json)) return "";
-  const token: unknown = json.access_token;
-  return typeof token === "string" ? token : "";
 }
 
 let lastSaved: number = Number.parseInt(
@@ -742,34 +761,19 @@ async function getFilesInFolder(
 
   if (!response.ok) throw new Error(`${response.status}`);
 
-  const data = parseJsonObjectLike(await response.json());
-  const files = parseDriveFileList(data === null ? undefined : data["files"]);
-  const nextToken = data === null ? undefined : data["nextPageToken"];
-  if (typeof nextToken === "string" && nextToken.length > 0) {
+  const data = driveFileListResponseSchema.parse(await response.json());
+  const files: DriveFile[] = (data.files ?? []).map((file) => ({
+    mimeType: file.mimeType ?? "",
+    name: file.name,
+    id: file.id,
+  }));
+  const nextToken = data.nextPageToken;
+  if (nextToken && nextToken.length > 0) {
     return files.concat(
       await getFilesInFolder(ACCESS_TOKEN, `&pageToken=${nextToken}`),
     );
   }
 
-  return files;
-}
-
-/**
- * Parses a Drive file listing payload into concrete DriveFile entries.
- * 드라이브 파일 목록 응답을 구체적인 DriveFile 항목으로 파싱함.
- */
-function parseDriveFileList(value: unknown): DriveFile[] {
-  if (!Array.isArray(value)) return [];
-  const files: DriveFile[] = [];
-  for (const item of value) {
-    const parsed = DriveFileSchema.safeParse(item);
-    if (!parsed.success) continue;
-    files.push({
-      mimeType: parsed.data.mimeType ?? "",
-      name: parsed.data.name,
-      id: parsed.data.id,
-    });
-  }
   return files;
 }
 
@@ -815,15 +819,9 @@ async function createFileInFolder(
  * 알 수 없는 응답 페이로드에서 Drive API 오류 메시지를 추출함.
  */
 function readDriveApiErrorMessage(result: unknown): string {
-  const parsed = parseJsonObjectLike(result);
-  const error = parsed === null ? undefined : parsed["error"];
-  const errorObject =
-    typeof error === "object" && error !== null
-      ? parseJsonObjectLike(error)
-      : null;
-  const message =
-    errorObject === null ? undefined : errorObject["message"];
-  return typeof message === "string" ? message : "Drive API error";
+  const parsed = driveApiErrorResponseSchema.safeParse(result);
+  if (!parsed.success || !parsed.data.error) return "Drive API error";
+  return parsed.data.error.message;
 }
 
 const baseNameRegex = /\\/g;

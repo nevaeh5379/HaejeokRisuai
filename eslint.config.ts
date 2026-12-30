@@ -241,6 +241,10 @@ export default defineConfig([
           message: `Declare known fields explicitly. For dynamic keys, specify the value type. ${DOMAIN_TYPE_GUIDANCE}`,
         },
         {
+          selector: "TSMappedType > TSUnknownKeyword",
+          message: `Do not use mapped types to disguise Record<string, unknown> or unknown[]. ${DOMAIN_TYPE_GUIDANCE}`,
+        },
+        {
           selector:
             "TSTypeReference[typeName.name='Map'] > TSTypeParameterInstantiation > TSUnknownKeyword:last-child",
           message: `Specify the map's value type. ${DOMAIN_TYPE_GUIDANCE}`,
@@ -260,8 +264,28 @@ export default defineConfig([
         },
         {
           selector:
-            "TSArrayType > TSUnknownKeyword, TSTypeReference[typeName.name='Array'] > TSTypeParameterInstantiation > TSUnknownKeyword",
+            "TSArrayType > TSUnknownKeyword, TSTypeReference[typeName.name=/^(Array|ReadonlyArray)$/] > TSTypeParameterInstantiation > TSUnknownKeyword",
           message: `Specify the array's element type. ${DOMAIN_TYPE_GUIDANCE}`,
+        },
+        {
+          selector:
+            "CallExpression[callee.type='MemberExpression'][callee.object.name='z'][callee.property.name='looseObject']",
+          message: `Do not use z.looseObject(). Declare all expected fields explicitly with z.strictObject(). ${DOMAIN_TYPE_GUIDANCE}`,
+        },
+        {
+          selector:
+            "CallExpression[callee.type='MemberExpression'][callee.object.name='z'][callee.property.name='object']",
+          message: `Do not use z.object(). Declare all expected fields explicitly with z.strictObject(). ${DOMAIN_TYPE_GUIDANCE}`,
+        },
+        {
+          selector:
+            "CallExpression[callee.type='MemberExpression'][callee.property.name='passthrough']",
+          message: `Do not use .passthrough() to bypass z.strictObject(). Declare all expected fields explicitly with z.strictObject(). ${DOMAIN_TYPE_GUIDANCE}`,
+        },
+        {
+          selector:
+            "CallExpression[callee.type='MemberExpression'][callee.property.name='catchall']",
+          message: `Do not use .catchall() to bypass z.strictObject(). Declare all expected fields explicitly with z.strictObject(). ${DOMAIN_TYPE_GUIDANCE}`,
         },
       ],
     },

@@ -7,7 +7,7 @@ import { alertError, alertNormal } from "../../gui/alert";
 import * as m from "src/paraglide/messages";
 import { downloadFile } from "../../core/globalApi.svelte";
 
-const loreBookSchema = z.looseObject({
+const loreBookSchema = z.strictObject({
   key: z.string().default(""),
   secondkey: z.string().default(""),
   insertorder: z.number().default(0),
@@ -19,11 +19,11 @@ const loreBookSchema = z.looseObject({
   alwaysActive: z.boolean().default(false),
   selective: z.boolean().default(false),
   extentions: z
-    .looseObject({ risu_case_sensitive: z.boolean() })
+    .strictObject({ risu_case_sensitive: z.boolean() })
     .optional(),
   activationPercent: z.number().optional(),
   loreCache: z
-    .looseObject({ key: z.string(), data: z.array(z.string()) })
+    .strictObject({ key: z.string(), data: z.array(z.string()) })
     .optional(),
   useRegex: z.boolean().optional(),
   bookVersion: z.number().optional(),
@@ -31,13 +31,13 @@ const loreBookSchema = z.looseObject({
   folder: z.string().optional(),
 });
 
-const ccContextConfigSchema = z.object({
+const ccContextConfigSchema = z.strictObject({
   budgetPriority: z.number().optional(),
   prefix: z.string().optional(),
   suffix: z.string().optional(),
 });
 
-const ccLorebookEntrySchema = z.object({
+const ccLorebookEntrySchema = z.strictObject({
   key: z.array(z.string()).optional(),
   comment: z.string().optional(),
   content: z.string().optional(),
@@ -61,12 +61,12 @@ const ccLorebookEntriesSchema = z.record(
   ccLorebookEntrySchema,
 );
 
-const risuLorebookFileSchema = z.looseObject({
+const risuLorebookFileSchema = z.strictObject({
   type: z.literal("risu"),
   data: z.array(loreBookSchema),
 });
 
-const externalLorebookFileSchema = z.looseObject({
+const externalLorebookFileSchema = z.strictObject({
   entries: ccLorebookEntriesSchema,
 });
 

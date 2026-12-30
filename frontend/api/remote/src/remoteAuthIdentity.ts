@@ -1,5 +1,5 @@
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { readJsonBody } from "./jsonBody";
+import { z } from "zod";
+import { errorBodyMessage, readJsonBody } from "./jsonBody";
 import { getKeypairStore, saveKeypairStore, type StoredKeyPair } from "./keypairStore";
 import type { NodeApiClient } from "./nodeApiClient";
 
@@ -7,6 +7,11 @@ export interface RemoteAuthKeyPair {
   privateKey: Uint8Array;
   publicKey: JsonWebKey;
 }
+
+const storedPublicKeySchema = z.strictObject({
+  x: z.string().min(1),
+  y: z.string().min(1),
+});
 
 export type RemoteKeyPairLoader = (
   name: string,
@@ -27,10 +32,9 @@ function toRemoteAuthKeyPair(
   value: StoredKeyPair | null,
 ): RemoteAuthKeyPair | null {
   if (value === null || !(value.privateKey instanceof Uint8Array)) return null;
-  const publicKey = parseJsonObject(value.publicKey);
-  if (publicKey === null) return null;
-  const { x, y } = publicKey;
-  if (typeof x !== "string" || typeof y !== "string" || !x || !y) return null;
+  const parsedPublicKey = storedPublicKeySchema.safeParse(value.publicKey);
+  if (!parsedPublicKey.success) return null;
+  const { x, y } = parsedPublicKey.data;
 
   return {
     privateKey: value.privateKey,
@@ -148,15 +152,10 @@ export async function digestRemotePassword(
     method: "POST",
   });
   if (!response.ok) {
-    let errorMessage = `Password crypto failed (${response.status})`;
-    try {
-      const body = parseJsonObject(await readJsonBody(response));
-      const error = body?.error;
-      if (typeof error === "string" && error) errorMessage = error;
-    } catch {
-      // The error body is optional; the status-based message is the fallback.
-      // 에러 본문은 선택 사항이며, 상태 기반 메시지가 대체 값이다.
-    }
+    const errorMessage = errorBodyMessage(
+      await readJsonBody(response),
+      `Password crypto failed (${response.status})`,
+    );
     throw new Error(errorMessage);
   }
   return await response.text();

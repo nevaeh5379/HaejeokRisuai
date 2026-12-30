@@ -11,8 +11,6 @@ import {
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { IllustrationRecord } from "../../../../shared/protocol/src/illustrationRunner.ts";
 import { illustrationJobKey } from "../../../../shared/protocol/src/illustrationRunner.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import { decodeIllustrationTagResponse } from "./illustrationTagResponse.ts";
 
 const FORBIDDEN_SUBMODEL_HEADERS_REGEX =
@@ -29,24 +27,33 @@ export interface TagRequestContext {
   inputs: Map<string, IllustrationTagRequest | undefined>;
 }
 
-const echoBodySchema = z.object({
-  delayMs: z.union([z.number(), z.string()]).optional().catch(undefined),
-  message: z.unknown().optional(),
+const echoBodySchema = z.strictObject({
+  delayMs: z.union([z.number(), z.string()]).optional(),
+  message: z.string().optional(),
 });
 
-const hordeSubmitSchema = z.object({
+const hordeSubmitSchema = z.strictObject({
   id: z.string(),
 });
 
-const hordeStatusSchema = z.object({
-  done: z.boolean().optional().catch(undefined),
-  faulted: z.boolean().optional().catch(undefined),
+const hordeStatusSchema = z.strictObject({
+  done: z.boolean().optional(),
+  faulted: z.boolean().optional(),
 });
 
-const tagRequestEnvelopeSchema = z.object({
+const tagRequestBodySchema = z.strictObject({
+  stream: z.boolean().optional(),
+});
+
+const tagRequestHeadersSchema = z
+  .record(z.string(), z.string())
+  .nullable()
+  .optional();
+
+const tagRequestEnvelopeSchema = z.strictObject({
   url: z.string(),
-  body: z.unknown(),
-  headers: z.unknown().optional(),
+  body: tagRequestBodySchema,
+  headers: tagRequestHeadersSchema,
 });
 
 /**
@@ -54,7 +61,7 @@ const tagRequestEnvelopeSchema = z.object({
  *
  * 한국어: Echo 지연을 기다린 뒤 응답 메시지를 반환하는 함수.
  */
-export async function echoTagMessage(body: JsonObject): Promise<string> {
+export async function echoTagMessage(body: unknown): Promise<string> {
   const parsed = echoBodySchema.safeParse(body);
   const delayMs = Number(parsed.success ? parsed.data.delayMs : undefined) || 0;
   await new Promise((resolve) =>
@@ -152,16 +159,14 @@ export async function runTagRequest(
 }
 
 /** Parses and sanitizes caller-supplied submodel headers. 호출자가 제공한 보조 모델 헤더를 파싱하고 정제한다. */
-function parseTagRequestHeaders(value: unknown): Record<string, string> {
+function parseTagRequestHeaders(
+  value: Record<string, string> | null | undefined,
+): Record<string, string> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
   };
   if (value === undefined || value === null) return headers;
-  const parsed = z.record(z.string(), z.string()).safeParse(value);
-  if (!parsed.success) {
-    throw new TypeError("Invalid submodel header");
-  }
-  for (const [key, text] of Object.entries(parsed.data)) {
+  for (const [key, text] of Object.entries(value)) {
     if (HEADER_NEWLINE_REGEX.test(`${key}${text}`)) {
       throw new TypeError("Invalid submodel header");
     }
@@ -189,8 +194,7 @@ export function parseTagRequest(
   if (!parsed.success) {
     throw new TypeError("Invalid submodel request");
   }
-  const body = parseJsonObject(parsed.data.body);
-  if (!body) throw new TypeError("Invalid submodel body");
+  const body = parsed.data.body;
   const headers = parseTagRequestHeaders(parsed.data.headers);
   const request: IllustrationTagRequest = {
     url: parsed.data.url,

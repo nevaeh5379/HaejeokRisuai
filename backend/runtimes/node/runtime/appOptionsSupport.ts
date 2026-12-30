@@ -3,11 +3,11 @@ import type { BackupVendor } from "../api/db/backup/routes.ts";
 import type { GenerationStateInput } from "../http/realtimeEvents.ts";
 import type { StorageSyncFinalizeStatus } from "../sync/storageSyncFinalize.ts";
 
-const generationStateInputSchema = z.object({
-  chatId: z.unknown().optional(),
-  lifecycleId: z.unknown().optional(),
-  state: z.unknown().optional(),
-  error: z.unknown().optional(),
+const generationStateInputSchema = z.strictObject({
+  chatId: z.string(),
+  lifecycleId: z.string(),
+  state: z.enum(["started", "finished", "failed", "aborted"]),
+  error: z.string().optional(),
 });
 
 /** View of the storage-sync finalize gate. 저장소 동기화 finalize 게이트 뷰. */

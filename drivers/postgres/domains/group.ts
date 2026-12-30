@@ -9,7 +9,7 @@ import {
 } from "../../../shared/protocol/domain/groupChat.ts";
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
 import type { CharacterTables, CharactersTable, GroupMembersTable } from "../../../shared/protocol/tables/character.ts";
-import type { JsonObject, JsonRecord } from "../../../shared/protocol/json.ts";
+import type { AttributeRow } from "../../common/relationalRows.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import {
   CHARACTER_RELATIONS,
@@ -17,8 +17,7 @@ import {
   rebuildCharacter,
   type CharacterRelation,
 } from "../relationalCodec.ts";
-import { projectFields } from "../../common/fieldProjection.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
+import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { groupChatFieldsBase } from "../../common/projectionBases.ts";
 import { Relation } from "../patch/character/relation.ts";
 import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
@@ -88,6 +87,13 @@ const GROUP_RELATION_KEY_SET = new Set<string>(GROUP_RELATION_KEYS);
 type GroupRelationSpec =
   (typeof CHARACTER_RELATIONS)[GroupSharedRelationKey];
 
+/** Table name of a shared group relation. 공용 그룹 관계 테이블 이름. */
+type GroupRelationTable =
+  (typeof CHARACTER_RELATIONS)[GroupSharedRelationKey]["table"];
+
+/** Selected row of a shared group relation table. 공용 그룹 관계 테이블의 조회 행. */
+type GroupRelationRow = Selectable<CharacterTables[GroupRelationTable]>;
+
 function groupColumnOf(
   key: keyof GroupChatFields,
 ): keyof CharactersTable | undefined {
@@ -124,8 +130,8 @@ function setNullableColumn(
 
 /** Row payload loaded for one group projection. 단일 그룹 투영을 위해 로드한 행 페이로드. */
 type GroupReadLoad = {
-  attributes: JsonRecord;
-  relations: Partial<Record<string, JsonObject[]>>;
+  attributes: readonly AttributeRow[];
+  relations: Partial<Record<GroupSharedRelationKey, GroupRelationRow[]>>;
   members: Selectable<GroupMembersTable>[];
 };
 
@@ -149,8 +155,8 @@ function memberProjection(
 
 function relationProjection(
   row: GroupReadRow,
-  relations: Partial<Record<string, JsonObject[]>>,
-  key: keyof GroupChatFields,
+  relations: Partial<Record<GroupSharedRelationKey, GroupRelationRow[]>>,
+  key: GroupSharedRelationKey,
 ): unknown {
   const rel = GROUP_RELATION_INDEX[key];
   const rows = relations[key] ?? [];
@@ -177,11 +183,13 @@ function projectGroupKey(
     }
     return groupChatDefault(key);
   }
-  if (GROUP_RELATION_KEY_SET.has(key)) {
-    return relationProjection(row, loaded.relations, key);
+  const relationKey = GROUP_RELATION_KEYS.find((candidate) => candidate === key);
+  if (relationKey !== undefined) {
+    return relationProjection(row, loaded.relations, relationKey);
   }
-  if (isGroupAttributeKey(key) && Object.hasOwn(loaded.attributes, key)) {
-    return decodeJsonValue(loaded.attributes[key]);
+  if (isGroupAttributeKey(key)) {
+    const attribute = loaded.attributes.find((entry) => entry.key === key);
+    if (attribute !== undefined) return decodeJsonValue(attribute.value);
   }
   return groupChatDefault(key);
 }
@@ -235,8 +243,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   private async readAttributesMany(
     ids: readonly string[],
     keys: readonly (keyof GroupChatFields)[],
-  ): Promise<Map<string, JsonRecord>> {
-    const map = new Map<string, JsonRecord>();
+  ): Promise<Map<string, AttributeRow[]>> {
+    const map = new Map<string, AttributeRow[]>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("character.attributes")
@@ -245,8 +253,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       .where("key", "in", keys)
       .execute();
     for (const row of rows) {
-      const entry = map.get(row.character_id) ?? {};
-      entry[row.key] = row.value;
+      const entry = map.get(row.character_id) ?? [];
+      entry.push({ key: row.key, value: row.value });
       map.set(row.character_id, entry);
     }
     return map;
@@ -280,7 +288,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   private async loadSharedRelationRows(
     ids: readonly string[],
     rel: GroupRelationSpec,
-  ): Promise<Array<{ character_id: string } & JsonObject>> {
+  ): Promise<GroupRelationRow[]> {
     if (rel.table === "character.greetings") {
       return this.ctx.db
         .selectFrom("character.greetings")
@@ -327,11 +335,11 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
     ids: readonly string[],
     keys: readonly GroupSharedRelationKey[],
   ): Promise<
-    Map<string, Partial<Record<GroupSharedRelationKey, JsonObject[]>>>
+    Map<string, Partial<Record<GroupSharedRelationKey, GroupRelationRow[]>>>
   > {
     const result = new Map<
       string,
-      Partial<Record<GroupSharedRelationKey, JsonObject[]>>
+      Partial<Record<GroupSharedRelationKey, GroupRelationRow[]>>
     >();
     if (ids.length === 0 || keys.length === 0) return result;
 
@@ -484,7 +492,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       ]);
 
     const values = decodeGroupReadRow(row, unique, {
-      attributes: attributesByGroup.get(id) ?? {},
+      attributes: attributesByGroup.get(id) ?? [],
       relations: relationsByGroup.get(id) ?? {},
       members: membersByGroup.get(id) ?? [],
     });
@@ -529,7 +537,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       const groupId = String(row.id);
       return {
         ...decodeGroupReadRow(row, uniqueKeys, {
-          attributes: attributesByGroup.get(groupId) ?? {},
+          attributes: attributesByGroup.get(groupId) ?? [],
           relations: relationsByGroup.get(groupId) ?? {},
           members: membersByGroup.get(groupId) ?? [],
         }),

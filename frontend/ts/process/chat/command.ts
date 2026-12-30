@@ -22,7 +22,6 @@ import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
 import { GROUP_CHAT_KEYS } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
-import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { findCharacterIndexbyId } from "../../character/lookup";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../../gui/alert";
@@ -171,7 +170,7 @@ type CommandHandler = (
   args: CommandArgs,
 ) => CommandResult | Promise<CommandResult>;
 
-const groupRoomTypeSchema = z.object({ type: z.literal("group") });
+const groupRoomTypeSchema = z.strictObject({ type: z.literal("group") });
 
 async function readCommandRoom(
   sql: ISqlStorage,
@@ -257,17 +256,6 @@ function collectMessageIds(
   return ids;
 }
 
-function parseStringArray(raw: string): string[] | null {
-  try {
-    const rawParsed: unknown = JSON.parse(raw);
-    const value = parseJsonValue(rawParsed);
-    if (!Array.isArray(value)) return null;
-    return value.map((item) => (typeof item === "string" ? item : String(item)));
-  } catch {
-    return null;
-  }
-}
-
 async function handleBtw(
   context: CommandContext,
   args: CommandArgs,
@@ -287,7 +275,13 @@ async function handleButtons(
 ): Promise<CommandResult> {
   const labels = args.namedArg.labels;
   if (!labels) return args.pipe;
-  const parsedLabels = parseStringArray(labels);
+  let parsedLabels: string[] | null = null;
+  try {
+    const parsed = z.array(z.string()).safeParse(JSON.parse(labels));
+    if (parsed.success) parsedLabels = parsed.data;
+  } catch {
+    return args.pipe;
+  }
   if (!parsedLabels) return args.pipe;
   return await alertSelect(parsedLabels);
 }

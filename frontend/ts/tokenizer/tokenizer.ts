@@ -17,11 +17,8 @@ import { supportsInlayImage } from "../process/files/inlays";
 import { risuChatParser } from "../parser/parser.svelte";
 import { tokenizeGGUFModel } from "../process/models/local";
 import { forageStorage } from "../core/globalApi.svelte";
+import { z } from "zod";
 import { getModelInfo, LLMTokenizer, type LLMModel } from "../model/modellist";
-import {
-  readJsonProperty,
-  readJsonNumber,
-} from "../model/unknownReader";
 import { pluginV2 } from "../plugins/plugins.svelte";
 import { LRUMap } from "mnemonist";
 import { isNodeServer } from "../core/platform";
@@ -558,7 +555,10 @@ async function tokenizeGoogleCloud(text: string) {
   if (res.status !== 200) return await tokenizeWebTokenizers(text, "gemma");
 
   const json: unknown = await res.json();
-  const count = readJsonNumber(readJsonProperty(json, "totalTokens")) ?? 0;
+  const parsedCount = z
+    .strictObject({ totalTokens: z.number().finite().optional() })
+    .safeParse(json);
+  const count = parsedCount.success ? (parsedCount.data.totalTokens ?? 0) : 0;
   googleCloudTokenizedCache.set(cacheKey, count);
 
   return new Uint32Array(count);
@@ -763,10 +763,10 @@ function parseStrongBanCache(raw: string): StrongBanBias | null {
     return null;
   }
 
+  const validated = z.record(z.string(), z.number().finite()).safeParse(parsed);
+  if (!validated.success) return null;
   const bias: StrongBanBias = {};
-  for (const key of Object.keys(parsed)) {
-    const value = readJsonNumber(readJsonProperty(parsed, key));
-    if (value === undefined) return null;
+  for (const [key, value] of Object.entries(validated.data)) {
     bias[Number(key)] = value;
   }
   return bias;

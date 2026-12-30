@@ -1,10 +1,9 @@
 import { sql, type Kysely, type Transaction, type Updateable } from "kysely";
+import { z } from "zod";
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
 import type { ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
 import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
 import { characterPatch } from "../patch/character/index.ts";
 import { chatPatch } from "../patch/chat/index.ts";
@@ -59,7 +58,11 @@ const GROUP_ARRAY_KEYS = new Set([
 ]);
 
 /** One legacy fallback attribute row read from `*.attributes`. `*.attributes`에서 읽은 레거시 폴백 속성 행. */
-type FallbackAttrRow = { key: string; value: JsonValue };
+type FallbackAttrRow = { key: string; value: unknown };
+
+const groupCharactersSchema = z.array(z.string());
+const groupTalksSchema = z.array(z.number());
+const groupActiveSchema = z.array(z.boolean());
 
 /** Normalized `chat.script_state` scalar map. 정규화된 `chat.script_state` 스칼라 맵. */
 type ScriptStateMap = Record<string, string | number | boolean | null>;
@@ -87,33 +90,39 @@ function setProperty<T extends object>(
  * @param value - Decoded legacy attribute value. 디코딩된 레거시 속성 값.
  * @returns Sanitized value free of NUL characters. NUL 문자가 제거된 값.
  */
-export function stripNul(
-  value: JsonValue | undefined,
-): JsonValue | undefined {
-  if (value === undefined) return undefined;
+export function stripNul(value: unknown): unknown {
   return stripNulValue(value);
 }
 
-function stripNulValue(value: JsonValue): JsonValue {
+function stripNulValue(value: unknown): unknown {
   if (typeof value === "string") {
     return value.replaceAll("\0", "");
   }
   if (Array.isArray(value)) {
-    return value.map((item) => stripNulValue(item));
+    return Array.from(value, (item: unknown): unknown => stripNulValue(item));
   }
-  if (value && typeof value === "object") {
-    const cleaned: JsonObject = {};
-    for (const [key, item] of Object.entries(value)) {
-      cleaned[key.replaceAll("\0", "")] = stripNulValue(item);
-    }
-    return cleaned;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key.replaceAll("\0", ""),
+        stripNulValue(item),
+      ] as const),
+    );
   }
   return value;
 }
 
 /** Decodes one legacy attribute value and strips NUL characters. 레거시 속성 값 하나를 디코딩하고 NUL 문자를 제거한다. */
-function decodeFallbackAttr(value: JsonValue): JsonValue | undefined {
-  return stripNul(parseJsonValue(decodeJsonValue(value)) ?? undefined);
+function decodeFallbackAttr(value: unknown): unknown {
+  return stripNul(decodeJsonValue(value));
+}
+
+/**
+ * Serializes an unsupported legacy `scriptstate` entry so its data is preserved.
+ * 레거시 `scriptstate`의 비지원 항목을 데이터 보존을 위해 직렬화한다.
+ */
+function stringifyLegacyValue(value: unknown): string {
+  return JSON.stringify(value);
 }
 
 /**
@@ -126,23 +135,32 @@ function decodeFallbackAttr(value: JsonValue): JsonValue | undefined {
  * @param raw - Sanitized legacy scriptstate value. NUL이 제거된 레거시 scriptstate 값.
  * @returns Normalized scriptstate record, or `null` if input is not an object. 정규화된 객체, 입력이 객체가 아니면 `null`.
  */
+function normalizeLegacyScriptStateValue(
+  value: unknown,
+): string | number | boolean | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    value === null
+  ) {
+    return value;
+  }
+  return stringifyLegacyValue(value);
+}
+
+/**
+ * Normalizes one legacy scriptstate value to its stored scalar form.
+ * 레거시 scriptstate 값 하나를 저장 스칼라 형태로 정규화한다.
+ */
 function normalizeLegacyScriptState(
-  raw: JsonValue | undefined,
+  raw: unknown,
 ): ScriptStateMap | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const normalized: ScriptStateMap = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (typeof value === "number" && Number.isFinite(value)) {
-      normalized[key] = value;
-    } else if (
-      typeof value === "string" ||
-      typeof value === "boolean" ||
-      value === null
-    ) {
-      normalized[key] = value;
-    } else {
-      normalized[key] = JSON.stringify(value);
-    }
+  for (const key of Object.keys(raw)) {
+    const value: unknown = Object.getOwnPropertyDescriptor(raw, key)?.value;
+    normalized[key] = normalizeLegacyScriptStateValue(value);
   }
   return normalized;
 }
@@ -266,15 +284,14 @@ function buildChatFallbackPatch(attrRows: readonly FallbackAttrRow[]): ChatUpdat
 function collectGroupArray(
   groups: CharacterFallbackGroups,
   key: string,
-  decoded: JsonValue,
+  decoded: unknown,
 ): void {
-  if (!Array.isArray(decoded)) return;
   if (key === "characters") {
-    groups.characters = decoded.map((item) => String(item));
+    groups.characters = groupCharactersSchema.parse(decoded);
   } else if (key === "characterTalks") {
-    groups.talks = decoded.map((item) => Number(item));
+    groups.talks = groupTalksSchema.parse(decoded);
   } else {
-    groups.active = decoded.map((item) => Boolean(item));
+    groups.active = groupActiveSchema.parse(decoded);
   }
 }
 

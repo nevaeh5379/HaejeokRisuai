@@ -87,7 +87,7 @@ const DEFAULT_SUPA_PROMPT =
   "[Summarize the ongoing role story, It must also remove redundancy and unnecessary text and content from the output to reduce tokens for gpt3 and other sublanguage models]\n";
 const PUNCTUATION_REGEX = /[.,/#$%^&*;:{}=\-_`~()]/g;
 
-const hypaEntrySchema = z.looseObject({
+const hypaEntrySchema = z.strictObject({
   id: z.string(),
   supa: z.string(),
   hypa: z.array(z.string()),

@@ -84,19 +84,19 @@ function inferProtocol(interceptor?: string): string {
   return "openai";
 }
 
-const StreamFlagSchema = z.object({
+const StreamFlagSchema = z.strictObject({
   stream: z.literal(true),
 });
 
-const ToolsFieldSchema = z.object({
+const ToolsFieldSchema = z.strictObject({
   tools: z.array(z.unknown()).min(1),
 });
 
-const CreatedJobIdSchema = z.object({
+const CreatedJobIdSchema = z.strictObject({
   jobId: z.string().min(1),
 });
 
-const JobSnapshotSchema = z.object({
+const JobSnapshotSchema = z.strictObject({
   status: z.string(),
   error: z.string().nullable().catch(null),
 });

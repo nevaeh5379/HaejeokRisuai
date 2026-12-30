@@ -169,7 +169,7 @@ function deduplicateModuleById(modules: RisuModule[]) {
   return newModules;
 }
 
-const moduleChatFieldsSchema = z.object({
+const moduleChatFieldsSchema = z.strictObject({
   modules: z.unknown().optional(),
   bindedPersona: z.string().optional().catch(undefined),
 });

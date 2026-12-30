@@ -1,9 +1,17 @@
 // Lorebook row mapping shared by the character and chat splitters/rebuilders.
 
-import { z } from "zod";
 import type { loreBook } from "../../shared/protocol/domain/database.ts";
-import type { JsonValue } from "../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
+import {
+  loreCacheSchema,
+  type LoreCachePayload,
+} from "../common/domainSchemas.ts";
+import {
+  loreExtentionsSchema,
+  rawLoreEntrySchema,
+  storedLoreRowSchema,
+  type RawLoreEntry,
+  type StoredLoreRow,
+} from "../common/relationalCodecSchemas.ts";
 import {
   coreBoolean,
   coreNumber,
@@ -15,7 +23,7 @@ import {
 } from "./relationalCodecCore.ts";
 
 /** Shape of a persisted lorebook cache payload. */
-export type LoreCache = { key: string; data: string[] };
+export type LoreCache = LoreCachePayload;
 
 /** Lore columns produced by `splitLore`, without the owner columns. */
 export type LoreRowFields = {
@@ -47,59 +55,10 @@ function loreMode(value: unknown): loreBook["mode"] {
   throw new Error(`Unsupported lorebook mode: ${String(value)}`);
 }
 
-function loreCachePayload(value: unknown): LoreCache | null {
+function loreCachePayload(value: unknown): LoreCachePayload | null {
   if (value === null || value === undefined) return null;
-  const cache = parseJsonObject(value);
-  if (!cache) throw new Error("Lorebook cache payload must be an object");
-  const key = cache.key;
-  const data = cache.data;
-  if (typeof key !== "string" || !Array.isArray(data)) {
-    throw new Error("Invalid lorebook cache payload");
-  }
-  return { key, data: data.map(loreCacheText) };
+  return loreCacheSchema.parse(value);
 }
-
-const loreExtentionsSchema = z.looseObject({
-  risu_case_sensitive: z.unknown().optional(),
-});
-
-const rawLoreEntrySchema = z.looseObject({
-  id: z.unknown().optional(),
-  key: z.unknown().optional(),
-  secondkey: z.unknown().optional(),
-  insertorder: z.unknown().optional(),
-  comment: z.unknown().optional(),
-  content: z.unknown().optional(),
-  mode: z.unknown().optional(),
-  alwaysActive: z.unknown().optional(),
-  selective: z.unknown().optional(),
-  extentions: z.unknown().optional(),
-  activationPercent: z.unknown().optional(),
-  useRegex: z.unknown().optional(),
-  bookVersion: z.unknown().optional(),
-  folder: z.unknown().optional(),
-  loreCache: z.unknown().optional(),
-});
-
-const storedLoreRowSchema = z.looseObject({
-  primary_key: z.unknown().optional(),
-  secondary_key: z.unknown().optional(),
-  insert_order: z.unknown().optional(),
-  comment: z.unknown().optional(),
-  content: z.unknown().optional(),
-  mode: z.unknown().optional(),
-  always_active: z.unknown().optional(),
-  selective: z.unknown().optional(),
-  case_sensitive: z.unknown().optional(),
-  activation_percent: z.unknown().optional(),
-  use_regex: z.unknown().optional(),
-  book_version: z.unknown().optional(),
-  lore_id: z.unknown().optional(),
-  folder: z.unknown().optional(),
-  cache_payload: z.unknown().optional(),
-});
-
-type StoredLoreRow = z.infer<typeof storedLoreRowSchema>;
 
 function caseSensitiveOf(rawExtentions: unknown): boolean | null {
   const parsed = loreExtentionsSchema.safeParse(rawExtentions);
@@ -108,7 +67,7 @@ function caseSensitiveOf(rawExtentions: unknown): boolean | null {
 }
 
 /** Flattens one lorebook entry into relation-row columns. */
-function loreRowFields(entry: JsonValue, position: number): LoreRowFields {
+function loreRowFields(entry: unknown, position: number): LoreRowFields {
   const parsed = rawLoreEntrySchema.safeParse(entry);
   if (!parsed.success) {
     throw new Error("Lorebook entry must be an object");
@@ -137,7 +96,7 @@ function loreRowFields(entry: JsonValue, position: number): LoreRowFields {
 /** Splits lorebook entries into rows, spreading the owner columns into each. */
 export function splitLore<O extends object>(
   owner: O,
-  entries: readonly JsonValue[] = [],
+  entries: readonly RawLoreEntry[] = [],
 ): Array<O & LoreRowFields> {
   return entries.map((entry, position) => ({
     ...owner,
@@ -159,18 +118,11 @@ function loreRequiredFields(row: StoredLoreRow): loreBook {
   };
 }
 
-function loreCacheText(item: JsonValue): string {
-  if (typeof item === "string") return item;
-  throw new Error("Lorebook cache data must contain text");
-}
-
 function loreCache(row: StoredLoreRow): loreBook["loreCache"] {
-  const cache = parseJsonObject(row.cache_payload);
-  if (!cache) return undefined;
-  const key = cache.key;
-  const data = cache.data;
-  if (typeof key !== "string" || !Array.isArray(data)) return undefined;
-  return { key, data: data.map(loreCacheText) };
+  if (row.cache_payload === null || row.cache_payload === undefined) {
+    return undefined;
+  }
+  return loreCacheSchema.parse(row.cache_payload);
 }
 
 /** True when a stored column carries a value (SQL NULL or a missing key). */

@@ -2,13 +2,13 @@
 
 import { z } from "zod";
 
-const diagnosticErrorSchema = z.object({
-  code: z.unknown().optional(),
-  errno: z.unknown().optional(),
-  syscall: z.unknown().optional(),
-  address: z.unknown().optional(),
-  port: z.unknown().optional(),
-  message: z.unknown().optional(),
+const diagnosticErrorSchema = z.strictObject({
+  code: z.union([z.string(), z.number()]).optional(),
+  errno: z.union([z.number(), z.string()]).optional(),
+  syscall: z.string().optional(),
+  address: z.string().optional(),
+  port: z.union([z.number(), z.string()]).optional(),
+  message: z.string().optional(),
 });
 
 const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS = 180000;
@@ -153,7 +153,9 @@ function redactUrlCredentials(value: string): string {
   return result + value.slice(cursor);
 }
 
-function sanitizeSensitiveText(value: unknown): string {
+function sanitizeSensitiveText(
+  value: string | number | null | undefined,
+): string {
   if (value === null || value === undefined) return "";
   return redactUrlCredentials(String(value)).replace(
     /\b(password|passwd|pwd|secret|token|access[_-]?key|api[_-]?key)=([^\s&,;]+)/gi,
@@ -243,7 +245,7 @@ function errorDiagnostic(error: unknown): string {
   ] as const;
   const fields: string[] = [];
   for (const [key, value] of entries) {
-    if (value !== undefined && value !== null && value !== "") {
+    if (value !== undefined && value !== "") {
       fields.push(`${key}=${sanitizeSensitiveText(value)}`);
     }
   }
@@ -251,10 +253,11 @@ function errorDiagnostic(error: unknown): string {
   return fields.join(", ");
 }
 
-function readErrorText(error: unknown): unknown {
+function readErrorText(error: unknown): string {
   const message = parseDiagnosticError(error)?.message;
   if (message) return message;
-  return error || "Unknown error";
+  if (error instanceof Error && error.message) return error.message;
+  return error ? String(error) : "Unknown error";
 }
 
 const STARTUP_ERROR_HINTS: Record<string, string> = {

@@ -135,12 +135,12 @@ export function applyOnboardingAnswers(
   }
 }
 
-const RawOptionSchema = z.object({
+const RawOptionSchema = z.strictObject({
   label: z.string().catch(""),
   value: z.string().catch(""),
 });
 
-const RawOnboardingQuestionSchema = z.object({
+const RawOnboardingQuestionSchema = z.strictObject({
   id: z.string().catch(""),
   title: z.string().catch(""),
   description: z.string().catch(""),
@@ -151,7 +151,7 @@ const RawOnboardingQuestionSchema = z.object({
   options: z.array(z.unknown()).catch([]),
 });
 
-const RawOnboardingSchema = z.object({
+const RawOnboardingSchema = z.strictObject({
   enabled: z.boolean().catch(false),
   mode: z.enum(["form", "html"]).catch("form"),
   title: z.string().catch(""),

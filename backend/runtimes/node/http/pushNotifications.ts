@@ -5,15 +5,28 @@ import * as fsp from "fs/promises";
 import * as path from "path";
 import webpush from "web-push";
 import { z } from "zod";
-import type { JsonValue } from "../../../../shared/protocol/json.ts";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../../../shared/protocol/jsonValue.ts";
 
-const pushErrorSchema = z.object({
-  code: z.unknown().optional(),
-  statusCode: z.unknown().optional(),
+const pushErrorSchema = z.strictObject({
+  code: z.string().optional(),
+  statusCode: z.number().optional(),
+});
+
+const pushSubscriptionSchema = z.strictObject({
+  endpoint: z.string().startsWith("https://"),
+  keys: z.strictObject({
+    p256dh: z.string(),
+    auth: z.string(),
+  }),
+});
+
+const persistedSubscriptionsSchema = z.array(
+  pushSubscriptionSchema.extend({
+    chatIds: z.array(z.string()).optional(),
+  }),
+);
+
+const removeSubscriptionSchema = z.strictObject({
+  endpoint: z.string(),
 });
 
 const SUBSCRIPTIONS_FILE = "push-subscriptions.json";
@@ -35,9 +48,11 @@ type PushSubscriptionRecord = {
 
 type PushSubscriptionResult = { success: true } | { error: string };
 
+type PushLogValue = Error | string | number;
+
 type PushLogger = {
-  info?: (message: string, ...data: (JsonValue | object)[]) => void;
-  warn?: (message: string, ...data: (JsonValue | object)[]) => void;
+  info?: (message: string, ...data: PushLogValue[]) => void;
+  warn?: (message: string, ...data: PushLogValue[]) => void;
 };
 
 type PushManagerOptions = {
@@ -110,41 +125,21 @@ function parsePushError(error: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
-function toLoggable(value: unknown): JsonValue | object {
-  if (value instanceof Error) return value;
-  const parsed = parseJsonValue(value);
-  return parsed === null ? String(value) : parsed;
+function toLoggable(value: unknown): Error | string {
+  return value instanceof Error ? value : String(value);
 }
 
 function normalizeSubscription(
   value: unknown,
 ): PushSubscriptionRecord | null {
-  const payload = parseJsonObject(value);
-  if (!payload) return null;
-  const endpoint = payload.endpoint;
-  if (typeof endpoint !== "string" || !endpoint.startsWith("https://")) {
-    return null;
-  }
-  const keys = parseJsonObject(payload.keys);
-  if (!keys) return null;
-  const p256dh = keys.p256dh;
-  const auth = keys.auth;
-  if (typeof p256dh !== "string" || typeof auth !== "string") return null;
+  const parsed = pushSubscriptionSchema.safeParse(value);
+  if (!parsed.success) return null;
   return {
-    endpoint,
-    keys: { p256dh, auth },
+    endpoint: parsed.data.endpoint,
+    keys: parsed.data.keys,
     failures: 0,
     chatIds: new Set(),
   };
-}
-
-function readChatIds(value: unknown): string[] {
-  const payload = parseJsonObject(value);
-  const chatIds = payload ? payload.chatIds : undefined;
-  if (!Array.isArray(chatIds)) return [];
-  return chatIds.flatMap((chatId) =>
-    typeof chatId === "string" ? [chatId] : [],
-  );
 }
 
 function loadVapidKeys(state: PushManagerState): VapidKeyPair | null {
@@ -219,22 +214,19 @@ function removeSubscription(
   state: PushManagerState,
   subscription: unknown,
 ): PushSubscriptionResult {
-  const payload = parseJsonObject(subscription);
-  const endpoint = payload ? payload.endpoint : undefined;
-  if (typeof endpoint !== "string") {
+  const parsed = removeSubscriptionSchema.safeParse(subscription);
+  if (!parsed.success) {
     return { error: "Invalid subscription payload" };
   }
 
-  state.subscriptions.delete(endpoint);
+  state.subscriptions.delete(parsed.data.endpoint);
   return { success: true };
 }
 
 function loadPersistedSubscriptions(state: PushManagerState): void {
-  let snapshot: JsonValue | null;
+  let snapshot: unknown;
   try {
-    snapshot = parseJsonValue(
-      JSON.parse(fs.readFileSync(state.filePath, "utf8")),
-    );
+    snapshot = JSON.parse(fs.readFileSync(state.filePath, "utf8"));
   } catch (error) {
     if (parsePushError(error)?.code !== "ENOENT") {
       state.logger.warn?.(
@@ -245,17 +237,18 @@ function loadPersistedSubscriptions(state: PushManagerState): void {
 
     return;
   }
-  if (!Array.isArray(snapshot)) {
+  const parsed = persistedSubscriptionsSchema.safeParse(snapshot);
+  if (!parsed.success) {
     state.logger.warn?.("[push] ignored invalid subscription snapshot");
     return;
   }
-  for (const persisted of snapshot) {
+  for (const persisted of parsed.data) {
     const record = normalizeSubscription(persisted);
     if (!record) continue;
     applySubscription(state, record);
     const subscription = state.subscriptions.get(record.endpoint);
     if (subscription) {
-      subscription.chatIds = new Set(readChatIds(persisted));
+      subscription.chatIds = new Set(persisted.chatIds);
     }
   }
 }

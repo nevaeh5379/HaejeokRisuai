@@ -3,8 +3,6 @@ import {
   triggerConditionSchema,
   triggerEffectSchema,
 } from "../../character/cards/importTriggerSchema";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
 import type {
@@ -12,10 +10,6 @@ import type {
   loreBook,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
-import type {
-  triggerCondition,
-  triggerEffect,
-} from "@risuai/protocol/domain/triggers.ts";
 import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
 
 const bytesSchema = z.instanceof(Uint8Array);
@@ -25,34 +19,117 @@ const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
-/**
- * Reads a non-blocked own property value from a parsed JSON object.
- * 파싱된 JSON 객체에서 차단되지 않은 자체 속성 값을 읽습니다.
- */
-function readOwnJsonValue(
-  obj: JsonObject,
-  key: string,
-): JsonValue | undefined {
-  if (BLOCKED_OBJECT_KEYS.has(key) || !Object.hasOwn(obj, key)) {
-    return undefined;
-  }
-  return obj[key];
-}
+const stringArraySchema = z.array(z.string());
 
-function readString(obj: JsonObject, key: string): string | undefined {
-  const value = readOwnJsonValue(obj, key);
-  return typeof value === "string" ? value : undefined;
-}
+const rawLoreBookSchema = z.strictObject({
+  key: z.string().optional(),
+  secondkey: z.string().optional(),
+  insertorder: z.number().optional(),
+  comment: z.string().optional(),
+  content: z.string().optional(),
+  mode: z.string().optional(),
+  alwaysActive: z.boolean().optional(),
+  selective: z.boolean().optional(),
+  extentions: z
+    .strictObject({
+      risu_case_sensitive: z.boolean().optional(),
+    })
+    .optional(),
+  loreCache: z
+    .strictObject({
+      key: z.string().optional(),
+      data: z.unknown().optional(),
+    })
+    .optional(),
+  activationPercent: z.number().optional(),
+  useRegex: z.boolean().optional(),
+  bookVersion: z.number().optional(),
+  id: z.string().optional(),
+  folder: z.string().optional(),
+});
 
-function readNumber(obj: JsonObject, key: string): number | undefined {
-  const value = readOwnJsonValue(obj, key);
-  return typeof value === "number" ? value : undefined;
-}
+const rawCustomScriptSchema = z.strictObject({
+  comment: z.string().optional(),
+  in: z.string().optional(),
+  out: z.string().optional(),
+  type: z.string().optional(),
+  flag: z.string().optional(),
+  ableFlag: z.boolean().optional(),
+});
 
-function readBoolean(obj: JsonObject, key: string): boolean | undefined {
-  const value = readOwnJsonValue(obj, key);
-  return typeof value === "boolean" ? value : undefined;
-}
+const rawTriggerScriptSchema = z.strictObject({
+  comment: z.string().optional(),
+  type: z.string().optional(),
+  conditions: z.array(triggerConditionSchema).optional(),
+  effect: z.array(triggerEffectSchema).optional(),
+  lowLevelAccess: z.boolean().optional(),
+  subModel: z.string().optional(),
+  sourceModuleId: z.string().optional(),
+  sandboxOwnerModuleIds: stringArraySchema.optional(),
+  sandboxGroupId: z.string().optional(),
+  sandboxGroupName: z.string().optional(),
+  sandboxInstanceId: z.string().optional(),
+  sandboxModuleIds: stringArraySchema.optional(),
+});
+
+const rawModuleRequestRuleSchema = z.strictObject({
+  enabled: z.boolean(),
+  phrases: stringArraySchema,
+  sourceModuleId: z.string().optional(),
+  role: z.enum(["user", "assistant", "system"]).optional(),
+  lastMessages: z.number().optional(),
+  matchMode: z.enum(["any", "all", "all_request"]).optional(),
+});
+
+const rawMcpModuleSchema = z.strictObject({
+  url: z.string(),
+});
+
+const rawAssetTupleSchema = z.tuple([z.string(), z.string(), z.string()]);
+
+const rawRisuModuleSchema = z.strictObject({
+  name: z.string().min(1),
+  id: z.string().min(1),
+  description: z.string().optional(),
+  lorebook: z.array(rawLoreBookSchema).optional(),
+  regex: z.array(rawCustomScriptSchema).optional(),
+  trigger: z.array(z.union([z.string(), rawTriggerScriptSchema])).optional(),
+  assets: z.array(rawAssetTupleSchema).optional(),
+  mcp: rawMcpModuleSchema.optional(),
+  subModelRequestRules: z.array(rawModuleRequestRuleSchema).optional(),
+  cjs: z.string().optional(),
+  lowLevelAccess: z.boolean().optional(),
+  hideIcon: z.boolean().optional(),
+  backgroundEmbedding: z.string().optional(),
+  namespace: z.string().optional(),
+  customModuleToggle: z.string().optional(),
+  icon: z.string().optional(),
+  folderId: z.string().optional(),
+  subModel: z.string().optional(),
+});
+
+const rawExternalLorebookEntrySchema = z.strictObject({
+  key: z.unknown().optional(),
+  keys: z.unknown().optional(),
+  keywords: z.unknown().optional(),
+  secondary_keys: z.unknown().optional(),
+  contextConfig: z
+    .strictObject({
+      budgetPriority: z.number().optional(),
+    })
+    .optional(),
+  order: z.number().optional(),
+  priority: z.number().optional(),
+  comment: z.string().optional(),
+  name: z.string().optional(),
+  displayName: z.string().optional(),
+  content: z.string().optional(),
+  entry: z.string().optional(),
+  text: z.string().optional(),
+  constant: z.boolean().optional(),
+  forceActivation: z.boolean().optional(),
+  selective: z.boolean().optional(),
+});
 
 function readStringArray(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -63,114 +140,89 @@ function readStringArray(value: unknown): string[] | undefined {
   return result;
 }
 
-function firstNonEmptyString(
-  ...values: (string | undefined)[]
-): string {
+function firstNonEmptyString(...values: (string | undefined)[]): string {
   for (const value of values) {
     if (value) return value;
   }
   return "";
 }
 
-function parseTriggerType(value: unknown): triggerscript["type"] {
+function parseTriggerType(value: string | undefined): triggerscript["type"] {
   switch (value) {
     case "start":
-      return "start";
     case "manual":
-      return "manual";
     case "output":
-      return "output";
     case "input":
-      return "input";
     case "display":
-      return "display";
     case "request":
-      return "request";
+      return value;
     default:
       return "manual";
   }
 }
 
-function parseConditions(value: unknown): triggerCondition[] {
-  const parsed = z.array(triggerConditionSchema).safeParse(value);
-  return parsed.success ? parsed.data : [];
-}
-
-function parseEffects(value: unknown): triggerEffect[] {
-  const parsed = z.array(triggerEffectSchema).safeParse(value);
-  return parsed.success ? parsed.data : [];
-}
-
-function parseLoreMode(value: unknown): loreBook["mode"] {
+function parseLoreMode(value: string | undefined): loreBook["mode"] {
   switch (value) {
     case "multiple":
-      return "multiple";
     case "constant":
-      return "constant";
     case "normal":
-      return "normal";
     case "child":
-      return "child";
     case "folder":
-      return "folder";
+      return value;
     default:
       return "normal";
   }
 }
 
-function parseLoreBookNestedOptions(
-  obj: JsonObject,
+function applyOptionalLoreBookNestedFields(
   entry: loreBook,
+  obj: z.infer<typeof rawLoreBookSchema>,
 ): void {
-  const extentions = parseJsonObject(readOwnJsonValue(obj, "extentions"));
-  if (extentions) {
-    const caseSensitive = readBoolean(extentions, "risu_case_sensitive");
-    if (caseSensitive !== undefined) {
-      entry.extentions = { risu_case_sensitive: caseSensitive };
-    }
+  if (obj.extentions?.risu_case_sensitive !== undefined) {
+    entry.extentions = {
+      risu_case_sensitive: obj.extentions.risu_case_sensitive,
+    };
   }
-  const loreCache = parseJsonObject(readOwnJsonValue(obj, "loreCache"));
-  if (loreCache) {
-    const key = readString(loreCache, "key");
-    const data = readStringArray(readOwnJsonValue(loreCache, "data"));
-    if (key !== undefined && data !== undefined) {
-      entry.loreCache = { key, data };
+  if (obj.loreCache?.key !== undefined) {
+    const cacheData = readStringArray(obj.loreCache.data);
+    if (cacheData !== undefined) {
+      entry.loreCache = { key: obj.loreCache.key, data: cacheData };
     }
   }
 }
 
-function parseLoreBookOptions(
-  obj: JsonObject,
+function applyOptionalLoreBookFields(
   entry: loreBook,
+  obj: z.infer<typeof rawLoreBookSchema>,
 ): void {
-  parseLoreBookNestedOptions(obj, entry);
-  const activationPercent = readNumber(obj, "activationPercent");
-  if (activationPercent !== undefined) entry.activationPercent = activationPercent;
-  const useRegex = readBoolean(obj, "useRegex");
-  if (useRegex !== undefined) entry.useRegex = useRegex;
-  const bookVersion = readNumber(obj, "bookVersion");
-  if (bookVersion !== undefined) entry.bookVersion = bookVersion;
-  const id = readString(obj, "id");
-  if (id !== undefined) entry.id = id;
-  const folder = readString(obj, "folder");
-  if (folder !== undefined) entry.folder = folder;
+  applyOptionalLoreBookNestedFields(entry, obj);
+  if (obj.activationPercent !== undefined) {
+    entry.activationPercent = obj.activationPercent;
+  }
+  if (obj.useRegex !== undefined) entry.useRegex = obj.useRegex;
+  if (obj.bookVersion !== undefined) entry.bookVersion = obj.bookVersion;
+  if (obj.id !== undefined) entry.id = obj.id;
+  if (obj.folder !== undefined) entry.folder = obj.folder;
+}
+
+function normalizeLoreBook(obj: z.infer<typeof rawLoreBookSchema>): loreBook {
+  const entry: loreBook = {
+    key: obj.key ?? "",
+    secondkey: obj.secondkey ?? "",
+    insertorder: obj.insertorder ?? 0,
+    comment: obj.comment ?? "",
+    content: obj.content ?? "",
+    mode: parseLoreMode(obj.mode),
+    alwaysActive: obj.alwaysActive ?? false,
+    selective: obj.selective ?? false,
+  };
+  applyOptionalLoreBookFields(entry, obj);
+  return entry;
 }
 
 function parseLoreBook(value: unknown): loreBook | null {
-  const obj = parseJsonObject(value);
-  if (!obj) return null;
-  const entry: loreBook = {
-    key: readString(obj, "key") ?? "",
-    secondkey: readString(obj, "secondkey") ?? "",
-    insertorder: readNumber(obj, "insertorder") ?? 0,
-    comment: readString(obj, "comment") ?? "",
-    content: readString(obj, "content") ?? "",
-    mode: parseLoreMode(readOwnJsonValue(obj, "mode")),
-    alwaysActive: readBoolean(obj, "alwaysActive") ?? false,
-    selective: readBoolean(obj, "selective") ?? false,
-  };
-  parseLoreBookOptions(obj, entry);
-  return entry;
+  const parsed = rawLoreBookSchema.safeParse(value);
+  return parsed.success ? normalizeLoreBook(parsed.data) : null;
 }
 
 export function parseLoreBookArray(value: unknown): loreBook[] | null {
@@ -183,20 +235,23 @@ export function parseLoreBookArray(value: unknown): loreBook[] | null {
   return result;
 }
 
-function parseCustomScript(value: unknown): customscript | null {
-  const obj = parseJsonObject(value);
-  if (!obj) return null;
+function normalizeCustomScript(
+  obj: z.infer<typeof rawCustomScriptSchema>,
+): customscript {
   const script: customscript = {
-    comment: readString(obj, "comment") ?? "",
-    in: readString(obj, "in") ?? "",
-    out: readString(obj, "out") ?? "",
-    type: readString(obj, "type") ?? "editdisplay",
+    comment: obj.comment ?? "",
+    in: obj.in ?? "",
+    out: obj.out ?? "",
+    type: obj.type ?? "editdisplay",
   };
-  const flag = readString(obj, "flag");
-  if (flag !== undefined) script.flag = flag;
-  const ableFlag = readBoolean(obj, "ableFlag");
-  if (ableFlag !== undefined) script.ableFlag = ableFlag;
+  if (obj.flag !== undefined) script.flag = obj.flag;
+  if (obj.ableFlag !== undefined) script.ableFlag = obj.ableFlag;
   return script;
+}
+
+function parseCustomScript(value: unknown): customscript | null {
+  const parsed = rawCustomScriptSchema.safeParse(value);
+  return parsed.success ? normalizeCustomScript(parsed.data) : null;
 }
 
 export function parseCustomScriptArray(
@@ -211,41 +266,44 @@ export function parseCustomScriptArray(
   return result;
 }
 
-function parseTriggerScriptFromObject(
-  obj: JsonObject,
+function applyOptionalTriggerFields(
+  trigger: triggerscript,
+  obj: z.infer<typeof rawTriggerScriptSchema>,
+): void {
+  if (obj.lowLevelAccess !== undefined) {
+    trigger.lowLevelAccess = obj.lowLevelAccess;
+  }
+  if (obj.subModel !== undefined) trigger.subModel = obj.subModel;
+  if (obj.sourceModuleId !== undefined) {
+    trigger.sourceModuleId = obj.sourceModuleId;
+  }
+  if (obj.sandboxOwnerModuleIds !== undefined) {
+    trigger.sandboxOwnerModuleIds = obj.sandboxOwnerModuleIds;
+  }
+  if (obj.sandboxGroupId !== undefined) {
+    trigger.sandboxGroupId = obj.sandboxGroupId;
+  }
+  if (obj.sandboxGroupName !== undefined) {
+    trigger.sandboxGroupName = obj.sandboxGroupName;
+  }
+  if (obj.sandboxInstanceId !== undefined) {
+    trigger.sandboxInstanceId = obj.sandboxInstanceId;
+  }
+  if (obj.sandboxModuleIds !== undefined) {
+    trigger.sandboxModuleIds = obj.sandboxModuleIds;
+  }
+}
+
+function parseTriggerScriptFromRaw(
+  obj: z.infer<typeof rawTriggerScriptSchema>,
 ): triggerscript {
   const trigger: triggerscript = {
-    comment: readString(obj, "comment") ?? "",
-    type: parseTriggerType(readOwnJsonValue(obj, "type")),
-    conditions: parseConditions(readOwnJsonValue(obj, "conditions")),
-    effect: parseEffects(readOwnJsonValue(obj, "effect")),
+    comment: obj.comment ?? "",
+    type: parseTriggerType(obj.type),
+    conditions: obj.conditions ?? [],
+    effect: obj.effect ?? [],
   };
-  const lowLevelAccess = readBoolean(obj, "lowLevelAccess");
-  if (lowLevelAccess !== undefined) trigger.lowLevelAccess = lowLevelAccess;
-  const subModel = readString(obj, "subModel");
-  if (subModel !== undefined) trigger.subModel = subModel;
-  const sourceModuleId = readString(obj, "sourceModuleId");
-  if (sourceModuleId !== undefined) trigger.sourceModuleId = sourceModuleId;
-  const sandboxOwnerModuleIds = readStringArray(
-    readOwnJsonValue(obj, "sandboxOwnerModuleIds"),
-  );
-  if (sandboxOwnerModuleIds !== undefined) {
-    trigger.sandboxOwnerModuleIds = sandboxOwnerModuleIds;
-  }
-  const sandboxGroupId = readString(obj, "sandboxGroupId");
-  if (sandboxGroupId !== undefined) trigger.sandboxGroupId = sandboxGroupId;
-  const sandboxGroupName = readString(obj, "sandboxGroupName");
-  if (sandboxGroupName !== undefined) {
-    trigger.sandboxGroupName = sandboxGroupName;
-  }
-  const sandboxInstanceId = readString(obj, "sandboxInstanceId");
-  if (sandboxInstanceId !== undefined) {
-    trigger.sandboxInstanceId = sandboxInstanceId;
-  }
-  const sandboxModuleIds = readStringArray(
-    readOwnJsonValue(obj, "sandboxModuleIds"),
-  );
-  if (sandboxModuleIds !== undefined) trigger.sandboxModuleIds = sandboxModuleIds;
+  applyOptionalTriggerFields(trigger, obj);
   return trigger;
 }
 
@@ -254,20 +312,15 @@ export function parseTriggerScriptValue(
 ): triggerscript | null {
   let source = value;
   if (typeof value === "string") {
-    const parsedValue = (() => {
-      try {
-        const raw: unknown = JSON.parse(value);
-        return parseJsonValue(raw);
-      } catch {
-        return null;
-      }
-    })();
-    if (parsedValue === null) return null;
-    source = parsedValue;
+    try {
+      source = JSON.parse(value);
+    } catch {
+      return null;
+    }
   }
-  const obj = parseJsonObject(source);
-  if (!obj) return null;
-  return parseTriggerScriptFromObject(obj);
+  const parsed = rawTriggerScriptSchema.safeParse(source);
+  if (!parsed.success) return null;
+  return parseTriggerScriptFromRaw(parsed.data);
 }
 
 export function parseTriggerScriptArray(
@@ -282,169 +335,75 @@ export function parseTriggerScriptArray(
   return result;
 }
 
-function parseAssets(
-  value: unknown,
-): [string, string, string][] | undefined {
-  const parsed = parseJsonValue(value);
-  if (!Array.isArray(parsed)) return undefined;
-  const result: [string, string, string][] = [];
-  for (const item of parsed) {
-    if (!Array.isArray(item)) continue;
-    const first = item[0];
-    const second = item[1];
-    const third = item[2];
-    if (
-      typeof first === "string" &&
-      typeof second === "string" &&
-      typeof third === "string"
-    ) {
-      result.push([first, second, third]);
-    }
+function normalizeModuleRequestRule(
+  obj: z.infer<typeof rawModuleRequestRuleSchema>,
+): ModuleRequestRule {
+  const rule: ModuleRequestRule = { enabled: obj.enabled, phrases: obj.phrases };
+  if (obj.sourceModuleId !== undefined) {
+    rule.sourceModuleId = obj.sourceModuleId;
   }
-  return result;
-}
-
-function parseRequestRuleRole(
-  value: string | undefined,
-): ModuleRequestRule["role"] | undefined {
-  if (value === "user" || value === "assistant" || value === "system") {
-    return value;
-  }
-  return undefined;
-}
-
-function parseRequestRuleMatchMode(
-  value: string | undefined,
-): ModuleRequestRule["matchMode"] | undefined {
-  if (value === "any" || value === "all" || value === "all_request") {
-    return value;
-  }
-  return undefined;
-}
-
-function parseModuleRequestRule(value: unknown): ModuleRequestRule | null {
-  const obj = parseJsonObject(value);
-  if (!obj) return null;
-  const enabled = readBoolean(obj, "enabled");
-  const phrases = readStringArray(readOwnJsonValue(obj, "phrases"));
-  if (enabled === undefined || phrases === undefined) return null;
-  const rule: ModuleRequestRule = { enabled, phrases };
-  const sourceModuleId = readString(obj, "sourceModuleId");
-  if (sourceModuleId !== undefined) rule.sourceModuleId = sourceModuleId;
-  const role = parseRequestRuleRole(readString(obj, "role"));
-  if (role !== undefined) rule.role = role;
-  const lastMessages = readNumber(obj, "lastMessages");
-  if (lastMessages !== undefined) rule.lastMessages = lastMessages;
-  const matchMode = parseRequestRuleMatchMode(readString(obj, "matchMode"));
-  if (matchMode !== undefined) rule.matchMode = matchMode;
+  if (obj.role !== undefined) rule.role = obj.role;
+  if (obj.lastMessages !== undefined) rule.lastMessages = obj.lastMessages;
+  if (obj.matchMode !== undefined) rule.matchMode = obj.matchMode;
   return rule;
-}
-
-function parseModuleRequestRules(
-  value: unknown,
-): ModuleRequestRule[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const result: ModuleRequestRule[] = [];
-  for (const item of value) {
-    const rule = parseModuleRequestRule(item);
-    if (rule) result.push(rule);
-  }
-  return result;
-}
-
-function parseMCPModule(value: unknown): { url: string } | undefined {
-  const obj = parseJsonObject(value);
-  if (!obj) return undefined;
-  const url = readString(obj, "url");
-  return url !== undefined ? { url } : undefined;
-}
-
-function assignOptionalString(
-  target: RisuModule,
-  obj: JsonObject,
-  key: "cjs" | "backgroundEmbedding" | "namespace" | "customModuleToggle" | "icon" | "folderId" | "subModel",
-): void {
-  const value = readString(obj, key);
-  if (value !== undefined) target[key] = value;
-}
-
-function assignOptionalBoolean(
-  target: RisuModule,
-  obj: JsonObject,
-  key: "lowLevelAccess" | "hideIcon",
-): void {
-  const value = readBoolean(obj, key);
-  if (value !== undefined) target[key] = value;
 }
 
 function assignOptionalModuleCollections(
   module: RisuModule,
-  obj: JsonObject,
+  obj: z.infer<typeof rawRisuModuleSchema>,
 ): void {
-  const lorebook = parseLoreBookArray(readOwnJsonValue(obj, "lorebook"));
-  if (lorebook) module.lorebook = lorebook;
-  const regex = parseCustomScriptArray(readOwnJsonValue(obj, "regex"));
-  if (regex) module.regex = regex;
-  const trigger = parseTriggerScriptArray(readOwnJsonValue(obj, "trigger"));
-  if (trigger) module.trigger = trigger;
-  const assets = parseAssets(readOwnJsonValue(obj, "assets"));
-  if (assets) module.assets = assets;
-  const mcp = parseMCPModule(readOwnJsonValue(obj, "mcp"));
-  if (mcp) module.mcp = mcp;
-  const rules = parseModuleRequestRules(
-    readOwnJsonValue(obj, "subModelRequestRules"),
-  );
-  if (rules) module.subModelRequestRules = rules;
+  if (obj.lorebook) {
+    module.lorebook = obj.lorebook.map((item) => normalizeLoreBook(item));
+  }
+  if (obj.regex) {
+    module.regex = obj.regex.map((item) => normalizeCustomScript(item));
+  }
+  if (obj.trigger) {
+    const triggers = parseTriggerScriptArray(obj.trigger);
+    if (triggers) module.trigger = triggers;
+  }
+  if (obj.assets) module.assets = obj.assets;
+  if (obj.mcp) module.mcp = { url: obj.mcp.url };
+  if (obj.subModelRequestRules) {
+    module.subModelRequestRules = obj.subModelRequestRules.map(
+      normalizeModuleRequestRule,
+    );
+  }
+}
+
+function assignOptionalModuleMetadata(
+  module: RisuModule,
+  obj: z.infer<typeof rawRisuModuleSchema>,
+): void {
+  if (obj.cjs !== undefined) module.cjs = obj.cjs;
+  if (obj.lowLevelAccess !== undefined) {
+    module.lowLevelAccess = obj.lowLevelAccess;
+  }
+  if (obj.hideIcon !== undefined) module.hideIcon = obj.hideIcon;
+  if (obj.backgroundEmbedding !== undefined) {
+    module.backgroundEmbedding = obj.backgroundEmbedding;
+  }
+  if (obj.namespace !== undefined) module.namespace = obj.namespace;
+  if (obj.customModuleToggle !== undefined) {
+    module.customModuleToggle = obj.customModuleToggle;
+  }
+  if (obj.icon !== undefined) module.icon = obj.icon;
+  if (obj.folderId !== undefined) module.folderId = obj.folderId;
+  if (obj.subModel !== undefined) module.subModel = obj.subModel;
 }
 
 export function parseRisuModule(value: unknown): RisuModule | null {
-  const obj = parseJsonObject(value);
-  if (!obj) return null;
-  const name = readString(obj, "name");
-  const id = readString(obj, "id");
-  if (!name || !id) return null;
+  const parsed = rawRisuModuleSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const obj = parsed.data;
   const module: RisuModule = {
-    name,
-    description: readString(obj, "description") ?? "",
-    id,
+    name: obj.name,
+    description: obj.description ?? "",
+    id: obj.id,
   };
-
   assignOptionalModuleCollections(module, obj);
-  assignOptionalString(module, obj, "cjs");
-  assignOptionalBoolean(module, obj, "lowLevelAccess");
-  assignOptionalBoolean(module, obj, "hideIcon");
-  assignOptionalString(module, obj, "backgroundEmbedding");
-  assignOptionalString(module, obj, "namespace");
-  assignOptionalString(module, obj, "customModuleToggle");
-  assignOptionalString(module, obj, "icon");
-  assignOptionalString(module, obj, "folderId");
-  assignOptionalString(module, obj, "subModel");
+  assignOptionalModuleMetadata(module, obj);
   return module;
-}
-
-export function parseJsonObjectValue(value: unknown): JsonObject | null {
-  return parseJsonObject(value);
-}
-
-export function readJsonString(
-  obj: JsonObject,
-  key: string,
-): string | undefined {
-  return readString(obj, key);
-}
-
-export function readJsonNumber(
-  obj: JsonObject,
-  key: string,
-): number | undefined {
-  return readNumber(obj, key);
-}
-
-export function readJsonBoolean(
-  obj: JsonObject,
-  key: string,
-): boolean | undefined {
-  return readBoolean(obj, key);
 }
 
 export function readJsonStringArray(value: unknown): string[] | undefined {
@@ -462,59 +421,38 @@ function firstJoinedKeys(
   return "";
 }
 
-function parseExternalLorebookEntry(obj: JsonObject): loreBook {
-  const keyArray = readStringArray(readOwnJsonValue(obj, "key"));
-  const keysArray = readStringArray(readOwnJsonValue(obj, "keys"));
-  const keywordsArray = readStringArray(readOwnJsonValue(obj, "keywords"));
-  const secondaryKeys = readStringArray(
-    readOwnJsonValue(obj, "secondary_keys"),
-  );
-  const contextConfig = parseJsonObject(
-    readOwnJsonValue(obj, "contextConfig"),
-  );
-  const budgetPriority = contextConfig
-    ? readNumber(contextConfig, "budgetPriority")
-    : undefined;
+function parseExternalLorebookEntry(
+  obj: z.infer<typeof rawExternalLorebookEntrySchema>,
+): loreBook {
+  const keyArray = readStringArray(obj.key);
+  const keysArray = readStringArray(obj.keys);
+  const keywordsArray = readStringArray(obj.keywords);
+  const secondaryKeys = readStringArray(obj.secondary_keys);
   const insertorder =
-    readNumber(obj, "order") ??
-    readNumber(obj, "priority") ??
-    budgetPriority ??
-    0;
-  const comment = firstNonEmptyString(
-    readString(obj, "comment"),
-    readString(obj, "name"),
-    readString(obj, "displayName"),
-  );
-  const content = firstNonEmptyString(
-    readString(obj, "content"),
-    readString(obj, "entry"),
-    readString(obj, "text"),
-  );
+    obj.order ?? obj.priority ?? obj.contextConfig?.budgetPriority ?? 0;
+  const comment = firstNonEmptyString(obj.comment, obj.name, obj.displayName);
+  const content = firstNonEmptyString(obj.content, obj.entry, obj.text);
   return {
     key: firstJoinedKeys(keyArray, keysArray, keywordsArray),
     insertorder,
     comment,
     content,
     mode: "normal",
-    alwaysActive:
-      readBoolean(obj, "constant") ??
-      readBoolean(obj, "forceActivation") ??
-      false,
+    alwaysActive: obj.constant ?? obj.forceActivation ?? false,
     secondkey: secondaryKeys ? secondaryKeys.join(", ") : "",
-    selective: readBoolean(obj, "selective") ?? false,
+    selective: obj.selective ?? false,
   };
 }
 
 export function convertExternalLorebookValue(
   value: unknown,
 ): loreBook[] | null {
-  const entries = parseJsonObject(value);
-  if (!entries) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const lore: loreBook[] = [];
-  for (const [key, entryValue] of Object.entries(entries)) {
+  for (const [key, entryValue] of Object.entries(value)) {
     if (BLOCKED_OBJECT_KEYS.has(key)) continue;
-    const obj = parseJsonObject(entryValue);
-    if (obj) lore.push(parseExternalLorebookEntry(obj));
+    const parsed = rawExternalLorebookEntrySchema.safeParse(entryValue);
+    if (parsed.success) lore.push(parseExternalLorebookEntry(parsed.data));
   }
   return lore;
 }

@@ -94,7 +94,7 @@ interface WorkerReply {
   data?: ArrayBuffer;
 }
 
-const WorkerReplySchema = z.object({
+const WorkerReplySchema = z.strictObject({
   id: z.number(),
   type: z.string(),
   ok: z.boolean(),

@@ -1,4 +1,4 @@
-import { encodeJsonValue } from "../../codecs/jsonCodec.ts";
+import { encodeJsonValue } from "../../../postgres/jsonCodec.ts";
 import type { CharacterUpdate } from "../../../../shared/protocol/domain/character.ts";
 import type { Insertable } from "kysely";
 import type { CharacterTables } from "../../../../shared/protocol/tables/character.ts";

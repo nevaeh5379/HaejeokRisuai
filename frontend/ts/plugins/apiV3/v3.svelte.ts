@@ -1,4 +1,3 @@
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { SvelteMap } from "svelte/reactivity";
 import { createPluginServices } from "./host/services";
 import {
@@ -1043,16 +1042,16 @@ export function getV3PluginInstance(name: string) {
 
 declare global {
   var __debugV3Plugin: (
-    code: string | ((...args: JsonValue[]) => unknown),
+    code: string | ((...args: never[]) => unknown),
     pluginName?: string,
   ) => Promise<unknown>;
 }
 
 globalThis.__debugV3Plugin = (
-  code: string | ((...args: JsonValue[]) => unknown),
+  code: string | ((...args: never[]) => unknown),
   pluginName: string = "",
 ) => {
-  let debugCode: string | ((...args: JsonValue[]) => unknown) = code;
+  let debugCode: string | ((...args: never[]) => unknown) = code;
   if (debugCode instanceof Function) {
     debugCode = `(${debugCode.toString()})()`;
   }

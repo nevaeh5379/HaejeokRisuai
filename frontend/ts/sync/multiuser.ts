@@ -74,20 +74,20 @@ interface ResponseChatSafe {
  * 과거 타입 허용 목록과 일치하게 `request-chat`를 수신하지 않는다.
  */
 const reciveDataSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("receive-char"), data: legacyCharacterSchema }),
-  z.object({ type: z.literal("request-char") }),
-  z.object({
+  z.strictObject({ type: z.literal("receive-char"), data: legacyCharacterSchema }),
+  z.strictObject({ type: z.literal("request-char") }),
+  z.strictObject({
     type: z.literal("receive-asset"),
     id: z.string(),
     data: z.instanceof(Uint8Array),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("request-chat-sync"),
     data: legacyChatSchema,
   }),
-  z.object({ type: z.literal("receive-chat"), data: legacyChatSchema }),
-  z.object({ type: z.literal("request-chat-safe"), id: z.string() }),
-  z.object({
+  z.strictObject({ type: z.literal("receive-chat"), data: legacyChatSchema }),
+  z.strictObject({ type: z.literal("request-chat-safe"), id: z.string() }),
+  z.strictObject({
     type: z.literal("response-chat-safe"),
     data: z.boolean(),
     id: z.string(),

@@ -1,5 +1,6 @@
-import { sql, type Insertable, type Transaction } from "kysely";
+import { sql, type InsertObject, type Transaction } from "kysely";
 import type { PostgresDatabase } from "../type.ts";
+import { encodeJsonValue } from "../jsonCodec.ts";
 import { splitCharacter, splitChat } from "../relationalCodec.ts";
 
 const MAX_PG_QUERY_PARAMS = 30000;
@@ -16,7 +17,7 @@ const BULK_INSERT_BATCH_ROWS = 500;
 export async function insertBatchedInTrx<TB extends keyof PostgresDatabase & string>(
   trx: Transaction<PostgresDatabase>,
   table: TB,
-  rows: readonly Insertable<PostgresDatabase[TB]>[],
+  rows: readonly InsertObject<PostgresDatabase, TB>[],
 ): Promise<void> {
   if (rows.length === 0) return;
   const columns = Math.max(1, Object.keys(rows[0] ?? {}).length);
@@ -56,7 +57,7 @@ async function insertCharacterPayloadRelations(
         trigger_payload:
           r.trigger_payload === null
             ? null
-            : JSON.stringify(r.trigger_payload),
+            : sql<PostgresDatabase["character.scripts"]["trigger_payload"]>`${JSON.stringify(encodeJsonValue(r.trigger_payload))}::jsonb`,
       })),
     );
   }
@@ -64,13 +65,7 @@ async function insertCharacterPayloadRelations(
     await insertBatchedInTrx(
       trx,
       "character.lore_entries",
-      split.lore.map((r) => ({
-        ...r,
-        cache_payload:
-          r.cache_payload === null
-            ? null
-            : JSON.stringify(r.cache_payload),
-      })),
+      split.lore,
     );
   }
   await insertBatchedInTrx(trx, "character.sd_data", split.sdData);
@@ -153,26 +148,13 @@ async function insertChatPayloadRelations(
   split: ReturnType<typeof splitChat>,
 ): Promise<void> {
   if (split.memory.length > 0) {
-    await insertBatchedInTrx(
-      trx,
-      "chat.memory",
-      split.memory.map((r) => ({
-        ...r,
-        payload: JSON.stringify(r.payload),
-      })),
-    );
+    await insertBatchedInTrx(trx, "chat.memory", split.memory);
   }
   if (split.lore.length > 0) {
     await insertBatchedInTrx(
       trx,
       "chat.lore_entries",
-      split.lore.map((r) => ({
-        ...r,
-        cache_payload:
-          r.cache_payload === null
-            ? null
-            : JSON.stringify(r.cache_payload),
-      })),
+      split.lore,
     );
   }
 }

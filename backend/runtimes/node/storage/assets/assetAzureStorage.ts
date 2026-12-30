@@ -109,31 +109,31 @@ interface AzureThumbnailRequest {
 }
 
 /** Schema for an asset file row. 자산 파일 행 스키마. */
-const assetFileRowSchema = z.object({
+const assetFileRowSchema = z.strictObject({
   content: z.unknown().optional(),
   content_type: z.unknown().optional(),
   size: z.unknown().optional(),
 });
 
 /** Schema for an asset file metadata row. 자산 파일 메타데이터 행 스키마. */
-const assetFileMetaRowSchema = z.object({
+const assetFileMetaRowSchema = z.strictObject({
   size: z.unknown().optional(),
   actual_size: z.unknown().optional(),
   content_type: z.unknown().optional(),
 });
 
 /** Schema for a streamed asset chunk row. 스트리밍 자산 청크 행 스키마. */
-const assetChunkRowSchema = z.object({
+const assetChunkRowSchema = z.strictObject({
   chunk: z.unknown().optional(),
 });
 
 /** Schema for a cached thumbnail row. 캐시된 썸네일 행 스키마. */
-const assetThumbnailRowSchema = z.object({
+const assetThumbnailRowSchema = z.strictObject({
   content: z.unknown().optional(),
 });
 
 /** Schema for an aggregate storage stats row. 저장소 통계 집계 행 스키마. */
-const assetStatsRowSchema = z.object({
+const assetStatsRowSchema = z.strictObject({
   total_objects: z.unknown().optional(),
   total_size: z.unknown().optional(),
 });

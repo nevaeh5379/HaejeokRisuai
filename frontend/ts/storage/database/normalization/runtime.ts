@@ -87,7 +87,7 @@ const wavespeedImageDefaults = {
   key: defaultString(),
   model: defaultString(),
   loras: defaultArray(
-    z.object({
+    z.strictObject({
       path: z.string(),
       scale: z.number(),
     }),
@@ -113,11 +113,9 @@ export type RuntimeValidatedDefaults = Required<
   >
 >;
 
-type RuntimeDatabaseTarget = {
-  [K in keyof typeof runtimeScalarDefaults]?: unknown;
-} & {
-  [K in ImageCacheLimitKey]?: unknown;
-} & {
+type RuntimeDatabaseTarget = Partial<
+  Pick<Database, keyof typeof runtimeScalarDefaults | ImageCacheLimitKey>
+> & {
   openaiCompatImage?: unknown;
   wavespeedImage?: unknown;
   chatLoadInitialPages?: unknown;

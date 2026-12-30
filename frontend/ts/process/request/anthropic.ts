@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
 import { resolveClaudeThinkingType } from "src/ts/model/types";
@@ -358,7 +357,7 @@ function applyClaudeTools(
   body.tools = arg.tools.map((tool) => ({
     name: tool.name,
     description: tool.description,
-    input_schema: z.json().parse(simplifySchema(tool.inputSchema)),
+    input_schema: simplifySchema(tool.inputSchema),
   }));
 }
 

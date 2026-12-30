@@ -4,9 +4,8 @@ import { safeStructuredClone } from "../../../util/polyfill";
 import { defaultHotkeys } from "../../../gui/defaulthotkeys";
 import { LLMFormat } from "../../../model/types";
 import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
-import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { z } from "zod";
+import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
 import {
   defaultBoolean,
   defaultArray,
@@ -114,7 +113,7 @@ const featureScalarDefaults = {
   returnCSSError: defaultBoolean(true),
   realmDirectOpen: defaultBoolean(false),
   blockedRealmCreators: defaultArray(
-    z.object({ id: z.string(), name: z.string() }),
+    z.strictObject({ id: z.string(), name: z.string() }),
   ),
   checkCorruption: defaultBoolean(false),
   toggleConfirmRecommendedPreset: defaultBoolean(false),
@@ -265,7 +264,7 @@ const fallbackModelDefaults = {
 const comfyConfigDefaults = {
   workflow: defaultString(),
   workflows: defaultArray(
-    z.object({
+    z.strictObject({
       id: defaultString(),
       name: defaultString("Workflow"),
       workflow: defaultString(),
@@ -297,9 +296,7 @@ export type FeatureValidatedDefaults = Required<
   >
 >;
 
-type FeatureDatabaseTarget = {
-  [K in keyof typeof featureScalarDefaults]?: unknown;
-} & {
+type FeatureDatabaseTarget = Partial<typeof featureScalarDefaults> & {
   hypaV3Presets?: unknown;
   hypaV3Settings?: unknown;
   supaMemoryPrompt?: unknown;
@@ -325,22 +322,65 @@ type FeatureDatabaseTarget = {
   translatorPresetId?: unknown;
 };
 
-const hypaV3SettingsSchema = z.looseObject({
+const hypaV3SettingsSchema = z.strictObject({
   summarizationPrompt: z.unknown().optional(),
 });
 
-const hypaV3PresetEntrySchema = z.object({
+const hypaV3PresetEntrySchema = z.strictObject({
   name: z.unknown().optional(),
   settings: z.unknown().optional(),
 });
 
-const hypaV3PresetSettingsSchema = z.looseObject({});
+const hypaV3PresetSettingsSchema = z.strictObject({
+  summarizationPrompt: z.string().optional(),
+  reSummarizationPrompt: z.string().optional(),
+  memoryTokensRatio: z.number().optional(),
+  extraSummarizationRatio: z.number().optional(),
+  maxChatsPerSummary: z.number().optional(),
+  recentMemoryRatio: z.number().optional(),
+  similarMemoryRatio: z.number().optional(),
+  enableSimilarityCorrection: z.boolean().optional(),
+  preserveOrphanedMemory: z.boolean().optional(),
+  processRegexScript: z.boolean().optional(),
+  doNotSummarizeUserMessage: z.boolean().optional(),
+  summaryChunkSeparator: z.string().optional(),
+  useExperimentalImpl: z.boolean().optional(),
+  summarizationRequestsPerMinute: z.number().optional(),
+  summarizationMaxConcurrent: z.number().optional(),
+  embeddingRequestsPerMinute: z.number().optional(),
+  embeddingMaxConcurrent: z.number().optional(),
+  alwaysToggleOn: z.boolean().optional(),
+  queryChatCount: z.number().optional(),
+});
 
-const hotkeyActionSchema = z.object({
+const translatorPresetEntrySchema = z.strictObject({
+  name: z.unknown().optional(),
+  prompt: z.unknown().optional(),
+  maxResponse: z.unknown().optional(),
+});
+
+const translatorPresetsSchema = z.array(translatorPresetEntrySchema);
+
+function toTranslatorPresetPartial(
+  entry: z.infer<typeof translatorPresetEntrySchema>,
+): Partial<TranslatorPreset> {
+  const preset: Partial<TranslatorPreset> = {};
+  if (typeof entry.name === "string") preset.name = entry.name;
+  if (typeof entry.prompt === "string") preset.prompt = entry.prompt;
+  if (
+    typeof entry.maxResponse === "number" &&
+    Number.isFinite(entry.maxResponse)
+  ) {
+    preset.maxResponse = entry.maxResponse;
+  }
+  return preset;
+}
+
+const hotkeyActionSchema = z.strictObject({
   action: z.unknown().optional(),
 });
 
-const separateParametersSchema = z.looseObject({
+const separateParametersSchema = z.strictObject({
   memory: z.unknown().optional(),
   emotion: z.unknown().optional(),
   translate: z.unknown().optional(),
@@ -424,11 +464,6 @@ function normalizeProviderModelOverrides(data: FeatureDatabaseTarget) {
   return parsed;
 }
 
-function readJsonArray(value: unknown): JsonValue[] | null {
-  const parsed = parseJsonValue(value);
-  return Array.isArray(parsed) ? parsed : null;
-}
-
 function readHotkeyAction(hotkey: unknown): unknown {
   const parsed = hotkeyActionSchema.safeParse(hotkey);
   return parsed.success ? parsed.data.action : undefined;
@@ -436,12 +471,11 @@ function readHotkeyAction(hotkey: unknown): unknown {
 
 function normalizeHotkeys(data: FeatureDatabaseTarget): void {
   const existing = data.hotkeys;
-  const existingItems = readJsonArray(existing);
   if (!existing) {
     data.hotkeys = safeStructuredClone(defaultHotkeys);
-  } else if (existingItems !== null) {
+  } else if (Array.isArray(existing)) {
     const existingActions = new Set<string>();
-    for (const hotkey of existingItems) {
+    for (const hotkey of existing) {
       const action = readHotkeyAction(hotkey);
       if (typeof action === "string") existingActions.add(action);
     }
@@ -449,17 +483,17 @@ function normalizeHotkeys(data: FeatureDatabaseTarget): void {
       (hotkey) => !existingActions.has(hotkey.action),
     );
     if (newHotkeys.length > 0) {
-      data.hotkeys = [...existingItems, ...safeStructuredClone(newHotkeys)];
+      data.hotkeys = [
+        ...Array.from(existing, (item: unknown): unknown => item),
+        ...safeStructuredClone(newHotkeys),
+      ];
     }
   }
 
-  if (data.enableScrollToActiveChar === false) {
-    const hotkeys = readJsonArray(data.hotkeys);
-    if (hotkeys !== null) {
-      data.hotkeys = hotkeys.filter(
-        (hotkey) => readHotkeyAction(hotkey) !== "scrollToActiveChar",
-      );
-    }
+  if (data.enableScrollToActiveChar === false && Array.isArray(data.hotkeys)) {
+    data.hotkeys = Array.from(data.hotkeys, (item: unknown): unknown => item).filter(
+      (hotkey) => readHotkeyAction(hotkey) !== "scrollToActiveChar",
+    );
   }
 }
 
@@ -575,7 +609,10 @@ function ensureSeparateParameters(data: FeatureDatabaseTarget): void {
 function normalizeTranslatorState(data: FeatureDatabaseTarget): void {
   const prompt = data.translatorPrompt;
   const maxResponse = data.translatorMaxResponse;
-  const presets = readJsonArray(data.translatorPresets);
+  const parsedPresets = translatorPresetsSchema.safeParse(data.translatorPresets);
+  const presets = parsedPresets.success
+    ? parsedPresets.data.map(toTranslatorPresetPartial)
+    : null;
   const presetId = data.translatorPresetId;
   const state = {
     ...(typeof prompt === "string" ? { translatorPrompt: prompt } : {}),

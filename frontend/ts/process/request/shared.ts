@@ -1,10 +1,8 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 
-import { parseAdditionalParamJsonValue } from "./additionalParams";
+import { parseAdditionalParamJson } from "./additionalParams";
 
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
@@ -45,18 +43,19 @@ const BLOCKED_NESTED_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
-const nestedObjectSchema = z.looseObject({});
-
 /**
  * Reads a nested object property safely without prototype chain traversal.
  * 프로토타입 체인 탐색 없이 중첩 객체 속성을 안전하게 읽습니다.
  */
 function readChildObject(obj: object, key: string): object {
   if (BLOCKED_NESTED_KEYS.has(key)) return {};
-  const parsedObj = nestedObjectSchema.safeParse(obj);
-  if (!parsedObj.success || !Object.hasOwn(parsedObj.data, key)) return {};
-  const parsedChild = nestedObjectSchema.safeParse(parsedObj.data[key]);
-  return parsedChild.success ? parsedChild.data : {};
+  const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+  if (!descriptor || !("value" in descriptor)) return {};
+  const child: unknown = descriptor.value;
+  if (typeof child !== "object" || child === null || Array.isArray(child)) {
+    return {};
+  }
+  return child;
 }
 
 function setNestedObjectValue<T extends object>(
@@ -143,7 +142,11 @@ export async function getAdditionalParameters(
   return await readApplyAllAdditionalParameters(sql);
 }
 
-function parseAdditionalParamLiteral(rawValue: string): JsonValue {
+type AdditionalParamLiteral = string | boolean | number | null;
+
+function parseAdditionalParamLiteral(
+  rawValue: string,
+): AdditionalParamLiteral {
   if (
     (rawValue.startsWith('"') && rawValue.endsWith('"')) ||
     (rawValue.startsWith("'") && rawValue.endsWith("'"))
@@ -162,7 +165,7 @@ type AdditionalParamAction =
   | { kind: "header-set"; key: string; value: string }
   | { kind: "header-delete"; key: string }
   | { kind: "body-delete"; key: string }
-  | { kind: "body-set"; key: string; value: JsonValue };
+  | { kind: "body-set"; key: string; value: unknown };
 
 function resolveAdditionalParamAction(
   rawKey: string,
@@ -186,7 +189,7 @@ function resolveAdditionalParamAction(
   }
 
   if (rawValue.startsWith("json::")) {
-    const parsed = parseAdditionalParamJsonValue(
+    const parsed = parseAdditionalParamJson(
       rawValue.slice("json::".length),
     );
     if (parsed === undefined) return null;

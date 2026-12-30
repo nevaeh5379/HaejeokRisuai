@@ -1,4 +1,12 @@
 import { z } from "zod";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+  moduleDataSchema,
+  pluginDataSchema,
+  presetDataSchema,
+} from "../../../protocol/src/sqlCommitPayloadSchemas.ts";
 import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
 
 export const PREFIX = "database.stream/";
@@ -8,89 +16,126 @@ export const DB_STREAM_VERSION = "1.1" as const;
 
 export type BackupRecord = LegacyBackupSqlRecord;
 
-const backupMetaRecordSchema = z.looseObject({
+const backupMetaRecordSchema = z.strictObject({
   type: z.literal("meta"),
   formatVersion: z.literal(1),
   revision: z.number(),
 });
-const backupAuthorNoteRecordSchema = z.looseObject({
-  type: z.literal("author-note"),
-  data: z.object({
-    id: z.string(),
-    name: z.string(),
-    content: z.string(),
-    contentHash: z.string(),
-    updatedAt: z.number(),
-  }),
+export const backupAuthorNoteDataSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  content: z.string(),
+  contentHash: z.string(),
+  updatedAt: z.number(),
 });
-const backupAuthorNoteSettingsRecordSchema = z.looseObject({
+export type BackupAuthorNoteData = z.infer<typeof backupAuthorNoteDataSchema>;
+export type BackupModuleData = z.infer<typeof moduleDataSchema>;
+export type BackupPresetData = z.infer<typeof presetDataSchema>;
+
+const backupAuthorNoteRecordSchema = z.strictObject({
+  type: z.literal("author-note"),
+  data: backupAuthorNoteDataSchema,
+});
+const backupAuthorNoteSettingsRecordSchema = z.strictObject({
   type: z.literal("author-note-settings"),
   allowScriptWrite: z.boolean(),
 });
-const backupKeyValueRecordSchema = z.looseObject({
+const backupKeyValueRecordSchema = z.strictObject({
   type: z.literal("setting"),
   key: z.string(),
   value: z.unknown(),
 });
-const backupPluginStorageRecordSchema = z.looseObject({
+const backupPluginStorageRecordSchema = z.strictObject({
   type: z.literal("plugin-storage"),
   key: z.string(),
   value: z.unknown(),
 });
-const backupPluginRecordSchema = z.looseObject({
+const backupPluginRecordSchema = z.strictObject({
   type: z.literal("plugin"),
   position: z.number(),
   id: z.string(),
-  data: z.unknown(),
+  data: pluginDataSchema,
   script: z.string(),
 });
-const backupPositionedRecordSchema = z.looseObject({
-  type: z.enum(["module", "preset", "character"]),
+const backupModuleRecordSchema = z.strictObject({
+  type: z.literal("module"),
   position: z.number(),
   id: z.string(),
-  data: z.unknown(),
+  data: moduleDataSchema,
 });
-const backupChatRecordSchema = z.looseObject({
+const backupPresetRecordSchema = z.strictObject({
+  type: z.literal("preset"),
+  position: z.number(),
+  id: z.string(),
+  data: presetDataSchema,
+});
+const backupCharacterRecordSchema = z.strictObject({
+  type: z.literal("character"),
+  position: z.number(),
+  id: z.string(),
+  data: characterDataSchema,
+});
+const backupChatRecordSchema = z.strictObject({
   type: z.literal("chat"),
   characterId: z.string(),
   position: z.number(),
   id: z.string(),
-  data: z.unknown(),
+  data: chatDataSchema,
 });
-const backupBranchRecordSchema = z.looseObject({
+export const backupBranchDataSchema = z.strictObject({
+  id: z.string(),
+  chatId: z.string().optional(),
+  parentBranchId: z.string().nullish(),
+  forkMessageId: z.string().nullish(),
+  headMessageId: z.string().nullish(),
+  reason: z.enum(["root", "manual", "reroll"]),
+  createdAt: z.number().optional(),
+});
+export type BackupBranchData = z.infer<typeof backupBranchDataSchema>;
+const backupBranchRecordSchema = z.strictObject({
   type: z.literal("branch"),
   chatId: z.string(),
-  data: z.unknown(),
+  data: backupBranchDataSchema,
 });
-const backupActiveBranchRecordSchema = z.looseObject({
+const backupActiveBranchRecordSchema = z.strictObject({
   type: z.literal("active-branch"),
   chatId: z.string(),
   branchId: z.string(),
 });
-const backupMessageRecordSchema = z.looseObject({
+const backupMessageRecordSchema = z.strictObject({
   type: z.literal("message"),
   chatId: z.string(),
   id: z.string(),
   position: z.number(),
   parentMessageId: z.string().optional(),
   originBranchId: z.string(),
-  data: z.unknown(),
+  data: messageDataSchema,
 });
 
 /** Validates every portable database record variant. */
-const backupRecordSchema = z.union([
+export const backupRecordSchema = z.discriminatedUnion("type", [
   backupMetaRecordSchema,
   backupAuthorNoteRecordSchema,
   backupAuthorNoteSettingsRecordSchema,
   backupKeyValueRecordSchema,
   backupPluginStorageRecordSchema,
   backupPluginRecordSchema,
-  backupPositionedRecordSchema,
+  backupModuleRecordSchema,
+  backupPresetRecordSchema,
+  backupCharacterRecordSchema,
   backupChatRecordSchema,
   backupBranchRecordSchema,
   backupActiveBranchRecordSchema,
   backupMessageRecordSchema,
 ]);
+export type ParsedBackupRecord = z.infer<typeof backupRecordSchema>;
+
+/** Validated fragment whose records carry concrete Zod-inferred payload types. */
+export interface ParsedFragment {
+  format: "haejeok-stream-fragment";
+  index: number;
+  records: ParsedBackupRecord[];
+}
 
 export interface LegacyFragment {
   format: "risu-portable-database-fragment";
@@ -195,10 +240,10 @@ function parseCounts(value: unknown): Manifest["counts"] | null {
   return counts;
 }
 
-function parseRecordBatch(value: unknown): BackupRecord[] | null {
+function parseRecordBatch(value: unknown): ParsedBackupRecord[] | null {
   if (!Array.isArray(value)) return null;
   if (value.length === 0 || value.length > MAX_FRAGMENT_RECORDS) return null;
-  const records: BackupRecord[] = [];
+  const records: ParsedBackupRecord[] = [];
   for (let index = 0; index < value.length; index += 1) {
     const parsed = backupRecordSchema.safeParse(value[index]);
     if (!parsed.success) return null;
@@ -223,7 +268,7 @@ function isFragmentFormat(value: object): boolean {
 function parseFragmentFields(
   value: object,
   expectedIndex: number | undefined,
-): Fragment | null {
+): ParsedFragment | null {
   if (!("index" in value) || !("records" in value)) return null;
   const index = parsePositiveInteger(value.index);
   if (index === null) return null;
@@ -231,7 +276,22 @@ function parseFragmentFields(
   const records = parseRecordBatch(value.records);
   if (records === null) return null;
   // Normalize legacy envelopes without duplicating the bounded record array.
-  return Fragment.create(index, records);
+  return { format: "haejeok-stream-fragment", index, records };
+}
+
+/**
+ * Validates a fragment envelope and returns records with concrete Zod-inferred payload types.
+ * 프래그먼트 엔벨로프를 검증하고 Zod로 추론된 구체 페이로드 타입의 레코드를 반환한다.
+ */
+export function readParsedFragment(
+  value: unknown,
+  { expectedIndex }: ReadFragmentOptions = {},
+): ParsedFragment | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  if (!isFragmentFormat(value)) return null;
+  return parseFragmentFields(value, expectedIndex);
 }
 
 function isManifestFormat(value: object): boolean {
@@ -312,13 +372,9 @@ export const Fragment = {
   /** Restore consumers validate individual records and sequencing. */
   read(
     value: unknown,
-    { expectedIndex }: ReadFragmentOptions = {},
+    options: ReadFragmentOptions = {},
   ): Fragment | null {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return null;
-    }
-    if (!isFragmentFormat(value)) return null;
-    return parseFragmentFields(value, expectedIndex);
+    return readParsedFragment(value, options);
   },
 };
 

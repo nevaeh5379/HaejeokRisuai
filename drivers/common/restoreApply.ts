@@ -8,7 +8,7 @@ import type {
   SqlChatBranchReason,
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { RestoreBatchPlan } from "./restoreRecords.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
+import { z } from "zod";
 import { planRestoreBatch } from "./restoreRecords.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
 
@@ -342,39 +342,43 @@ export async function applyRestoreRecords(
   };
 }
 
+const restoreBranchDataSchema = z.strictObject({
+  id: z.string().min(1),
+  chatId: z.string().optional(),
+  reason: z.enum(["root", "manual", "reroll"]),
+  parentBranchId: z.string().nullish(),
+  forkMessageId: z.string().nullish(),
+  headMessageId: z.string().nullish(),
+  createdAt: z.number().finite().optional(),
+});
+
 /**
  * Converts a staged branch record into a persisted branch row.
  * 스테이징된 분기 레코드를 저장 가능한 분기 행으로 변환한다.
  */
 function toRestoreBranchRow(chatId: string, data: unknown): RestoreBranchRow {
-  const record = parseJsonObject(data);
-  if (!record) {
+  const parsed = restoreBranchDataSchema.safeParse(data);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue.path[0] === "id") {
+      throw new StoragePayloadError("restore branch data needs a string id");
+    }
+    if (issue.path[0] === "reason") {
+      throw new StoragePayloadError(
+        "restore branch data needs a root, manual, or reroll reason",
+      );
+    }
     throw new StoragePayloadError("restore branch data must be an object");
   }
 
-  const id = nonEmptyString(record.id);
-  if (!id) {
-    throw new StoragePayloadError("restore branch data needs a string id");
-  }
-  const reason = record.reason;
-  if (reason !== "root" && reason !== "manual" && reason !== "reroll") {
-    throw new StoragePayloadError(
-      "restore branch data needs a root, manual, or reroll reason",
-    );
-  }
-  const rawCreatedAt = record.createdAt;
-  const createdAt =
-    typeof rawCreatedAt === "number" && Number.isFinite(rawCreatedAt)
-      ? Math.trunc(rawCreatedAt)
-      : 0;
-
+  const record = parsed.data;
   return {
     chatId,
-    id,
+    id: record.id,
     parentBranchId: nonEmptyString(record.parentBranchId),
     forkMessageId: nonEmptyString(record.forkMessageId),
     headMessageId: nonEmptyString(record.headMessageId),
-    reason,
-    createdAt,
+    reason: record.reason,
+    createdAt: record.createdAt === undefined ? 0 : Math.trunc(record.createdAt),
   };
 }

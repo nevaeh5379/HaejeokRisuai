@@ -143,7 +143,7 @@ const providerNestedDefaults = {
   openrouterProvider: defaultLooseObject(openRouterProviderDefaults),
 };
 
-export const providerDefaultsSchema = z.object({
+export const providerDefaultsSchema = z.strictObject({
   ...providerScalarDefaults,
   ...localNetworkDefaults,
   ...providerNestedDefaults,
@@ -230,11 +230,12 @@ type ProviderNestedDefaults = ReturnType<
   typeof parseDefaults<typeof providerNestedDefaults>
 >;
 
-type ProviderDatabaseTarget = {
-  [K in keyof typeof providerScalarDefaults]?: unknown;
-} & {
-  [K in keyof typeof providerNestedDefaults]?: unknown;
-} & {
+type ProviderDatabaseTarget = Partial<
+  Pick<
+    Database,
+    keyof typeof providerScalarDefaults | keyof typeof providerNestedDefaults
+  >
+> & {
   localNetworkMode?: unknown;
   localNetworkTimeoutSec?: unknown;
   customColorScheme?: unknown;

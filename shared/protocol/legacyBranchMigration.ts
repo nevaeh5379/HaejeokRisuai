@@ -1,7 +1,6 @@
 import type { Message } from "./domain/database.ts";
 import type { ChatFields } from "./domain/chat.ts";
-import type { JsonValue } from "./json.ts";
-import { parseJsonObject, parseJsonValue } from "./jsonValue.ts";
+import { z } from "zod";
 
 /** Runtime-only chat state carried over from a legacy branch. */
 export type LegacyBranchRuntimeState = Pick<
@@ -40,32 +39,82 @@ export interface LegacyBranchMigrationPlan {
   links: LegacyBranchMigrationLink[];
 }
 
-export interface LegacyBranchMessageInput {
-  chatId?: JsonValue;
-  [key: string]: JsonValue | undefined;
-}
+const legacyBranchScriptStateValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+]);
 
-export interface LegacyBranchInput {
-  id: string;
-  parentBranchId?: string;
-  reason: string;
-  createdAt?: number | string;
-  messages?: LegacyBranchMessageInput[];
-  scriptstate?: JsonValue;
-  GLGlobalVariables?: JsonValue;
-  useLocallySetGlobalVariables?: boolean;
-}
+const legacyBranchScriptStateSchema = z.record(
+  z.string(),
+  legacyBranchScriptStateValueSchema,
+);
+export type LegacyBranchScriptState = z.infer<
+  typeof legacyBranchScriptStateSchema
+>;
 
-export interface LegacyBranchChatInput {
-  id?: string;
-  message?: object[];
-  branchState?: object | null;
-}
+const legacyBranchGlobalVariablesSchema = z.record(z.string(), z.string());
+export type LegacyBranchGlobalVariables = z.infer<
+  typeof legacyBranchGlobalVariablesSchema
+>;
 
-type BranchState = {
-  branches?: JsonValue[];
-  activeBranchId?: unknown;
+const legacyBranchMessageInputSchema = z.strictObject({
+  chatId: z.string().optional(),
+  role: z.enum(["user", "char"]).optional(),
+  data: z.string().optional(),
+  saying: z.string().optional(),
+  time: z.number().optional(),
+  name: z.string().optional(),
+});
+export type LegacyBranchMessageInput = z.infer<
+  typeof legacyBranchMessageInputSchema
+>;
+
+const legacyBranchMessageListSchema = z.array(legacyBranchMessageInputSchema);
+
+const legacyBranchRecordFields = {
+  parentBranchId: z.string().optional(),
+  reason: z.string().optional(),
+  createdAt: z.union([z.number(), z.string()]).optional(),
+  useLocallySetGlobalVariables: z.boolean().optional(),
 };
+const legacyBranchRecordSchema = z.strictObject({
+  ...legacyBranchRecordFields,
+  id: z.string().min(1),
+});
+
+const legacyBranchEntrySchema = z.strictObject({
+  ...legacyBranchRecordFields,
+  id: z.string().min(1).optional(),
+});
+export type LegacyBranchEntry = z.infer<typeof legacyBranchEntrySchema>;
+
+const legacyBranchStateSchema = z.strictObject({
+  branches: z.array(legacyBranchEntrySchema).optional(),
+  activeBranchId: z.string().optional(),
+  baseMessageIndex: z.number().optional(),
+});
+export type LegacyBranchState = z.infer<typeof legacyBranchStateSchema>;
+
+export const legacyBranchInputSchema = z.strictObject({
+  id: z.string().min(1),
+  parentBranchId: z.string().optional(),
+  reason: z.string(),
+  createdAt: z.union([z.number(), z.string()]).optional(),
+  messages: z.array(legacyBranchMessageInputSchema).optional(),
+  scriptstate: legacyBranchScriptStateSchema.optional(),
+  GLGlobalVariables: legacyBranchGlobalVariablesSchema.optional(),
+  useLocallySetGlobalVariables: z.boolean().optional(),
+});
+export type LegacyBranchInput = z.infer<typeof legacyBranchInputSchema>;
+
+export const legacyBranchChatInputSchema = z.strictObject({
+  id: z.string().optional(),
+  message: z.array(legacyBranchMessageInputSchema).optional(),
+  branchState: legacyBranchStateSchema.nullable().optional(),
+});
+export type LegacyBranchChatInput = z.infer<typeof legacyBranchChatInputSchema>;
 
 function property(value: object, key: string): unknown {
   return Object.getOwnPropertyDescriptor(value, key)?.value;
@@ -83,31 +132,19 @@ function messageSignature(message: LegacyBranchMessageInput | undefined): string
   );
 }
 
-function messageInput(value: unknown): LegacyBranchMessageInput {
-  return parseJsonObject(value) ?? {};
-}
-
 function messageList(value: unknown): LegacyBranchMessageInput[] {
   if (!Array.isArray(value)) return [];
-  const result: LegacyBranchMessageInput[] = [];
-  for (const item of value) result.push(messageInput(item));
-  return result;
+  return legacyBranchMessageListSchema.parse(value);
 }
 
-function parseBranchState(value: object | null | undefined): BranchState | null {
+function parseBranchState(
+  value: object | null | undefined,
+): LegacyBranchState | null {
   if (!value) return null;
-  const branches = property(value, "branches");
-  const activeBranchId = property(value, "activeBranchId");
-  return {
-    branches: Array.isArray(branches) ? branches : undefined,
-    activeBranchId,
-  };
+  const parsed = legacyBranchStateSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
-function materializeLegacyTimeline(
-  chat: LegacyBranchChatInput,
-  branch: LegacyBranchInput,
-): LegacyBranchMessageInput[];
 function materializeLegacyTimeline(
   chat: LegacyBranchChatInput,
   branch: LegacyBranchInput,
@@ -117,8 +154,7 @@ function materializeLegacyTimeline(
   if (!state || state.activeBranchId === branch.id) {
     return cloneValue(messages);
   }
-  const rawBase = property(state, "baseMessageIndex");
-  const base = typeof rawBase === "number" ? rawBase : -1;
+  const base = state.baseMessageIndex ?? -1;
   const prefix = messages.slice(0, Math.max(0, base + 1));
   return [
     ...cloneValue(prefix),
@@ -154,44 +190,29 @@ function orderLegacyBranches(
   return ordered;
 }
 
-function optionalJson(value: unknown): JsonValue | undefined {
-  const parsed = parseJsonValue(value);
-  return parsed === null ? undefined : parsed;
-}
-
-function branchMetadata(value: object) {
-  const parent = property(value, "parentBranchId");
-  const reason = property(value, "reason");
-  const createdAt = property(value, "createdAt");
-  const useLocally = property(value, "useLocallySetGlobalVariables");
-  return {
-    parentBranchId: typeof parent === "string" ? parent : undefined,
-    reason: typeof reason === "string" ? reason : "",
-    createdAt:
-      typeof createdAt === "number" || typeof createdAt === "string"
-        ? createdAt
-        : undefined,
-    useLocallySetGlobalVariables:
-      typeof useLocally === "boolean" ? useLocally : undefined,
-  };
-}
-
 function collectBranch(value: unknown): LegacyBranchInput | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return null;
   }
-  const id = property(value, "id");
-  if (typeof id !== "string" || !id) return null;
+  const parsed = legacyBranchRecordSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const scriptstate = parseScriptState(property(value, "scriptstate"));
+  const globals = parseGlobalVariables(
+    property(value, "GLGlobalVariables"),
+  );
   return {
-    id,
-    ...branchMetadata(value),
+    id: parsed.data.id,
+    parentBranchId: parsed.data.parentBranchId,
+    reason: parsed.data.reason ?? "",
+    createdAt: parsed.data.createdAt,
+    useLocallySetGlobalVariables: parsed.data.useLocallySetGlobalVariables,
     messages: messageList(property(value, "messages")),
-    scriptstate: optionalJson(property(value, "scriptstate")),
-    GLGlobalVariables: optionalJson(property(value, "GLGlobalVariables")),
+    ...(scriptstate === undefined ? {} : { scriptstate }),
+    ...(globals === undefined ? {} : { GLGlobalVariables: globals }),
   };
 }
 
-function collectBranches(state: BranchState | null): LegacyBranchInput[] {
+function collectBranches(state: LegacyBranchState | null): LegacyBranchInput[] {
   const branches = state?.branches ?? [];
   const result: LegacyBranchInput[] = [];
   for (const branch of branches) {
@@ -234,48 +255,23 @@ function branchReason(
 function parseScriptState(
   value: unknown,
 ): NonNullable<ChatFields["scriptstate"]> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const result: NonNullable<ChatFields["scriptstate"]> = {};
-  for (const [key, rawItem] of Object.entries(value)) {
-    if (rawItem === null) {
-      result[key] = null;
-      continue;
-    }
-    const item = parseJsonValue(rawItem);
-    if (
-      item === null ||
-      typeof item === "object"
-    ) {
-      return undefined;
-    }
-    result[key] = item;
-  }
-  return result;
+  const parsed = legacyBranchScriptStateSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function parseGlobalVariables(
   value: unknown,
 ): NonNullable<ChatFields["GLGlobalVariables"]> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const result: NonNullable<ChatFields["GLGlobalVariables"]> = {};
-  for (const [key, rawItem] of Object.entries(value)) {
-    const item = parseJsonValue(rawItem);
-    if (typeof item !== "string") return undefined;
-    result[key] = item;
-  }
-  return result;
+  const parsed = legacyBranchGlobalVariablesSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function runtimeState(branch: LegacyBranchInput): LegacyBranchRuntimeState {
   const result: LegacyBranchRuntimeState = {};
-  const scriptstate = parseScriptState(branch.scriptstate);
-  const globals = parseGlobalVariables(branch.GLGlobalVariables);
-  if (scriptstate !== undefined) result.scriptstate = scriptstate;
-  if (globals !== undefined) result.GLGlobalVariables = globals;
+  if (branch.scriptstate !== undefined) result.scriptstate = branch.scriptstate;
+  if (branch.GLGlobalVariables !== undefined) {
+    result.GLGlobalVariables = branch.GLGlobalVariables;
+  }
   if (branch.useLocallySetGlobalVariables !== undefined) {
     result.useLocallySetGlobalVariables =
       branch.useLocallySetGlobalVariables;
@@ -408,10 +404,6 @@ function populatePaths(
   }
 }
 
-function buildLegacyBranchMigrationPlan(
-  chat: LegacyBranchChatInput,
-  idFactory: () => string,
-): LegacyBranchMigrationPlan | null;
 function buildLegacyBranchMigrationPlan(
   chat: LegacyBranchChatInput,
   idFactory: () => string,

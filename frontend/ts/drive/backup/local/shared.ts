@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { getLogger } from "@logtape/logtape";
 import { LocalWriter } from "../../../core/globalApi.svelte";
 import { alertProgress as showProgressAlert } from "../../../gui/alert";
@@ -77,27 +76,13 @@ export type LocalBackupMode = Exclude<BackupCoreLocalBackupMode, "partial">;
 
 export const normalizeLocalBackupAssetPath = normalizeBackupAssetPath;
 
-const portableBackupDraftSchema = z.record(z.string(), z.json());
-
-/**
- * Bridges a legacy database snapshot into the portable backup draft shape.
- * 레거시 데이터베이스 스냅샷을 이식 가능한 백업 초안 형태로 변환함.
- */
-function toPortableBackupDraft(db: Database) {
-  const parsed = portableBackupDraftSchema.safeParse(db);
-  if (!parsed.success) {
-    throw new Error("Failed to prepare portable backup database");
-  }
-  return parsed.data;
-}
-
 export function buildPortableLocalBackupDatabase(
   db: Database,
   mode: LocalBackupMode,
   coldStorageValues?: ColdStorageValueMap,
 ) {
   return buildPortableLocalBackupDatabaseCore(
-    toPortableBackupDraft(db),
+    db,
     mode,
     coldStorageValues,
     { compatibility: compatibilityOptions },

@@ -1,5 +1,6 @@
 // Adapted from Comfy-Org/ComfyUI_frontend, revision 6b0f2bd013fa16c33932085ba519cf8967b03fa7.
 // Upstream source: src/utils/executionUtil.ts
+import { z } from "zod";
 import type { WorkflowGraph } from "./graph";
 import {
   ExecutableNodeDTO,
@@ -9,7 +10,9 @@ import {
 import { LGraphEventMode } from "./globalEnums";
 import type {
   ComfyApiWorkflow,
-  ComfyJsonValue,
+  ComfyPromptInputValue,
+  ComfyPromptInputValues,
+  ComfyPromptWidgetValue,
   SerializedWorkflow,
 } from "./types";
 import { nodePackMetadata } from "./nodePackMetadata";
@@ -103,20 +106,29 @@ function buildNodeDtoMap(
  * execution.
  */
 function wrapWidgetValue(
-  value: ComfyJsonValue | undefined,
+  value: unknown,
   type: string,
-): ComfyJsonValue | undefined {
+): ComfyPromptWidgetValue {
   if (type === "curve" && value != null) {
     return { __type__: "CURVE", __value__: value };
   }
   if (Array.isArray(value)) return { __value__: value };
-  return value;
+  if (
+    value === undefined ||
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return value;
+  }
+  return { __value__: value };
 }
 
 /** Stores all widget values in the API prompt. */
 async function collectWidgetInputs(
   node: ExecutableLGraphNode,
-  inputs: ComfyApiWorkflow[string]["inputs"],
+  entries: Array<[string, ComfyPromptInputValue]>,
 ): Promise<void> {
   // Note: widget.options.serialize controls prompt inclusion (checked here).
   // widget.serialize controls workflow persistence (checked by LGraphNode).
@@ -127,14 +139,14 @@ async function collectWidgetInputs(
     const widgetValue = widget.serializeValue
       ? await widget.serializeValue(node, i)
       : widget.value;
-    inputs[widget.name] = wrapWidgetValue(widgetValue, widget.type);
+    entries.push([widget.name, wrapWidgetValue(widgetValue, widget.type)]);
   }
 }
 
 /** Stores all node links in the API prompt. */
 function collectLinkInputs(
   node: ExecutableLGraphNode,
-  inputs: ComfyApiWorkflow[string]["inputs"],
+  entries: Array<[string, ComfyPromptInputValue]>,
 ): void {
   for (let i = 0; i < node.inputs.length; i++) {
     const input = node.inputs[i];
@@ -144,13 +156,14 @@ function collectLinkInputs(
     // Resolved to an actual widget value rather than a node connection
     if (resolvedInput.widgetInfo) {
       const { value } = resolvedInput.widgetInfo;
-      inputs[input.name] = Array.isArray(value)
-        ? { __value__: value }
-        : value;
+      entries.push([input.name, wrapWidgetValue(value, "")]);
       continue;
     }
 
-    inputs[input.name] = [resolvedInput.origin_id, resolvedInput.origin_slot];
+    entries.push([
+      input.name,
+      [resolvedInput.origin_id, resolvedInput.origin_slot],
+    ]);
   }
 }
 
@@ -190,12 +203,12 @@ async function buildApiWorkflow(
       continue;
     }
 
-    const inputs: ComfyApiWorkflow[string]["inputs"] = {};
-    await collectWidgetInputs(node, inputs);
-    collectLinkInputs(node, inputs);
+    const entries: Array<[string, ComfyPromptInputValue]> = [];
+    await collectWidgetInputs(node, entries);
+    collectLinkInputs(node, entries);
 
     output[node.id] = {
-      inputs,
+      inputs: Object.fromEntries(entries),
       // TODO(huchenlei): Filter out all nodes that cannot be mapped to a
       // comfyClass.
       class_type: node.comfyClass,
@@ -205,20 +218,21 @@ async function buildApiWorkflow(
   return output;
 }
 
+const comfyApiLinkSchema = z.tuple([z.string(), z.number()]);
+
 /** Removes inputs connected to removed nodes. */
 function pruneDanglingInputs(output: ComfyApiWorkflow): void {
   for (const nodeId of Object.keys(output)) {
-    const { inputs } = output[nodeId];
-    for (const i of Object.keys(inputs)) {
-      const input = inputs[i];
-      if (
-        Array.isArray(input) &&
-        input.length === 2 &&
-        !Object.hasOwn(output, String(input[0]))
-      ) {
-        delete inputs[i];
+    const node = output[nodeId];
+    const kept: Array<[string, ComfyPromptInputValue]> = [];
+    for (const [key, value] of Object.entries(node.inputs)) {
+      const link = comfyApiLinkSchema.safeParse(value);
+      if (!link.success || Object.hasOwn(output, link.data[0])) {
+        kept.push([key, value]);
       }
     }
+    const inputs: ComfyPromptInputValues = Object.fromEntries(kept);
+    node.inputs = inputs;
   }
 }
 

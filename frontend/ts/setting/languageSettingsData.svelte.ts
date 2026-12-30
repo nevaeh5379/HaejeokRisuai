@@ -5,9 +5,8 @@
  * Uses `.svelte.ts` extension to support reactive `langState` via Svelte 5 runes.
  */
 
+import { z } from "zod";
 import type { SettingItem, SettingContext } from "./types";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
 import * as m from "src/paraglide/messages";
@@ -29,7 +28,8 @@ import {
 
 export const langState = $state({ changed: false });
 
-type LocaleMessages = JsonObject;
+const localeMessagesSchema = z.record(z.string(), z.string());
+type LocaleMessages = z.infer<typeof localeMessagesSchema>;
 
 /**
  * Lazy JSON loaders for the raw message file of every supported locale.
@@ -65,7 +65,8 @@ const localeMessageLoaders = {
 async function loadLocaleMessages(lang: string): Promise<LocaleMessages> {
   const loader = localeMessageLoaders[resolveLocale(lang)];
   const module = await loader();
-  return parseJsonObject(module.default) ?? {};
+  const parsed = localeMessagesSchema.safeParse(module.default);
+  return parsed.success ? parsed.data : {};
 }
 
 /**
@@ -146,18 +147,10 @@ async function importTranslationCache(): Promise<void> {
     }
     const text = await files[0].text();
     const parsed: unknown = JSON.parse(text);
-    const data = parseJsonObject(parsed);
-    if (data === null) {
+    const validated = localeMessagesSchema.safeParse(parsed);
+    if (!validated.success) {
       void alertError("Invalid JSON format");
       return;
-    }
-    const entries: [string, string][] = [];
-    for (const [key, value] of Object.entries(data)) {
-      if (typeof value !== "string") {
-        void alertError("Invalid JSON format");
-        return;
-      }
-      entries.push([key, value]);
     }
 
     const confirmed = await alertConfirm(
@@ -165,9 +158,7 @@ async function importTranslationCache(): Promise<void> {
     );
     if (!confirmed) return;
     alertWait(m.loading());
-    const { count, failed } = await importLLMCacheFromJSON(
-      Object.fromEntries(entries),
-    );
+    const { count, failed } = await importLLMCacheFromJSON(validated.data);
     if (failed > 0) {
       void alertError(
         m.importTranslationCacheFailed()

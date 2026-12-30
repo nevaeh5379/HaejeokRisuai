@@ -7,7 +7,6 @@ import * as fs from "fs";
 import * as path from "path";
 import { z } from "zod";
 import { SQL_DATABASE_VENDORS } from "../../../../shared/protocol/storageConfig.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import {
   StorageRevisionConflictError,
   StoragePayloadError,
@@ -241,7 +240,9 @@ const MAX_BACKUP_SNAPSHOT_INTERVAL_MINUTES = 1440;
 const DEFAULT_BACKUP_SNAPSHOT_INTERVAL_MINUTES = 60;
 
 /** Clamps a snapshot interval candidate into the supported minute range. 스냅샷 간격 후보를 지원 범위(분)로 제한한다. */
-function clampSnapshotIntervalMinutes(value: unknown): number {
+function clampSnapshotIntervalMinutes(
+  value: number | string | null | undefined,
+): number {
   const parsed = Number.parseInt(String(value), 10);
   return Number.isFinite(parsed) && parsed > 0
     ? Math.min(
@@ -252,49 +253,55 @@ function clampSnapshotIntervalMinutes(value: unknown): number {
 }
 
 /** Reads a positive safe-integer pool size, defaulting to 10. 양의 안전 정수 풀 크기를 읽으며 기본값은 10이다. */
-function readPoolMaxSetting(value: unknown): number {
+function readPoolMaxSetting(value: number | string | null | undefined): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : 10;
 }
 
 /** Raw backup mirroring section schema. 원시 백업 미러링 섹션 스키마. */
-const mirroringSectionRawSchema = z.object({
-  enabled: z.unknown().optional(),
+const mirroringSectionRawSchema = z.strictObject({
+  enabled: z.boolean().nullable().optional(),
 });
 
 /** Raw backup snapshot section schema. 원시 백업 스냅샷 섹션 스키마. */
-const snapshotSectionRawSchema = z.object({
-  enabled: z.unknown().optional(),
-  intervalMinutes: z.unknown().optional(),
+const snapshotSectionRawSchema = z.strictObject({
+  enabled: z.boolean().nullable().optional(),
+  intervalMinutes: z.union([z.number(), z.string()]).nullable().optional(),
 });
 
-/** Raw backup config section schema. 원시 백업 설정 섹션 스키마. */
-const backupConfigRawSchema = z.object({
-  vendor: z.unknown().optional(),
-  enabled: z.unknown().optional(),
-  poolMax: z.unknown().optional(),
-  params: z.unknown().optional(),
-  snapshot: z.unknown().optional(),
-  mirroring: z.unknown().optional(),
-});
+/** Scalar value accepted for raw vendor connection parameters. 원시 벤더 연결 파라미터에 허용되는 스칼라 값. */
+const rawParamScalarSchema = z
+  .union([z.string(), z.number()])
+  .nullable()
+  .optional();
 
 /** Raw vendor connection parameters schema. 원시 벤더 연결 파라미터 스키마. */
-const vendorParamsRawSchema = z.object({
-  connectionString: z.unknown().optional(),
-  server: z.unknown().optional(),
-  database: z.unknown().optional(),
-  user: z.unknown().optional(),
-  password: z.unknown().optional(),
-  tnsAlias: z.unknown().optional(),
-  walletPath: z.unknown().optional(),
-  walletPassword: z.unknown().optional(),
-  port: z.unknown().optional(),
-  poolMax: z.unknown().optional(),
+const vendorParamsRawSchema = z.strictObject({
+  connectionString: rawParamScalarSchema,
+  server: rawParamScalarSchema,
+  database: rawParamScalarSchema,
+  user: rawParamScalarSchema,
+  password: rawParamScalarSchema,
+  tnsAlias: rawParamScalarSchema,
+  walletPath: rawParamScalarSchema,
+  walletPassword: rawParamScalarSchema,
+  port: rawParamScalarSchema,
+  poolMax: rawParamScalarSchema,
 });
 
 /** Parsed raw vendor connection parameters. 파싱된 원시 벤더 연결 파라미터. */
 type VendorParamsRaw = z.infer<typeof vendorParamsRawSchema>;
+
+/** Raw backup config section schema. 원시 백업 설정 섹션 스키마. */
+const backupConfigRawSchema = z.strictObject({
+  vendor: z.string().nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+  poolMax: z.union([z.number(), z.string()]).nullable().optional(),
+  params: vendorParamsRawSchema.nullable().optional(),
+  snapshot: snapshotSectionRawSchema.nullable().optional(),
+  mirroring: mirroringSectionRawSchema.nullable().optional(),
+});
 
 // Normalize the backup settings section (missing fields fall back to defaults).
 // Returns null when the vendor is unsupported (inactive section).
@@ -307,25 +314,19 @@ function normalizeBackupConfigSection(raw?: unknown): BackupSection | null {
   const vendor = parseVendor(parsed.data.vendor);
   if (!vendor) return null;
 
-  const snapshot = snapshotSectionRawSchema.safeParse(
-    parseJsonObject(parsed.data.snapshot),
-  );
-  const mirroring = mirroringSectionRawSchema.safeParse(
-    parseJsonObject(parsed.data.mirroring),
-  );
+  const snapshot = parsed.data.snapshot;
+  const mirroring = parsed.data.mirroring;
   return {
     vendor,
     enabled: parsed.data.enabled === true,
     poolMax: readPoolMaxSetting(parsed.data.poolMax),
     params: parseVendorParams(parsed.data.params),
     mirroring: {
-      enabled: mirroring.success && mirroring.data.enabled === true,
+      enabled: mirroring?.enabled === true,
     },
     snapshot: {
-      enabled: snapshot.success && snapshot.data.enabled === true,
-      intervalMinutes: clampSnapshotIntervalMinutes(
-        snapshot.success ? snapshot.data.intervalMinutes : undefined,
-      ),
+      enabled: snapshot?.enabled === true,
+      intervalMinutes: clampSnapshotIntervalMinutes(snapshot?.intervalMinutes),
     },
   };
 }
@@ -343,7 +344,9 @@ const ORACLE_PARAM_KEYS = [
 const AZURE_PARAM_KEYS = ["server", "database", "user", "password"] as const;
 
 /** Reads a trimmed non-empty string value. 트리밍된 비어 있지 않은 문자열 값을 읽는다. */
-function trimNonEmptyString(value: unknown): string | undefined {
+function trimNonEmptyString(
+  value: string | number | null | undefined,
+): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed ? trimmed : undefined;
@@ -351,7 +354,7 @@ function trimNonEmptyString(value: unknown): string | undefined {
 
 /** Coerces a value into a positive safe integer when possible. 가능한 경우 값을 양의 안전 정수로 변환한다. */
 function coercePositiveInteger(
-  value: unknown,
+  value: string | number | null | undefined,
   fallback: string,
 ): number | undefined {
   const parsed = Number.parseInt(String(value || fallback), 10);

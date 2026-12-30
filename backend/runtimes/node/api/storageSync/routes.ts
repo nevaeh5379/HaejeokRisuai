@@ -10,12 +10,14 @@ import {
 } from "../../sync/storageSync.ts";
 import {
   StorageSyncAssetError,
+  type ManifestAssetInput,
   type SerializedAssetPlan,
   type StagedAsset,
 } from "../../sync/storageSyncStaging.ts";
 import {
   StorageSyncSqlError,
   type SerializedSqlPlan,
+  type SqlStreamPlanInput,
 } from "../../sync/storageSyncSqlStaging.ts";
 import type { StorageSyncSqlValidationResult } from "../../sync/storageSyncSqlRecords.ts";
 import {
@@ -28,16 +30,15 @@ import { toServerError } from "../../http/serverError.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import type { ServerError } from "../../serverTypes.ts";
 
-const createSessionBodySchema = z.object({
+const createSessionBodySchema = z.strictObject({
   direction: z.enum(["local-to-remote", "remote-to-local"]),
   expectedRevision: z.number().int().nonnegative(),
   peerRevision: z.number().int().nonnegative().nullable().optional(),
 });
 
-const assetPlanBodySchema = z.object({
+const assetPlanBodySchema = z.strictObject({
   assets: z.array(
-    z.object({
-      id: z.string(),
+    z.strictObject({
       key: z.string().min(1),
       size: z.number().int().nonnegative(),
       sha256: z.string(),
@@ -45,7 +46,7 @@ const assetPlanBodySchema = z.object({
   ),
 });
 
-const sqlPlanBodySchema = z.object({
+const sqlPlanBodySchema = z.strictObject({
   formatVersion: z.number().int(),
   size: z.number().int().nonnegative(),
   recordCount: z.number().int().nonnegative(),
@@ -63,7 +64,7 @@ export interface StorageSyncRouteDependencies {
   cancelSession: (sessionId: string) => void;
   planAssets: (
     session: StorageSyncSession,
-    assets: unknown,
+    assets: readonly ManifestAssetInput[],
   ) => Promise<SerializedAssetPlan>;
   getAssetPlan: (session: StorageSyncSession) => SerializedAssetPlan;
   writeAssetChunk: (
@@ -74,7 +75,7 @@ export interface StorageSyncRouteDependencies {
   ) => Promise<StagedAsset>;
   planSql: (
     session: StorageSyncSession,
-    body: unknown,
+    body: SqlStreamPlanInput,
   ) => Promise<SerializedSqlPlan>;
   getSqlPlan: (session: StorageSyncSession) => SerializedSqlPlan;
   writeSqlChunk: (

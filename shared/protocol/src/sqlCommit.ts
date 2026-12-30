@@ -1,5 +1,29 @@
-import type { JsonObject, JsonValue } from "../json.ts";
-import { parseJsonValue, parseJsonObject } from "../jsonValue.ts";
+import { z } from "zod";
+import type { PresetFields } from "../domain/preset.ts";
+import type { RisuModule } from "../domain/modules.ts";
+import {
+  createSqlCommitPayloadSchema,
+  type ParsedSqlCommitPayload,
+  type SqlCharacterData,
+  type SqlChatData,
+  type SqlMessageData,
+  type SqlPluginData,
+} from "./sqlCommitPayloadSchemas.ts";
+
+export type {
+  SqlCharacterData,
+  SqlChatData,
+  SqlMessageData,
+  SqlPluginData,
+} from "./sqlCommitPayloadSchemas.ts";
+
+/**
+ * Reads one own property from an opaque object.
+ * 불투명한 객체에서 자체 속성 하나를 읽는다.
+ */
+function opaqueProperty(obj: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(obj, key)?.value;
+}
 
 export interface SqlSettingUpsert {
   key: string;
@@ -9,7 +33,7 @@ export interface SqlSettingUpsert {
 export interface SqlCharacterUpsert {
   id: string;
   position: number;
-  data: unknown;
+  data: SqlCharacterData;
 }
 
 export interface SqlCharacterTouch {
@@ -21,36 +45,35 @@ export interface SqlChatUpsert {
   id: string;
   characterId: string;
   position: number;
-  data: unknown;
+  data: SqlChatData;
 }
 
 export interface SqlMessageUpsert {
   id: string;
   chatId: string;
   position: number;
-  data: unknown;
+  data: SqlMessageData;
 }
 
 export interface SqlPresetUpsert {
   id: string;
   position?: number;
-  /**
-   * Preset document stored as opaque JSON.
-   * 불투명 JSON으로 저장되는 프리셋 문서.
-   */
-  data: object;
+  /** Preset document payload. 프리셋 문서 페이로드. */
+  data: Partial<PresetFields>;
 }
 
 export interface SqlModuleUpsert {
   id: string;
   position?: number;
-  data: object;
+  /** Module document payload. 모듈 문서 페이로드. */
+  data: Partial<RisuModule>;
 }
 
 export interface SqlPluginUpsert {
   id: string;
   position?: number;
-  data: object;
+  /** Plugin metadata payload without its script. 스크립트를 제외한 플러그인 메타데이터 페이로드. */
+  data: SqlPluginData;
 }
 
 export interface SqlPluginScriptUpsert {
@@ -401,204 +424,17 @@ const ERROR_MESSAGES = {
 } as const;
 type RejectReservedRootType = keyof typeof ERROR_MESSAGES;
 
-interface VersionedRow {
-  id: string;
-  position?: number;
-  data: object;
-}
+const actionSchema = z.string().min(1).max(64);
 
 class SqlCommitParser {
   private readonly PayloadError: PayloadErrorConstructor;
-  private readonly maxIdLength: number;
+  private readonly payloadSchema: ReturnType<
+    typeof createSqlCommitPayloadSchema
+  >;
 
   constructor(PayloadError: PayloadErrorConstructor, maxIdLength: number) {
     this.PayloadError = PayloadError;
-    this.maxIdLength = maxIdLength;
-  }
-
-  private object(value: unknown, field: string): JsonObject {
-    const result = parseJsonObject(value);
-    if (!result) throw new this.PayloadError(`${field} must be an object`);
-    return result;
-  }
-
-  private array(value: unknown, field: string): JsonValue[] {
-    if (value === undefined) return [];
-    if (!Array.isArray(value)) {
-      throw new this.PayloadError(`${field} must be an array`);
-    }
-    const result: JsonValue[] = [];
-    for (const item of value) {
-      const parsed = parseJsonValue(item);
-      if (parsed === null) {
-        throw new this.PayloadError(`${field} must contain JSON values`);
-      }
-      result.push(parsed);
-    }
-    return result;
-  }
-
-  private id(value: unknown, field: string): string {
-    if (
-      typeof value !== "string" ||
-      value.length === 0 ||
-      value.length > this.maxIdLength
-    ) {
-      throw new this.PayloadError(
-        `${field} must be a non-empty string of at most ${this.maxIdLength} characters`,
-      );
-    }
-    return value;
-  }
-
-  private position(value: unknown, field: string): number {
-    if (
-      typeof value !== "number" ||
-      !Number.isSafeInteger(value) ||
-      value < 0
-    ) {
-      throw new this.PayloadError(`${field} must be a non-negative integer`);
-    }
-    return value;
-  }
-
-  private optionalPosition(
-    value: unknown,
-    field: string,
-  ): number | undefined {
-    return value === undefined ? undefined : this.position(value, field);
-  }
-
-  private data(row: JsonObject, field: string): object {
-    return this.object(row.data, `${field}.data must be a JSON object`);
-  }
-
-  private rows<T>(
-    value: unknown,
-    field: string,
-    parseRow: (row: JsonObject, index: number) => T,
-  ): T[] {
-    return this.array(value, field).map((row, index) =>
-      parseRow(this.object(row, `${field}[${index}]`), index),
-    );
-  }
-
-  private ids(
-    value: unknown,
-    field: string,
-    validateId?: (id: string, index: number) => void,
-  ): string[] {
-    return this.array(value, field).map((id, index) => {
-      const parsed = this.id(id, `${field}[${index}]`);
-      validateId?.(parsed, index);
-      return parsed;
-    });
-  }
-
-  private optionalIds(
-    value: unknown,
-    field: string,
-  ): string[] | undefined {
-    return value === undefined ? undefined : this.ids(value, field);
-  }
-
-  private settingUpserts(
-    value: unknown,
-    field: string,
-    validateKey?: (key: string, index: number) => void,
-  ): SqlSettingUpsert[] {
-    return this.rows(value, field, (row, index) => {
-      const key = this.id(row.key, `${field}[${index}].key`);
-      validateKey?.(key, index);
-      return { key, value: row.value };
-    });
-  }
-
-  private versionedRows(
-    value: unknown,
-    field: string,
-    validateData?: (data: object, index: number) => void,
-  ): VersionedRow[] {
-    return this.rows(value, field, (row, index) => {
-      const rowField = `${field}[${index}]`;
-      const id = this.id(row.id, `${rowField}.id`);
-      const position = this.optionalPosition(row.position, `${rowField}.position`);
-      const data = this.data(row, rowField);
-      validateData?.(data, index);
-      return { id, position, data };
-    });
-  }
-
-  private characterRows(value: unknown): SqlCharacterUpsert[] {
-    return this.rows(value, "characters", (row, index) => {
-      const field = `characters[${index}]`;
-      return {
-        id: this.id(row.id, `${field}.id`),
-        position: this.position(row.position, `${field}.position`),
-        data: this.data(row, field),
-      };
-    });
-  }
-
-  private chatRows(value: unknown): SqlChatUpsert[] {
-    return this.rows(value, "chats", (row, index) => {
-      const field = `chats[${index}]`;
-      return {
-        id: this.id(row.id, `${field}.id`),
-        characterId: this.id(row.characterId, `${field}.characterId`),
-        position: this.position(row.position, `${field}.position`),
-        data: this.data(row, field),
-      };
-    });
-  }
-
-  private messageRows(value: unknown): SqlMessageUpsert[] {
-    return this.rows(value, "messages", (row, index) => {
-      const field = `messages[${index}]`;
-      return {
-        id: this.id(row.id, `${field}.id`),
-        chatId: this.id(row.chatId, `${field}.chatId`),
-        position: this.position(row.position, `${field}.position`),
-        data: this.data(row, field),
-      };
-    });
-  }
-
-  private characterManifests(
-    value: unknown,
-  ): Array<{ characterId: string; ids: string[] }> {
-    return this.rows(value, "chatManifests", (row, index) => {
-      const field = `chatManifests[${index}]`;
-      return {
-        characterId: this.id(row.characterId, `${field}.characterId`),
-        ids: this.ids(row.ids, `${field}.ids`),
-      };
-    });
-  }
-
-  private messageManifests(
-    value: unknown,
-  ): Array<{ chatId: string; ids: string[] }> {
-    return this.rows(value, "messageManifests", (row, index) => {
-      const field = `messageManifests[${index}]`;
-      return {
-        chatId: this.id(row.chatId, `${field}.chatId`),
-        ids: this.ids(row.ids, `${field}.ids`),
-      };
-    });
-  }
-
-  private messageDeletes(
-    value: unknown,
-  ): Array<{ chatId: string; ids: string[] }> | undefined {
-    if (value === undefined) return undefined;
-    return this.rows(value, "messageDeletes", (row, index) => {
-      const field = `messageDeletes[${index}]`;
-      return {
-        chatId: this.id(row.chatId, `${field}.chatId`),
-        ids: this.ids(row.ids, `${field}.ids`),
-      };
-    });
+    this.payloadSchema = createSqlCommitPayloadSchema(maxIdLength);
   }
 
   private rejectReservedRoot(action: RejectReservedRootType, key: string) {
@@ -611,137 +447,97 @@ class SqlCommitParser {
     );
   }
 
-  private root(value: unknown): {
+  private root(section: ParsedSqlCommitPayload["root"]): {
     rootUpserts: SqlSettingUpsert[];
     rootDeletes: string[];
   } {
-    if (value === undefined) return { rootUpserts: [], rootDeletes: [] };
-    const section = this.object(value, "root");
+    const upserts = section?.upserts ?? [];
+    const deletes = section?.deletes ?? [];
+    for (const row of upserts) this.rejectReservedRoot("UPSERT", row.key);
+    for (const key of deletes) this.rejectReservedRoot("DELETE", key);
     return {
-      rootUpserts: this.settingUpserts(section.upserts, "root.upserts", (key) =>
-        this.rejectReservedRoot("UPSERT", key),
-      ),
-      rootDeletes: this.ids(section.deletes, "root.deletes", (key) =>
-        this.rejectReservedRoot("DELETE", key),
-      ),
+      rootUpserts: upserts.map((row) => ({
+        key: row.key,
+        value: opaqueProperty(row, "value"),
+      })),
+      rootDeletes: deletes,
     };
   }
 
-  private presets(value: unknown): NormalizedSqlCommit["presets"] {
-    if (value === undefined) return undefined;
-    const section = this.object(value, "presets");
-    const activeId = Object.hasOwn(section, "activeId")
-      ? this.id(section.activeId, "presets.activeId")
-      : undefined;
-    return {
-      upserts: this.versionedRows(section.upserts, "presets.upserts"),
-      deletes: this.ids(section.deletes, "presets.deletes"),
-      order: this.optionalIds(section.order, "presets.order"),
-      activeId,
-    };
-  }
-
-  private modules(value: unknown): NormalizedSqlCommit["modules"] {
-    if (value === undefined) return undefined;
-    const section = this.object(value, "modules");
-    return {
-      upserts: this.versionedRows(section.upserts, "modules.upserts"),
-      deletes: this.ids(section.deletes, "modules.deletes"),
-      order: this.optionalIds(section.order, "modules.order"),
-    };
-  }
-
-  private pluginScripts(value: unknown): SqlPluginScriptUpsert[] | undefined {
-    if (value === undefined) return undefined;
-    return this.rows(value, "plugins.scripts", (row, index) => {
-      const field = `plugins.scripts[${index}]`;
-      const script = row.script;
-      if (typeof script !== "string") {
-        throw new this.PayloadError(`${field}.script must be a string`);
-      }
-      return { id: this.id(row.id, `${field}.id`), script };
-    });
-  }
-
-  private pluginEnabled(value: unknown): SqlPluginEnabledUpdate[] | undefined {
-    if (value === undefined) return undefined;
-    return this.rows(value, "plugins.enabled", (row, index) => {
-      const field = `plugins.enabled[${index}]`;
-      const enabled = row.enabled;
-      if (typeof enabled !== "boolean") {
-        throw new this.PayloadError(`${field}.enabled must be a boolean`);
-      }
-      return { id: this.id(row.id, `${field}.id`), enabled };
-    });
-  }
-
-  private rejectPluginScript(data: object, index: number) {
-    if (Object.hasOwn(data, "script")) {
-      throw new this.PayloadError(
-        `plugins.upserts[${index}].data.script must be written through plugins.scripts`,
-      );
-    }
-  }
-
-  private plugins(value: unknown): NormalizedSqlCommit["plugins"] {
-    if (value === undefined) return undefined;
-    const section = this.object(value, "plugins");
-    return {
-      upserts: this.versionedRows(
-        section.upserts,
-        "plugins.upserts",
-        (data, index) => this.rejectPluginScript(data, index),
-      ),
-      deletes: this.ids(section.deletes, "plugins.deletes"),
-      order: this.optionalIds(section.order, "plugins.order"),
-      scripts: this.pluginScripts(section.scripts),
-      enabled: this.pluginEnabled(section.enabled),
-    };
-  }
-
-  private pluginStorage(value: unknown): {
+  private pluginStorage(section: ParsedSqlCommitPayload["pluginStorage"]): {
     pluginStorageUpserts: SqlSettingUpsert[];
     pluginStorageDeletes: string[];
     pluginStorageClear: boolean;
   } {
-    if (value === undefined) {
-      return {
-        pluginStorageUpserts: [],
-        pluginStorageDeletes: [],
-        pluginStorageClear: false,
-      };
-    }
-    const section = this.object(value, "pluginStorage");
     return {
-      pluginStorageUpserts: this.settingUpserts(
-        section.upserts,
-        "pluginStorage.upserts",
-      ),
-      pluginStorageDeletes: this.ids(section.deletes, "pluginStorage.deletes"),
-      pluginStorageClear: Boolean(section.clear),
+      pluginStorageUpserts: (section?.upserts ?? []).map((row) => ({
+        key: row.key,
+        value: opaqueProperty(row, "value"),
+      })),
+      pluginStorageDeletes: section?.deletes ?? [],
+      pluginStorageClear: section?.clear ?? false,
     };
   }
 
-  private characterTouches(value: unknown): SqlCharacterTouch[] {
-    return this.rows(value, "characterTouches", (row, index) => {
-      const field = `characterTouches[${index}]`;
-      return {
-        id: this.id(row.id, `${field}.id`),
-        lastInteraction: this.position(
-          row.lastInteraction,
-          `${field}.lastInteraction`,
-        ),
-      };
+  private presets(
+    section: ParsedSqlCommitPayload["presets"],
+  ): NormalizedSqlCommit["presets"] {
+    if (section === undefined) return undefined;
+    return {
+      upserts: (section.upserts ?? []).map((row) => ({
+        id: row.id,
+        position: row.position,
+        data: row.data,
+      })),
+      deletes: section.deletes ?? [],
+      order: section.order,
+      activeId: section.activeId,
+    };
+  }
+
+  private modules(
+    section: ParsedSqlCommitPayload["modules"],
+  ): NormalizedSqlCommit["modules"] {
+    if (section === undefined) return undefined;
+    return {
+      upserts: (section.upserts ?? []).map((row) => ({
+        id: row.id,
+        position: row.position,
+        data: row.data,
+      })),
+      deletes: section.deletes ?? [],
+      order: section.order,
+    };
+  }
+
+  private plugins(
+    section: ParsedSqlCommitPayload["plugins"],
+  ): NormalizedSqlCommit["plugins"] {
+    if (section === undefined) return undefined;
+    const upserts = (section.upserts ?? []).map((row, index) => {
+      if (Object.hasOwn(row.data, "script")) {
+        throw new this.PayloadError(
+          `plugins.upserts[${index}].data.script must be written through plugins.scripts`,
+        );
+      }
+      return { id: row.id, position: row.position, data: row.data };
     });
+    return {
+      upserts,
+      deletes: section.deletes ?? [],
+      order: section.order,
+      scripts: section.scripts?.map((row) => ({
+        id: row.id,
+        script: row.script,
+      })),
+      enabled: section.enabled?.map((row) => ({
+        id: row.id,
+        enabled: row.enabled,
+      })),
+    };
   }
 
-  private action(value: unknown): string | undefined {
-    return typeof value === "string" && value.length > 0 && value.length <= 64
-      ? value
-      : undefined;
-  }
-
-  private entities(payload: JsonObject): Pick<
+  private entities(payload: ParsedSqlCommitPayload): Pick<
     NormalizedSqlCommit,
     | "characters"
     | "characterTouches"
@@ -755,23 +551,48 @@ class SqlCommitParser {
     | "messageDeletes"
   > {
     return {
-      characters: this.characterRows(payload.characters),
-      characterTouches: this.characterTouches(payload.characterTouches),
-      chats: this.chatRows(payload.chats),
-      messages: this.messageRows(payload.messages),
-      chatManifests: this.characterManifests(payload.chatManifests),
-      messageManifests: this.messageManifests(payload.messageManifests),
-      messageDeletes: this.messageDeletes(payload.messageDeletes),
-      chatDeletes: this.optionalIds(payload.chatDeletes, "chatDeletes"),
-      characterIds: this.optionalIds(payload.characterIds, "characterIds"),
-      characterDeletes: this.optionalIds(
-        payload.characterDeletes,
-        "characterDeletes",
-      ),
+      characters: (payload.characters ?? []).map((row) => ({
+        id: row.id,
+        position: row.position,
+        data: row.data,
+      })),
+      characterTouches: (payload.characterTouches ?? []).map((row) => ({
+        id: row.id,
+        lastInteraction: row.lastInteraction,
+      })),
+      chats: (payload.chats ?? []).map((row) => ({
+        id: row.id,
+        characterId: row.characterId,
+        position: row.position,
+        data: row.data,
+      })),
+      messages: (payload.messages ?? []).map((row) => ({
+        id: row.id,
+        chatId: row.chatId,
+        position: row.position,
+        data: row.data,
+      })),
+      chatManifests: (payload.chatManifests ?? []).map((row) => ({
+        characterId: row.characterId,
+        ids: row.ids ?? [],
+      })),
+      messageManifests: (payload.messageManifests ?? []).map((row) => ({
+        chatId: row.chatId,
+        ids: row.ids ?? [],
+      })),
+      messageDeletes: payload.messageDeletes?.map((row) => ({
+        chatId: row.chatId,
+        ids: row.ids ?? [],
+      })),
+      chatDeletes: payload.chatDeletes,
+      characterIds: payload.characterIds,
+      characterDeletes: payload.characterDeletes,
     };
   }
 
-  private authorNotes(value: unknown): AuthorNoteOperation[] | undefined {
+  private authorNotes(
+    value: ParsedSqlCommitPayload["authorNotes"],
+  ): AuthorNoteOperation[] | undefined {
     try {
       return parseAuthorNoteOperations(value);
     } catch (error) {
@@ -782,28 +603,31 @@ class SqlCommitParser {
     }
   }
 
-  private idempotencyKey(value: unknown): string | undefined {
-    if (value === undefined) return undefined;
-    const key = this.id(value, "idempotencyKey");
-    if (key.length > 128) {
-      throw new this.PayloadError(
-        "idempotencyKey must be at most 128 characters",
-      );
-    }
-    return key;
+  private action(value: string | undefined): string | undefined {
+    const parsed = actionSchema.safeParse(value);
+    return parsed.success ? parsed.data : undefined;
   }
 
   public validate(rawPayload: unknown): NormalizedSqlCommit {
-    const payload = this.object(rawPayload, "Sync payload");
-    const idempotencyKey = this.idempotencyKey(payload.idempotencyKey);
+    const parsed = this.payloadSchema.safeParse(rawPayload);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const location =
+        issue.path.length > 0 ? issue.path.map(String).join(".") : "payload";
+      throw new this.PayloadError(`${location}: ${issue.message}`);
+    }
+    const payload = parsed.data;
+    const authorNotes = this.authorNotes(payload.authorNotes);
     return {
-      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-      replaceAll: Boolean(payload.replaceAll),
+      ...(payload.idempotencyKey === undefined
+        ? {}
+        : { idempotencyKey: payload.idempotencyKey }),
+      replaceAll: payload.replaceAll ?? false,
       action: this.action(payload.action),
-      baseRevision: this.position(payload.baseRevision, "baseRevision"),
+      baseRevision: payload.baseRevision,
       ...this.root(payload.root),
       ...this.pluginStorage(payload.pluginStorage),
-      authorNotes: this.authorNotes(payload.authorNotes),
+      authorNotes,
       presets: this.presets(payload.presets),
       modules: this.modules(payload.modules),
       plugins: this.plugins(payload.plugins),

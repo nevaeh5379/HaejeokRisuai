@@ -1,6 +1,5 @@
 import { v4 as uuidv4 } from "uuid";
 import { defaultSdDataFunc } from "../../storage/presets/presetDefaults";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import type {
   charBookExtensions,
   loreBook,
@@ -106,33 +105,6 @@ function toLoreMode(mode: string | undefined): loreBook["mode"] {
   if (mode === "child") return "child";
   if (mode === "folder") return "folder";
   return "normal";
-}
-
-/**
- * Narrows a JSON value to a number, undefined for any other value.
- * JSON 값을 숫자로 좁히며, 그 외 값에는 undefined를 반환함.
- */
-function jsonNumber(value: JsonValue | undefined): number | undefined {
-  return typeof value === "number" ? value : undefined;
-}
-
-/**
- * Narrows a JSON value to a lore cache object, null when malformed.
- * JSON 값을 loreBook 캐시 객체로 좁히며, 잘못된 경우 undefined를 반환함.
- */
-function toLoreCache(value: JsonValue | undefined): loreBook["loreCache"] {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const key = value.key;
-  const data = value.data;
-  if (typeof key !== "string" || !Array.isArray(data)) return undefined;
-  const entries: string[] = [];
-  for (const item of data) {
-    if (typeof item !== "string") return undefined;
-    entries.push(item);
-  }
-  return { key, data: entries };
 }
 
 /**
@@ -259,8 +231,8 @@ function buildLoreBookEntry(book: charBookEntry, content: string): loreBook {
       ...book.extensions,
       risu_case_sensitive: book.case_sensitive ?? false,
     },
-    activationPercent: jsonNumber(book.extensions.risu_activationPercent),
-    loreCache: toLoreCache(book.extensions.risu_loreCache),
+    activationPercent: book.extensions.risu_activationPercent,
+    loreCache: book.extensions.risu_loreCache,
     useRegex: book.use_regex ?? false,
     folder: book.folder,
   };

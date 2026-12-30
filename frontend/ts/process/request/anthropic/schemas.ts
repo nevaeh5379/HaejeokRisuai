@@ -1,17 +1,47 @@
 import { z } from "zod";
 
-const anthropicResponseContentSchema = z.object({
+type AnthropicToolInputValue =
+  | string
+  | number
+  | boolean
+  | null
+  | AnthropicToolInputValue[]
+  | { [key: string]: AnthropicToolInputValue };
+
+const anthropicToolInputValueSchema: z.ZodType<AnthropicToolInputValue> = z.lazy(
+  () =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(anthropicToolInputValueSchema),
+      z.record(z.string(), anthropicToolInputValueSchema),
+    ]),
+);
+
+const anthropicToolInputSchema = z.record(
+  z.string(),
+  anthropicToolInputValueSchema,
+);
+
+const anthropicErrorDetailsSchema = z.strictObject({
+  type: z.string().optional(),
+  message: z.string().optional(),
+});
+
+const anthropicResponseContentSchema = z.strictObject({
   type: z.string(),
   text: z.string().optional(),
   thinking: z.string().optional(),
   id: z.string().optional(),
   name: z.string().optional(),
-  input: z.json().optional(),
+  input: anthropicToolInputSchema.optional(),
 });
 
-export const anthropicMessageResponseSchema = z.object({
+export const anthropicMessageResponseSchema = z.strictObject({
   content: z.array(anthropicResponseContentSchema).optional(),
-  error: z.json().optional(),
+  error: anthropicErrorDetailsSchema.optional(),
 });
 
 export type AnthropicResponseContent = z.infer<
@@ -21,56 +51,44 @@ export type AnthropicMessageResponse = z.infer<
   typeof anthropicMessageResponseSchema
 >;
 
-export const anthropicStreamEventSchema = z.object({
+export const anthropicStreamEventSchema = z.strictObject({
   type: z.string().optional(),
   delta: z
-    .object({
+    .strictObject({
       type: z.string().optional(),
       text: z.string().optional(),
       thinking: z.string().optional(),
     })
     .optional(),
-  error: z
-    .object({
-      type: z.string().optional(),
-      message: z.string().optional(),
-    })
-    .optional(),
+  error: anthropicErrorDetailsSchema.optional(),
 });
 
 export type AnthropicStreamEvent = z.infer<typeof anthropicStreamEventSchema>;
 
-export const anthropicBatchCreateResponseSchema = z.object({
+export const anthropicBatchCreateResponseSchema = z.strictObject({
   id: z.string().optional(),
 });
 
-export const anthropicBatchStatusResponseSchema = z.object({
+export const anthropicBatchStatusResponseSchema = z.strictObject({
   processing_status: z.string().optional(),
 });
 
-const anthropicBatchContentSchema = z.object({
+const anthropicBatchContentSchema = z.strictObject({
   type: z.string(),
   text: z.string().optional(),
   thinking: z.string().optional(),
 });
 
-const anthropicBatchErrorSchema = z
-  .object({
-    error: z
-      .object({
-        type: z.string().optional(),
-        message: z.string().optional(),
-      })
-      .optional(),
-  })
-  .catchall(z.json());
+const anthropicBatchErrorSchema = z.strictObject({
+  error: anthropicErrorDetailsSchema.optional(),
+});
 
-export const anthropicBatchResultLineSchema = z.object({
+export const anthropicBatchResultLineSchema = z.strictObject({
   result: z
-    .object({
+    .strictObject({
       type: z.string(),
       message: z
-        .object({
+        .strictObject({
           content: z.array(anthropicBatchContentSchema).optional(),
         })
         .optional(),

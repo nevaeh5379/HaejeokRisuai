@@ -1,5 +1,5 @@
 import { downloadFile, globalFetch } from "../core/globalApi.svelte";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+import { z } from "zod";
 
 let bgmElement: HTMLAudioElement | null = null;
 const observedNodes = new WeakSet<HTMLElement>();
@@ -167,7 +167,12 @@ let claudeObserverRunning = false;
 let claudeObserverTimer: ReturnType<typeof setInterval> | null = null;
 let lastClaudeObserverLoad = 0;
 let lastClaudeRequestTimes = 0;
-let lastClaudeObserverPayload: JsonObject | null = null;
+const claudeObserverPayloadSchema = z.strictObject({
+  max_tokens: z.number().optional(),
+});
+type ClaudeObserverPayload = z.infer<typeof claudeObserverPayloadSchema>;
+
+let lastClaudeObserverPayload: ClaudeObserverPayload | null = null;
 let lastClaudeObserverHeaders: { [key: string]: string } | null = null;
 let lastClaudeObserverURL = "";
 
@@ -181,18 +186,14 @@ let lastClaudeObserverURL = "";
  */
 export function registerClaudeObserver(arg: {
   url: string;
-  body: JsonValue | null;
+  body: unknown;
   headers: { [key: string]: string } | null;
 }) {
   lastClaudeRequestTimes = 0;
   lastClaudeObserverLoad = Date.now();
   const clonedBody = safeStructuredClone(arg.body);
-  const payload =
-    clonedBody !== null &&
-    typeof clonedBody === "object" &&
-    !Array.isArray(clonedBody)
-      ? clonedBody
-      : null;
+  const parsed = claudeObserverPayloadSchema.safeParse(clonedBody);
+  const payload = parsed.success ? parsed.data : null;
   lastClaudeObserverPayload = payload;
   lastClaudeObserverHeaders = arg.headers;
   lastClaudeObserverURL = arg.url;

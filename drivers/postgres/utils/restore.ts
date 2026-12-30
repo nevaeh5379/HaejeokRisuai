@@ -96,7 +96,7 @@ async function readRestoreBatch(
   const rows = await db
     .selectFrom(RECORDS_TABLE)
     .select(["sequence_no", "payload"])
-    .where("sequence_no", ">", String(afterSequence))
+    .where("sequence_no", ">", afterSequence)
     .orderBy("sequence_no", "asc")
     .limit(limit)
     .execute();
@@ -166,7 +166,7 @@ async function replaceRestoreBranchGraphs(
           fork_message_id: branch.forkMessageId,
           head_message_id: branch.headMessageId,
           reason: branch.reason,
-          created_at: String(branch.createdAt),
+          created_at: branch.createdAt,
         })
         .onConflict((oc) =>
           oc.columns(["chat_id", "id"]).doUpdateSet({
@@ -174,7 +174,7 @@ async function replaceRestoreBranchGraphs(
             fork_message_id: branch.forkMessageId,
             head_message_id: branch.headMessageId,
             reason: branch.reason,
-            created_at: String(branch.createdAt),
+            created_at: branch.createdAt,
           }),
         )
         .execute();
@@ -285,13 +285,13 @@ async function appendRestoreRecords(
       const chunk = payloads.slice(i, i + RESTORE_APPLY_BATCH_RECORDS);
       await trx
         .insertInto(RECORDS_TABLE)
-        .values(chunk.map((payload) => ({ payload })))
+        .values(chunk.map((payload) => ({ payload: sql<RestoreRecord>`${payload}::jsonb` })))
         .execute();
     }
     await trx
       .updateTable(QUEUE_TABLE)
       .set((eb) => ({
-        appended_records: sql<string>`${eb.ref("appended_records")} + ${records.length}`,
+        appended_records: sql<number>`${eb.ref("appended_records")} + ${records.length}`,
       }))
       .where("singleton", "=", true)
       .execute();

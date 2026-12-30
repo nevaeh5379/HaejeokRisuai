@@ -1,10 +1,11 @@
 import { z } from "zod";
-import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
+import type { SqlBindValue } from "../../common/sqlDialect.ts";
 import {
   splitSqlStatements,
   SqliteWriteQueue,
   type ISqliteExecutor,
   type SqliteBatchStatement,
+  type SqliteRow,
   type SqliteRunResult,
 } from "./executor.ts";
 
@@ -28,11 +29,11 @@ const sqliteCellValueSchema = z.union([
  * 단일 NDJSON 레코드를 검증하는 Zod 스키마.
  */
 const sqliteQueryStreamRecordSchema = z.discriminatedUnion("type", [
-  z.object({
+  z.strictObject({
     type: z.literal("end"),
     queryIndex: z.number(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("row"),
     queryIndex: z.number(),
     row: z.record(z.string(), sqliteCellValueSchema),
@@ -133,7 +134,7 @@ function toError(error: unknown): Error {
 }
 
 class QueryStreamReader {
-  private readonly rows: JsonObject[] = [];
+  private readonly rows: SqliteRow[] = [];
   private readonly decoder = new TextDecoder("utf-8", { fatal: true });
   private fragments: string[] = [];
   private ended = false;
@@ -204,7 +205,7 @@ class QueryStreamReader {
     }
   }
 
-  async run(): Promise<JsonObject[]> {
+  async run(): Promise<SqliteRow[]> {
     let closeError: Error | null = null;
     try {
       await this.readChunks();
@@ -453,7 +454,7 @@ function createTransactionExecutor(
   runQuery: (
     sql: string,
     params: readonly SqlBindValue[] | undefined,
-  ) => Promise<JsonObject[]>,
+  ) => Promise<SqliteRow[]>,
   runSingleWrite: (
     sql: string,
     params: readonly SqlBindValue[] | undefined,
@@ -489,7 +490,7 @@ function createRunQuery(
     sql: string,
     params?: readonly SqlBindValue[],
     transactionId?: string,
-  ): Promise<JsonObject[]> => {
+  ): Promise<SqliteRow[]> => {
     const { id } = await nativeSqlite.queryStreamOpen({
       queries: [{ sql, bind: normalizeBindParams(params) }],
       ...(transactionId ? { transactionId } : {}),

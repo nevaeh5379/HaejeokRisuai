@@ -9,7 +9,7 @@ import { z } from "zod";
 import { sleep } from "src/ts/util/util";
 
 /** Validates the local Python server key response at the HTTP boundary. */
-const localKeyResponseSchema = z.object({ dir: z.string() });
+const localKeyResponseSchema = z.strictObject({ dir: z.string() });
 
 /** Validates the llama.cpp tokenize endpoint response at the HTTP boundary. */
 const tokenizeResponseSchema = z.array(z.number());

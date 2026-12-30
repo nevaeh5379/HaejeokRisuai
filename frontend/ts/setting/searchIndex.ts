@@ -1,6 +1,5 @@
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getHelpMessage } from "src/lang";
@@ -517,7 +516,8 @@ function collectVisible(
   }
 }
 
-type LocaleMessages = JsonObject;
+const localeMessagesSchema = z.record(z.string(), z.string());
+type LocaleMessages = z.infer<typeof localeMessagesSchema>;
 
 let englishMessagesPromise: Promise<LocaleMessages> | null = null;
 
@@ -531,9 +531,10 @@ let englishMessagesPromise: Promise<LocaleMessages> | null = null;
  * @returns The cached English message map. / 캐시된 영어 메시지 맵.
  */
 function getEnglishMessages(): Promise<LocaleMessages> {
-  englishMessagesPromise ??= import("../../../messages/en.json").then(
-    (mod) => parseJsonObject(mod.default) ?? {},
-  );
+  englishMessagesPromise ??= import("../../../messages/en.json").then((mod) => {
+    const parsed = localeMessagesSchema.safeParse(mod.default);
+    return parsed.success ? parsed.data : {};
+  });
   return englishMessagesPromise;
 }
 

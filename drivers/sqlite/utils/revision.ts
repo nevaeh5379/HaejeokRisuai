@@ -8,9 +8,8 @@ import type {
   NodePostgresRevisionDiff,
   NodePostgresTableSummary,
 } from "../../../shared/protocol/databaseApi.ts";
+import type { AuditRowSnapshot } from "../../../shared/protocol/tables/system.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import {
   COLUMN_KINDS_BY_TABLE,
@@ -102,8 +101,17 @@ function quoteQualifiedIdentifier(name: string): string {
   return parts.map((p) => `"${p}"`).join(".");
 }
 
-function parsePlainRecord(value: unknown): JsonObject | null {
-  return parseJsonObject(value);
+/**
+ * Reads a column value from an audited row snapshot.
+ * 감사 행 스냅샷에서 컬럼 값을 읽는다.
+ *
+ * @param row - Row snapshot, or `null` when absent. 행 스냅샷(없으면 `null`).
+ * @param column - Column name to read. 읽을 컬럼 이름.
+ * @returns Column value, or `undefined` when missing. 컬럼 값(없으면 `undefined`).
+ */
+function readRowColumn(row: AuditRowSnapshot | null, column: string): unknown {
+  if (row === null) return undefined;
+  return Object.getOwnPropertyDescriptor(row, column)?.value;
 }
 
 function toIsoString(value: Date | string): string {
@@ -273,8 +281,8 @@ interface RawAuditRow {
   revision_id?: string | number;
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: unknown;
-  after_row: unknown;
+  before_row: AuditRowSnapshot | null;
+  after_row: AuditRowSnapshot | null;
   recorded_at?: Date | string;
 }
 
@@ -298,8 +306,8 @@ function mapAuditItem(row: RawAuditRow): NodePostgresAuditLogItem {
       : {}),
     tableName: row.table_name,
     operation: row.operation,
-    beforeRow: parsePlainRecord(row.before_row),
-    afterRow: parsePlainRecord(row.after_row),
+    beforeRow: row.before_row,
+    afterRow: row.after_row,
     recordedAt: row.recorded_at ? toIsoString(row.recorded_at) : "",
   };
 }
@@ -693,8 +701,8 @@ async function loadRestoreContext(
 type RestoreAuditEvent = {
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: unknown;
-  after_row: unknown;
+  before_row: AuditRowSnapshot | null;
+  after_row: AuditRowSnapshot | null;
 };
 
 /** Deletes the row an INSERT audit event added after the target revision. */
@@ -703,11 +711,13 @@ async function deleteRestoredInsert(
   event: RestoreAuditEvent,
   table: RestoreTableMeta,
 ): Promise<void> {
-  const source = parsePlainRecord(event.after_row) ?? {};
   const conditions = table.primary.map((col) => {
     const colRef = sql.raw(quoteQualifiedIdentifier(col));
     const colMeta = table.columns.find((c) => c.name === col);
-    const value = toRestoreBindValue(source[col], colMeta?.kind);
+    const value = toRestoreBindValue(
+      readRowColumn(event.after_row, col),
+      colMeta?.kind,
+    );
     return sql`${colRef} = ${value}`;
   });
   const quotedTable = sql.raw(quoteQualifiedIdentifier(table.sqliteTable));
@@ -722,12 +732,12 @@ async function upsertRestoredRow(
   event: RestoreAuditEvent,
   table: RestoreTableMeta,
 ): Promise<void> {
-  const source = parsePlainRecord(event.before_row) ?? {};
   const colRefs = table.columns.map((c) =>
     sql.raw(quoteQualifiedIdentifier(c.name)),
   );
   const valExprs = table.columns.map(
-    (col) => sql`${toRestoreBindValue(source[col.name], col.kind)}`,
+    (col) =>
+      sql`${toRestoreBindValue(readRowColumn(event.before_row, col.name), col.kind)}`,
   );
   const pkRefs = table.primary.map((c) =>
     sql.raw(quoteQualifiedIdentifier(c)),

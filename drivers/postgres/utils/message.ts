@@ -8,6 +8,7 @@ import type {
   RecentChat,
   SqlMessagePage,
 } from "../../../shared/storage/src/sqlStorage.ts";
+import type { Illustration } from "../../../shared/protocol/src/illustration.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { splitMessage } from "../relationalCodec.ts";
 import type {
@@ -191,7 +192,7 @@ async function upsertMessageAttributes(
         chat_id: chatId,
         message_id: messageId,
         key: a.key,
-        value: JSON.stringify(a.value),
+        value: sql<Illustration[]>`${JSON.stringify(a.value)}::jsonb`,
       })),
     )
     .onConflict((oc) =>
@@ -315,7 +316,7 @@ async function upsertMessagePromptItems(
       .values(
         items.map((item) => ({
           ...item,
-          payload: JSON.stringify(item.payload),
+          payload: item.payload,
         })),
       )
       .onConflict((oc) =>
@@ -359,7 +360,7 @@ export async function upsertMessageInTransaction(
   return { chatId: input.chatId, id: core.id, position: core.position };
 }
 
-const legacyMessageIdSchema = z.looseObject({
+const legacyMessageIdSchema = z.strictObject({
   id: z.string(),
 });
 

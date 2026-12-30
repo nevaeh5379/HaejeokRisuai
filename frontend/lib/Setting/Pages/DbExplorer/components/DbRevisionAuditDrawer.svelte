@@ -10,7 +10,7 @@
         XIcon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { NodePostgresTableRow } from '../types'
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
@@ -99,12 +99,12 @@
      * @param row - Audit row JSON object. 감사 행 JSON 객체.
      * @returns Message content text or an empty string. 메시지 내용 텍스트 또는 빈 문자열.
      */
-    function getMessageText(row: JsonObject): string {
+    function getMessageText(row: NodePostgresTableRow): string {
         const contentText = readRowValue(row, 'content_text')
         if (typeof contentText === 'string') return contentText
         const data = readRowValue(row, 'data')
         if (data && typeof data === 'object' && !Array.isArray(data)) {
-            const nested = data.data
+            const nested = readRowValue(data, 'data')
             return typeof nested === 'string' ? nested : ''
         }
         return ''
@@ -117,7 +117,7 @@
      * @param row - Audit row JSON object. 감사 행 JSON 객체.
      * @returns Role and snippet summary text. 역할 및 스니펫 요약 텍스트.
      */
-    function formatMessageSummary(row: JsonObject): string {
+    function formatMessageSummary(row: NodePostgresTableRow): string {
         const role = row.role ? `[${String(row.role)}] ` : ''
         const text = getMessageText(row)
         const snippet = text.slice(0, 50).replace(/\n/g, ' ')
@@ -133,7 +133,7 @@
      * @param row - Audit row JSON object. 감사 행 JSON 객체.
      * @returns Label summary or null when not applicable. 적용되지 않으면 null 또는 레이블 요약.
      */
-    function getCharacterOrChatSummary(tableName: string, row: JsonObject): string | null {
+    function getCharacterOrChatSummary(tableName: string, row: NodePostgresTableRow): string | null {
         if (tableName.includes('character') && row.name) {
             return `Character: ${String(row.name)}`
         }
@@ -151,7 +151,7 @@
      * @param row - Audit row JSON object. 감사 행 JSON 객체.
      * @returns Setting/identifier summary or an empty string. 설정/식별자 요약 또는 빈 문자열.
      */
-    function getSettingOrIdSummary(tableName: string, row: JsonObject): string {
+    function getSettingOrIdSummary(tableName: string, row: NodePostgresTableRow): string {
         if (tableName.includes('setting') && row.key) {
             return `Setting: ${String(row.key)}`
         }

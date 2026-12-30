@@ -5,10 +5,10 @@ import type {
   NodePostgresColumnInfo,
   NodePostgresTableData,
   NodePostgresTableInfo,
+  NodePostgresTableRow,
   NodePostgresTokenUsage,
 } from "../../../shared/protocol/databaseApi.ts";
 import { createDbExplorerIdentifierValidator } from "../kysely/commonHelpers.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import {
@@ -184,7 +184,7 @@ type ExplorerPageRequest = {
 };
 
 /** One page of explorer rows plus its total count. */
-type ExplorerPageResult = { rows: JsonObject[]; total: number };
+type ExplorerPageResult = { rows: NodePostgresTableRow[]; total: number };
 
 /** Fetches one explorer page, optionally filtered case-insensitively over its columns. */
 async function fetchExplorerPage(
@@ -195,7 +195,7 @@ async function fetchExplorerPage(
   const order = sql.raw(request.orderExpr);
 
   if (request.search.length === 0) {
-    const rowResult = await sql<JsonObject>`
+    const rowResult = await sql<NodePostgresTableRow>`
       SELECT ${selectList}
       FROM ${table}
       ORDER BY ${order}
@@ -216,7 +216,7 @@ async function fetchExplorerPage(
     sqliteIlike(sql`CAST(${sql.raw(`"${name}"`)} AS TEXT)`, escaped),
   );
   const whereExpr = sql`WHERE (${sql.join(conditions, sql` OR `)})`;
-  const rowResult = await sql<JsonObject>`
+  const rowResult = await sql<NodePostgresTableRow>`
     SELECT ${selectList}
     FROM ${table}
     ${whereExpr}

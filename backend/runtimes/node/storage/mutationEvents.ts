@@ -15,12 +15,12 @@ export type StorageMutation = RealtimeDatabaseChangeEvent;
 type MutationDescriber = (invocation: StorageRpcInvocation) => StorageMutation;
 
 /** Schema for create-call results exposing an `id` field. `id` 필드를 노출하는 생성 호출 결과 스키마. */
-const idResultSchema = z.object({
+const idResultSchema = z.strictObject({
   id: z.string(),
 });
 
 /** Schema for branch creation arguments exposing a `chatId` field. `chatId` 필드를 노출하는 브랜치 생성 인자 스키마. */
-const chatIdArgSchema = z.object({
+const chatIdArgSchema = z.strictObject({
   chatId: z.string(),
 });
 

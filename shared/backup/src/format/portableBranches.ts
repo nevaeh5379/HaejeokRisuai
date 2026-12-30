@@ -1,19 +1,20 @@
 export interface PortableBranchGraph {
   branches: Array<{
     id: string;
-    chatId: string;
-    parentBranchId?: string;
-    forkMessageId?: string;
-    headMessageId?: string;
+    chatId?: string;
+    parentBranchId?: string | null;
+    forkMessageId?: string | null;
+    headMessageId?: string | null;
     reason: "root" | "manual" | "reroll";
     createdAt: number;
   }>;
-  activeBranchId?: string;
+  activeBranchId?: string | null;
   messages: Array<{ chatId?: string }>;
   links: Array<{
     messageId: string;
-    parentMessageId?: string;
+    parentMessageId?: string | null;
     originBranchId: string;
+    position?: number;
   }>;
 }
 
@@ -111,7 +112,10 @@ function portableBranchPath(
   if (!branch || !graph) return [];
   const messageById = messageIndexById(graph);
   const parentById = new Map<string, string | undefined>(
-    graph.links.map((link) => [link.messageId, link.parentMessageId]),
+    graph.links.map((link) => [
+      link.messageId,
+      link.parentMessageId ?? undefined,
+    ]),
   );
   const reversed: PortableMessageLike[] = [];
   const seen = new Set<string>();

@@ -11,23 +11,21 @@ import type { AuthService } from "../auth/authService.ts";
 import type { RealtimeEventHub } from "../http/realtimeEvents.ts";
 import type { ProxyService } from "../proxy/proxyService.ts";
 import { z } from "zod";
-import { parseJsonObject, parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
-import type { JsonValue, JsonObject } from "../../../../shared/protocol/json.ts";
 
-const authMessageSchema = z.object({
-  type: z.unknown().optional(),
-  auth: z.unknown().optional(),
-  clientId: z.unknown().optional(),
-  lastEventId: z.unknown().optional(),
+const authMessageSchema = z.strictObject({
+  type: z.string().optional(),
+  auth: z.string().optional(),
+  clientId: z.string().nullable().optional(),
+  lastEventId: z.union([z.string(), z.number()]).nullable().optional(),
 });
 
-const rpcCallSchema = z.object({
+const rpcCallSchema = z.strictObject({
   domain: z.unknown().optional(),
   method: z.unknown().optional(),
   args: z.unknown().optional(),
 });
 
-const rpcFrameSchema = z.object({
+const rpcFrameSchema = z.strictObject({
   id: z.unknown().optional(),
   type: z.unknown().optional(),
   domain: z.unknown().optional(),
@@ -63,7 +61,8 @@ function firstString(value: string | string[] | undefined): string {
 
 function authValue(value: unknown): unknown {
   if (!Array.isArray(value)) return value;
-  return parseJsonValue(value[0]);
+  const first: unknown = value[0];
+  return first;
 }
 
 function authHeaders(value: unknown): Headers {
@@ -79,17 +78,13 @@ function rawMessageText(raw: RawData): string {
   return raw.toString();
 }
 
-function parseMessage(raw: RawData): JsonObject | null {
-  return parseJsonObject(JSON.parse(rawMessageText(raw)));
+function parseMessage(raw: RawData): unknown {
+  const parsed: unknown = JSON.parse(rawMessageText(raw));
+  return parsed;
 }
 
 function readString(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-function readArgs(value: unknown): JsonValue[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => [parseJsonValue(item) ?? null]);
 }
 
 function rejectSocket(socket: Duplex, status: string): void {
@@ -230,25 +225,25 @@ function safeSend(ws: WebSocket, payload: unknown): void {
 }
 
 function readRpcCall(value: unknown): RpcCall {
-  const parsed = rpcCallSchema.safeParse(parseJsonObject(value));
+  const parsed = rpcCallSchema.safeParse(value);
   if (!parsed.success) {
     return { domain: undefined, method: undefined, args: [] };
   }
   return {
     domain: readString(parsed.data.domain) || undefined,
     method: readString(parsed.data.method) || undefined,
-    args: readArgs(parsed.data.args),
+    args: parsed.data.args,
   };
 }
 
 async function dispatchBatch(
-  calls: readonly JsonObject[],
+  calls: ArrayLike<unknown>,
   dispatchRpc: BackendApiRouter["dispatchRpc"],
   sourceClientId: string | null,
 ): Promise<BatchResult[]> {
   const results: BatchResult[] = [];
-  for (const entry of calls) {
-    const call = readRpcCall(entry);
+  for (let index = 0; index < calls.length; index += 1) {
+    const call = readRpcCall(calls[index]);
     const outcome = await dispatchRpc({ ...call, sourceClientId });
     if (outcome.ok) {
       results.push({ ok: true, ...outcome.body });
@@ -292,7 +287,7 @@ async function handleRpcFrame(
     const outcome = await dispatchRpc({
       domain: readString(frame.domain) || undefined,
       method: readString(frame.method) || undefined,
-      args: readArgs(frame.args),
+      args: frame.args,
       sourceClientId,
     });
     if (outcome.ok) {

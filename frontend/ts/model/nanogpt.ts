@@ -99,21 +99,21 @@ export type NanoGPTModelProviders = {
   };
 };
 
-const balanceSchema = z.object({
+const balanceSchema = z.strictObject({
   usd_balance: z.string(),
   nano_balance: z.string(),
   nanoDepositAddress: z.string(),
 });
 
-const usageBucketSchema = z.object({
+const usageBucketSchema = z.strictObject({
   used: z.number(),
   remaining: z.number(),
   percentUsed: z.number(),
   resetAt: z.number(),
 });
 
-const priceComparisonSchema = z.object({
-  platformVsOfficial: z.object({
+const priceComparisonSchema = z.strictObject({
+  platformVsOfficial: z.strictObject({
     inputDiscountPct: z.number(),
     outputDiscountPct: z.number(),
     inputDirection: z.union([z.literal("less"), z.literal("more")]),
@@ -122,7 +122,7 @@ const priceComparisonSchema = z.object({
   hasUserDiscount: z.boolean(),
 });
 
-const subscriptionSchema = z.object({
+const subscriptionSchema = z.strictObject({
   active: z.boolean(),
   state: z.union([
     z.literal("active"),
@@ -131,7 +131,7 @@ const subscriptionSchema = z.object({
   ]),
   graceUntil: z.string().nullable(),
   cancelAtPeriodEnd: z.boolean(),
-  limits: z.object({
+  limits: z.strictObject({
     weeklyInputTokens: z.number().nullable(),
     dailyInputTokens: z.number().nullable(),
     dailyImages: z.number().nullable(),
@@ -139,12 +139,12 @@ const subscriptionSchema = z.object({
   weeklyInputTokens: usageBucketSchema.nullable(),
   dailyInputTokens: usageBucketSchema.nullable(),
   dailyImages: usageBucketSchema.nullable(),
-  period: z.object({ currentPeriodEnd: z.string() }),
+  period: z.strictObject({ currentPeriodEnd: z.string() }),
 });
 
-const modelProviderSchema = z.object({
+const modelProviderSchema = z.strictObject({
   provider: z.string(),
-  pricing: z.object({
+  pricing: z.strictObject({
     inputPer1kTokens: z.number(),
     outputPer1kTokens: z.number(),
     cacheReadInputPer1kTokens: z.number().optional(),
@@ -155,11 +155,11 @@ const modelProviderSchema = z.object({
   comparison: priceComparisonSchema.optional(),
 });
 
-const modelProvidersSchema = z.object({
+const modelProvidersSchema = z.strictObject({
   canonicalId: z.string(),
   displayName: z.string(),
   supportsProviderSelection: z.boolean(),
-  defaultPrice: z.object({
+  defaultPrice: z.strictObject({
     inputPer1kTokens: z.number(),
     outputPer1kTokens: z.number(),
   }),
@@ -168,11 +168,11 @@ const modelProvidersSchema = z.object({
   autoTtftMs: z.number().optional(),
   autoComparison: priceComparisonSchema.optional(),
   officialBaseline: z
-    .object({
+    .strictObject({
       provider: z.string(),
       label: z.string(),
       officialModelId: z.string(),
-      pricing: z.object({
+      pricing: z.strictObject({
         inputPer1kTokens: z.number(),
         outputPer1kTokens: z.number(),
       }),
@@ -182,7 +182,7 @@ const modelProvidersSchema = z.object({
 
 const rawPriceSchema = z.union([z.string(), z.number()]).optional();
 
-const rawModelSchema = z.object({
+const rawModelSchema = z.strictObject({
   id: z.string(),
   name: z.string().optional(),
   owned_by: z.string().optional(),
@@ -191,7 +191,7 @@ const rawModelSchema = z.object({
   description: z.string().optional(),
   capabilities: z.record(z.string(), z.boolean()).optional(),
   pricing: z
-    .object({
+    .strictObject({
       prompt: rawPriceSchema,
       completion: rawPriceSchema,
     })
@@ -318,7 +318,7 @@ export async function getNanoGPTModelProviders(
  */
 function mapRawModels(json: unknown): NanoGPTModelInfo[] {
   const parsed = z
-    .object({ data: z.array(rawModelSchema).optional() })
+    .strictObject({ data: z.array(rawModelSchema).optional() })
     .safeParse(json);
   if (!parsed.success) return [];
   const models = parsed.data.data ?? [];

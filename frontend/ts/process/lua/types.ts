@@ -54,6 +54,11 @@ export interface ScriptingEngineState {
   }>;
 }
 
+export type ScriptMeta = {
+  index?: number;
+  data?: Record<string, FormDataEntryValue | FormDataEntryValue[]>;
+};
+
 export interface RunScriptedArg {
   char?: ScriptingCharacterInput;
   chat?: Chat;
@@ -63,7 +68,7 @@ export interface RunScriptedArg {
   setVar?: (key: string, value: string) => boolean | void;
   getVar?: (key: string) => string;
   lowLevelAccess?: boolean;
-  meta?: object;
+  meta?: ScriptMeta;
   mode?: string;
   subModel?: string;
   sourceModuleId?: string;

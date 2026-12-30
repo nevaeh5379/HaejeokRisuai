@@ -17,7 +17,7 @@ export type { DurableModelJobRecord } from "../../../../shared/protocol/modelJob
 
 const modelJobStatusSchema = z.enum(["running", "done", "failed", "aborted"]);
 
-const durableModelJobSchema = z.object({
+const durableModelJobSchema = z.strictObject({
   id: z.string(),
   chatId: z.string(),
   generationId: z.string().nullable(),
@@ -38,14 +38,14 @@ const durableModelJobSchema = z.object({
   sourceClientId: z.string().nullable().optional(),
 });
 
-const modelJobListSchema = z.object({
+const modelJobListSchema = z.strictObject({
   jobs: z.array(durableModelJobSchema),
 });
 
 const providerTextPartSchema = z.union([
   z.string(),
   z.null(),
-  z.looseObject({ text: z.string().optional() }),
+  z.strictObject({ text: z.string().optional() }),
 ]);
 
 const providerTextSchema = z.union([
@@ -56,67 +56,67 @@ const providerTextSchema = z.union([
 type ProviderText = z.infer<typeof providerTextSchema>;
 type DecodedProviderText = { text: string; reasoning: string };
 
-const openAiMessageSchema = z.looseObject({
+const openAiMessageSchema = z.strictObject({
   content: providerTextSchema.nullish(),
   reasoning_content: providerTextSchema.nullish(),
   reasoning: providerTextSchema.nullish(),
   thinking: providerTextSchema.nullish(),
 });
 
-const openAiChoiceSchema = z.looseObject({
+const openAiChoiceSchema = z.strictObject({
   message: openAiMessageSchema.optional(),
   delta: openAiMessageSchema.optional(),
   text: providerTextSchema.nullish(),
 });
 
-const openAiResponseSchema = z.looseObject({
+const openAiResponseSchema = z.strictObject({
   choices: z.array(openAiChoiceSchema).optional(),
 });
 
-const responsesPartSchema = z.looseObject({
+const responsesPartSchema = z.strictObject({
   type: z.string().optional(),
   text: providerTextSchema.nullish(),
   summary: providerTextSchema.nullish(),
 });
 
-const responsesItemSchema = z.looseObject({
+const responsesItemSchema = z.strictObject({
   content: z.array(responsesPartSchema).optional(),
 });
 
-const responsesResponseSchema = z.looseObject({
+const responsesResponseSchema = z.strictObject({
   type: z.string().optional(),
   delta: providerTextSchema.nullish(),
   output_text: providerTextSchema.nullish(),
   output: z.array(responsesItemSchema).optional(),
   response: z
-    .looseObject({ output: z.array(responsesItemSchema).optional() })
+    .strictObject({ output: z.array(responsesItemSchema).optional() })
     .optional(),
 });
 
-const anthropicBlockSchema = z.looseObject({
+const anthropicBlockSchema = z.strictObject({
   type: z.string().optional(),
   text: providerTextSchema.nullish(),
   thinking: providerTextSchema.nullish(),
 });
 
-const anthropicResponseSchema = z.looseObject({
+const anthropicResponseSchema = z.strictObject({
   type: z.string().optional(),
   delta: anthropicBlockSchema.optional(),
   content: z.array(anthropicBlockSchema).optional(),
 });
 
-const geminiPartSchema = z.looseObject({
+const geminiPartSchema = z.strictObject({
   text: z.string().optional(),
   thought: z.boolean().optional(),
 });
 
-const geminiCandidateSchema = z.looseObject({
+const geminiCandidateSchema = z.strictObject({
   content: z
-    .looseObject({ parts: z.array(geminiPartSchema).optional() })
+    .strictObject({ parts: z.array(geminiPartSchema).optional() })
     .optional(),
 });
 
-const geminiResponseSchema = z.looseObject({
+const geminiResponseSchema = z.strictObject({
   candidates: z.array(geminiCandidateSchema).optional(),
 });
 

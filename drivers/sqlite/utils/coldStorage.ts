@@ -3,10 +3,8 @@
 import { type Kysely, type Transaction } from "kysely";
 import { z } from "zod";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { decodeJsonValue, encodeJsonValue } from "../codecs/jsonCodec.ts";
+import { decodeJsonValue, encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import { splitMessage } from "../codecs/relationalCodec.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
-import type { JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { chunkIds, safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
@@ -127,15 +125,17 @@ export async function getColdStorageItem(
   return null;
 }
 
-const coldChatMirrorSchema = z.looseObject({
-  id: z.unknown().optional(),
-  name: z.unknown().optional(),
-  note: z.unknown().optional(),
-  message: z.unknown(),
+const coldMessageIdSchema = z.strictObject({
+  chatId: z.string().nullish(),
 });
 
-const coldMessageIdSchema = z.looseObject({
-  chatId: z.unknown().optional(),
+type ColdMessagePayload = z.infer<typeof coldMessageIdSchema>;
+
+const coldChatMirrorSchema = z.strictObject({
+  id: z.string().nullish(),
+  name: z.string().nullish(),
+  note: z.string().nullish(),
+  message: z.array(coldMessageIdSchema),
 });
 
 /**
@@ -151,20 +151,18 @@ type ColdChatMirror = {
   chatId: string | null;
   name: string;
   note: string;
-  messages: JsonValue[];
+  messages: ColdMessagePayload[];
 };
 
 /** Reads the optional embedded chat mirror of a cold archive value. */
 function coldChatMirror(value: unknown): ColdChatMirror | null {
   const parsed = coldChatMirrorSchema.safeParse(value);
   if (!parsed.success) return null;
-  const messages = asUnknownArray(parsed.data.message);
-  if (messages === null) return null;
   return {
     chatId: optionalText(parsed.data.id) ?? null,
     name: optionalText(parsed.data.name) ?? "",
     note: optionalText(parsed.data.note) ?? "",
-    messages,
+    messages: parsed.data.message,
   };
 }
 
@@ -257,7 +255,6 @@ async function mirrorColdChats(
   const generationRows = [];
   for (let i = 0; i < mirror.messages.length; i++) {
     const built = buildColdMessageRows(archiveId, i, mirror.messages[i]);
-    if (!built) continue;
     messageRows.push(built.message);
     if (built.generation) generationRows.push(built.generation);
   }
@@ -293,15 +290,9 @@ async function mirrorColdChats(
 function buildColdMessageRows(
   archiveId: string,
   position: number,
-  message: JsonValue,
+  message: ColdMessagePayload,
 ) {
-  if (!message || typeof message !== "object" || Array.isArray(message)) {
-    return null;
-  }
-  const parsedId = coldMessageIdSchema.safeParse(message);
-  const chatId = parsedId.success
-    ? optionalText(parsedId.data.chatId)
-    : undefined;
+  const chatId = optionalText(message.chatId);
   const msgId =
     chatId !== undefined && chatId.length > 0 ? chatId : `cold-msg-${position}`;
   const split = splitMessage({

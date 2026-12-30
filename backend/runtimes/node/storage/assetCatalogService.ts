@@ -1,7 +1,5 @@
-import { z } from "zod";
 import type { AssetCatalogEntry } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { AssetEntry, AssetStorage } from "../serverTypes.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import { toServerError } from "../http/serverError.ts";
 import type { AssetStorageManager } from "./assetStorage.ts";
 import type {
@@ -44,97 +42,14 @@ interface AssetCatalogDeps {
   assetStorageManager: AssetStorageManager;
 }
 
-/** Minimal view of an asset storage config object. 자산 저장소 설정 객체의 최소 뷰. */
-interface AssetConfigView {
-  endpoint?: string;
-  bucket?: string;
-}
-
-/** Storage handle runtime type schema. 저장소 핸들 런타임 타입 스키마. */
-const storageTypeSchema = z.object({
-  type: z.string(),
-});
-
-/** Asset storage config view schema. 자산 저장소 설정 뷰 스키마. */
-const assetConfigViewSchema = z.object({
-  endpoint: z.unknown().optional(),
-  bucket: z.unknown().optional(),
-});
-
-/** Asset entry object schema. 자산 엔트리 객체 스키마. */
-const assetEntrySchema = z.object({
-  key: z.string(),
-  size: z.unknown().optional(),
-});
-
-/** Storage handle providing `getAssetDetails`. `getAssetDetails`를 제공하는 저장소 핸들 스키마. */
-const assetDetailsHandleSchema = z.object({
-  getAssetDetails: z.unknown().optional(),
-});
-
-/** Result schema returned by `getAssetDetails`. `getAssetDetails`가 반환하는 결과 스키마. */
-const assetDetailsResultSchema = z.object({
-  assets: z.array(assetEntrySchema.nullable().catch(null)),
-});
-
-/** Reads the runtime `type` tag of a storage handle. 저장소 핸들의 런타임 `type` 태그를 읽는다. */
-function readManagedStorageType(value: unknown): string {
-  const parsed = storageTypeSchema.safeParse(value);
-  return parsed.success ? parsed.data.type : "";
-}
-
-/** Extracts endpoint and bucket strings from an asset config object. 자산 설정 객체에서 endpoint/bucket 문자열을 추출한다. */
-function viewAssetConfig(value: unknown): AssetConfigView {
-  const parsed = assetConfigViewSchema.safeParse(parseJsonObject(value));
-  if (!parsed.success) return {};
-  const { endpoint, bucket } = parsed.data;
-  return {
-    ...(typeof endpoint === "string" ? { endpoint } : {}),
-    ...(typeof bucket === "string" ? { bucket } : {}),
-  };
-}
-
 /** Reads the active manager S3 config view. 활성 관리자의 S3 설정 뷰를 읽는다. */
 function readManagedAssetConfig(
   manager: AssetStorageManager,
-): AssetConfigView {
-  return viewAssetConfig(manager.s3Config);
-}
-
-/** Extracts key and size from an asset entry object. 자산 엔트리 객체에서 키와 크기를 추출한다. */
-function viewAssetEntry(value: unknown): AssetEntry | null {
-  const parsed = assetEntrySchema.safeParse(parseJsonObject(value));
-  if (!parsed.success) return null;
-  const { key, size } = parsed.data;
+): { endpoint: string; bucket: string } {
   return {
-    key,
-    ...(typeof size === "number" || size === null ? { size } : {}),
+    endpoint: manager.s3Config.endpoint,
+    bucket: manager.s3Config.bucket,
   };
-}
-
-/** Calls `getAssetDetails` on a handle and parses its asset list. 핸들에서 `getAssetDetails`를 호출하고 자산 목록을 파싱한다. */
-async function readManagedAssetDetails(
-  value: unknown,
-): Promise<AssetEntry[]> {
-  const handle = assetDetailsHandleSchema.safeParse(value);
-  if (!handle.success) {
-    throw new Error("Managed asset storage is unavailable");
-  }
-  const fn = handle.data.getAssetDetails;
-  if (typeof fn !== "function") {
-    throw new Error("Managed asset storage lacks getAssetDetails");
-  }
-  const result: unknown = await Promise.resolve(
-    Reflect.apply(fn, value, []),
-  );
-  const parsed = assetDetailsResultSchema.safeParse(result);
-  if (!parsed.success) return [];
-  const entries: AssetEntry[] = [];
-  for (const item of parsed.data.assets) {
-    const entry = viewAssetEntry(item);
-    if (entry !== null) entries.push(entry);
-  }
-  return entries;
 }
 
 /** Reports whether the SQL storage is usable. SQL 저장소를 사용할 수 있는지 반환한다. */
@@ -147,10 +62,8 @@ function canUseStorage(deps: AssetCatalogDeps): boolean {
  * 활성 S3 자산 저장소의 카탈로그 소스 식별자를 도출한다.
  */
 function getSourceId(deps: AssetCatalogDeps): string | null {
-  const activeType = readManagedStorageType(
-    deps.assetStorageManager.getStorage(),
-  );
-  if (activeType !== "s3") return null;
+  const active = deps.assetStorageManager.getStorage();
+  if (active.type !== "s3") return null;
   const config = readManagedAssetConfig(deps.assetStorageManager);
   return JSON.stringify({
     type: "s3",
@@ -252,22 +165,19 @@ async function resolveKeys(
 async function resyncFull(
   deps: AssetCatalogDeps,
 ): Promise<{ count: number; source: string }> {
-  const active: unknown = deps.assetStorageManager.getStorage();
-  if (
-    readManagedStorageType(active) !== "s3" ||
-    !deps.assetStorageManager.s3Storage
-  ) {
+  const active = deps.assetStorageManager.getStorage();
+  if (active.type !== "s3" || !deps.assetStorageManager.s3Storage) {
     throw new Error("S3 storage is not active");
   }
   const sourceId = getSourceId(deps);
   if (!sourceId || !canUseStorage(deps)) {
     throw new Error("SQL asset catalog is unavailable");
   }
-  const fresh = await readManagedAssetDetails(active);
+  const fresh = await active.getAssetDetails();
   const count = await deps.storageRuntime
     .getStorage()
     .assetCatalog.replaceAll(
-      fresh.map((asset) => ({
+      fresh.assets.map((asset) => ({
         key: asset.key,
         size: asset.size,
       })),

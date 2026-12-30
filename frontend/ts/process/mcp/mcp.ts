@@ -18,7 +18,6 @@ import localforage from "localforage";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import { Mutex } from "../../util/mutex";
 import type { ChatExecutionTarget } from "../request/requestContracts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { resolveStdioMcp } from "./mcpStdio";
 
 export type MCPToolWithURL = MCPTool & {
@@ -407,7 +406,7 @@ export type toolCallData = {
   call: {
     id: string;
     name: string;
-    arg: JsonValue;
+    arg: unknown;
   };
   response: RPCToolCallContent[];
 };

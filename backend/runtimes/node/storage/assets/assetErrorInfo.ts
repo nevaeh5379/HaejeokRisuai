@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /** Schema for AWS SDK service errors carrying an HTTP status code. HTTP 상태 코드를 포함하는 AWS SDK 서비스 오류 스키마. */
-const serviceErrorSchema = z.object({
-  $metadata: z.object({
+const serviceErrorSchema = z.strictObject({
+  $metadata: z.strictObject({
     httpStatusCode: z.number(),
   }),
 });

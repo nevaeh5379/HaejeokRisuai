@@ -121,7 +121,7 @@ function trackStream<C>(
   });
 }
 
-const streamChunkSchema = z.object({}).catchall(z.json());
+const streamChunkSchema = z.record(z.string(), z.string());
 
 // Stream chunks carry the accumulated text keyed by response slot.
 function streamText(chunk: unknown) {

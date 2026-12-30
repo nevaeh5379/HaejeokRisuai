@@ -5,13 +5,19 @@ import { tokenize } from "src/ts/tokenizer/tokenizer";
 const PREVIOUS_CONTENT_NOTE =
   "Previous Content is the content that was translated before the current content. This is used to keep the context of the translation. do not retranslate or return it.";
 
-const bulkJsonItemSchema = z.looseObject({
+const bulkJsonItemSchema = z.strictObject({
   text: z.string().optional(),
 });
 
-const bulkJsonValueSchema = z.json();
-const bulkJsonArraySchema = z.array(bulkJsonValueSchema);
-type BulkJsonValue = z.infer<typeof bulkJsonValueSchema>;
+const bulkJsonArraySchema = z.array(
+  z.union([
+    bulkJsonItemSchema,
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+  ]),
+);
 
 type BulkInput = {
   chunks: string[];
@@ -43,7 +49,7 @@ export type BulkTranslationOptions = {
  * @param item - Parsed JSON value from the array. 배열에서 파싱된 JSON 값.
  * @returns The text field or an empty string. 텍스트 필드 또는 빈 문자열.
  */
-function getBulkItemText(item: BulkJsonValue): string {
+function getBulkItemText(item: unknown): string {
   const parsed = bulkJsonItemSchema.safeParse(item);
   if (!parsed.success) {
     return "";

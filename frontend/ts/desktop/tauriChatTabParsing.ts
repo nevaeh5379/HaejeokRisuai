@@ -5,7 +5,7 @@ const OptionalStringSchema = z.string().optional().catch(undefined);
 
 const StringListSchema = z.array(z.string());
 
-const ChatTabSchema = z.object({
+const ChatTabSchema = z.strictObject({
   id: z.string().min(1),
   groupId: z.string().min(1),
   characterId: z.string().min(1),
@@ -20,7 +20,7 @@ const ChatTabSchema = z.object({
 
 const ChatTabListSchema = z.array(ChatTabSchema);
 
-const ChatTabGroupSchema = z.object({
+const ChatTabGroupSchema = z.strictObject({
   id: z.string(),
   activeTabId: z.string().nullable(),
 });

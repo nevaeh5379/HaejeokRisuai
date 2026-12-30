@@ -1,8 +1,8 @@
+import type { PresetFields } from "../../../protocol/domain/preset.ts";
 import type {
   CompatibilityOptions,
   ColdStorageValueMap,
 } from "./compatibility.ts";
-import type { JsonRecord, JsonValue } from "../../../protocol/json.ts";
 import { makeLegacyCompatibleDatabase } from "./compatibility.ts";
 import { expandPortableDatabaseBranchGraphsForCompatibility } from "./portableBranches.ts";
 import type { LocalBackupMode } from "../protocol/api.ts";
@@ -24,42 +24,33 @@ export interface PortableBackupDatabaseOptions {
  * helpers below. The index signature keeps arbitrary database keys copyable;
  * `characters` is typed narrowly so compatibility expansion stays sound.
  */
-interface PortableBackupDatabaseDraft extends JsonRecord {
-  personas?: Array<{
-    name?: JsonValue;
-    icon?: JsonValue;
-    personaPrompt?: JsonValue;
-    note?: JsonValue;
-    largePortrait?: boolean;
-  }>;
+interface PortableBackupPersonaDraft {
+  name?: string;
+  icon?: string;
+  personaPrompt?: string;
+  note?: string;
+  largePortrait?: boolean;
+}
+
+interface PortableBackupDatabaseDraft {
+  pluginCustomStorage?: object;
+  personas?: PortableBackupPersonaDraft[];
   selectedPersona?: number;
   botPresetsId?: number;
   characters?: Array<{ chats?: Array<{ id?: string }> }>;
 }
 
-function isPortableBackupDatabaseDraft(
-  value: unknown,
-): boolean {
-  return typeof value === "object" && value !== null;
-}
-
 /** Narrow mutable view of a snapshot used by normalizePortableBackupSnapshot. */
 interface PortableBackupSnapshotDraft {
-  pluginCustomStorage?: unknown;
-  personas?: Array<{
-    name?: JsonValue;
-    icon?: JsonValue;
-    personaPrompt?: JsonValue;
-    note?: JsonValue;
-    largePortrait?: boolean;
-  }>;
+  pluginCustomStorage?: object;
+  personas?: PortableBackupPersonaDraft[];
   selectedPersona?: number;
-  botPresets?: JsonValue[];
+  botPresets?: Partial<PresetFields>[];
   botPresetsId?: number;
-  username?: JsonValue;
-  userIcon?: JsonValue;
-  userNote?: JsonValue;
-  personaPrompt?: JsonValue;
+  username?: string;
+  userIcon?: string;
+  userNote?: string;
+  personaPrompt?: string;
 }
 
 /**
@@ -77,7 +68,7 @@ export function buildPortableLocalBackupDatabase(
   coldStorageValues?: ColdStorageValueMap,
   options: PortableBackupDatabaseOptions = {},
 ): PortableBackupDatabaseDraft {
-  const cleanDb: PortableBackupDatabaseDraft = {};
+  const entries: Array<[string, unknown]> = [];
   for (const [key, value] of Object.entries(db)) {
     if (
       key === "account" ||
@@ -86,8 +77,9 @@ export function buildPortableLocalBackupDatabase(
     ) {
       continue;
     }
-    cleanDb[key] = value;
+    entries.push([key, value]);
   }
+  const cleanDb: PortableBackupDatabaseDraft = Object.fromEntries(entries);
   cleanDb.pluginCustomStorage ??= {};
   if (mode !== "compatible") return cleanDb;
   const expanded = expandPortableDatabaseBranchGraphsForCompatibility(cleanDb);
@@ -152,16 +144,14 @@ function mirrorActiveSnapshotPersona(
  * legacy persona mirror fields from the selected persona and applies
  * required defaults.
  */
-export function normalizePortableBackupSnapshot<T extends object>(db: T): T {
-  if (!isPortableBackupDatabaseDraft(db)) {
-    throw new Error("Portable backup snapshot must be an object");
-  }
-  const draft: PortableBackupSnapshotDraft = db;
-  draft.pluginCustomStorage ??= {};
-  const personas = ensureSnapshotPersonas(draft);
-  clampSnapshotSelectedPersona(draft, personas);
-  mirrorActiveSnapshotPersona(draft, personas);
-  draft.botPresets ??= [];
-  draft.botPresetsId ??= 0;
+export function normalizePortableBackupSnapshot<
+  T extends PortableBackupSnapshotDraft,
+>(db: T): T {
+  db.pluginCustomStorage ??= {};
+  const personas = ensureSnapshotPersonas(db);
+  clampSnapshotSelectedPersona(db, personas);
+  mirrorActiveSnapshotPersona(db, personas);
+  db.botPresets ??= [];
+  db.botPresetsId ??= 0;
   return db;
 }

@@ -15,7 +15,7 @@ import {
   getOptionalJsonItem,
   jsonValueToVarString,
   parseJsonChatArrayText,
-  type OptionalJsonObject,
+  type DisplayChatEntry,
 } from "./triggerJson";
 import type { triggerscript } from "../../../../shared/protocol/domain/triggers.ts";
 
@@ -230,7 +230,7 @@ async function handleV2Wait(runtime: TriggerRuntime, effect: EffectLike): Promis
   await sleep(value * 1000);
 }
 
-function requireDisplayChats(runtime: TriggerRuntime): OptionalJsonObject[] {
+function requireDisplayChats(runtime: TriggerRuntime): DisplayChatEntry[] {
   const text = runtime.arg.displayData;
   if (!runtime.arg.displayMode || !text) {
     runtime.aborted = true;

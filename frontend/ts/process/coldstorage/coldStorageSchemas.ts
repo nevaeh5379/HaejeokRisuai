@@ -8,7 +8,7 @@ const scriptStateValueSchema = z.union([
   z.null(),
 ]);
 
-const loreBookSchema = z.looseObject({
+const loreBookSchema = z.strictObject({
   key: z.string(),
   secondkey: z.string(),
   insertorder: z.number(),
@@ -18,11 +18,11 @@ const loreBookSchema = z.looseObject({
   alwaysActive: z.boolean(),
   selective: z.boolean(),
   extentions: z
-    .looseObject({ risu_case_sensitive: z.boolean() })
+    .strictObject({ risu_case_sensitive: z.boolean() })
     .optional(),
   activationPercent: z.number().optional(),
   loreCache: z
-    .looseObject({ key: z.string(), data: z.array(z.string()) })
+    .strictObject({ key: z.string(), data: z.array(z.string()) })
     .optional(),
   useRegex: z.boolean().optional(),
   bookVersion: z.number().optional(),
@@ -30,25 +30,25 @@ const loreBookSchema = z.looseObject({
   folder: z.string().optional(),
 });
 
-const hypaV2MainChunkSchema = z.looseObject({
+const hypaV2MainChunkSchema = z.strictObject({
   id: z.number(),
   text: z.string(),
   chatMemos: z.array(z.string().nullable()),
   lastChatMemo: z.string().nullable(),
 });
 
-const hypaV2ChunkSchema = z.looseObject({
+const hypaV2ChunkSchema = z.strictObject({
   mainChunkID: z.number(),
   text: z.string(),
 });
 
-const hypaV2DataSchema = z.looseObject({
+const hypaV2DataSchema = z.strictObject({
   lastMainChunkID: z.number(),
   mainChunks: z.array(hypaV2MainChunkSchema),
   chunks: z.array(hypaV2ChunkSchema),
 });
 
-const hypaV3SummarySchema = z.looseObject({
+const hypaV3SummarySchema = z.strictObject({
   text: z.string(),
   chatMemos: z.array(z.string().nullable()),
   isImportant: z.boolean(),
@@ -56,14 +56,14 @@ const hypaV3SummarySchema = z.looseObject({
   tags: z.array(z.string()).optional(),
 });
 
-const hypaV3MetricsSchema = z.looseObject({
+const hypaV3MetricsSchema = z.strictObject({
   lastImportantSummaries: z.array(z.number()),
   lastRecentSummaries: z.array(z.number()),
   lastSimilarSummaries: z.array(z.number()),
   lastRandomSummaries: z.array(z.number()),
 });
 
-const hypaV3ModalSettingsSchema = z.looseObject({
+const hypaV3ModalSettingsSchema = z.strictObject({
   displayMode: z.enum(["All", "Range", "Recent"]),
   displayRangeFrom: z.number(),
   displayRangeTo: z.number(),
@@ -72,10 +72,10 @@ const hypaV3ModalSettingsSchema = z.looseObject({
   displaySelected: z.boolean(),
 });
 
-const hypaV3DataSchema = z.looseObject({
+const hypaV3DataSchema = z.strictObject({
   summaries: z.array(hypaV3SummarySchema),
   categories: z
-    .array(z.looseObject({ id: z.string(), name: z.string() }))
+    .array(z.strictObject({ id: z.string(), name: z.string() }))
     .optional(),
   lastSelectedSummaries: z.array(z.number()).optional(),
   metrics: hypaV3MetricsSchema.optional(),
@@ -86,7 +86,7 @@ export const coldStorageMessageSchema = messageSchema;
 
 export const coldStorageMessageListSchema = z.array(coldStorageMessageSchema);
 
-export const coldStorageChatRecordSchema = z.looseObject({
+export const coldStorageChatRecordSchema = z.strictObject({
   message: coldStorageMessageListSchema,
   hypaV2Data: hypaV2DataSchema.optional(),
   hypaV3Data: hypaV3DataSchema.optional(),
@@ -94,7 +94,7 @@ export const coldStorageChatRecordSchema = z.looseObject({
   localLore: z.array(loreBookSchema).optional(),
 });
 
-export const coldStorageCharacterResourceSchema = z.looseObject({
+export const coldStorageCharacterResourceSchema = z.strictObject({
   type: z.string().optional(),
   image: z.string().optional(),
   emotionImages: z.array(z.tuple([z.string(), z.string()])).optional(),
@@ -103,14 +103,14 @@ export const coldStorageCharacterResourceSchema = z.looseObject({
     .optional(),
 });
 
-export const coldStorageCharacterPayloadSchema = z.looseObject({
+export const coldStorageCharacterPayloadSchema = z.strictObject({
   character: coldStorageCharacterResourceSchema,
 });
 
 export const coldStorageBackupDataSchema = z.union([
   coldStorageMessageListSchema,
   z
-    .looseObject({
+    .strictObject({
       message: coldStorageMessageListSchema.optional(),
       character: coldStorageCharacterResourceSchema.optional(),
     })

@@ -1,6 +1,5 @@
 <script lang="ts">
     import { onMount } from 'svelte'
-    import { z } from 'zod'
     import {
         CopyIcon,
         DatabaseIcon,
@@ -64,18 +63,16 @@
         return `${bytes} B`
     }
 
-    const jsonValueSchema = z.json()
-
     /**
-     * Parses editor text through the JSON schema before persisting it.
-     * 저장 전에 편집기 텍스트를 JSON 스키마로 파싱함.
+     * Parses editor text before persisting it.
+     * 저장 전에 편집기 텍스트를 파싱함.
      *
      * @param source - JSON text from the editor. 편집기의 JSON 텍스트.
      * @returns Parsed JSON value. 파싱된 JSON 값.
      */
-    function parseEditor(source: string) {
+    function parseEditor(source: string): unknown {
         const raw: unknown = JSON.parse(source)
-        return jsonValueSchema.parse(raw)
+        return raw
     }
 
     /**

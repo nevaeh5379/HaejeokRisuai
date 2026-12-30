@@ -54,27 +54,27 @@ export function removeStorage(key: string): void {
   }
 }
 
-const WorkspaceBoundsSchema = z.object({
+const WorkspaceBoundsSchema = z.strictObject({
   x: z.number(),
   y: z.number(),
   width: z.number(),
   height: z.number(),
 });
 
-const RawTabsSnapshotSchema = z.object({
+const RawTabsSnapshotSchema = z.strictObject({
   tabs: z.unknown().optional(),
   groups: z.unknown().optional(),
   focusedGroupId: z.string(),
 });
 
-const RawWorkspaceWindowStateSchema = z.object({
+const RawWorkspaceWindowStateSchema = z.strictObject({
   id: z.string(),
   kind: z.enum(["main", "auxiliary"]),
   tabs: z.unknown().optional(),
   bounds: z.unknown().optional(),
 });
 
-const RawWorkspaceSnapshotSchema = z.object({
+const RawWorkspaceSnapshotSchema = z.strictObject({
   version: z.literal(1),
   windows: z.array(z.unknown()),
 });

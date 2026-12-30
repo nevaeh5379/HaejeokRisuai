@@ -23,6 +23,7 @@ import type {
   Chat,
   DeclareApiFn,
   RunScriptedArg,
+  ScriptMeta,
   ScriptingEngineState,
 } from "./types";
 
@@ -33,8 +34,32 @@ const EDIT_MODES = new Set([
   "editOutput",
 ]);
 
+const luaMultiModalSchema = z.strictObject({
+  type: z.enum(["image", "video", "audio", "signature"]),
+  base64: z.string(),
+  height: z.number().optional(),
+  width: z.number().optional(),
+});
+
+const luaChatMessageSchema = z.strictObject({
+  role: z.enum(["system", "user", "assistant", "function"]),
+  content: z.string(),
+  memo: z.string().optional(),
+  name: z.string().optional(),
+  removable: z.boolean().optional(),
+  attr: z.array(z.string()).optional(),
+  multimodals: z.array(luaMultiModalSchema).optional(),
+  thoughts: z.array(z.string()).optional(),
+  cachePoint: z.boolean().optional(),
+});
+
+const luaFunctionArgSchema = z.union([
+  z.string(),
+  z.array(luaChatMessageSchema),
+]);
+
 const luaFunctionSchema = z.function({
-  input: z.array(z.unknown()),
+  input: z.array(luaFunctionArgSchema),
   output: z.unknown(),
 });
 
@@ -55,7 +80,7 @@ export interface ScriptedExecution {
   chat: Chat | undefined;
   char: ScriptingEngineState["char"];
   data: string | OpenAIChat[];
-  meta: object;
+  meta: ScriptMeta;
   accessors: VariableAccessors;
   maxEngineEntries: number;
 }
@@ -65,7 +90,7 @@ interface InvocationContext {
   mode: string;
   accessKey: string;
   data: string | OpenAIChat[];
-  meta: object;
+  meta: ScriptMeta;
 }
 
 /**

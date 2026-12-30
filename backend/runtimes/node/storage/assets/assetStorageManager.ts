@@ -1,8 +1,6 @@
 import fs from "node:fs";
 import * as path from "path";
 import { z } from "zod";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../../../shared/protocol/json.ts";
 import { errorMessage } from "./assetErrorInfo.ts";
 import { keyToHex } from "./assetKeyPaths.ts";
 import { LocalFsStorage } from "./assetLocalFsStorage.ts";
@@ -22,38 +20,56 @@ import type {
   StreamWriteOptions,
 } from "./assetStorageTypes.ts";
 
+/** Stored S3 config file schema. 저장된 S3 설정 파일 스키마. */
+const storedS3ConfigSchema = z.strictObject({
+  enabled: z.boolean(),
+  endpoint: z.string(),
+  bucket: z.string(),
+  accessKeyId: z.string(),
+  secretAccessKey: z.string(),
+  region: z.string(),
+  forcePathStyle: z.boolean(),
+  autoCreateBucket: z.boolean(),
+});
+
 /** Stored S3 config file shape. 저장된 S3 설정 파일 형태. */
-interface StoredS3Config {
-  enabled: boolean;
-  endpoint: string;
-  bucket: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  region: string;
-  forcePathStyle: boolean;
-  autoCreateBucket: boolean;
-}
+type StoredS3Config = z.infer<typeof storedS3ConfigSchema>;
+
+/** Partial stored S3 config file schema. 부분 저장 S3 설정 파일 스키마. */
+const storedS3ConfigFileSchema = storedS3ConfigSchema.partial();
+
+/** Partial stored S3 config file shape. 부분 저장 S3 설정 파일 형태. */
+type StoredS3ConfigFile = z.infer<typeof storedS3ConfigFileSchema>;
 
 /** Stored S3 config with its environment-management flag. 환경 관리 플래그가 포함된 저장된 S3 설정. */
-export interface ManagedS3Config extends StoredS3Config {
+export type ManagedS3Config = StoredS3Config & {
   managedByEnvironment: boolean;
-}
+};
+
+/** Stored Azure SQL config file schema. 저장된 Azure SQL 설정 파일 스키마. */
+const storedAzureConfigSchema = z.strictObject({
+  enabled: z.boolean(),
+  server: z.string(),
+  database: z.string(),
+  user: z.string(),
+  password: z.string(),
+  port: z.number(),
+  poolMax: z.number(),
+});
 
 /** Stored Azure SQL config file shape. 저장된 Azure SQL 설정 파일 형태. */
-interface StoredAzureConfig {
-  enabled: boolean;
-  server: string;
-  database: string;
-  user: string;
-  password: string;
-  port: number;
-  poolMax: number;
-}
+type StoredAzureConfig = z.infer<typeof storedAzureConfigSchema>;
+
+/** Partial stored Azure SQL config file schema. 부분 저장 Azure SQL 설정 파일 스키마. */
+const storedAzureConfigFileSchema = storedAzureConfigSchema.partial();
+
+/** Partial stored Azure SQL config file shape. 부분 저장 Azure SQL 설정 파일 형태. */
+type StoredAzureConfigFile = z.infer<typeof storedAzureConfigFileSchema>;
 
 /** Stored Azure config with its environment-management flag. 환경 관리 플래그가 포함된 저장된 Azure 설정. */
-export interface ManagedAzureConfig extends StoredAzureConfig {
+export type ManagedAzureConfig = StoredAzureConfig & {
   managedByEnvironment: boolean;
-}
+};
 
 /** Config payload accepted by the savers. 저장기가 수신하는 설정 페이로드. */
 interface StoredConfigInput {
@@ -123,44 +139,6 @@ function trimOrKeep(value: unknown, fallback: string): string {
   return typeof value === "string" && value !== "" ? value.trim() : fallback;
 }
 
-/** Raw stored S3 config file schema. 저장된 원시 S3 설정 파일 스키마. */
-const storedS3ConfigRawSchema = z.object({
-  enabled: z.unknown().optional(),
-  endpoint: z.unknown().optional(),
-  bucket: z.unknown().optional(),
-  accessKeyId: z.unknown().optional(),
-  secretAccessKey: z.unknown().optional(),
-  region: z.unknown().optional(),
-  forcePathStyle: z.unknown().optional(),
-  autoCreateBucket: z.unknown().optional(),
-});
-
-/** Raw stored Azure SQL config file schema. 저장된 원시 Azure SQL 설정 파일 스키마. */
-const storedAzureConfigRawSchema = z.object({
-  enabled: z.unknown().optional(),
-  server: z.unknown().optional(),
-  database: z.unknown().optional(),
-  user: z.unknown().optional(),
-  password: z.unknown().optional(),
-  port: z.unknown().optional(),
-  poolMax: z.unknown().optional(),
-});
-
-/** Reads a string field value with a fallback. 폴백과 함께 문자열 필드 값을 읽는다. */
-function stringOrDefault(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-/** Reads a boolean field value with a fallback. 폴백과 함께 불리언 필드 값을 읽는다. */
-function booleanOrDefault(value: unknown, fallback: boolean): boolean {
-  return typeof value === "boolean" ? value : fallback;
-}
-
-/** Reads a finite numeric field value with a fallback. 폴백과 함께 유한한 수치 필드 값을 읽는다. */
-function numberOrDefault(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
 /** Builds the default stored S3 config. 기본 저장 S3 설정을 생성한다. */
 function defaultStoredS3Config(): StoredS3Config {
   return {
@@ -191,46 +169,35 @@ function defaultStoredAzureConfig(): StoredAzureConfig {
 /** Merges parsed S3 config fields over defaults. 파싱된 S3 설정 필드를 기본값 위에 병합한다. */
 function mergeStoredS3Config(
   defaults: StoredS3Config,
-  parsed: JsonObject | null,
+  parsed: StoredS3ConfigFile | null,
 ): StoredS3Config {
-  const raw = storedS3ConfigRawSchema.safeParse(parsed);
-  if (!raw.success) return defaults;
+  if (parsed === null) return defaults;
   return {
-    enabled: booleanOrDefault(raw.data.enabled, defaults.enabled),
-    endpoint: stringOrDefault(raw.data.endpoint, defaults.endpoint),
-    bucket: stringOrDefault(raw.data.bucket, defaults.bucket),
-    accessKeyId: stringOrDefault(raw.data.accessKeyId, defaults.accessKeyId),
-    secretAccessKey: stringOrDefault(
-      raw.data.secretAccessKey,
-      defaults.secretAccessKey,
-    ),
-    region: stringOrDefault(raw.data.region, defaults.region),
-    forcePathStyle: booleanOrDefault(
-      raw.data.forcePathStyle,
-      defaults.forcePathStyle,
-    ),
-    autoCreateBucket: booleanOrDefault(
-      raw.data.autoCreateBucket,
-      defaults.autoCreateBucket,
-    ),
+    enabled: parsed.enabled ?? defaults.enabled,
+    endpoint: parsed.endpoint ?? defaults.endpoint,
+    bucket: parsed.bucket ?? defaults.bucket,
+    accessKeyId: parsed.accessKeyId ?? defaults.accessKeyId,
+    secretAccessKey: parsed.secretAccessKey ?? defaults.secretAccessKey,
+    region: parsed.region ?? defaults.region,
+    forcePathStyle: parsed.forcePathStyle ?? defaults.forcePathStyle,
+    autoCreateBucket: parsed.autoCreateBucket ?? defaults.autoCreateBucket,
   };
 }
 
 /** Merges parsed Azure config fields over defaults. 파싱된 Azure 설정 필드를 기본값 위에 병합한다. */
 function mergeStoredAzureConfig(
   defaults: StoredAzureConfig,
-  parsed: JsonObject | null,
+  parsed: StoredAzureConfigFile | null,
 ): StoredAzureConfig {
-  const raw = storedAzureConfigRawSchema.safeParse(parsed);
-  if (!raw.success) return defaults;
+  if (parsed === null) return defaults;
   return {
-    enabled: booleanOrDefault(raw.data.enabled, defaults.enabled),
-    server: stringOrDefault(raw.data.server, defaults.server),
-    database: stringOrDefault(raw.data.database, defaults.database),
-    user: stringOrDefault(raw.data.user, defaults.user),
-    password: stringOrDefault(raw.data.password, defaults.password),
-    port: numberOrDefault(raw.data.port, defaults.port),
-    poolMax: numberOrDefault(raw.data.poolMax, defaults.poolMax),
+    enabled: parsed.enabled ?? defaults.enabled,
+    server: parsed.server ?? defaults.server,
+    database: parsed.database ?? defaults.database,
+    user: parsed.user ?? defaults.user,
+    password: parsed.password ?? defaults.password,
+    port: parsed.port ?? defaults.port,
+    poolMax: parsed.poolMax ?? defaults.poolMax,
   };
 }
 
@@ -304,12 +271,19 @@ export class AssetStorageManager {
     this.config = this._selectActiveConfig();
   }
 
-  /** Reads and parses a JSON config file with a logging prefix. 로그 접두사와 함께 JSON 설정 파일을 읽고 파싱한다. */
-  readJsonConfigFile(filePath: string, logPrefix: string): JsonObject | null {
+  /**
+   * Reads and parses a JSON config file with a logging prefix and schema.
+   * 로그 접두사와 스키마로 JSON 설정 파일을 읽고 파싱한다.
+   */
+  readJsonConfigFile<T>(
+    filePath: string,
+    logPrefix: string,
+    schema: z.ZodType<T>,
+  ): T | null {
     try {
       const text = fs.readFileSync(filePath, "utf8");
       const parsed: unknown = JSON.parse(text);
-      return parseJsonObject(parsed);
+      return schema.parse(parsed);
     } catch (err: unknown) {
       console.warn(
         `${logPrefix} Could not parse ${filePath}: ${errorMessage(err)}`,
@@ -345,7 +319,11 @@ export class AssetStorageManager {
     }
     return mergeStoredS3Config(
       defaults,
-      this.readJsonConfigFile(this.s3ConfigFile, "[S3 Storage]"),
+      this.readJsonConfigFile(
+        this.s3ConfigFile,
+        "[S3 Storage]",
+        storedS3ConfigFileSchema,
+      ),
     );
   }
 
@@ -395,7 +373,11 @@ export class AssetStorageManager {
     if (!fs.existsSync(this.azureConfigFile)) return defaults;
     return mergeStoredAzureConfig(
       defaults,
-      this.readJsonConfigFile(this.azureConfigFile, "[AzureSql Storage]"),
+      this.readJsonConfigFile(
+        this.azureConfigFile,
+        "[AzureSql Storage]",
+        storedAzureConfigFileSchema,
+      ),
     );
   }
 

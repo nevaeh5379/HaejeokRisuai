@@ -1,11 +1,9 @@
-import { z } from "zod";
-import {
-  parseJsonValue,
-  type JsonObject,
-  type JsonValue,
-} from "../../json";
 import { CbsFunction, type CbsExecuteParams } from "../../base";
-import type { RegisterCallbackResult } from "../../types";
+import type { CbsDict, RegisterCallbackResult } from "../../types";
+import {
+  parseCbsContainerText,
+  type CbsContainer,
+} from "../../utils";
 
 const BLOCKED_KEYS: ReadonlySet<string> = new Set([
   "__proto__",
@@ -22,15 +20,8 @@ const ARRAY_INDEX_PATTERN = /^(0|[1-9]\d*)$/;
  * @param current - Current nested JSON value. 현재 중첩 JSON 값.
  * @returns Parsed object or array, or `null` when parsing fails. 파싱된 객체·배열, 실패 시 `null`.
  */
-function parseContainer(current: JsonValue): JsonObject | JsonValue[] | null {
-  try {
-    const raw: unknown = JSON.parse(String(current));
-    const parsed = parseJsonValue(raw);
-    if (parsed === null || typeof parsed !== "object") return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+function parseContainer(current: unknown): CbsContainer | null {
+  return parseCbsContainerText(String(current));
 }
 
 /**
@@ -41,18 +32,18 @@ function parseContainer(current: JsonValue): JsonObject | JsonValue[] | null {
  * @param key - Property name or array index. 속성 이름 또는 배열 인덱스.
  * @returns Child JSON value, or `null` when missing. 자식 JSON 값, 없으면 `null`.
  */
-function selectChild(
-  container: JsonObject | JsonValue[],
-  key: string,
-): JsonValue | null {
+function selectChild(container: CbsContainer, key: string): unknown {
   if (BLOCKED_KEYS.has(key)) return null;
-  if (Array.isArray(container)) {
-    if (key === "length") return container.length;
+  if (container.kind === "array") {
+    const entries = container.entries;
+    if (key === "length") return entries.length;
     if (!ARRAY_INDEX_PATTERN.test(key)) return null;
-    return parseJsonValue(container[Number(key)]);
+    const index = Number(key);
+    return index < entries.length ? entries.at(index) : null;
   }
-  const parsed = z.object({ [key]: z.unknown() }).safeParse(container);
-  return parsed.success ? parseJsonValue(parsed.data[key]) : null;
+  const dict: CbsDict = container.entries;
+  if (!Object.hasOwn(dict, key)) return null;
+  return Object.getOwnPropertyDescriptor(dict, key)?.value ?? null;
 }
 
 /**
@@ -74,7 +65,7 @@ export class ElementCbsFunction extends CbsFunction {
    */
   execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
     const agmts = args.slice(1);
-    let current: JsonValue = args[0];
+    let current: unknown = args[0];
     for (const arg of agmts) {
       const parsed = parseContainer(current);
       if (parsed === null) return "null";

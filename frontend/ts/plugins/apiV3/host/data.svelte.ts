@@ -34,7 +34,6 @@ import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   PluginMetadata,
   PluginScript,
-  PluginStorageValue,
 } from "@risuai/protocol/domain/pluginTypes.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
@@ -583,6 +582,23 @@ async function applyPluginCustomStorageDatabaseField(
 }
 
 /**
+ * Reads one arbitrary plugin database entry by key.
+ * 키로 임의의 플러그인 데이터베이스 항목 하나를 읽음.
+ *
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param key - Database key to read. 읽을 데이터베이스 키.
+ * @returns Stored value for the key, or `undefined` when absent. 키에 저장된 값, 없으면 `undefined`.
+ */
+function readPluginDatabaseEntry(value: PluginDatabase, key: string): unknown {
+  for (const [entryKey, rawEntryValue] of Object.entries(value)) {
+    if (entryKey !== key) continue;
+    const entryValue: unknown = rawEntryValue;
+    return entryValue;
+  }
+  return undefined;
+}
+
+/**
  * Applies a non-preset, non-setting database key, falling back to custom
  * storage for unknown keys.
  * 프리셋·설정이 아닌 데이터베이스 키를 적용하고, 알 수 없는 키는 사용자 정의
@@ -622,7 +638,10 @@ async function applyOtherDatabaseField(
       await applyPluginCustomStorageDatabaseField(value, storage);
       break;
     default:
-      await storage.pluginCustomStorage.set(key, value[key]);
+      await storage.pluginCustomStorage.set(
+        key,
+        readPluginDatabaseEntry(value, key),
+      );
   }
 }
 
@@ -654,13 +673,13 @@ export async function setPluginDatabase(
 }
 
 export const pluginStorage = {
-  getItem: async (key: string): Promise<PluginStorageValue> => {
+  getItem: async (key: string): Promise<unknown> => {
     logger.debug("pluginStorage.getItem: {key}", { key });
     const sql = await getSqlStorage();
     const value = await sql.pluginCustomStorage.get(key);
     return value === undefined ? null : value;
   },
-  setItem: async (key: string, value: PluginStorageValue) => {
+  setItem: async (key: string, value: unknown) => {
     logger.debug("pluginStorage.setItem: {key}", { key });
     const sql = await getSqlStorage();
     return sql.pluginCustomStorage.set(key, value);

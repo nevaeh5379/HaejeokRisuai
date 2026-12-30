@@ -17,8 +17,6 @@ import {
 } from "../codecs/settingsCodec.ts";
 import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { moduleFieldsBase } from "../../common/projectionBases.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
@@ -39,18 +37,31 @@ function normalizePagination(options: { offset: number; limit: number }): {
   return { offset, limit };
 }
 
+/** Returns `value` when it is a plain non-array object, otherwise `{}`. 일반 객체이면 그대로, 아니면 `{}`를 반환한다. */
+function plainObject(value: unknown): object {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  return value;
+}
+
 function buildModuleFields(
   id: string,
   position: number,
-  raw: JsonObject,
+  raw: object,
 ): ModuleFields {
+  const rawName: unknown = Object.getOwnPropertyDescriptor(raw, "name")?.value;
+  const rawDescription: unknown = Object.getOwnPropertyDescriptor(
+    raw,
+    "description",
+  )?.value;
   return {
+    ...moduleFieldsBase(),
     ...raw,
     id,
     position,
-    name: typeof raw.name === "string" ? raw.name : "",
-    description:
-      typeof raw.description === "string" ? raw.description : "",
+    name: typeof rawName === "string" ? rawName : "",
+    description: typeof rawDescription === "string" ? rawDescription : "",
   };
 }
 
@@ -85,7 +96,7 @@ async function loadModuleValueRows(db: DbOrTrx, ids: readonly string[]) {
 async function replaceModuleValuesInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
-  payload: JsonObject,
+  payload: object,
 ): Promise<void> {
   await trx
     .deleteFrom("system.module_values")
@@ -122,7 +133,7 @@ export async function upsertModuleInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
   position: number,
-  data: JsonObject,
+  data: object,
 ): Promise<void> {
   await trx
     .insertInto("system.module_records")
@@ -138,8 +149,8 @@ export async function upsertModuleInTrx(
     )
     .execute();
 
-  const payload: JsonObject = { ...data, id: moduleId };
-  delete payload.position;
+  const payload: object = { ...data, id: moduleId };
+  Reflect.deleteProperty(payload, "position");
   await replaceModuleValuesInTrx(trx, moduleId, payload);
 }
 
@@ -201,7 +212,7 @@ export async function readModule(
     [{ key: id }],
     valueRows,
   );
-  const raw = parseJsonObject(rebuilt[id]) ?? {};
+  const raw = plainObject(rebuilt[id]);
   return buildModuleFields(record.module_id, Number(record.position), raw);
 }
 
@@ -249,7 +260,7 @@ export async function readManyModules(
   for (const id of uniqueIds) {
     const position = positionById.get(id);
     if (position === undefined) continue;
-    const raw = parseJsonObject(rebuilt[id]) ?? {};
+    const raw = plainObject(rebuilt[id]);
     result.push(buildModuleFields(id, position, raw));
   }
   return result;
@@ -271,18 +282,17 @@ export async function updateModule(
     await lockStorageRevision(trx);
 
     const existing = await readModule(trx, id);
-    const merged: JsonObject = { ...existing };
-    delete merged.position;
-    const entries: Array<[string, JsonValue | undefined]> =
-      Object.entries(patch);
-    for (const [key, value] of entries) {
+    let merged: object = { ...existing };
+    Reflect.deleteProperty(merged, "position");
+    for (const [key, rawValue] of Object.entries(patch)) {
+      const value: unknown = rawValue;
       if (value === undefined) {
-        delete merged[key];
+        Reflect.deleteProperty(merged, key);
       } else {
-        merged[key] = value;
+        merged = withProperty(merged, key, value);
       }
     }
-    merged.id = id;
+    merged = withProperty(merged, "id", id);
 
     const rev = await beginRevision(trx, "module:update");
     onRevision?.(rev);
@@ -622,7 +632,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
     const full = buildModuleFields(
       r.module_id,
       Number(r.position),
-      parseJsonObject(rebuilt[r.module_id]) ?? {},
+      plainObject(rebuilt[r.module_id]),
     );
     const projectKeys: Array<keyof ModuleFields> = [
       ...keys,

@@ -19,7 +19,7 @@ const DEFAULT_PREFERENCES: WindowsTransparencyPreferences = {
 
 let eventListenerReady = false;
 
-const RawPreferencesSchema = z.object({
+const RawPreferencesSchema = z.strictObject({
   enabled: z.boolean().catch(DEFAULT_PREFERENCES.enabled),
   effect: z
     .enum(["acrylic", "mica", "tabbed"])

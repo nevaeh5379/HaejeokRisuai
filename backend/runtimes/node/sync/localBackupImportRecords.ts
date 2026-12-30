@@ -1,43 +1,65 @@
+import type { ISqlType, ISqlTypeFactoryWithNoParams } from "mssql";
 import { z } from "zod";
 import {
   encodeJsonValue,
   decodeJsonValue,
 } from "../../../../drivers/postgres/jsonCodec.ts";
+import { restoreRecordSchema } from "../../../../drivers/common/domainSchemas.ts";
+import type { SqlBindValue } from "../../../../drivers/common/sqlDialect.ts";
+import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 import { loadMssql, loadOracle } from "./../util/runtimeModules.ts";
-import type {
-  JsonObject,
-  JsonValue,
-  SqlBindValue,
-} from "../../../../shared/protocol/json.ts";
 
-const oracleErrorSchema = z.object({
-  errorNum: z.unknown(),
+const oracleErrorSchema = z.strictObject({
+  errorNum: z.coerce.number(),
 });
+
+const storedRestoreRowSchema = z.strictObject({
+  sequence_no: z.coerce.number().refine(Number.isSafeInteger),
+  tier: z.coerce.number().refine(Number.isSafeInteger),
+  payload: z.string(),
+});
+
+const oracleRestoreRowSchema = z.tuple([
+  z.coerce.number().refine(Number.isSafeInteger),
+  z.coerce.number().refine(Number.isSafeInteger),
+  z.string(),
+]);
+
 type SqlVendor = "postgres" | "oracle" | "azure";
 
-type QueryResult = { rows?: JsonObject[] };
+type StoredRestoreDbRow = z.infer<typeof storedRestoreRowSchema>;
+type AzureSqlType = ISqlType | ISqlTypeFactoryWithNoParams;
+type OracleExecuteManyResult = { rowsAffected?: number };
+
+type QueryResult = { rows?: readonly StoredRestoreDbRow[] };
 type PostgresClient = {
-  query(sql: string, values?: SqlBindValue[]): Promise<QueryResult>;
+  query(sql: string, values?: readonly SqlBindValue[]): Promise<QueryResult>;
   release?(): void;
 };
 type AzureRequest = {
-  input(name: string, value: unknown): AzureRequest;
-  input(name: string, type: unknown, value: unknown): AzureRequest;
-  query(sql: string): Promise<{ recordset?: JsonObject[] }>;
+  input(name: string, value: SqlBindValue): AzureRequest;
+  input(name: string, type: AzureSqlType, value: SqlBindValue): AzureRequest;
+  query(sql: string): Promise<{ recordset?: readonly StoredRestoreDbRow[] }>;
 };
 type AzureClient = { request(): AzureRequest };
-type OracleResult = { rows?: JsonValue[][] };
+type OracleResult = { rows?: readonly (readonly SqlBindValue[])[] };
+type OracleBindObject = { [key: string]: SqlBindValue };
+type OracleBindDef = { type: number; maxSize?: number };
+type OracleExecuteOptions = {
+  outFormat?: number;
+  bindDefs?: Record<string, OracleBindDef>;
+};
 type OracleClient = {
   execute(
     sql: string,
-    binds?: SqlBindValue[] | JsonObject,
-    options?: JsonObject,
+    binds?: readonly SqlBindValue[] | OracleBindObject,
+    options?: OracleExecuteOptions,
   ): Promise<OracleResult>;
   executeMany?(
     sql: string,
-    binds: JsonObject[],
-    options?: JsonObject,
-  ): Promise<unknown>;
+    binds: readonly OracleBindObject[],
+    options?: OracleExecuteOptions,
+  ): Promise<OracleExecuteManyResult | void>;
   commit?(): Promise<void>;
   rollback?(): Promise<void>;
   close?(): Promise<void>;
@@ -52,10 +74,9 @@ type SqlRestoreStorage = {
   getPool?(): Promise<AzureClient>;
 };
 
-type RestoreRecord = { type: string } & JsonObject;
 type RestoreRecordAdapter = {
-  encodeRecord(record: RestoreRecord): unknown;
-  decodeRecord(value: unknown): RestoreRecord;
+  encodeRecord(record: RestoreRecord): RestoreRecord;
+  decodeRecord(value: RestoreRecord): RestoreRecord;
   validateRecord(
     record: RestoreRecord,
     index: number,
@@ -69,9 +90,15 @@ type StoredRow = {
   payload: string;
 };
 
+/** Session descriptor accepted by SQL staging validation. SQL 스테이징 검증이 허용하는 세션 서술자. */
+export interface LocalBackupSqlStagingSession {
+  readonly id?: string;
+  readonly status?: string;
+}
+
 export interface LocalBackupSqlStaging {
   validate(
-    session: unknown,
+    session: LocalBackupSqlStagingSession,
     options?: {
       onRecord?: (record: RestoreRecord, index: number) => Promise<void>;
     },
@@ -144,7 +171,9 @@ export class LocalBackupImportRecordStore {
   }
 
   private decodePayload(payload: string): RestoreRecord {
-    return this.adapter.decodeRecord(decodeJsonValue(JSON.parse(payload)));
+    const raw: unknown = JSON.parse(payload);
+    const decoded = decodeJsonValue(raw);
+    return this.adapter.decodeRecord(restoreRecordSchema.parse(decoded));
   }
 
   private postgresPool(): PostgresClient {
@@ -176,10 +205,14 @@ export class LocalBackupImportRecordStore {
       this.schemaVendor = vendor;
     }
     if (!this.schemaReady) {
-      this.schemaReady = this.createSchema().catch((error) => {
-        this.schemaReady = null;
-        throw error;
-      });
+      this.schemaReady = (async () => {
+        try {
+          await this.createSchema();
+        } catch (error) {
+          this.schemaReady = null;
+          throw error;
+        }
+      })();
     }
 
     await this.schemaReady;
@@ -357,7 +390,13 @@ export class LocalBackupImportRecordStore {
       await connection.commit?.();
       return sequence + rows.length;
     } catch (error) {
-      await connection.rollback?.().catch(() => {});
+      if (connection.rollback) {
+        try {
+          await connection.rollback();
+        } catch {
+          // Rollback is best effort after the primary append failure.
+        }
+      }
       throw error;
     } finally {
       await connection.close?.();
@@ -404,11 +443,14 @@ export class LocalBackupImportRecordStore {
         LIMIT $4`,
       [id, lastTier, lastSequence, PAGE_SIZE],
     );
-    return (result.rows ?? []).map((row) => ({
-      sequence: Number(row.sequence_no),
-      tier: Number(row.tier),
-      payload: String(row.payload),
-    }));
+    return (result.rows ?? []).map((row) => {
+      const parsed = storedRestoreRowSchema.parse(row);
+      return {
+        sequence: parsed.sequence_no,
+        tier: parsed.tier,
+        payload: parsed.payload,
+      };
+    });
   }
 
   private async readAzurePage(
@@ -431,11 +473,14 @@ export class LocalBackupImportRecordStore {
               (tier = @last_tier AND sequence_no > @last_sequence))
        ORDER BY tier, sequence_no
     `);
-    return (result.recordset ?? []).map((row) => ({
-      sequence: Number(row.sequence_no),
-      tier: Number(row.tier),
-      payload: String(row.payload),
-    }));
+    return (result.recordset ?? []).map((row) => {
+      const parsed = storedRestoreRowSchema.parse(row);
+      return {
+        sequence: parsed.sequence_no,
+        tier: parsed.tier,
+        payload: parsed.payload,
+      };
+    });
   }
 
   private async readOraclePage(
@@ -454,11 +499,14 @@ export class LocalBackupImportRecordStore {
       { restore_id: id, last_tier: lastTier, last_sequence: lastSequence },
       { outFormat: (await loadOracle()).OUT_FORMAT_ARRAY },
     );
-    return (result.rows ?? []).map((row) => ({
-      sequence: Number(row[0]),
-      tier: Number(row[1]),
-      payload: String(row[2]),
-    }));
+    return (result.rows ?? []).map((row) => {
+      const parsed = oracleRestoreRowSchema.parse(row);
+      return {
+        sequence: parsed[0],
+        tier: parsed[1],
+        payload: parsed[2],
+      };
+    });
   }
 
   createSqlStaging(

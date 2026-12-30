@@ -3,16 +3,13 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
 import { STORAGE_SYNC_MAX_CONCURRENCY } from "./storageSync.ts";
 import type {
-  AssetWriteStreamHandle,
   OpenedAssetBody,
+  RecoveryAssetStorage,
 } from "./storageSyncRecovery.ts";
 import {
   hasErrorCode,
@@ -29,21 +26,61 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
-const manifestAssetSchema = z.object({
-  id: z.string(),
+function hasArrayShape(value: object): boolean {
+  return Array.isArray(value);
+}
+
+const assetStateSchema = z.enum(["pending", "receiving", "ready", "skipped"]);
+type AssetState = z.infer<typeof assetStateSchema>;
+
+const manifestAssetInputSchema = z.strictObject({
   key: z.string().min(1),
-  size: z.unknown(),
+  size: z.coerce.number(),
   sha256: z.string(),
 });
+type ManifestAssetInput = z.infer<typeof manifestAssetInputSchema>;
 
-const stagedAssetSchema = z.object({
+const manifestAssetSchema = manifestAssetInputSchema
+  .transform((data) => ({
+    id: assetIdForKey(data.key),
+    key: data.key,
+    size: data.size,
+    sha256: data.sha256.toLowerCase(),
+  }))
+  .refine(
+    (data) =>
+      Buffer.byteLength(data.key, "utf8") <= MAX_SYNC_ASSET_KEY_BYTES &&
+      Number.isSafeInteger(data.size) &&
+      data.size >= 0 &&
+      ASSET_ID_PATTERN.test(data.sha256),
+    "invalid asset manifest entry",
+  );
+type ManifestAsset = z.infer<typeof manifestAssetSchema>;
+
+export const stagedAssetSchema = z.strictObject({
   id: z.string(),
   key: z.string(),
   size: z.number(),
   sha256: z.string(),
   offset: z.number().refine((n) => Number.isSafeInteger(n) && n >= 0),
-  state: z.string(),
-  uploading: z.boolean().optional().catch(undefined),
+  state: assetStateSchema,
+  uploading: z.boolean().optional(),
+});
+type StagedAsset = z.infer<typeof stagedAssetSchema>;
+
+const savedAssetEntrySchema = z.strictObject({
+  id: z.string(),
+  key: z.string().min(1),
+  size: z.coerce.number(),
+  sha256: z.string(),
+  offset: z.coerce.number().refine((n) => Number.isSafeInteger(n) && n >= 0),
+  state: assetStateSchema,
+});
+type SavedAssetEntry = z.infer<typeof savedAssetEntrySchema>;
+
+const persistedAssetPlanSchema = z.strictObject({
+  version: z.literal(1),
+  assets: z.array(savedAssetEntrySchema),
 });
 
 /** Failure raised while validating or staging storage-sync assets. 저장소 동기화 에셋 검증·스테이징 실패. */
@@ -77,8 +114,8 @@ function assetIdForKey(key: string): string {
 }
 
 /** Validates an asset id and returns it when well formed. 에셋 id를 검증하고 유효하면 반환한다. */
-function validateAssetId(assetId: unknown): string {
-  if (typeof assetId !== "string" || !ASSET_ID_PATTERN.test(assetId)) {
+function validateAssetId(assetId: string): string {
+  if (!ASSET_ID_PATTERN.test(assetId)) {
     throw new StorageSyncAssetError("Invalid storage sync asset id");
   }
 
@@ -87,63 +124,17 @@ function validateAssetId(assetId: unknown): string {
 
 /** Hashes a buffer, byte array, or readable stream with SHA-256. 버퍼, 바이트 배열, 또는 읽기 스트림을 SHA-256으로 해시한다. */
 async function hashReadable(
-  source: Buffer | Uint8Array | Readable,
+  source: Buffer | Uint8Array | AsyncIterable<Uint8Array>,
 ): Promise<string> {
   const hash = crypto.createHash("sha256");
   if (Buffer.isBuffer(source) || source instanceof Uint8Array) {
     hash.update(source);
     return hash.digest("hex");
   }
-  const chunks: AsyncIterable<Uint8Array> = source;
-  for await (const chunk of chunks) {
+  for await (const chunk of source) {
     hash.update(chunk);
   }
   return hash.digest("hex");
-}
-
-/** Reads an asset read function from an active storage object. 활성 저장소 객체에서 에셋 읽기 함수를 읽는다. */
-function readActiveAssetFunction(
-  storage: object,
-  key: "read" | "openReadStream",
-): ((key: string) => Promise<OpenedAssetBody | null | undefined>) | null {
-  let fn: unknown;
-  if (key === "read" && "read" in storage) {
-    fn = storage.read;
-  } else if (key === "openReadStream" && "openReadStream" in storage) {
-    fn = storage.openReadStream;
-  }
-  if (typeof fn !== "function") return null;
-  return (assetKey: string) =>
-    Promise.resolve(Reflect.apply(fn, undefined, [assetKey]));
-}
-
-/** Reads `createWriteStream` from an active storage object. 활성 저장소 객체에서 `createWriteStream` 함수를 읽는다. */
-function createWriteStreamFunction(
-  storage: object,
-): ((
-  hexPath: string,
-  options: { generateThumbnail: boolean },
-) => Promise<AssetWriteStreamHandle>) | null {
-  if (!("createWriteStream" in storage)) return null;
-  const fn = storage.createWriteStream;
-  if (typeof fn !== "function") return null;
-  return (hexPath: string, options: { generateThumbnail: boolean }) =>
-    Promise.resolve(Reflect.apply(fn, undefined, [hexPath, options]));
-}
-
-/** Raw manifest entry before staging state is attached. 스테이징 상태가 붙기 전의 원본 매니페스트 엔트리. */
-interface ManifestAsset {
-  id: string;
-  key: string;
-  size: number;
-  sha256: string;
-}
-
-/** Staged asset entry including its upload progress state. 업로드 진행 상태를 포함한 스테이징 에셋 엔트리. */
-interface StagedAsset extends ManifestAsset {
-  offset: number;
-  state: string;
-  uploading?: boolean;
 }
 
 /** Serialized asset plan returned to API consumers. API 소비자에게 반환되는 직렬화된 에셋 플랜. */
@@ -158,34 +149,24 @@ interface SerializedAssetPlan {
 
 /** Mutable view of the storage-sync session mutated by asset staging. 에셋 스테이징이 변경하는 저장소 동기화 세션의 가변 뷰. */
 interface AssetStagingSession {
-  id?: unknown;
-  role?: unknown;
-  status?: unknown;
-  assets?: unknown;
-  activeUploads?: unknown;
+  id?: string;
+  role?: "target" | "source";
+  status?: string;
+  assets?: Record<string, StagedAsset>;
+  activeUploads?: number;
 }
 
 /** Parses and validates a raw manifest entry. 원본 매니페스트 엔트리를 파싱하고 검증한다. */
-function parseManifestAsset(value: unknown): ManifestAsset | null {
+function parseManifestAsset(value: ManifestAssetInput): ManifestAsset | null {
   const parsed = manifestAssetSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const key = parsed.data.key;
-  const size = Number(parsed.data.size);
-  const sha256 = parsed.data.sha256.toLowerCase();
-  if (
-    Buffer.byteLength(key, "utf8") > MAX_SYNC_ASSET_KEY_BYTES ||
-    !Number.isSafeInteger(size) ||
-    size < 0 ||
-    !ASSET_ID_PATTERN.test(sha256)
-  ) {
-    return null;
-  }
-  return { id: assetIdForKey(key), key, size, sha256 };
+  return parsed.success ? parsed.data : null;
 }
 
 /** Validates a raw asset manifest and computes asset ids and total size. 원본 에셋 매니페스트를 검증하고 에셋 id와 전체 크기를 계산한다. */
-function normalizeManifest(assets: unknown): ManifestAsset[] {
-  if (!Array.isArray(assets) || assets.length > MAX_SYNC_ASSETS) {
+function normalizeManifest(
+  assets: readonly ManifestAssetInput[],
+): ManifestAsset[] {
+  if (!hasArrayShape(assets) || assets.length > MAX_SYNC_ASSETS) {
     throw new StorageSyncAssetError(
       "Storage sync asset manifest is invalid or too large",
     );
@@ -219,37 +200,6 @@ function normalizeManifest(assets: unknown): ManifestAsset[] {
   return normalized;
 }
 
-/** Parses a staged asset entry with its upload state. 업로드 상태와 함께 스테이징 에셋 엔트리를 파싱한다. */
-function parseStagedAsset(value: unknown): StagedAsset | null {
-  const parsed = stagedAssetSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const data = parsed.data;
-  return {
-    id: data.id,
-    key: data.key,
-    size: data.size,
-    sha256: data.sha256,
-    offset: data.offset,
-    state: data.state,
-    ...(typeof data.uploading === "boolean"
-      ? { uploading: data.uploading }
-      : {}),
-  };
-}
-
-/** Parses the session asset map into staged asset entries. 세션 에셋 맵을 스테이징 에셋 엔트리로 파싱한다. */
-function parseAssetMap(value: unknown): Record<string, StagedAsset> | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const assets: Record<string, StagedAsset> = {};
-  for (const [key, entry] of Object.entries(parsed)) {
-    const asset = parseStagedAsset(entry);
-    if (!asset) return null;
-    assets[key] = asset;
-  }
-  return assets;
-}
-
 /** Looks up a staged asset entry by id. id로 스테이징 에셋 엔트리를 조회한다. */
 function findStagedAsset(
   assets: Record<string, StagedAsset>,
@@ -262,7 +212,7 @@ function findStagedAsset(
 function serializeAssetPlan(
   session: AssetStagingSession,
 ): SerializedAssetPlan {
-  const assets = parseAssetMap(session.assets);
+  const assets = session.assets;
   if (!assets) {
     throw new StorageSyncAssetError(
       "Storage sync asset manifest has not been planned",
@@ -299,8 +249,8 @@ function serializeAssetPlan(
 
 /** Updates the session asset status from the current asset map. 현재 에셋 맵에서 세션 에셋 상태를 갱신한다. */
 function syncAssetsStatus(session: AssetStagingSession): void {
-  const assets = parseAssetMap(session.assets) ?? {};
-  session.status = Object.values(assets).every(
+  const assets = session.assets ? Object.values(session.assets) : [];
+  session.status = assets.every(
     (asset) => asset.state === "skipped" || asset.state === "ready",
   )
     ? "assets-ready"
@@ -310,11 +260,10 @@ function syncAssetsStatus(session: AssetStagingSession): void {
 /** Validates the session role and resolves the asset being uploaded. 세션 역할을 검증하고 업로드 중인 에셋을 확인한다. */
 function requireChunkTarget(
   session: AssetStagingSession,
-  assetId: unknown,
+  assetId: string,
 ): StagedAsset {
   const validatedAssetId = validateAssetId(assetId);
-  const assets =
-    session.role === "target" ? parseAssetMap(session.assets) : null;
+  const assets = session.role === "target" ? session.assets : undefined;
   const asset = assets ? findStagedAsset(assets, validatedAssetId) : null;
   if (!asset) {
     throw new StorageSyncAssetError(
@@ -326,14 +275,16 @@ function requireChunkTarget(
 
 /** Opens an active asset for hashing, preferring the streaming read path. 해시를 위해 활성 에셋을 열며 스트리밍 읽기 경로를 우선한다. */
 async function openActiveAsset(
-  storage: unknown,
+  storage: RecoveryAssetStorage | undefined,
   key: string,
 ): Promise<OpenedAssetBody | null> {
-  if (storage && typeof storage === "object") {
-    const openReadStream = readActiveAssetFunction(storage, "openReadStream");
-    if (openReadStream) return (await openReadStream(key)) ?? null;
-    const read = readActiveAssetFunction(storage, "read");
-    if (read) return (await read(key)) ?? null;
+  if (storage) {
+    if (typeof storage.openReadStream === "function") {
+      return (await storage.openReadStream(key)) ?? null;
+    }
+    if (typeof storage.read === "function") {
+      return (await storage.read(key)) ?? null;
+    }
   }
   throw new StorageSyncAssetError(
     "Active asset storage cannot read staged assets",
@@ -342,9 +293,9 @@ async function openActiveAsset(
 }
 
 /** Reads the declared byte-length hint from an opened asset body. 열린 에셋 본문에서 선언된 바이트 길이 힌트를 읽는다. */
-function readLengthHint(view: OpenedAssetBody): unknown {
+function readLengthHint(view: OpenedAssetBody): number | undefined {
   const contentLength = view.contentLength;
-  if (contentLength !== undefined && contentLength !== null) {
+  if (contentLength !== undefined) {
     return contentLength;
   }
   return view.buffer instanceof Uint8Array ? view.buffer.length : undefined;
@@ -352,13 +303,17 @@ function readLengthHint(view: OpenedAssetBody): unknown {
 
 /** Hashes an active asset when its declared size matches the staged entry. 선언된 크기가 스테이징 엔트리와 일치할 때 활성 에셋을 해시한다. */
 async function hashActiveAsset(
-  storage: unknown,
+  storage: RecoveryAssetStorage | undefined,
   asset: ManifestAsset,
 ): Promise<string | null> {
   const opened = await openActiveAsset(storage, keyToHex(asset.key));
   if (!opened || !opened.exists) return null;
-  const contentLength = Number(readLengthHint(opened));
-  if (Number.isSafeInteger(contentLength) && contentLength !== asset.size) {
+  const contentLength = readLengthHint(opened);
+  if (
+    contentLength !== undefined &&
+    Number.isSafeInteger(contentLength) &&
+    contentLength !== asset.size
+  ) {
     return null;
   }
   const source = opened.stream ?? opened.buffer;
@@ -370,7 +325,7 @@ async function hashActiveAsset(
 function createPlanWorker(
   manifest: readonly ManifestAsset[],
   planned: Map<string, StagedAsset>,
-  activeStorage: unknown,
+  activeStorage: RecoveryAssetStorage | undefined,
 ): () => Promise<void> {
   let cursor = 0;
   return async () => {
@@ -390,13 +345,11 @@ function createPlanWorker(
 
 /** Indexes persisted raw entries by their asset id. 영속 원본 엔트리를 에셋 id로 인덱싱한다. */
 function savedAssetsById(
-  entries: readonly JsonValue[],
-): Map<string, JsonObject> {
-  const saved = new Map<string, JsonObject>();
+  entries: readonly SavedAssetEntry[],
+): Map<string, SavedAssetEntry> {
+  const saved = new Map<string, SavedAssetEntry>();
   for (const entry of entries) {
-    const parsed = parseJsonObject(entry);
-    const id = parsed ? parsed.id : null;
-    if (parsed && typeof id === "string") saved.set(id, parsed);
+    saved.set(entry.id, entry);
   }
   return saved;
 }
@@ -420,7 +373,7 @@ class StorageSyncStagingStore {
   }
 
   /** Resolves the partial-file path for a staged asset. 스테이징 에셋의 부분 파일 경로를 해석한다. */
-  assetPath(sessionId: string, assetId: unknown): string {
+  assetPath(sessionId: string, assetId: string): string {
     const validatedAssetId = validateAssetId(assetId);
     return path.join(
       this.sessionDirectory(sessionId),
@@ -436,7 +389,7 @@ class StorageSyncStagingStore {
 
   /** Persists the asset plan file for a session. 세션의 에셋 플랜 파일을 영속화한다. */
   persistPlan(session: AssetStagingSession): void {
-    const assets = parseAssetMap(session.assets);
+    const assets = session.assets;
     if (!assets) {
       throw new StorageSyncAssetError(
         "Storage sync asset manifest has not been planned",
@@ -459,8 +412,8 @@ class StorageSyncStagingStore {
   /** Plans asset staging for a target session from a raw manifest. 원본 매니페스트에서 대상 세션의 에셋 스테이징을 계획한다. */
   async planAssets(
     session: AssetStagingSession,
-    assets: unknown,
-    activeStorage?: unknown,
+    assets: readonly ManifestAssetInput[],
+    activeStorage?: RecoveryAssetStorage,
   ): Promise<SerializedAssetPlan> {
     if (session.role !== "target") {
       throw new StorageSyncAssetError(
@@ -529,9 +482,9 @@ class StorageSyncStagingStore {
   /** Appends an asset chunk to the staged file and updates asset state. 스테이징 파일에 에셋 청크를 추가하고 상태를 갱신한다. */
   async writeAssetChunk(
     session: AssetStagingSession,
-    assetId: unknown,
-    offset: unknown,
-    data: unknown,
+    assetId: string,
+    offset: number,
+    data: Uint8Array,
   ): Promise<StagedAsset> {
     const asset = requireChunkTarget(session, assetId);
     const buffer = requireChunkBuffer(data, "asset", makeAssetError);
@@ -606,7 +559,7 @@ class StorageSyncStagingStore {
     sessionId: string,
   ): Promise<{
     manifest: ManifestAsset[];
-    saved: Map<string, JsonObject>;
+    saved: Map<string, SavedAssetEntry>;
   } | null> {
     let raw: unknown;
     try {
@@ -618,26 +571,26 @@ class StorageSyncStagingStore {
       await this.cleanupAssets(sessionId);
       return null;
     }
-    const parsed = parseJsonObject(raw);
-    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.assets)) {
+    const parsed = persistedAssetPlanSchema.safeParse(raw);
+    if (!parsed.success) {
       await this.cleanupAssets(sessionId);
       return null;
     }
     let manifest: ManifestAsset[];
     try {
-      manifest = normalizeManifest(parsed.assets);
+      manifest = normalizeManifest(parsed.data.assets);
     } catch {
       await this.cleanupAssets(sessionId);
       return null;
     }
-    return { manifest, saved: savedAssetsById(parsed.assets) };
+    return { manifest, saved: savedAssetsById(parsed.data.assets) };
   }
 
   /** Hydrates every manifest entry into a staged asset map. 모든 매니페스트 엔트리를 스테이징 에셋 맵으로 하이드레이션한다. */
   private async hydrateManifest(
     sessionId: string,
     manifest: readonly ManifestAsset[],
-    saved: Map<string, JsonObject>,
+    saved: Map<string, SavedAssetEntry>,
   ): Promise<Record<string, StagedAsset>> {
     const hydrated: Record<string, StagedAsset> = {};
     for (const asset of manifest) {
@@ -654,7 +607,7 @@ class StorageSyncStagingStore {
   private async hydrateAssetFromDisk(
     sessionId: string,
     asset: ManifestAsset,
-    saved: JsonObject | undefined,
+    saved: SavedAssetEntry | undefined,
   ): Promise<StagedAsset> {
     if (
       saved &&
@@ -687,8 +640,8 @@ class StorageSyncStagingStore {
     asset: ManifestAsset,
     actualSize: number,
     exists: boolean,
-  ): Promise<{ state: string; offset: number }> {
-    const fallback = {
+  ): Promise<{ state: AssetState; offset: number }> {
+    const fallback: { state: AssetState; offset: number } = {
       state: actualSize > 0 ? "receiving" : "pending",
       offset: actualSize,
     };
@@ -714,10 +667,9 @@ class StorageSyncStagingStore {
   /** Streams every ready staged asset into active asset storage. 준비 완료된 스테이징 에셋을 활성 에셋 저장소로 스트림 전송한다. */
   async applyReadyAssets(
     session: AssetStagingSession,
-    activeStorage?: unknown,
+    activeStorage?: RecoveryAssetStorage,
   ): Promise<{ applied: number }> {
-    const assets =
-      session.role === "target" ? parseAssetMap(session.assets) : null;
+    const assets = session.role === "target" ? session.assets : undefined;
     if (!assets) {
       throw new StorageSyncAssetError("Storage sync assets are not planned");
     }
@@ -725,11 +677,10 @@ class StorageSyncStagingStore {
       (asset) => asset.state === "ready",
     );
     if (readyAssets.length === 0) return { applied: 0 };
-    const canStream =
-      !!activeStorage &&
-      typeof activeStorage === "object" &&
-      createWriteStreamFunction(activeStorage) !== null;
-    if (!canStream) {
+    if (
+      !activeStorage ||
+      typeof activeStorage.createWriteStream !== "function"
+    ) {
       throw new StorageSyncAssetError(
         "Active asset storage cannot stream finalized assets",
         "asset_finalize_write_unsupported",
@@ -760,19 +711,18 @@ class StorageSyncStagingStore {
   private async applyReadyAsset(
     sessionId: string,
     asset: StagedAsset,
-    activeStorage: unknown,
+    activeStorage: RecoveryAssetStorage | undefined,
   ): Promise<void> {
-    const createWriteStream =
-      activeStorage && typeof activeStorage === "object"
-        ? createWriteStreamFunction(activeStorage)
-        : null;
-    if (!createWriteStream) {
+    if (
+      !activeStorage ||
+      typeof activeStorage.createWriteStream !== "function"
+    ) {
       throw new StorageSyncAssetError(
         "Active asset storage cannot stream finalized assets",
         "asset_finalize_write_unsupported",
       );
     }
-    const writer = await createWriteStream(keyToHex(asset.key), {
+    const writer = activeStorage.createWriteStream(keyToHex(asset.key), {
       generateThumbnail: false,
     });
     try {
@@ -782,7 +732,13 @@ class StorageSyncStagingStore {
       );
       await writer.done();
     } catch (error) {
-      await writer.abort?.().catch(() => {});
+      if (writer.abort) {
+        try {
+          await writer.abort();
+        } catch {
+          // Asset write abort is best effort after the primary failure.
+        }
+      }
       throw error;
     }
   }
@@ -801,10 +757,9 @@ class StorageSyncStagingStore {
   /** Verifies that skipped assets still match their declared checksums. 건너뛴 에셋이 선언된 체크섬과 일치하는지 검증한다. */
   async verifySkippedAssets(
     session: AssetStagingSession,
-    activeStorage?: unknown,
+    activeStorage?: RecoveryAssetStorage,
   ): Promise<{ verifiedCount: number }> {
-    const assets =
-      session.role === "target" ? parseAssetMap(session.assets) : null;
+    const assets = session.role === "target" ? session.assets : undefined;
     if (!assets) {
       throw new StorageSyncAssetError(
         "Storage sync asset manifest has not been planned",
@@ -885,6 +840,7 @@ export {
   serializeAssetPlan,
   type AssetStagingSession,
   type ManifestAsset,
+  type ManifestAssetInput,
   type SerializedAssetPlan,
   type StagedAsset,
 };

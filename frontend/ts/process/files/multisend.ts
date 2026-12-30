@@ -14,7 +14,7 @@ import { postInlayAsset } from "./inlays";
 import { z } from "zod";
 
 /** Validates one pdf.js text-content item at the parser boundary. */
-const pdfTextItemSchema = z.object({ str: z.string() });
+const pdfTextItemSchema = z.strictObject({ str: z.string() });
 
 type sendFileArg = {
   file: string;

@@ -9,7 +9,7 @@
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { NodePostgresTableRow } from '../types'
     import { formatClipboardValue } from '../dbExplorerHelpers'
     import type {
         NodePostgresColumnInfo,
@@ -78,7 +78,7 @@
     let visibleColumns = $state<string[] | null>(null)
     let columnsOpen = $state(false)
     let columnFilter = $state('')
-    let detailRow = $state<JsonObject | null>(null)
+    let detailRow = $state<NodePostgresTableRow | null>(null)
     let copiedJson = $state(false)
 
     // Layout & Navigation State
@@ -372,7 +372,7 @@
         void loadRows()
     }
 
-    function toggleDetail(row: JsonObject) {
+    function toggleDetail(row: NodePostgresTableRow) {
         detailRow = detailRow === row ? null : row
     }
 
@@ -408,7 +408,7 @@
     function openCellContextMenu(
         e: MouseEvent,
         column: NodePostgresColumnInfo,
-        row: JsonObject,
+        row: NodePostgresTableRow,
         value: unknown
     ) {
         e.preventDefault()
@@ -661,8 +661,8 @@
     hasHiddenColumns={visibleColumns !== null}
     onClose={closeContextMenu}
     onCopyValue={(v: unknown) => { void copyToClipboard(formatClipboardValue(v, true)) }}
-    onCopyRowJson={(row: JsonObject) => { void copyToClipboard(JSON.stringify(row, null, 2)) }}
-    onViewDetail={(row: JsonObject) => {
+    onCopyRowJson={(row: NodePostgresTableRow) => { void copyToClipboard(JSON.stringify(row, null, 2)) }}
+    onViewDetail={(row: NodePostgresTableRow) => {
         toggleDetail(row)
         closeContextMenu()
     }}

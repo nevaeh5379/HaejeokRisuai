@@ -1,8 +1,8 @@
 import { sql, type Insertable, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { canUseText, encodeJsonValue } from "../codecs/jsonCodec.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
+import { withProperty } from "../../common/fieldProjection.ts";
+import { canUseText, encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import type {
   splitCharacter,
   splitChat,
@@ -65,25 +65,25 @@ export function normalizeLegacyPosition(position: number): number {
   return Math.max(0, Math.trunc(position));
 }
 
-export const tableNameRowSchema = z.object({ name: z.string() });
-export const legacyMetaRowSchema = z.object({
+export const tableNameRowSchema = z.strictObject({ name: z.string() });
+export const legacyMetaRowSchema = z.strictObject({
   revision: z.number(),
   initialized: z.union([z.number(), z.boolean()]),
 });
-export const authorNoteRowSchema = z.object({
+export const authorNoteRowSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   content: z.string(),
   content_hash: z.string(),
   updated_at: z.number(),
 });
-export const authorNoteSettingsRowSchema = z.object({
+export const authorNoteSettingsRowSchema = z.strictObject({
   allow_script_write: z.union([z.number(), z.boolean()]),
   updated_at: z.number(),
 });
-export const idRowSchema = z.object({ id: z.string() });
-export const characterTagRowSchema = z.object({ tag: z.string() });
-export const branchRowSchema = z.object({
+export const idRowSchema = z.strictObject({ id: z.string() });
+export const characterTagRowSchema = z.strictObject({ tag: z.string() });
+export const branchRowSchema = z.strictObject({
   chat_id: z.string(),
   id: z.string(),
   parent_branch_id: z.string().nullable(),
@@ -92,17 +92,17 @@ export const branchRowSchema = z.object({
   reason: z.enum(["root", "manual", "reroll"]),
   created_at: z.number(),
 });
-export const activeBranchRowSchema = z.object({
+export const activeBranchRowSchema = z.strictObject({
   chat_id: z.string(),
   branch_id: z.string(),
 });
-export const branchLinkRowSchema = z.object({
+export const branchLinkRowSchema = z.strictObject({
   chat_id: z.string(),
   message_id: z.string(),
   parent_message_id: z.string().nullable(),
   origin_branch_id: z.string(),
 });
-export const countRowSchema = z.object({
+export const countRowSchema = z.strictObject({
   count: z.union([z.number(), z.string()]),
 });
 /**
@@ -250,19 +250,33 @@ export async function loadExistingTables(
 }
 
 /**
- * Safely parses JSON text into a `JsonValue`, returning `null` if invalid.
- * JSON 텍스트를 `JsonValue`로 안전하게 파싱하고 유효하지 않으면 `null`을 반환한다.
+ * Safely parses JSON text, returning `null` if invalid.
+ * JSON 텍스트를 안전하게 파싱하고 유효하지 않으면 `null`을 반환한다.
  *
  * @param raw - Raw JSON text. 원시 JSON 텍스트.
- * @returns Parsed JSON value or `null`. 파싱된 JSON 값 또는 `null`.
+ * @returns Parsed value or `null`. 파싱된 값 또는 `null`.
  */
-export function parseJsonText(raw: string): JsonValue {
+export function parseJsonText(raw: string): unknown {
   try {
     const parsed: unknown = JSON.parse(raw);
-    return parseJsonValue(parsed) ?? null;
+    return parsed ?? null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Reads an own property from an opaque SQL row or decoded document without
+ * assuming a statically known key set.
+ * 정적으로 알려진 키 집합을 가정하지 않고 불투명한 SQL 행 또는 디코딩된 문서에서
+ * 자체 속성 하나를 읽는다.
+ *
+ * @param row - Opaque row or document object. 불투명한 행 또는 문서 객체.
+ * @param key - Property name to read. 읽을 속성 이름.
+ * @returns The property value, or `undefined` when absent. 속성 값 또는 없으면 `undefined`.
+ */
+export function readSqlRowProperty(row: SqlRow, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(row, key)?.value;
 }
 
 /**
@@ -293,7 +307,7 @@ export function normalizeJsonText(raw: string): string {
 export async function writeSettingRow(
   trx: Transaction<SqliteDatabase>,
   key: string,
-  value: JsonValue | undefined,
+  value: unknown,
 ): Promise<void> {
   if (value === undefined) return;
   const textVal = typeof value === "string" && canUseText(value) ? value : null;
@@ -337,17 +351,17 @@ export async function writeSettingRow(
  * @param decoded - Decoded plugin extension object. 디코딩된 플러그인 확장 객체.
  * @returns Plugin extension payload. 플러그인 확장 페이로드.
  */
-export function buildPluginExtensionPayload(decoded: JsonObject): JsonObject {
-  const ext: JsonObject = {
-    arguments: decoded.arguments ?? {},
-    realArg: decoded.realArg ?? {},
-    customLink: decoded.customLink ?? [],
-    argMeta: decoded.argMeta ?? {},
-    allowedIPC: decoded.allowedIPC ?? [],
+export function buildPluginExtensionPayload(decoded: SqlRow): SqlRow {
+  let ext: SqlRow = {
+    arguments: readSqlRowProperty(decoded, "arguments") ?? {},
+    realArg: readSqlRowProperty(decoded, "realArg") ?? {},
+    customLink: readSqlRowProperty(decoded, "customLink") ?? [],
+    argMeta: readSqlRowProperty(decoded, "argMeta") ?? {},
+    allowedIPC: readSqlRowProperty(decoded, "allowedIPC") ?? [],
   };
-  for (const [key, value] of Object.entries(decoded)) {
+  for (const key of Object.keys(decoded)) {
     if (PLUGIN_CORE_KEYS.has(key) || Object.hasOwn(ext, key)) continue;
-    ext[key] = value;
+    ext = withProperty(ext, key, readSqlRowProperty(decoded, key));
   }
   return ext;
 }
@@ -362,7 +376,7 @@ export function buildPluginExtensionPayload(decoded: JsonObject): JsonObject {
  */
 export function buildModuleValueRows(
   moduleId: string,
-  payload: JsonObject,
+  payload: SqlRow,
 ): Array<Insertable<SqliteDatabase["system.module_values"]>> {
   return splitSetting(moduleId, payload).values.map((row) => ({
     module_id: moduleId,
@@ -389,7 +403,7 @@ export function buildModuleValueRows(
  */
 export function buildPluginValueRows(
   pluginId: string,
-  decoded: JsonObject,
+  decoded: SqlRow,
 ): Array<Insertable<SqliteDatabase["system.plugin_values"]>> {
   const ext = buildPluginExtensionPayload(decoded);
   return splitSetting(pluginId, ext).values.map((row) => ({
@@ -639,8 +653,8 @@ export async function writeChatSplit(
  * @param overrides - Core generation column values. 핵심 생성 컬럼 값.
  */
 export function applyGenerationInfo(
-  merged: JsonObject,
-  existing: JsonValue | undefined,
+  merged: SqlRow,
+  existing: unknown,
   overrides: GenerationInfoOverrides,
 ): void {
   if (
@@ -650,7 +664,7 @@ export function applyGenerationInfo(
   ) {
     return;
   }
-  const generationInfo: JsonObject = { ...(asJsonObject(existing) ?? {}) };
+  const generationInfo: SqlRow = { ...(asJsonObject(existing) ?? {}) };
   if (overrides.model !== null) generationInfo.model = overrides.model;
   if (overrides.inputTokens !== null) {
     generationInfo.inputTokens = overrides.inputTokens;

@@ -1,13 +1,12 @@
-import type { JsonValue } from "../json";
 import { calcString, calcStringRange } from "../calc";
 import { substituteCalcVarsWithReader } from "../calcVars";
-import type { matcherArg } from "../types";
+import type { CbsArray, matcherArg } from "../types";
 import { makeArray, parseArray } from "../utils";
 import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
 
 const EACH_ARRAY_CACHE_MAX_ENTRIES = 64;
 const EACH_ARRAY_CACHE_MAX_LEN = 16384;
-const eachArrayCache = new Map<string, readonly JsonValue[]>();
+const eachArrayCache = new Map<string, CbsArray>();
 
 /**
  * Minimal session interface required by CBS fast-path evaluators.
@@ -32,7 +31,7 @@ export type FastPathSession = {
  * @param arrayText - Raw array literal text. 원본 배열 리터럴 텍스트.
  * @returns Parsed read-only array entries. 파싱된 읽기 전용 배열 항목.
  */
-export function parseEachArrayCached(arrayText: string): readonly JsonValue[] {
+export function parseEachArrayCached(arrayText: string): CbsArray {
   if (arrayText.length > EACH_ARRAY_CACHE_MAX_LEN) {
     return parseArray(arrayText);
   }
@@ -54,7 +53,7 @@ export function parseEachArrayCached(arrayText: string): readonly JsonValue[] {
  * @param entry - JSON array entry. JSON 배열 항목.
  * @returns String representation. 문자열 표현.
  */
-function stringifyEachEntry(entry: JsonValue): string {
+function stringifyEachEntry(entry: unknown): string {
   return typeof entry === "string" ? entry : JSON.stringify(entry);
 }
 
@@ -65,12 +64,12 @@ function stringifyEachEntry(entry: JsonValue): string {
  * @param array - Parsed array entries. 파싱된 배열 항목.
  * @returns Concatenated stringified entries. 직렬화된 항목들을 이어 붙인 문자열.
  */
-function renderSlotOnlyEach(array: readonly JsonValue[]): string {
+function renderSlotOnlyEach(array: CbsArray): string {
   const len = array.length;
-  if (len === 1) return stringifyEachEntry(array[0]);
+  if (len === 1) return stringifyEachEntry(array.at(0));
   const parts = new Array<string>(len);
   for (let i = 0; i < len; i++) {
-    parts[i] = stringifyEachEntry(array[i]);
+    parts[i] = stringifyEachEntry(array.at(i));
   }
   return parts.join("");
 }
@@ -87,7 +86,7 @@ function renderSlotOnlyEach(array: readonly JsonValue[]): string {
 export function renderEachTemplate(
   matchResult: string,
   slotToken: string,
-  array: readonly JsonValue[],
+  array: CbsArray,
 ): string {
   const len = array.length;
   if (matchResult === slotToken) return renderSlotOnlyEach(array);
@@ -99,12 +98,12 @@ export function renderEachTemplate(
     const prefix = templateParts[0];
     const suffix = templateParts[1];
     for (let i = 0; i < len; i++) {
-      parts[i] = prefix + stringifyEachEntry(array[i]) + suffix;
+      parts[i] = prefix + stringifyEachEntry(array.at(i)) + suffix;
     }
     return parts.join("");
   }
   for (let i = 0; i < len; i++) {
-    parts[i] = templateParts.join(stringifyEachEntry(array[i]));
+    parts[i] = templateParts.join(stringifyEachEntry(array.at(i)));
   }
   return parts.join("");
 }

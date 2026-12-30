@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { sql, type Transaction } from "kysely";
+import { z } from "zod";
 import type {
   NormalizedSqlCommit,
   SqlPresetUpsert,
 } from "../../../shared/protocol/src/sqlCommit.ts";
+import type { botPreset } from "../../../shared/protocol/domain/database.ts";
 import { pluginMetadataSchema } from "../../common/domainSchemas.ts";
 import { encodeJsonValue } from "../jsonCodec.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import {
   detachMessagesFromBranchGraph,
@@ -19,7 +19,11 @@ import {
   upsertCharacterInTrx,
   upsertChatInTrx,
 } from "./commitWrites.ts";
-import { reorderModulesInTrx, upsertModuleInTrx } from "./module.ts";
+import {
+  reorderModulesInTrx,
+  storedModulePayloadSchema,
+  upsertModuleInTrx,
+} from "./module.ts";
 import {
   reorderPluginsInTrx,
   upsertPluginScriptsInTrx,
@@ -32,6 +36,17 @@ import {
   entryText,
   writeSettingInTrx,
 } from "./settingCore.ts";
+
+/** Preset document with its legacy id field removed before storage. */
+const presetDocumentSchema = z.strictObject({
+  id: z.unknown().optional(),
+});
+
+/** Plugin metadata document before the identity and position are assigned. */
+const pluginDocumentSchema = z.strictObject({
+  id: z.unknown().optional(),
+  position: z.unknown().optional(),
+});
 
 /** Position state of one domain upsert batch. */
 type UpsertPositionState = {
@@ -135,7 +150,7 @@ async function insertPresetRow(
   item: SqlPresetUpsert,
   pos: number,
 ): Promise<void> {
-  const dataObj = parseJsonObject(item.data) ?? {};
+  const dataObj = presetDocumentSchema.parse(item.data);
   delete dataObj.id;
   const serialized = JSON.stringify(encodeJsonValue(dataObj));
   const contentHash = createHash("sha256")
@@ -155,7 +170,7 @@ async function insertPresetRow(
       image,
       api_type: apiType,
       ai_model: aiModel,
-      data: serialized,
+      data: sql<botPreset>`${serialized}::jsonb`,
       content_hash: contentHash,
       updated_at: sql`now()`,
     })
@@ -165,7 +180,7 @@ async function insertPresetRow(
         image,
         api_type: apiType,
         ai_model: aiModel,
-        data: serialized,
+        data: sql<botPreset>`${serialized}::jsonb`,
         content_hash: contentHash,
         updated_at: sql`now()`,
       }),
@@ -260,7 +275,7 @@ async function applyModuleCommit(
         trx,
         item.id,
         pos,
-        parseJsonObject(item.data) ?? {},
+        storedModulePayloadSchema.parse(item.data),
       );
     }
   }
@@ -284,8 +299,8 @@ async function applyPluginCommit(
   }
   if (plugins.upserts.length > 0) {
     const pluginMetas = plugins.upserts.map((item) => {
-      const meta: JsonObject = {
-        ...(parseJsonObject(item.data) ?? {}),
+      const meta = {
+        ...pluginDocumentSchema.parse(item.data),
         id: item.id,
         position: item.position ?? 0,
       };

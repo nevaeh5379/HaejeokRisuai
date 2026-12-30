@@ -1,5 +1,3 @@
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { z } from "zod";
 
 const PLUGIN_STORAGE_ENCODING_KEY = "__risuai_plugin_storage_encoding__";
@@ -95,11 +93,12 @@ export function decodePluginStorageValue(value: unknown): unknown {
 }
 
 export function decodePluginStorageRecord(
-  record: JsonObject,
-): JsonObject {
-  const result: JsonObject = {};
-  for (const [key, value] of Object.entries(record)) {
-    result[key] = parseJsonValue(decodePluginStorageValue(value));
-  }
-  return result;
+  record: object,
+): object {
+  return Object.fromEntries(
+    Object.entries(record).map(([key, value]): [string, unknown] => [
+      key,
+      decodePluginStorageValue(value),
+    ]),
+  );
 }

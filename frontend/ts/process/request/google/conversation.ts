@@ -1,6 +1,4 @@
-import { z } from "zod";
 import type { MultiModal } from "@risuai/chat-core/types.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { GeminiChat, GeminiPart } from "@risuai/chat-core/googleProvider.ts";
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp";
 import type { RequestDataArgumentExtended } from "../requestContracts";
@@ -23,7 +21,7 @@ type ToolCallSegment =
   | {
       type: "functionCall";
       name: string;
-      args: JsonValue;
+      args: unknown;
       responseTexts: string[];
     };
 
@@ -203,10 +201,10 @@ export async function expandGoogleToolCallParts(
   }
 }
 
-function parseGoogleToolResponse(text: string): JsonValue {
+function parseGoogleToolResponse(text: string): unknown {
   try {
     const parsed: unknown = JSON.parse(text);
-    return z.json().parse(parsed);
+    return parsed;
   } catch {
     return text;
   }

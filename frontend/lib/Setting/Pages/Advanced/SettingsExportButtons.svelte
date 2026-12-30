@@ -12,7 +12,12 @@
     import { shareAndroidDiagnostics } from "src/ts/android/androidCrashDiagnostics";
     import { z } from "zod";
 
-    const jsonObjectSchema = z.record(z.string(), z.json());
+    const settingsExportSchema = z.strictObject({
+        statics: z.strictObject({
+            messages: z.number(),
+            imports: z.number(),
+        }).optional(),
+    });
 
     const settingsKeys = ["statics"] as const;
     const settingsDefaults = { statics: { messages: 0, imports: 0 } };
@@ -58,7 +63,7 @@
      * @returns Pretty-printed JSON, or `null` when the snapshot is not a JSON object. 예쁘게 인쇄한 JSON이며, 스냅샷이 JSON 객체가 아니면 `null`.
      */
     function buildSettingsExportJson(snapshot: unknown): string | null {
-        const parsed = jsonObjectSchema.safeParse(JSON.parse(JSON.stringify(snapshot)));
+        const parsed = settingsExportSchema.safeParse(JSON.parse(JSON.stringify(snapshot)));
         if (!parsed.success) return null;
         const report = parsed.data;
         for (const key of Object.keys(report)) {

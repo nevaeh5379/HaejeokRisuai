@@ -1,8 +1,8 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { encodeJsonValue, encodeScript } from "../codecs/jsonCodec.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
+import type { SettingScalarValue } from "../../common/settingsCodec.ts";
+import { encodeJsonValue, encodeScript } from "../../postgres/jsonCodec.ts";
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
@@ -22,7 +22,7 @@ import {
   writeSettingRow,
 } from "./migrationHelpers.ts";
 
-const settingKeyRowSchema = z.object({
+const settingKeyRowSchema = z.strictObject({
   key: z.string(),
   value_type: z.enum([
     "null",
@@ -34,12 +34,12 @@ const settingKeyRowSchema = z.object({
     "object",
   ]),
 });
-const keyOnlyRowSchema = z.object({ key: z.string() });
-const eligibleFlagRowSchema = z.object({
+const keyOnlyRowSchema = z.strictObject({ key: z.string() });
+const eligibleFlagRowSchema = z.strictObject({
   eligible: z.union([z.number(), z.boolean()]),
 });
 
-const settingRowSchema = z.object({
+const settingRowSchema = z.strictObject({
   key: z.string(),
   value_type: z.enum([
     "null",
@@ -55,7 +55,7 @@ const settingRowSchema = z.object({
   number_value: z.number().nullable(),
   boolean_value: z.union([z.number(), z.boolean()]).nullable(),
 });
-const presetRowSchema = z.object({
+const presetRowSchema = z.strictObject({
   preset_id: z.string(),
   position: z.number(),
   name: z.string(),
@@ -65,11 +65,11 @@ const presetRowSchema = z.object({
   data: z.unknown(),
   content_hash: z.string(),
 });
-const moduleIdRowSchema = z.object({
+const moduleIdRowSchema = z.strictObject({
   module_id: z.string(),
   position: z.number(),
 });
-const pluginRecordRowSchema = z.object({
+const pluginRecordRowSchema = z.strictObject({
   plugin_id: z.string(),
   position: z.number(),
   name: z.string(),
@@ -79,9 +79,9 @@ const pluginRecordRowSchema = z.object({
   update_url: z.string().nullable(),
   enabled: z.union([z.number(), z.boolean()]),
 });
-const pluginScriptRowSchema = z.object({ script: z.string() });
-const customStorageRowSchema = z.object({ key: z.string(), value: z.unknown() });
-const coldArchiveRowSchema = z.object({
+const pluginScriptRowSchema = z.strictObject({ script: z.string() });
+const customStorageRowSchema = z.strictObject({ key: z.string(), value: z.unknown() });
+const coldArchiveRowSchema = z.strictObject({
   archive_id: z.string(),
   archive_kind: z.string(),
 });
@@ -95,7 +95,7 @@ const coldArchiveRowSchema = z.object({
  */
 function decodeScalarSetting(
   row: z.infer<typeof settingRowSchema>,
-): JsonValue | undefined {
+): SettingScalarValue | undefined {
   if (row.value_type === "undefined") return undefined;
   if (row.value_type === "null") return null;
   if (row.value_type === "boolean") return Boolean(row.boolean_value);
@@ -295,9 +295,9 @@ async function tryDirectMigrateSettingNodes(
  * @returns Normalized array or object value. 정규화된 배열 또는 객체 값.
  */
 function normalizeContainerSetting(
-  decoded: JsonValue | undefined,
+  decoded: unknown,
   valueType: "array" | "object",
-): JsonValue {
+): unknown {
   if (valueType === "array") {
     return Array.isArray(decoded) ? decoded : [];
   }
@@ -507,7 +507,7 @@ export async function migrateLegacyV3Modules(
           ),
         )
       : null;
-    const payload: JsonObject = decoded
+    const payload: SqlRow = decoded
       ? { ...decoded, id: record.module_id }
       : { id: record.module_id };
     delete payload.position;
@@ -735,7 +735,7 @@ export async function migrateLegacyV3ColdArchives(
           archive.archive_id,
         )
       : undefined;
-    const payload = parseJsonValue(decoded) ?? null;
+    const payload = decoded ?? null;
 
     await trx
       .insertInto("cold.archives")

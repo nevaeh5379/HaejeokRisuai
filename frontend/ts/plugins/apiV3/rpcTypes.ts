@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-const errorMessageSchema = z.object({
+const errorMessageSchema = z.strictObject({
   message: z.string().min(1),
 });
 
-const remoteRequiredSchema = z.object({
+const remoteRequiredSchema = z.strictObject({
   __classType: z.literal("REMOTE_REQUIRED"),
 });
 
@@ -28,23 +28,23 @@ export type PendingCallback = {
   reject: (reason?: unknown) => void;
 };
 
-export const remoteRefSchema = z.object({
+export const remoteRefSchema = z.strictObject({
   __type: z.literal("REMOTE_REF"),
   id: z.string(),
 });
 
-export const callbackRefSchema = z.object({
+export const callbackRefSchema = z.strictObject({
   __type: z.literal("CALLBACK_REF"),
   id: z.string(),
 });
 
-export const abortSignalRefSchema = z.object({
+export const abortSignalRefSchema = z.strictObject({
   __type: z.literal("ABORT_SIGNAL_REF"),
   abortId: z.string(),
   aborted: z.boolean(),
 });
 
-export const streamPortRefSchema = z.object({
+export const streamPortRefSchema = z.strictObject({
   __type: z.literal("STREAM_PORT"),
   portIndex: z.number().int().nonnegative(),
 });
@@ -54,14 +54,14 @@ export type CallbackRef = z.infer<typeof callbackRefSchema>;
 export type AbortSignalRef = z.infer<typeof abortSignalRefSchema>;
 export type StreamPortRef = z.infer<typeof streamPortRefSchema>;
 
-export const callRootMessageSchema = z.object({
+export const callRootMessageSchema = z.strictObject({
   type: z.literal("CALL_ROOT"),
   reqId: z.string(),
   method: z.string(),
   args: z.array(z.unknown()).default([]),
 });
 
-export const callInstanceMessageSchema = z.object({
+export const callInstanceMessageSchema = z.strictObject({
   type: z.literal("CALL_INSTANCE"),
   reqId: z.string(),
   id: z.string(),
@@ -69,19 +69,19 @@ export const callInstanceMessageSchema = z.object({
   args: z.array(z.unknown()).default([]),
 });
 
-export const callbackReturnMessageSchema = z.object({
+export const callbackReturnMessageSchema = z.strictObject({
   type: z.literal("CALLBACK_RETURN"),
   reqId: z.string(),
   result: z.unknown().optional(),
   error: z.string().optional(),
 });
 
-export const releaseInstanceMessageSchema = z.object({
+export const releaseInstanceMessageSchema = z.strictObject({
   type: z.literal("RELEASE_INSTANCE"),
   id: z.string(),
 });
 
-export const abortSignalMessageSchema = z.object({
+export const abortSignalMessageSchema = z.strictObject({
   type: z.literal("ABORT_SIGNAL"),
   abortId: z.string(),
 });
@@ -119,7 +119,7 @@ export interface ResponseMessage {
   databaseSnapshot?: boolean;
 }
 
-export const execResultSchema = z.object({
+export const execResultSchema = z.strictObject({
   type: z.literal("EXEC_RESULT"),
   reqId: z.string(),
   result: z.unknown().optional(),
@@ -254,6 +254,21 @@ export function isRemoteRequired(value: unknown): boolean {
 }
 
 /**
+ * Reads a method property from a host object without traversing onto `Object.prototype`.
+ * `Object.prototype`으로 올라가지 않고 호스트 객체에서 메서드 속성을 읽는다.
+ */
+function readOwnOrInheritedMethod(target: object, name: string): unknown {
+  let current: object | null = target;
+  while (current !== null && current !== Object.prototype) {
+    const desc = Object.getOwnPropertyDescriptor(current, name);
+    if (desc) return desc.value;
+    const proto: unknown = Object.getPrototypeOf(current);
+    current = proto !== null && typeof proto === "object" ? proto : null;
+  }
+  return undefined;
+}
+
+/**
  * Invokes a named function property on a host object.
  * 호스트 객체의 이름 있는 함수 속성을 호출함.
  *
@@ -268,9 +283,9 @@ export function invokeMethod(
   args: ApiArgument[],
 ): MethodCallResult {
   if (BLOCKED_METHOD_NAMES.has(name)) return { found: false };
-  const parsed = z.object({ [name]: z.function() }).safeParse(target);
+  const parsed = z.function().safeParse(readOwnOrInheritedMethod(target, name));
   if (!parsed.success) return { found: false };
-  const value: unknown = Reflect.apply(parsed.data[name], target, args);
+  const value: unknown = Reflect.apply(parsed.data, target, args);
   return { found: true, value };
 }
 

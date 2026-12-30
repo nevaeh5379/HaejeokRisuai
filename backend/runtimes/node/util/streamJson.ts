@@ -1,7 +1,6 @@
 "use strict";
 
 import { Readable } from "stream";
-import type { JsonValue } from "../../../../shared/protocol/json.ts";
 
 const DEFAULT_CHUNK_BYTES = 64 * 1024;
 const MAX_ATOMIC_ENTRIES = 32;
@@ -53,7 +52,7 @@ function* serializeScalar(value: unknown): Generator<JsonChunk> {
 }
 
 function findAtomicBatchEnd(
-  value: readonly JsonValue[],
+  value: ArrayLike<unknown>,
   index: number,
 ): number {
   let batchEnd = index;
@@ -87,7 +86,7 @@ function* serializeElement(
 }
 
 function* serializeArray(
-  value: readonly JsonValue[],
+  value: ArrayLike<unknown>,
   ancestors: Set<object>,
 ): Generator<JsonChunk> {
   yield "[";
@@ -95,8 +94,14 @@ function* serializeArray(
     if (index > 0) yield ",";
     const batchEnd = findAtomicBatchEnd(value, index);
     if (batchEnd > index) {
-      const encodedBatch = JSON.stringify(value.slice(index, batchEnd));
-      yield encodedBatch.slice(1, -1);
+      const encodedParts: string[] = [];
+      for (let i = index; i < batchEnd; i += 1) {
+        const element = value[i];
+        encodedParts.push(
+          element === undefined ? "null" : JSON.stringify(element),
+        );
+      }
+      yield encodedParts.join(",");
       index = batchEnd;
       continue;
     }
@@ -133,10 +138,7 @@ function* serializeComposite(
   ancestors.add(value);
   try {
     if (Array.isArray(value)) {
-      yield* serializeArray(
-        value.map((entry: JsonValue): JsonValue => entry),
-        ancestors,
-      );
+      yield* serializeArray(value, ancestors);
       return;
     }
     yield* serializeObject(value, ancestors);

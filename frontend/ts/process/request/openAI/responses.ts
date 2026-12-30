@@ -1,7 +1,6 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
 import { LLMFormat } from "src/ts/model/modellist";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { DEFAULT_OPENAI_RESPONSES_URL } from "@risuai/chat-core/openAIProvider.ts";
 import {
   addFetchLog,
@@ -60,10 +59,15 @@ type ResponsesHttpOptions = {
   networkOptions: LocalNetworkRequestOptions;
 };
 
+type ResponsesNodeTransportPayload = {
+  api?: "responses";
+  subscription?: boolean;
+};
+
 function resolveResponsesNodeTransport(
   requestURL: string,
   format: LLMFormat,
-): { format: LLMFormat; payload: JsonObject } | null {
+): { format: LLMFormat; payload: ResponsesNodeTransportPayload } | null {
   if (
     requestURL === DEFAULT_OPENAI_RESPONSES_URL &&
     format === LLMFormat.OpenAIResponseAPI

@@ -1,4 +1,3 @@
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import type {
   customscript,
   loreBook,
@@ -86,22 +85,4 @@ export function characterRegexScriptName(script: customscript): string {
 
 export function characterAssetName(asset: [string, string, string]): string {
   return asset[0] || "Unnamed " + pickHashRand(5515, asset[1] + asset[2]);
-}
-
-export function coerceStringValue(value: JsonValue | undefined): string {
-  if (typeof value === "string") return value;
-  if (value === undefined || value === null) return "";
-  return String(value);
-}
-
-export function coerceStringArrayValue(
-  value: JsonValue | undefined,
-): string[] {
-  if (!Array.isArray(value)) return [];
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item === "string") result.push(item);
-    else if (item !== null) result.push(String(item));
-  }
-  return result;
 }

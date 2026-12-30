@@ -1,9 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import {
-  collectGoogleFunctionCalls,
-  formatGoogleTextResponse,
-} from "@risuai/chat-core/googleProvider.ts";
-import type { GeminiFunctionCall } from "@risuai/chat-core/googleProvider.ts";
+import { formatGoogleTextResponse } from "@risuai/chat-core/googleProvider.ts";
 import {
   fetchNative,
   textifyReadableStream,
@@ -31,10 +27,7 @@ import {
   type GoogleResponse,
   type GoogleResponsePart,
 } from "./schemas";
-import {
-  executeGoogleToolCalls,
-  toGeminiParts,
-} from "./conversation";
+import { executeGoogleToolCalls } from "./conversation";
 import {
   getGoogleTranStream,
   wrapGoogleToolStream,
@@ -175,7 +168,7 @@ async function processGoogleResponseItem(
   data: GoogleResponse,
   rDatas: GoogleResponseTextPart[],
   arg: RequestDataArgumentExtended,
-): Promise<GooglePartPayload[]> {
+): Promise<GoogleResponsePart[]> {
   const parts = data.candidates?.[0]?.content?.parts ?? [];
   for (const part of parts) {
     await processGooglePart(part, rDatas, arg);
@@ -194,8 +187,8 @@ async function processGoogleResponseItems(
   responses: GoogleResponse[],
   rDatas: GoogleResponseTextPart[],
   arg: RequestDataArgumentExtended,
-): Promise<GooglePartPayload[]> {
-  const parts: GooglePartPayload[] = [];
+): Promise<GoogleResponsePart[]> {
+  const parts: GoogleResponsePart[] = [];
   for (const data of responses) {
     const itemParts = await processGoogleResponseItem(data, rDatas, arg);
     parts.push(...itemParts);
@@ -267,12 +260,14 @@ async function retryGoogleRequest(
   return result;
 }
 
-function toCallPayloads(calls: GeminiFunctionCall[]): GoogleFunctionCallPayload[] {
-  return calls.map((call) => ({
-    id: call.id,
-    name: call.name,
-    args: call.args,
-  }));
+function collectFunctionCallPayloads(
+  parts: readonly GoogleResponsePart[],
+): GoogleFunctionCallPayload[] {
+  const calls: GoogleFunctionCallPayload[] = [];
+  for (const part of parts) {
+    if (part.functionCall) calls.push(part.functionCall);
+  }
+  return calls;
 }
 
 type GoogleToolResponseContext = GoogleRequestContext & {
@@ -427,13 +422,13 @@ async function handleGoogleStandardRequest(
     rDatas,
     arg,
   );
-  const calls = collectGoogleFunctionCalls(toGeminiParts(parts));
+  const calls = collectFunctionCallPayloads(parts);
   if (calls.length > 0) {
     return await handleGoogleToolResponse({
       ...context,
       rDatas,
       parts,
-      calls: toCallPayloads(calls),
+      calls,
     });
   }
 

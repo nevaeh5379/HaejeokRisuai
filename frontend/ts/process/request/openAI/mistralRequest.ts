@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
 import {
@@ -64,7 +63,7 @@ export async function requestMistral(
     const remote = await tryExecuteNodeProvider(
       LLMFormat.Mistral,
       {
-        body: z.json().parse(body),
+        body,
         apiKey,
         httpErrorPrefix: m.errors_httpError(),
       },

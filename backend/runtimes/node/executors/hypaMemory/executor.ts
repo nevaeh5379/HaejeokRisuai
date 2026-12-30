@@ -109,7 +109,7 @@ async function start(
 /** Resumes a session with the client action result. 클라이언트 동작 결과로 세션을 이어가는 함수. */
 async function resume(
   sessionId: string,
-  actionId: unknown,
+  actionId: string | undefined,
   value: unknown,
   context: HypaExecutionContext,
 ): Promise<HypaAdvanceResult> {
@@ -195,14 +195,14 @@ function registerRoutes(
   });
 }
 
-const continuationBodySchema = z.object({
-  actionId: z.unknown().optional(),
+const continuationBodySchema = z.strictObject({
+  actionId: z.string().min(1),
   value: z.unknown().optional(),
 });
 
 /** Parses the continue request body into action id and value. 이어 요청 본문을 동작 id와 값으로 파싱하는 함수. */
 function parseContinuationBody(body: unknown): {
-  actionId: unknown;
+  actionId: string | undefined;
   value: unknown;
 } {
   const parsed = continuationBodySchema.safeParse(body);

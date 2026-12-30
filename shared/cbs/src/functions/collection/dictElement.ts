@@ -18,9 +18,13 @@ export class DictElementCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
-      const element = ctx.parseDict(args[0])[args[1]] ?? "null";
-      return typeof element === "object"
-        ? JSON.stringify(element)
-        : String(element);
-    }
+    const dict = ctx.parseDict(args[0]);
+    const raw: unknown = Object.hasOwn(dict, args[1])
+      ? Object.getOwnPropertyDescriptor(dict, args[1])?.value
+      : undefined;
+    const element = raw ?? "null";
+    return typeof element === "object"
+      ? JSON.stringify(element)
+      : String(element);
+  }
 }

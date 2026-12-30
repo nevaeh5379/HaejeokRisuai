@@ -7,12 +7,12 @@ import type {
 import type { StreamResponseChunk } from "../../../request/requestContracts";
 import { z } from "zod";
 
-const luaOptionsSchema = z.object({
+const luaOptionsSchema = z.strictObject({
   streaming: z.boolean().optional(),
   mode: z.string().optional(),
 });
 
-const luaPromptMessageSchema = z.object({
+const luaPromptMessageSchema = z.strictObject({
   role: z.string(),
   content: z.string().nullish(),
 });

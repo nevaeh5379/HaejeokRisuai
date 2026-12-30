@@ -4,7 +4,6 @@ import { alertNormal, alertSelect } from "../../../gui/alert";
 import { decodeRisuSave } from "../../../storage/backup/risuSave";
 import { installStartupData } from "../../../storage/database/databaseLifecycle";
 import { forageStorage } from "../storage";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { legacyDatabaseSchema } from "../../../storage/database/legacyDatabaseSchema";
 
 /**
@@ -83,7 +82,7 @@ export async function loadInternalBackup() {
     "../../../process/coldstorage/coldstorage.svelte"
   );
   database.pluginCustomStorage = await restoreUpstreamPluginStorage(
-    parseJsonObject(database.pluginCustomStorage) ?? undefined,
+    database.pluginCustomStorage,
     getColdStorageItem,
   );
   await storage.replace(database);

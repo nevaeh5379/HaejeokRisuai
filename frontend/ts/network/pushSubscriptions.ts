@@ -3,7 +3,7 @@ import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "../network/nodeClientSession";
 import { isCapacitor, isNodeServer } from "../core/platform";
 
-const VapidPublicKeySchema = z.object({
+const VapidPublicKeySchema = z.strictObject({
   publicKey: z.string().min(1),
 });
 

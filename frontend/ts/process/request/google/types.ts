@@ -1,15 +1,13 @@
-import type { JsonValue } from "@risuai/protocol/json.ts";
-
 export type GoogleFunctionCallPayload = {
   id?: string;
   name: string;
-  args: JsonValue;
+  args: unknown;
 };
 
 export type GoogleFunctionResponsePayload = {
   id?: string;
   name: string;
-  response: JsonValue;
+  response: unknown;
 };
 
 export type GooglePartPayload = {
@@ -50,13 +48,13 @@ export type GoogleGenerationConfigBody = {
   presencePenalty?: number;
   frequencyPenalty?: number;
   response_mime_type?: string;
-  response_schema?: JsonValue;
+  response_schema?: unknown;
 };
 
 export type GoogleFunctionDeclarationPayload = {
   name: string;
   description: string;
-  parameters: JsonValue;
+  parameters: unknown;
 };
 
 export type GoogleRequestBody = {

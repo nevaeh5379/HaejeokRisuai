@@ -32,10 +32,10 @@ export {
 };
 export type { LLMModel };
 
-const googleDynamicSchema = z.object({
+const googleDynamicSchema = z.strictObject({
   models: z
     .array(
-      z.object({
+      z.strictObject({
         name: z.string(),
         displayName: z.string().optional(),
         supportedGenerationMethods: z.array(z.string()).optional(),
@@ -44,10 +44,10 @@ const googleDynamicSchema = z.object({
     .optional(),
 });
 
-const anthropicDynamicSchema = z.object({
+const anthropicDynamicSchema = z.strictObject({
   data: z
     .array(
-      z.object({
+      z.strictObject({
         id: z.string(),
         display_name: z.string(),
       }),
@@ -55,8 +55,8 @@ const anthropicDynamicSchema = z.object({
     .optional(),
 });
 
-const openaiDynamicSchema = z.object({
-  data: z.array(z.object({ id: z.string() })),
+const openaiDynamicSchema = z.strictObject({
+  data: z.array(z.strictObject({ id: z.string() })),
 });
 
 /**

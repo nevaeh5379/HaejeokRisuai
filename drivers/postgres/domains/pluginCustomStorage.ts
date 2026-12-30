@@ -1,4 +1,3 @@
-import type { PluginStorageValue } from "../../../shared/protocol/domain/pluginTypes.ts";
 import * as pluginUtils from "../utils/plugin.ts";
 import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
@@ -60,7 +59,7 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
    * Reads a value; returns `undefined` when missing.
    * 값을 읽는다. 키가 없으면 `undefined`를 반환한다.
    */
-  async get(key: string): Promise<PluginStorageValue> {
+  async get(key: string): Promise<unknown> {
     const startedAt = Date.now();
     pluginStorageLog.debug("pluginCustomStorage.get start", { key });
     const value = await pluginUtils.getPluginCustomStorageValue(this.ctx.db, key);
@@ -76,7 +75,7 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
    * Sets a plugin custom storage value.
    * 플러그인 커스텀 스토리지 값을 저장한다.
    */
-  async set(key: string, value: PluginStorageValue): Promise<void> {
+  async set(key: string, value: unknown): Promise<void> {
     const startedAt = Date.now();
     pluginStorageLog.debug("pluginCustomStorage.set start", { key });
     await pluginUtils.setPluginCustomStorageValue(

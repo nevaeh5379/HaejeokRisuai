@@ -7,7 +7,7 @@ import type { ScriptingApiContext, ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "network"]);
 
-const imageOptionsSchema = z.object({
+const imageOptionsSchema = z.strictObject({
   orientation: z.string().optional(),
 });
 

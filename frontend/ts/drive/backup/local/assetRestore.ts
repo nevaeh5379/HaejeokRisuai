@@ -7,11 +7,11 @@ import {
 import { z } from "zod";
 import { forageStorage } from "../../../core/globalApi.svelte";
 
-const forageReadySchema = z.object({
+const forageReadySchema = z.strictObject({
   ready: z.function(),
 });
 
-const forageDbInfoContainerSchema = z.object({
+const forageDbInfoContainerSchema = z.strictObject({
   _dbInfo: z.unknown(),
 });
 import { NodeStorage } from "../../../storage/files/nodeStorage";
@@ -62,7 +62,7 @@ async function writeTauriAssetBatch(
  */
 function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
   if (typeof IDBDatabase !== "function") return null;
-  const schema = z.object({
+  const schema = z.strictObject({
     db: z.instanceof(IDBDatabase),
     storeName: z.string(),
   });

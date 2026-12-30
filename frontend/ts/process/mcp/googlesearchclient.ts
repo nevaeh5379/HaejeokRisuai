@@ -3,8 +3,6 @@ import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { fetchNative } from "../../core/globalApi.svelte";
 import { alertInput } from "../../gui/alert";
 import localforage from "localforage";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { z } from "zod";
 import { getGoogleSearchTools } from "./googlesearchTools";
 
@@ -28,77 +26,60 @@ const imageTypeSchema = z.enum([
 ]);
 const imageColorTypeSchema = z.enum(["color", "gray", "mono", "trans"]);
 
-const webSearchArgsSchema = z.object({
-  query: z.string().optional().catch(undefined),
-  num: z.number().optional().catch(undefined),
-  start: z.number().optional().catch(undefined),
-  dateRestrict: z.string().optional().catch(undefined),
-  siteSearch: z.string().optional().catch(undefined),
-  fileType: z.string().optional().catch(undefined),
-  language: z.string().optional().catch(undefined),
-  safe: safeSchema.optional().catch(undefined),
+const webSearchArgsSchema = z.strictObject({
+  query: z.string().default(""),
+  num: z.number().optional(),
+  start: z.number().optional(),
+  dateRestrict: z.string().optional(),
+  siteSearch: z.string().optional(),
+  fileType: z.string().optional(),
+  language: z.string().optional(),
+  safe: safeSchema.optional(),
 });
 
-const imageSearchArgsSchema = z.object({
-  query: z.string().optional().catch(undefined),
-  num: z.number().optional().catch(undefined),
-  start: z.number().optional().catch(undefined),
-  imageSize: imageSizeSchema.optional().catch(undefined),
-  imageType: imageTypeSchema.optional().catch(undefined),
-  imageColorType: imageColorTypeSchema.optional().catch(undefined),
-  safe: safeSchema.optional().catch(undefined),
+const imageSearchArgsSchema = z.strictObject({
+  query: z.string().default(""),
+  num: z.number().optional(),
+  start: z.number().optional(),
+  imageSize: imageSizeSchema.optional(),
+  imageType: imageTypeSchema.optional(),
+  imageColorType: imageColorTypeSchema.optional(),
+  safe: safeSchema.optional(),
 });
 
-const searchImageSchema = z.object({
-  thumbnailLink: z.string().optional().catch(undefined),
-  contextLink: z.string().optional().catch(undefined),
-  width: z.number().optional().catch(undefined),
-  height: z.number().optional().catch(undefined),
-  byteSize: z.number().optional().catch(undefined),
+const searchImageSchema = z.strictObject({
+  thumbnailLink: z.string().optional(),
+  contextLink: z.string().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  byteSize: z.number().optional(),
 });
 
-const searchResultItemSchema = z.object({
-  title: z.string().optional().catch(undefined),
-  link: z.string().optional().catch(undefined),
-  displayLink: z.string().optional().catch(undefined),
-  snippet: z.string().optional().catch(undefined),
-  image: searchImageSchema.optional().catch(undefined),
+const searchResultItemSchema = z.strictObject({
+  title: z.string().optional(),
+  link: z.string().optional(),
+  displayLink: z.string().optional(),
+  snippet: z.string().optional(),
+  image: searchImageSchema.optional(),
 });
 
-const searchInformationSchema = z.object({
-  totalResults: z.json().optional().catch(undefined),
-  searchTime: z.json().optional().catch(undefined),
+const searchScalarSchema = z.union([z.string(), z.number()]);
+
+const searchInformationSchema = z.strictObject({
+  totalResults: searchScalarSchema.optional(),
+  searchTime: searchScalarSchema.optional(),
 });
 
-const searchResponseSchema = z.object({
-  searchInformation: searchInformationSchema.optional().catch(undefined),
-  items: z.array(z.json()).optional().catch(undefined),
+const searchResponseSchema = z.strictObject({
+  searchInformation: searchInformationSchema.optional(),
+  items: z.array(searchResultItemSchema).optional(),
 });
 
 type SearchResultItem = z.infer<typeof searchResultItemSchema>;
 type SearchImage = z.infer<typeof searchImageSchema>;
-
-interface WebSearchArgs {
-  query: string;
-  num?: number;
-  start?: number;
-  dateRestrict?: string;
-  siteSearch?: string;
-  fileType?: string;
-  language?: string;
-  safe?: "active" | "off";
-}
-
-interface ImageSearchArgs {
-  query: string;
-  num?: number;
-  start?: number;
-  imageSize?:
-    "huge" | "icon" | "large" | "medium" | "small" | "xlarge" | "xxlarge";
-  imageType?: "clipart" | "face" | "lineart" | "stock" | "photo" | "animated";
-  imageColorType?: "color" | "gray" | "mono" | "trans";
-  safe?: "active" | "off";
-}
+type SearchResponse = z.infer<typeof searchResponseSchema>;
+type WebSearchArgs = z.infer<typeof webSearchArgsSchema>;
+type ImageSearchArgs = z.infer<typeof imageSearchArgsSchema>;
 
 interface GoogleSearchCredentials {
   apiKey: string;
@@ -106,32 +87,17 @@ interface GoogleSearchCredentials {
 }
 
 function parseWebSearchArgs(args: unknown): WebSearchArgs {
-  const parsed = webSearchArgsSchema.safeParse(args);
-  const data = parsed.success ? parsed.data : {};
-  return {
-    query: data.query ?? "",
-    num: data.num,
-    start: data.start,
-    dateRestrict: data.dateRestrict,
-    siteSearch: data.siteSearch,
-    fileType: data.fileType,
-    language: data.language,
-    safe: data.safe,
-  };
+  if (args === undefined || args === null) {
+    return webSearchArgsSchema.parse({});
+  }
+  return webSearchArgsSchema.parse(args);
 }
 
 function parseImageSearchArgs(args: unknown): ImageSearchArgs {
-  const parsed = imageSearchArgsSchema.safeParse(args);
-  const data = parsed.success ? parsed.data : {};
-  return {
-    query: data.query ?? "",
-    num: data.num,
-    start: data.start,
-    imageSize: data.imageSize,
-    imageType: data.imageType,
-    imageColorType: data.imageColorType,
-    safe: data.safe,
-  };
+  if (args === undefined || args === null) {
+    return imageSearchArgsSchema.parse({});
+  }
+  return imageSearchArgsSchema.parse(args);
 }
 
 function buildBaseResultItem(
@@ -161,31 +127,21 @@ function buildImageFields(
 }
 
 function buildResultItem(
-  itemValue: unknown,
+  item: SearchResultItem,
   position: number,
   image: boolean,
 ): { [key: string]: string | number | undefined } {
-  const parsed = searchResultItemSchema.safeParse(itemValue);
-  const item = parsed.success ? parsed.data : {};
   const base = buildBaseResultItem(item, position);
   if (!image) return base;
   return { ...base, ...buildImageFields(item.image) };
 }
 
-function extractSearchInfo(data: JsonObject): {
-  totalResults: unknown;
-  searchTime: unknown;
-  items: unknown;
-} {
-  const parsed = searchResponseSchema.safeParse(data);
-  if (!parsed.success) {
-    return { totalResults: undefined, searchTime: undefined, items: undefined };
-  }
-  const info = parsed.data.searchInformation;
+function extractSearchInfo(data: SearchResponse) {
+  const info = data.searchInformation;
   return {
     totalResults: info?.totalResults,
     searchTime: info?.searchTime,
-    items: parsed.data.items,
+    items: data.items,
   };
 }
 
@@ -305,7 +261,7 @@ export class GoogleSearchClient extends MCPClientLike {
   private async requestSearch(
     url: string,
   ): Promise<
-    | { ok: true; data: JsonObject; status: number }
+    | { ok: true; data: SearchResponse; status: number }
     | { ok: false; status: number; errorText: string }
   > {
     const response = await fetchNative(url, {
@@ -317,17 +273,21 @@ export class GoogleSearchClient extends MCPClientLike {
       return { ok: false, status: response.status, errorText };
     }
     const raw: unknown = await response.json();
-    return { ok: true, data: parseJsonObject(raw) ?? {}, status: response.status };
+    return {
+      ok: true,
+      data: searchResponseSchema.parse(raw),
+      status: response.status,
+    };
   }
 
   private buildSearchSummary(
     query: string,
-    data: JsonObject,
+    data: SearchResponse,
     image: boolean,
     start: number,
   ): { text: string; empty: boolean } {
     const { totalResults, searchTime, items } = extractSearchInfo(data);
-    if (!Array.isArray(items) || items.length === 0) {
+    if (!items || items.length === 0) {
       return { text: "", empty: true };
     }
     const results = items.map((item, index) =>

@@ -83,7 +83,7 @@ async function ask(d: alertData): Promise<string> {
 }
 
 /** Zod schema validating the card export dialog response. 카드 내보내기 대화상자 응답을 검증하는 Zod 스키마. */
-const cardExportResponseSchema = z.object({
+const cardExportResponseSchema = z.strictObject({
   type: z.string(),
   type2: z.string(),
 });

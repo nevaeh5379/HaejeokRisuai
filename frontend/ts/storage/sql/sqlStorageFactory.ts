@@ -29,11 +29,11 @@ let storageCreationPromise: Promise<ISqlStorage> | null = null;
 
 const logger = getLogger(["haejeok", "storage"]);
 
-const initErrorReaderSchema = z.object({
+const initErrorReaderSchema = z.strictObject({
   getLastInitError: z.function(),
 });
 
-const androidE2ERemoteEnvSchema = z.object({
+const androidE2ERemoteEnvSchema = z.strictObject({
   VITE_ANDROID_E2E: z.literal("TRUE"),
   VITE_ANDROID_E2E_REMOTE_URL: z.string(),
 });

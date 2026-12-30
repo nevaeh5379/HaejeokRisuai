@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { JsonObject, SqlBindValue } from "../json.ts";
 import {
   AuthorNoteError,
   EMPTY_AUTHOR_NOTE_HASH,
@@ -11,9 +10,61 @@ import {
   type AuthorNoteMetadata,
 } from "./authorNotes.ts";
 
+export type AuthorNoteSqlBindValue = string | number | boolean;
+
+const authorNoteUpdatedAtSchema = z.union([z.number(), z.string()]);
+const authorNoteScriptWriteValueSchema = z.union([
+  z.boolean(),
+  z.number(),
+  z.string(),
+]);
+
+const authorNoteMetadataRowSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  updated_at: authorNoteUpdatedAtSchema,
+});
+export type AuthorNoteMetadataRow = z.infer<typeof authorNoteMetadataRowSchema>;
+
+const authorNoteFullRowSchema = authorNoteMetadataRowSchema.extend({
+  content: z.string(),
+  content_hash: z.string(),
+});
+export type AuthorNoteFullRow = z.infer<typeof authorNoteFullRowSchema>;
+
+const authorNoteHashRowSchema = authorNoteMetadataRowSchema.extend({
+  content_hash: z.string(),
+});
+export type AuthorNoteHashRow = z.infer<typeof authorNoteHashRowSchema>;
+
+const authorNoteScriptWriteRowSchema = z.strictObject({
+  allow_script_write: authorNoteScriptWriteValueSchema,
+});
+export type AuthorNoteScriptWriteRow = z.infer<
+  typeof authorNoteScriptWriteRowSchema
+>;
+
+const authorNoteReceiptRowSchema = z.strictObject({
+  note_commit_hash: z.string(),
+  note_commit_result: z.string(),
+});
+export type AuthorNoteReceiptRow = z.infer<typeof authorNoteReceiptRowSchema>;
+
+const authorNoteSqliteColumnRowSchema = z.strictObject({ name: z.string() });
+export type AuthorNoteSqliteColumnRow = z.infer<
+  typeof authorNoteSqliteColumnRowSchema
+>;
+
+const authorNoteOracleColumnRowSchema = z.strictObject({
+  column_name: z.string(),
+});
+export type AuthorNoteOracleColumnRow = z.infer<
+  typeof authorNoteOracleColumnRowSchema
+>;
+
 export interface AuthorNoteSql {
-  query(sql: string, bind?: SqlBindValue[]): Promise<JsonObject[]>;
-  execute(sql: string, bind?: SqlBindValue[]): Promise<void>;
+  query(sql: string, bind?: AuthorNoteSqlBindValue[]): Promise<object[]>;
+  execute(sql: string, bind?: AuthorNoteSqlBindValue[]): Promise<void>;
   dialect: "sqlite" | "postgres" | "oracle" | "azure";
 }
 export function authorNoteTables(db: Pick<AuthorNoteSql, "dialect">) {
@@ -40,10 +91,10 @@ function compareAuthorNotes(a: AuthorNoteMetadata, b: AuthorNoteMetadata) {
   if (a.id !== b.id) return a.id < b.id ? -1 : 1;
   return 0;
 }
-function metadata(row: JsonObject): AuthorNoteMetadata {
+function metadata(row: AuthorNoteMetadataRow): AuthorNoteMetadata {
   return {
-    id: String(row.id),
-    name: row.id === NO_AUTHOR_NOTE ? "" : String(row.name ?? ""),
+    id: row.id,
+    name: row.id === NO_AUTHOR_NOTE ? "" : row.name,
     updatedAt: Number(row.updated_at),
   };
 }
@@ -55,7 +106,7 @@ export async function listAuthorNotes(
       `SELECT id, name, updated_at FROM ${authorNoteTables(db).notes} ORDER BY ${db.dialect === "oracle" ? "id" : "name, id"}`,
     )
   )
-    .map(metadata)
+    .map((row) => metadata(authorNoteMetadataRowSchema.parse(row)))
     .sort(compareAuthorNotes);
 }
 export async function getAuthorNote(
@@ -68,7 +119,7 @@ export async function getAuthorNote(
       [id],
     )
   ).at(0);
-  return row ? metadata(row) : null;
+  return row ? metadata(authorNoteMetadataRowSchema.parse(row)) : null;
 }
 export async function readAuthorNote(
   db: AuthorNoteSql,
@@ -80,13 +131,13 @@ export async function readAuthorNote(
       [id],
     )
   ).at(0);
-  return row
-    ? {
-        ...metadata(row),
-        content: String(row.content ?? ""),
-        contentHash: String(row.content_hash),
-      }
-    : null;
+  if (!row) return null;
+  const parsed = authorNoteFullRowSchema.parse(row);
+  return {
+    ...metadata(parsed),
+    content: parsed.content,
+    contentHash: parsed.content_hash,
+  };
 }
 export async function allowAuthorNoteScriptWrite(
   db: AuthorNoteSql,
@@ -96,9 +147,9 @@ export async function allowAuthorNoteScriptWrite(
       `SELECT allow_script_write FROM ${authorNoteTables(db).settings} WHERE singleton = 1`,
     )
   ).at(0);
-  return (
-    row?.allow_script_write === true || Number(row?.allow_script_write) === 1
-  );
+  if (!row) return false;
+  const value = authorNoteScriptWriteRowSchema.parse(row).allow_script_write;
+  return value === true || Number(value) === 1;
 }
 export async function exportAuthorNotes(db: AuthorNoteSql) {
   const notes: AuthorNoteRow[] = [];
@@ -227,9 +278,9 @@ async function loadCurrentNote(
       [id],
     )
   ).at(0);
-  return row
-    ? { ...metadata(row), contentHash: String(row.content_hash) }
-    : null;
+  if (!row) return null;
+  const parsed = authorNoteHashRowSchema.parse(row);
+  return { ...metadata(parsed), contentHash: parsed.content_hash };
 }
 
 async function applyRemove(
@@ -259,17 +310,19 @@ function assertContentOperation(
   op: Extract<AuthorNoteOperation, { type: "content" }>,
   current: StagedAuthorNote,
   scriptWrite: boolean,
-): void {
+): string | undefined {
   if (op.script && !scriptWrite) {
     throw new AuthorNoteError("script-blocked", op.id);
   }
   if (op.script && op.force) throw new AuthorNoteError("protected", op.id);
-  if (!op.force && op.expectedHash === null) {
+  if (op.force) return undefined;
+  if (op.expectedHash === null) {
     throw new AuthorNoteError("unread", op.id);
   }
-  if (!op.force && op.expectedHash !== current.contentHash) {
+  if (op.expectedHash !== current.contentHash) {
     throw new AuthorNoteError("conflict", op.id);
   }
+  return op.expectedHash;
 }
 
 async function applyContent(
@@ -280,13 +333,19 @@ async function applyContent(
   const now = Date.now();
   const scriptWrite =
     context.scriptWrite ?? (await allowAuthorNoteScriptWrite(context.db));
-  assertContentOperation(op, current, scriptWrite);
+  const expectedHash = assertContentOperation(op, current, scriptWrite);
   const hash = await hashAuthorNote(op.content);
   const content =
     context.db.dialect === "oracle" ? "COALESCE(?, EMPTY_CLOB())" : "?";
   await context.db.execute(
-    `UPDATE ${context.tables.notes} SET content = ${content}, content_hash = ?, updated_at = ? WHERE id = ?${op.force ? "" : " AND content_hash = ?"}`,
-    [op.content, hash, now, op.id, ...(op.force ? [] : [op.expectedHash])],
+    `UPDATE ${context.tables.notes} SET content = ${content}, content_hash = ?, updated_at = ? WHERE id = ?${expectedHash === undefined ? "" : " AND content_hash = ?"}`,
+    [
+      op.content,
+      hash,
+      now,
+      op.id,
+      ...(expectedHash === undefined ? [] : [expectedHash]),
+    ],
   );
   context.saved.push({
     ...current,
@@ -336,21 +395,17 @@ interface NoteCommit {
   idempotencyKey?: string;
   authorNotes?: AuthorNoteOperation[];
 }
-interface NoteReceipt {
-  revision: number;
-  authorNotes?: Pick<AuthorNoteRow, "id" | "contentHash" | "updatedAt">[];
-}
 function revisionTable(db: AuthorNoteSql) {
   if (db.dialect === "postgres") return "system.revisions";
   if (db.dialect === "azure") return "[system].[revisions]";
   return "system_revisions";
 }
 
-const noteReceiptSchema = z.object({
+const noteReceiptSchema = z.strictObject({
   revision: z.number(),
   authorNotes: z
     .array(
-      z.object({
+      z.strictObject({
         id: z.string(),
         contentHash: z.string(),
         updatedAt: z.number(),
@@ -358,6 +413,7 @@ const noteReceiptSchema = z.object({
     )
     .optional(),
 });
+export type NoteReceipt = z.infer<typeof noteReceiptSchema>;
 const RECEIPT_COLUMNS = [
   "note_commit_key",
   "note_commit_hash",
@@ -365,7 +421,9 @@ const RECEIPT_COLUMNS = [
 ] as const;
 
 async function ensureSqliteReceipts(db: AuthorNoteSql, table: string) {
-  const columns = await db.query(`PRAGMA table_info(${table})`);
+  const columns = (await db.query(`PRAGMA table_info(${table})`)).map(
+    (column) => authorNoteSqliteColumnRowSchema.parse(column),
+  );
   for (const name of RECEIPT_COLUMNS) {
     if (!columns.some((column) => column.name === name)) {
       await db.execute(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
@@ -390,9 +448,11 @@ async function ensureAzureReceipts(db: AuthorNoteSql, table: string) {
 }
 
 async function ensureOracleReceipts(db: AuthorNoteSql, table: string) {
-  const columns = await db.query(
-    "SELECT column_name FROM user_tab_columns WHERE table_name = 'SYSTEM_REVISIONS'",
-  );
+  const columns = (
+    await db.query(
+      "SELECT column_name FROM user_tab_columns WHERE table_name = 'SYSTEM_REVISIONS'",
+    )
+  ).map((column) => authorNoteOracleColumnRowSchema.parse(column));
   for (const [name, type] of [
     ["note_commit_key", "VARCHAR2(128)"],
     ["note_commit_hash", "VARCHAR2(64)"],
@@ -400,7 +460,7 @@ async function ensureOracleReceipts(db: AuthorNoteSql, table: string) {
   ]) {
     if (
       !columns.some(
-        (column) => String(column.column_name).toLowerCase() === name,
+        (column) => column.column_name.toLowerCase() === name,
       )
     ) {
       await db.execute(`ALTER TABLE ${table} ADD (${name} ${type})`);
@@ -431,8 +491,9 @@ export async function readAuthorNoteReceipt(
     )
   ).at(0);
   if (!row) return null;
+  const receiptRow = authorNoteReceiptRowSchema.parse(row);
   if (
-    String(row.note_commit_hash) !==
+    receiptRow.note_commit_hash !==
     (await hashAuthorNote(
       JSON.stringify(parseAuthorNoteOperations(commit.authorNotes)),
     ))
@@ -442,7 +503,7 @@ export async function readAuthorNoteReceipt(
     );
   }
   const parsed = noteReceiptSchema.safeParse(
-    JSON.parse(String(row.note_commit_result)),
+    JSON.parse(receiptRow.note_commit_result),
   );
   if (!parsed.success) throw new Error("Invalid author note receipt");
   return parsed.data;

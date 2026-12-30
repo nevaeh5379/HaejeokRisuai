@@ -10,7 +10,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
+import { z } from "zod";
 import type {
   AuditLogEntryRow,
   BotChatStatsRow,
@@ -27,9 +27,20 @@ import type {
   StorageSyncSummaryRow,
   TokenUsageRow,
 } from "../../../../drivers/common/relationalRows.ts";
-import { decodePresetData, mapBranchRow } from "../../../../drivers/common/relationalRows.ts";
+import { mapBranchRow } from "../../../../drivers/common/relationalRows.ts";
+import { requirePlainObject } from "../../../../drivers/common/valueGuards.ts";
 import { rebuildSettings } from "../../../../drivers/postgres/settingsCodec.ts";
 import { rebuildMessage } from "../../../../drivers/postgres/relationalCodec.ts";
+import { storedModulePayloadSchema } from "../../../../drivers/postgres/utils/module.ts";
+
+export const branchGraphRowSchema = z.strictObject({
+  id: z.string(),
+  parent_message_id: z.string().nullable().optional(),
+  origin_branch_id: z.string(),
+  graph_generation_model: z.string().nullable().optional(),
+});
+
+type BranchGraphRow = z.infer<typeof branchGraphRowSchema>;
 
 /** Driver-specific decoding of the audit row snapshots. */
 type RowDecoder = (value: unknown) => unknown;
@@ -356,7 +367,7 @@ function summarizeStorageSyncRow(
 /** Builds the `loadChatBranchGraph` response from branch and link rows. */
 function buildChatBranchGraph(
   branchRows: readonly BranchRow[],
-  graphRows: readonly JsonObject[],
+  graphRows: readonly BranchGraphRow[],
 ) {
   const branches = branchRows.map(mapBranchRow);
   const messages = graphRows.map((row) => {
@@ -383,6 +394,14 @@ function buildChatBranchGraph(
   };
 }
 
+/**
+ * Reads one own property from an opaque object.
+ * 불투명한 객체에서 자체 속성 하나를 읽는다.
+ */
+function readProperty(value: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
 /** `sha256` of a JSON payload, used as the cache key of every snapshot. */
 function sha256Json(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -394,14 +413,17 @@ function buildModuleRecordsSnapshot(
   valueRows: readonly SettingValueRow[],
 ) {
   if (modules.length === 0) return null;
-  const rebuilt = rebuildSettings(
+  const rebuiltRaw: unknown = rebuildSettings(
     modules.map((row) => ({ key: row.module_id })),
     valueRows,
   );
-  const result = modules.map((row) => ({
-    ...decodePresetData(rebuilt[row.module_id]),
-    id: row.module_id,
-  }));
+  const rebuilt = requirePlainObject(rebuiltRaw, "module settings");
+  const result = modules.map((row) => {
+    const stored = storedModulePayloadSchema.parse(
+      readProperty(rebuilt, row.module_id),
+    );
+    return { ...stored, id: row.module_id };
+  });
   return { modules: result, hash: sha256Json(result) };
 }
 

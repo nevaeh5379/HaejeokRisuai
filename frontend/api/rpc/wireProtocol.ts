@@ -1,6 +1,12 @@
 import { z } from "zod";
 import protocolSettings from "../../../shared/protocol/settings.ts";
-import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
+import {
+  storageRpcItemSchema,
+  storageRpcPayloadSchema,
+  type StorageRpcEncodedArgs,
+  type StorageRpcResult,
+} from "../../../shared/protocol/src/storageRpc.ts";
+import type { StorageRpcArgs } from "../storageRpcWebSocket.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
 export const RPC_SINGLE_PATH = "/api/v1/storage/rpc";
@@ -54,26 +60,18 @@ export const UNBATCHED_ROOT_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /** Wire payload shape of a single storage RPC response. */
-export interface RpcWirePayload {
-  result?: unknown;
-  __type?: string;
-  error?: string;
-}
+export type RpcWirePayload = z.infer<typeof storageRpcPayloadSchema>;
 
 /** Wire payload shape of one item inside an HTTP batch response. */
-export interface BatchRpcWireItem extends RpcWirePayload {
-  ok?: boolean;
-  code?: string;
-  status?: number;
-}
+export type BatchRpcWireItem = z.infer<typeof storageRpcItemSchema>;
 
 /** One queued HTTP RPC call waiting to be flushed as a batch. */
 export interface PendingHttpBatchItem {
   domain: string;
   method: string;
-  encodedArgs: StorageRpcWireArg[];
-  resolve: (value: unknown) => void;
-  reject: (reason: unknown) => void;
+  encodedArgs: StorageRpcEncodedArgs;
+  resolve: (value: StorageRpcResult) => void;
+  reject: (reason: Error) => void;
 }
 
 /**
@@ -87,9 +85,11 @@ export interface PendingHttpBatchItem {
  * @returns Encoded wire argument array. 인코딩된 와이어 인수 배열.
  */
 export function encodeWireArgs(
-  args: readonly StorageRpcWireArg[],
-): StorageRpcWireArg[] {
-  return args.map((arg) => (arg === undefined ? { __type: "undefined" } : arg));
+  args: StorageRpcArgs,
+): StorageRpcEncodedArgs {
+  return args.map((arg) =>
+    arg === undefined ? ({ __type: "undefined" } as const) : arg,
+  );
 }
 
 /**
@@ -99,44 +99,49 @@ export function encodeWireArgs(
  * @param body - Wire response payload. 와이어 응답 페이로드.
  * @returns Decoded result value. 복원된 결과 값.
  */
-export function decodeWirePayload(body: RpcWirePayload): unknown {
+export function decodeWirePayload(body: RpcWirePayload): StorageRpcResult {
+  if (body.error !== undefined) {
+    const detail =
+      body.code === undefined ? body.error : `${body.error} (${body.code})`;
+    throw new Error(detail);
+  }
   if (body.__type === "undefined") return undefined;
+  if (body.result === undefined) throw new TypeError("Missing storage RPC result");
   return body.result;
 }
 
-const wirePayloadSchema = z.object({
-  result: z.unknown().optional(),
-  __type: z.string().optional(),
-  error: z.string().optional(),
+const wirePayloadSchema = storageRpcPayloadSchema.refine((body) => {
+  if (body.error !== undefined) {
+    return (
+      body.code !== undefined &&
+      body.__type === undefined &&
+      body.result === undefined
+    );
+  }
+  return (
+    body.code === undefined &&
+    (body.__type === "undefined") !== (body.result !== undefined)
+  );
+}, "Invalid storage RPC response");
+
+const batchResultsEnvelopeSchema = z.strictObject({
+  results: z.array(storageRpcItemSchema),
 });
 
-const batchWireItemSchema = wirePayloadSchema.extend({
-  ok: z.boolean().optional(),
+const bodyErrorSchema = z.strictObject({
+  error: z.string(),
   code: z.string().optional(),
-  status: z.number().optional(),
-});
-
-const batchResultsEnvelopeSchema = z.object({
-  results: z.array(batchWireItemSchema),
-});
-
-const bodyErrorSchema = z.object({
-  error: z.string().optional(),
 });
 
 /**
- * Reads a single-RPC wire payload from a parsed JSON body, tolerating
- * non-object bodies by returning an empty payload.
- * 파싱된 JSON 본문에서 단일 RPC 와이어 페이로드를 읽으며, 객체가 아닌
- * 본문에 대해서는 빈 페이로드를 반환한다.
+ * Validates a single RPC response and rejects malformed envelopes.
+ * 단일 RPC 응답을 검증하고 잘못된 응답 형식을 거부한다.
  *
  * @param value - Parsed JSON body. 파싱된 JSON 본문.
  * @returns Wire payload. 와이어 페이로드.
  */
 export function toWirePayload(value: unknown): RpcWirePayload {
-  const parsed = wirePayloadSchema.safeParse(value);
-  if (!parsed.success) return {};
-  return parsed.data;
+  return wirePayloadSchema.parse(value);
 }
 
 /**
@@ -180,16 +185,16 @@ export function readBodyError(value: unknown): string | undefined {
 export function normalizeReadArgs(
   domain: string,
   method: string,
-  args: readonly StorageRpcWireArg[],
-): StorageRpcWireArg[] {
+  args: StorageRpcArgs,
+): StorageRpcArgs {
   const needsFullMode =
     domain === "message" &&
     method === "list" &&
     (args.length === 1 || isEmptyMessageOptions(args[1]));
-  return needsFullMode ? [args[0], { mode: "full" }] : [...args];
+  return needsFullMode && typeof args[0] === "string" ? [args[0], { mode: "full" }] : args;
 }
 
-function isEmptyMessageOptions(value: StorageRpcWireArg): boolean {
+function isEmptyMessageOptions(value: unknown): boolean {
   if (value === undefined) return true;
   if (typeof value !== "object" || value === null) return false;
   return Object.keys(value).length === 0;

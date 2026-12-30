@@ -15,7 +15,6 @@ import type {
 import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { ModuleFields } from "@risuai/protocol/domain/module.ts";
 import type { PromptFields } from "@risuai/protocol/domain/prompt.ts";
-import type { PluginStorageValue } from "@risuai/protocol/domain/pluginTypes.ts";
 import { Preset } from "@risuai/protocol/domain/preset.ts";
 import { Character } from "@risuai/protocol/domain/character.ts";
 import { GroupChat } from "@risuai/protocol/domain/groupChat.ts";
@@ -46,7 +45,7 @@ import {
 import { onStorageChanged } from "./storageEvents.svelte";
 
 interface CachedPluginStorageEntry {
-  readonly value: PluginStorageValue | undefined;
+  readonly value: unknown;
   readonly cacheable: boolean;
 }
 
@@ -56,7 +55,7 @@ const MAX_CACHED_PLUGIN_STORAGE_BYTES = 32 * 1024;
 const MAX_CACHED_PLUGIN_STORAGE_DEPTH = 128;
 
 interface PluginStorageTraversalFrame {
-  readonly value: PluginStorageValue | undefined;
+  readonly value: unknown;
   readonly depth: number;
 }
 
@@ -171,7 +170,7 @@ function enqueueContainerChildren(
     if (keyBytes === null) return null;
     overhead += keyBytes + 4;
     const descriptor = Object.getOwnPropertyDescriptor(container, key);
-    const child: PluginStorageValue = descriptor?.value;
+    const child: unknown = descriptor?.value;
     stack.push({ value: child, depth: childDepth });
   }
   return overhead;
@@ -227,9 +226,7 @@ function measureTraversalStep(
  * @param value - Candidate value to cache. 캐시 후보 값.
  * @returns True when the value should be cached. 캐시해도 안전하면 true.
  */
-function shouldCachePluginStorageValue(
-  value: PluginStorageValue | undefined,
-): boolean {
+function shouldCachePluginStorageValue(value: unknown): boolean {
   const leafSize = measureLeafSize(value, MAX_CACHED_PLUGIN_STORAGE_BYTES);
   if (leafSize !== null) return leafSize >= 0;
 
@@ -261,9 +258,7 @@ function shouldCachePluginStorageValue(
  * @param value - Cached plugin storage value. 캐시된 플러그인 저장소 값.
  * @returns Isolated value safe for callers to mutate. 호출자가 안전하게 사용할 수 있는 값.
  */
-function clonePluginStorageValue(
-  value: PluginStorageValue | undefined,
-): PluginStorageValue | undefined {
+function clonePluginStorageValue(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
   return structuredClone(value);
 }

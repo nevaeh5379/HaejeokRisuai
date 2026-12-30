@@ -1,4 +1,5 @@
 import type { Kysely, Selectable, Transaction, Updateable } from "kysely";
+import type { OpenAIChat } from "../../../shared/chat/types.ts";
 import type {
   Message,
   MessageGenerationInfo,
@@ -14,8 +15,7 @@ import type {
   MessagePromptTogglesTable,
   MessagesTable,
 } from "../../../shared/protocol/tables/chat.ts";
-import { projectFields, withProperty } from "../../common/fieldProjection.ts";
-import { decodeJson } from "../relationalCodecCore.ts";
+import { projectFields } from "../../common/fieldProjection.ts";
 import type { PostgresDatabase } from "../type.ts";
 import {
   detachMessagesFromBranchGraph,
@@ -208,7 +208,7 @@ async function replacePromptInfo(
           chat_id: chatId,
           message_id: messageId,
           position,
-          payload: JSON.stringify(item),
+          payload: item,
         })),
       )
       .execute();
@@ -234,7 +234,7 @@ async function replaceIllustrations(
       chat_id: chatId,
       message_id: messageId,
       key: "illustrations",
-      value: JSON.stringify(illustrations),
+      value: illustrations,
     })
     .execute();
 }
@@ -363,8 +363,8 @@ interface MessageRelatedMaps {
   genById: Map<string, Selectable<MessageGenerationTable>>;
   promptInfoById: Map<string, Selectable<MessagePromptInfoTable>>;
   togglesById: Map<string, Selectable<MessagePromptTogglesTable>[]>;
-  itemsById: Map<string, ReturnType<typeof decodeJson>[]>;
-  illustrationsById: Map<string, ReturnType<typeof decodeJson>>;
+  itemsById: Map<string, OpenAIChat[]>;
+  illustrationsById: Map<string, Message["illustrations"]>;
 }
 
 function mapPromptRow(
@@ -373,7 +373,7 @@ function mapPromptRow(
 ): MessagePresetInfo {
   const infoRow = maps.promptInfoById.get(id);
   if (!infoRow) return {};
-  let prompt: MessagePresetInfo = {};
+  const prompt: MessagePresetInfo = {};
   if (infoRow.prompt_name !== null) prompt.promptName = infoRow.prompt_name;
   const toggles = maps.togglesById.get(id);
   if (toggles && toggles.length > 0) {
@@ -384,7 +384,7 @@ function mapPromptRow(
   }
   const promptText = maps.itemsById.get(id);
   if (promptText && promptText.length > 0) {
-    prompt = withProperty(prompt, "promptText", promptText);
+    prompt.promptText = promptText;
   }
   return prompt;
 }
@@ -422,10 +422,10 @@ async function loadRelatedMaps(
     list.push(t);
     togglesById.set(t.message_id, list);
   }
-  const itemsById = new Map<string, ReturnType<typeof decodeJson>[]>();
+  const itemsById = new Map<string, OpenAIChat[]>();
   for (const item of itemRows) {
     const list = itemsById.get(item.message_id) ?? [];
-    list.push(decodeJson(item.payload));
+    list.push(item.payload);
     itemsById.set(item.message_id, list);
   }
   return {
@@ -433,7 +433,7 @@ async function loadRelatedMaps(
     promptInfoById: new Map(infoRows.map((r) => [r.message_id, r])),
     togglesById,
     itemsById,
-    illustrationsById: new Map(attrRows.map((r) => [r.message_id, decodeJson(r.value)])),
+    illustrationsById: new Map(attrRows.map((r) => [r.message_id, r.value])),
   };
 }
 
@@ -446,9 +446,9 @@ function buildMessageFields(
     row.content_binary instanceof Uint8Array
       ? Buffer.from(row.content_binary).toString("utf16le")
       : (row.content_text ?? "");
-  let full: MessageFields = {
+  return {
     chatId: id,
-    illustrations: [],
+    illustrations: maps.illustrationsById.get(id) ?? [],
     role: row.role ?? "user",
     data,
     saying: row.saying_character_id ?? "",
@@ -460,11 +460,6 @@ function buildMessageFields(
     disabled: readDisabled(row.disabled_scope),
     isComment: row.is_comment === true,
   };
-  const rawIllustrations = maps.illustrationsById.get(id);
-  if (rawIllustrations !== undefined) {
-    full = withProperty(full, "illustrations", rawIllustrations);
-  }
-  return full;
 }
 
 /**

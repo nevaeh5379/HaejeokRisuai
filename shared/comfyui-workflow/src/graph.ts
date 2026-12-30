@@ -1,4 +1,5 @@
 /** Headless loader for persisted ComfyUI workflows and subgraph instances. */
+import { z } from "zod";
 import {
   ExecutableNodeDTO,
   type ExecutableLGraphNode,
@@ -6,14 +7,14 @@ import {
 } from "./executableNodeDTO";
 import { LGraphEventMode } from "./globalEnums";
 import type {
-  ComfyJsonObject,
-  ComfyJsonValue,
   InputSpec,
+  NamedWidgetValues,
   NodeId,
   ObjectInfo,
   SerializedGraph,
   SerializedLink,
   SerializedNode,
+  SerializedNodeProperties,
   SerializedWorkflow,
   Slot,
   SlotType,
@@ -66,16 +67,22 @@ type ProxyWidgetTarget = { nodeId: NodeId; name: string };
 
 /** Saved widget value sources: positional array and/or named map. */
 type WidgetSources = {
-  values: ComfyJsonValue[] | ComfyJsonObject | undefined;
-  named: ComfyJsonObject | undefined;
+  values: SerializedNode["widgets_values"];
+  named: NamedWidgetValues | undefined;
 };
 
 type ObjectInfoEntry = NonNullable<ObjectInfo[string]>;
 
+const namedWidgetValuesSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
 /** Parses one untrusted `proxyWidgets` entry; malformed entries are skipped. */
-function parseProxyTarget(target: ComfyJsonValue): ProxyWidgetTarget | null {
+function parseProxyTarget(target: unknown): ProxyWidgetTarget | null {
   if (!Array.isArray(target) || target.length < 2) return null;
-  const [nodeId, name] = target;
+  const nodeId: unknown = target[0];
+  const name: unknown = target[1];
   if (typeof nodeId !== "string" && typeof nodeId !== "number") return null;
   if (typeof name !== "string") return null;
   return { nodeId, name };
@@ -113,11 +120,16 @@ function resolveWidgetValue(
   sources: WidgetSources,
   name: string,
   index: number,
-  fallback: ComfyJsonValue | undefined,
-): ComfyJsonValue | undefined {
+  fallback: unknown,
+): unknown {
   const { named, values } = sources;
-  if (named && Object.hasOwn(named, name)) return named[name];
-  if (Array.isArray(values)) return values[index];
+  if (named && Object.hasOwn(named, name)) {
+    return Object.getOwnPropertyDescriptor(named, name)?.value;
+  }
+  if (Array.isArray(values)) {
+    const positional: unknown = values[index];
+    return positional;
+  }
   return fallback;
 }
 
@@ -125,7 +137,7 @@ function applyProxyWidgetValue(
   graph: WorkflowGraph,
   nodeId: NodeId,
   name: string,
-  value: ComfyJsonValue | undefined,
+  value: unknown,
 ): void {
   const widget = graph
     .getNodeById(nodeId)
@@ -139,7 +151,7 @@ export class WorkflowNode {
   readonly title: string;
   readonly mode: LGraphEventMode;
   readonly comfyClass: string;
-  readonly properties: ComfyJsonObject;
+  readonly properties: SerializedNodeProperties;
   readonly inputs: Slot[];
   readonly outputs: Slot[];
   readonly widgets: Widget[] = [];
@@ -216,7 +228,8 @@ export class WorkflowNode {
     if (!Array.isArray(values) || !values.length) {
       throw new Error(`Primitive node ${this.id} has no saved value.`);
     }
-    this.applyToGraph = () => this.propagatePrimitive(values[0]);
+    const savedValue: unknown = values[0];
+    this.applyToGraph = () => this.propagatePrimitive(savedValue);
   }
 
   /** Virtual and inactive nodes never hydrate backend widgets. */
@@ -229,12 +242,13 @@ export class WorkflowNode {
   }
 
   private resolveNamedValues(
-    values: ComfyJsonValue[] | ComfyJsonObject | undefined,
-  ): ComfyJsonObject | undefined {
-    return (
-      this.source.widgets_values_named ??
-      (!Array.isArray(values) && values ? values : undefined)
-    );
+    values: SerializedNode["widgets_values"],
+  ): NamedWidgetValues | undefined {
+    if (this.source.widgets_values_named) {
+      return this.source.widgets_values_named;
+    }
+    const parsed = namedWidgetValuesSchema.safeParse(values);
+    return parsed.success ? parsed.data : undefined;
   }
 
   private initWidgets(def: ObjectInfoEntry | undefined): void {
@@ -342,7 +356,7 @@ export class WorkflowNode {
   }
 
   private propagatePrimitive(
-    value: ComfyJsonValue,
+    value: unknown,
     visited = new Set<WorkflowNode>(),
   ) {
     if (visited.has(this)) {
@@ -370,10 +384,11 @@ export class WorkflowNode {
     const proxy = this.properties.proxyWidgets;
     const values = this.source.widgets_values;
     if (!Array.isArray(proxy) || !Array.isArray(values)) return;
-    for (const [index, target] of proxy.entries()) {
+    for (let index = 0; index < proxy.length; index += 1) {
+      const target: unknown = proxy[index];
       const parsed = parseProxyTarget(target);
       if (!parsed) continue;
-      const value = values[index];
+      const value: unknown = values[index];
       if (String(parsed.nodeId) === "-1") {
         this.attachRootProxyWidget(graph, parsed.name, value);
       } else {
@@ -386,7 +401,7 @@ export class WorkflowNode {
   private attachRootProxyWidget(
     graph: WorkflowGraph,
     name: string,
-    value: ComfyJsonValue | undefined,
+    value: unknown,
   ): void {
     const slot =
       this.inputs.find((item) => item.name === name) ?? {

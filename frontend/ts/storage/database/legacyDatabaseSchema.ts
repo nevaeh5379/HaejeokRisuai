@@ -7,6 +7,7 @@ import {
   legacyCharacterSchema,
   legacyCustomScriptSchema,
   legacyGroupChatSchema,
+  legacyMessageSchema,
 } from "./legacyEntitySchemas";
 import {
   ainSettingsSchema,
@@ -63,10 +64,34 @@ import {
 } from "./normalization/zodDefaults";
 
 function defaultObjectSchema<T extends z.ZodType>(schema: T) {
-  return schema.catch(() => schema.parse({}));
+  return schema.default(() => schema.parse({}));
 }
 
-export const legacyDatabaseSchema = z.looseObject({
+const portableBranchGraphSchema = z.strictObject({
+  branches: z.array(
+    z.strictObject({
+      id: z.string(),
+      chatId: z.string().optional(),
+      parentBranchId: z.string().nullish(),
+      forkMessageId: z.string().nullish(),
+      headMessageId: z.string().nullish(),
+      reason: z.enum(["root", "manual", "reroll"]),
+      createdAt: z.number(),
+    }),
+  ),
+  activeBranchId: z.string().nullish(),
+  messages: z.array(legacyMessageSchema),
+  links: z.array(
+    z.strictObject({
+      messageId: z.string(),
+      parentMessageId: z.string().nullish(),
+      originBranchId: z.string(),
+      position: z.number().optional(),
+    }),
+  ),
+});
+
+export const legacyDatabaseSchema = z.strictObject({
   characters: defaultArray(z.union([legacyCharacterSchema, legacyGroupChatSchema])),
   apiType: defaultString(),
   openAIKey: defaultString(),
@@ -193,13 +218,13 @@ export const legacyDatabaseSchema = z.looseObject({
   personas: defaultArray(personaSchema),
   assetWidth: defaultNumber(0),
   animationSpeed: defaultNumber(0),
-  botSettingAtStart: z.literal(false).catch(false),
+  botSettingAtStart: z.literal(false).default(false),
   NAIsettings: defaultObjectSchema(naiSettingsSchema),
   hideRealm: defaultBoolean(false),
   blockedRealmCreators: defaultArray(blockedRealmCreatorSchema),
-  colorScheme: colorSchemeSchema.catch(() => ({ ...defaultColorScheme })),
+  colorScheme: colorSchemeSchema.default(() => ({ ...defaultColorScheme })),
   colorSchemeName: defaultString(),
-  customColorScheme: colorSchemeSchema.catch(() => ({ ...defaultColorScheme })),
+  customColorScheme: colorSchemeSchema.default(() => ({ ...defaultColorScheme })),
   hypaModel: defaultPicklist(["custom", "ada", "openai3small", "openai3large", "MiniLM", "MiniLMGPU", "nomic", "nomicGPU", "bgeSmallEn", "bgeSmallEnGPU", "bgem3", "bgem3GPU", "multiMiniLM", "multiMiniLMGPU", "bgeM3Ko", "bgeM3KoGPU", "voyageContext3"], "custom"),
   mancerHeader: defaultString(),
   emotionProcesser: defaultPicklist(["submodel", "embedding"], "submodel"),
@@ -265,7 +290,7 @@ export const legacyDatabaseSchema = z.looseObject({
   dynamicAssets: defaultBoolean(false),
   dynamicAssetsEditDisplay: defaultBoolean(false),
   customPromptTemplateToggle: defaultString(),
-  globalChatVariables: z.record(z.string(), z.string()).catch(() => ({})),
+  globalChatVariables: z.record(z.string(), z.string()).default(() => ({})),
   templateDefaultVariables: defaultString(),
   hypaAllocatedTokens: defaultNumber(0),
   hypaChunkSize: defaultNumber(0),
@@ -334,7 +359,7 @@ export const legacyDatabaseSchema = z.looseObject({
   hypaV3Presets: defaultArray(hypaV3PresetSchema),
   hypaV3PresetId: defaultNumber(0),
   realmDirectOpen: defaultBoolean(false),
-  OaiCompAPIKeys: z.record(z.string(), z.string()).catch(() => ({})),
+  OaiCompAPIKeys: z.record(z.string(), z.string()).default(() => ({})),
   inlayErrorResponse: defaultBoolean(false),
   reasoningEffort: defaultNumber(0),
   bulkEnabling: defaultBoolean(false),
@@ -396,6 +421,9 @@ export const legacyDatabaseSchema = z.looseObject({
   loadoutApplyOptions: defaultObjectSchema(loadoutApplyOptionsSchema),
   customSidebarItems: defaultArray(customSidebarItemSchema),
   lastLoadedLoadoutName: defaultString(),
+  haejeokBranchGraphs: z
+    .record(z.string(), portableBranchGraphSchema)
+    .optional(),
 });
 
 export type LegacyDatabaseSnapshot = z.infer<typeof legacyDatabaseSchema>;

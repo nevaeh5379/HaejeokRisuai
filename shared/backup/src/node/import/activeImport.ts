@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { LocalBackupImportProgress } from "../../protocol/api.ts";
-import type { JsonObject } from "../../../../protocol/json.ts";
 import {
   getColdStorageBackupKey,
   isColdStorageBackupData,
@@ -71,7 +70,7 @@ export interface OpenImportParams {
  * 디코딩된 레거시 DB 뷰. 콜드 스토리지 슬롯만 레코드 형태로 노출.
  */
 interface LegacyDatabase {
-  pluginCustomStorage?: JsonObject;
+  pluginCustomStorage?: object;
 }
 
 /**
@@ -382,7 +381,7 @@ export class ActiveImport implements StreamConsumer {
 
   private async restorePluginCold(
     decoded: LegacyDatabase,
-    pluginStorage: JsonObject,
+    pluginStorage: object,
   ): Promise<void> {
     decoded.pluginCustomStorage = await restoreUpstreamPluginStorage(
       pluginStorage,
@@ -434,7 +433,13 @@ export class ActiveImport implements StreamConsumer {
     const pluginStorage = decoded.pluginCustomStorage;
     if (
       pluginStorage &&
-      (pluginStorage._coldpluginIndex || pluginStorage._coldplugin)
+      (Boolean(
+        Object.getOwnPropertyDescriptor(pluginStorage, "_coldpluginIndex")
+          ?.value,
+      ) ||
+        Boolean(
+          Object.getOwnPropertyDescriptor(pluginStorage, "_coldplugin")?.value,
+        ))
     ) {
       if (!this.finalizing) {
         await this.deferLegacyEntry(entry);

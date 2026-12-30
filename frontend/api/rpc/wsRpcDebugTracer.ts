@@ -1,4 +1,5 @@
-import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
+
+import type { StorageRpcEncodedArgs } from "../../../shared/protocol/src/storageRpc.ts";
 
 /**
  * Aggregated call statistics for a single WebSocket RPC key.
@@ -95,7 +96,7 @@ function isTracerActive(): boolean {
  * @param encodedArgs - Wire-encoded RPC arguments. 와이어 인코딩된 RPC 인자.
  * @returns Truncated JSON representation. 길이가 제한된 JSON 문자열.
  */
-function serializeArgs(encodedArgs: readonly StorageRpcWireArg[]): string {
+function serializeArgs(encodedArgs: StorageRpcEncodedArgs): string {
   try {
     const raw = JSON.stringify(encodedArgs);
     if (raw.length <= MAX_SERIALIZED_ARGS_LENGTH) return raw;
@@ -290,7 +291,7 @@ function logWsRpcSend(
 export function recordWsRpcSend(
   domain: string,
   method: string,
-  encodedArgs: readonly StorageRpcWireArg[],
+  encodedArgs: StorageRpcEncodedArgs,
 ): void {
   if (!isTracerActive()) return;
   ensureDebugHandle();

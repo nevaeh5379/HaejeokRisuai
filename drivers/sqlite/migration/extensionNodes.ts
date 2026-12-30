@@ -1,6 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
+import { asPlainObject } from "../../common/valueGuards.ts";
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 
@@ -34,10 +35,16 @@ const EXTENSION_NODE_OWNER_COLUMNS: Readonly<
   cold_extension_nodes: "archive_id",
 };
 
-interface SparseArrayItem {
+/** One materialized or pending container node tracked by {@link ExtensionNodeStreamBuilder}. */
+type StreamNodeRef =
+  | { readonly kind: "container"; readonly nodeId: number }
+  | { readonly kind: "scalar"; readonly value: unknown };
+
+/** One child entry recorded inside an array container. */
+interface StreamArrayEntry {
   readonly order: number;
   readonly seq: number;
-  readonly value: JsonValue;
+  readonly ref: StreamNodeRef;
 }
 
 /**
@@ -46,7 +53,7 @@ interface SparseArrayItem {
  * DB 경계에서 레거시 `packages/storage-sqlite` `*_extension_nodes` 테이블의
  * 단일 행을 검증하는 Zod 스키마.
  */
-export const extensionNodeRowSchema = z.object({
+export const extensionNodeRowSchema = z.strictObject({
   node_id: z.number(),
   parent_node_id: z.number().nullable(),
   node_order: z.number(),
@@ -86,16 +93,8 @@ interface NodeBuildContext {
  * @param value - Decoded JSON value to inspect. 검사할 디코딩된 JSON 값.
  * @returns Plain JSON object or `null`. 일반 JSON 객체 또는 `null`.
  */
-export function asJsonObject(value: JsonValue | undefined): JsonObject | null {
-  if (
-    value === null ||
-    value === undefined ||
-    typeof value !== "object" ||
-    Array.isArray(value)
-  ) {
-    return null;
-  }
-  return value;
+export function asJsonObject(value: unknown): SqlRow | null {
+  return asPlainObject(value);
 }
 
 /**
@@ -119,7 +118,9 @@ function decodeNodeKey(row: ExtensionNodeRow): string {
  * @param row - Validated extension node row. 검증된 확장 노드 행.
  * @returns Decoded scalar value, or `undefined` for legacy `"undefined"` nodes. 디코딩된 스칼라 값, 레거시 `"undefined"` 노드는 `undefined`.
  */
-function decodeScalarNode(row: ExtensionNodeRow): JsonValue | undefined {
+function decodeScalarNode(
+  row: ExtensionNodeRow,
+): string | number | boolean | null | undefined {
   switch (row.value_type) {
     case "null":
       return null;
@@ -180,13 +181,11 @@ function buildArrayNode(
   children: readonly ExtensionNodeRow[],
   ctx: NodeBuildContext,
   depth: number,
-): JsonValue[] {
-  const arrayValue: JsonValue[] = [];
-  for (const child of children) {
+): unknown {
+  return children.map((child) => {
     const decodedChild = buildNodeValue(child, ctx, depth);
-    arrayValue.push(decodedChild === undefined ? null : decodedChild);
-  }
-  return arrayValue;
+    return decodedChild === undefined ? null : decodedChild;
+  });
 }
 
 /**
@@ -202,8 +201,8 @@ function buildObjectNode(
   children: readonly ExtensionNodeRow[],
   ctx: NodeBuildContext,
   depth: number,
-): JsonObject {
-  const objectValue: JsonObject = {};
+): SqlRow {
+  const objectValue: SqlRow = {};
   for (const child of children) {
     const decodedChild = buildNodeValue(child, ctx, depth);
     if (decodedChild !== undefined) {
@@ -227,7 +226,7 @@ function buildNodeValue(
   node: ExtensionNodeRow,
   ctx: NodeBuildContext,
   depth: number,
-): JsonValue | undefined {
+): unknown {
   if (depth > ctx.maxDepth) {
     throw new RangeError(
       `Legacy extension node tree exceeds the ${ctx.maxDepth} level depth limit`,
@@ -266,7 +265,7 @@ function buildNodeValue(
 export function decodeExtensionNodes(
   rows: readonly ExtensionNodeRow[],
   maxDepth = 128,
-): JsonValue | undefined {
+): unknown {
   if (rows.length === 0) return undefined;
   const childrenByParent = groupByParent(rows);
   const roots = childrenByParent.get(null);
@@ -290,9 +289,9 @@ export function decodeExtensionNodes(
  * @returns Combined JSON object with `base` taking precedence. `base`가 우선하는 병합된 JSON 객체.
  */
 export function mergeExtensionObject(
-  base: JsonObject,
+  base: SqlRow,
   nodes: readonly ExtensionNodeRow[],
-): JsonObject {
+): SqlRow {
   const decoded = asJsonObject(decodeExtensionNodes(nodes));
   if (!decoded) return { ...base };
   return { ...decoded, ...base };
@@ -352,15 +351,14 @@ function assertNoDeferredCycle(deferred: readonly ExtensionNodeRow[]): void {
  * `*_extension_nodes` 행으로부터 JSON 값을 점진적으로 복원한다.
  */
 export class ExtensionNodeStreamBuilder {
-  private readonly objectContainers = new Map<number, JsonObject>();
-  private readonly arrayContainers = new Map<number, JsonValue[]>();
-  private readonly sparseArrays = new Map<number, SparseArrayItem[]>();
+  private readonly objectContainers = new Map<number, Map<string, StreamNodeRef>>();
+  private readonly arrayContainers = new Map<number, StreamArrayEntry[]>();
   private readonly depths = new Map<number, number>();
   private readonly deferred: ExtensionNodeRow[] = [];
   private readonly maxDepth: number;
   private hasRoot = false;
   private rootNodeId: number | null = null;
-  private rootScalarValue: JsonValue | undefined = undefined;
+  private rootScalarValue: unknown = undefined;
   private nextSeq = 0;
 
   /**
@@ -382,11 +380,11 @@ export class ExtensionNodeStreamBuilder {
    * @param row - Root extension node row. 루트 확장 노드 행.
    */
   private registerRoot(row: ExtensionNodeRow): void {
-    const scalar = this.registerContainerOrDecodeScalar(row, 0);
+    const ref = this.registerContainerOrDecodeScalar(row, 0);
     if (!this.hasRoot || row.node_id === 0) {
       this.hasRoot = true;
       this.rootNodeId = row.node_id;
-      this.rootScalarValue = scalar;
+      this.rootScalarValue = ref.kind === "scalar" ? ref.value : undefined;
     }
   }
 
@@ -401,59 +399,23 @@ export class ExtensionNodeStreamBuilder {
   private registerContainerOrDecodeScalar(
     row: ExtensionNodeRow,
     depth: number,
-  ): JsonValue | undefined {
+  ): StreamNodeRef {
     if (depth > this.maxDepth) {
       throw new RangeError(
         `Legacy extension node tree exceeds the ${this.maxDepth} level depth limit`,
       );
     }
     if (row.value_type === "object") {
-      const obj: JsonObject = {};
-      this.objectContainers.set(row.node_id, obj);
+      this.objectContainers.set(row.node_id, new Map());
       this.depths.set(row.node_id, depth);
-      return obj;
+      return { kind: "container", nodeId: row.node_id };
     }
     if (row.value_type === "array") {
-      const arr: JsonValue[] = [];
-      this.arrayContainers.set(row.node_id, arr);
+      this.arrayContainers.set(row.node_id, []);
       this.depths.set(row.node_id, depth);
-      return arr;
+      return { kind: "container", nodeId: row.node_id };
     }
-    return decodeScalarNode(row);
-  }
-
-  /**
-   * Attaches a child node to an existing array parent using a dense push fast
-   * path and falling back to sparse `(node_order, seq)` buffering when needed.
-   * 기존 배열 부모에 자식 노드를 밀집 push 빠른 경로로 연결하며, 필요한 경우
-   * 희소 `(node_order, seq)` 버퍼링으로 폴백한다.
-   *
-   * @param parentId - Parent container node ID. 부모 컨테이너 노드 ID.
-   * @param parentArr - Target array container. 대상 배열 컨테이너.
-   * @param order - Sibling ordering value (`node_order`). 형제 정렬 값(`node_order`).
-   * @param value - Decoded child value. 디코딩된 자식 값.
-   */
-  private attachArrayChild(
-    parentId: number,
-    parentArr: JsonValue[],
-    order: number,
-    value: JsonValue,
-  ): void {
-    let sparse = this.sparseArrays.get(parentId);
-    if (!sparse && order === parentArr.length) {
-      parentArr.push(value);
-      return;
-    }
-    if (!sparse) {
-      const len = parentArr.length;
-      sparse = [];
-      for (let idx = 0; idx < len; idx++) {
-        sparse.push({ order: idx, seq: idx - len, value: parentArr[idx] });
-      }
-      parentArr.length = 0;
-      this.sparseArrays.set(parentId, sparse);
-    }
-    sparse.push({ order, seq: this.nextSeq++, value });
+    return { kind: "scalar", value: decodeScalarNode(row) };
   }
 
   /**
@@ -474,17 +436,24 @@ export class ExtensionNodeStreamBuilder {
 
     const parentObj = this.objectContainers.get(parentId);
     if (parentObj !== undefined) {
-      const value = this.registerContainerOrDecodeScalar(row, parentDepth + 1);
-      if (value !== undefined) {
-        parentObj[decodeNodeKey(row)] = value;
+      const ref = this.registerContainerOrDecodeScalar(row, parentDepth + 1);
+      if (ref.kind !== "scalar" || ref.value !== undefined) {
+        parentObj.set(decodeNodeKey(row), ref);
       }
       return true;
     }
 
     const parentArr = this.arrayContainers.get(parentId);
     if (parentArr !== undefined) {
-      const value = this.registerContainerOrDecodeScalar(row, parentDepth + 1);
-      this.attachArrayChild(parentId, parentArr, row.node_order, value === undefined ? null : value);
+      const ref = this.registerContainerOrDecodeScalar(row, parentDepth + 1);
+      parentArr.push({
+        order: row.node_order,
+        seq: this.nextSeq++,
+        ref:
+          ref.kind === "scalar" && ref.value === undefined
+            ? { kind: "scalar", value: null }
+            : ref,
+      });
       return true;
     }
     return false;
@@ -540,39 +509,49 @@ export class ExtensionNodeStreamBuilder {
     }
   }
 
-  /**
-   * Sorts and appends any buffered sparse array children into their target arrays.
-   * 버퍼링된 희소 배열 자식들을 정렬하여 대상 배열에 추가한다.
-   */
-  private materializeSparseArrays(): void {
-    for (const [arrayId, items] of this.sparseArrays.entries()) {
-      const target = this.arrayContainers.get(arrayId);
-      if (!target) continue;
-      items.sort((a, b) => a.order - b.order || a.seq - b.seq);
-      for (const item of items) {
-        target.push(item.value);
+  /** Materializes one container node recursively into plain JS objects and arrays. 컨테이너 노드 하나를 재귀적으로 일반 JS 객체와 배열로 구체화한다. */
+  private materializeContainer(nodeId: number): unknown {
+    const objEntries = this.objectContainers.get(nodeId);
+    if (objEntries !== undefined) {
+      const result: SqlRow = {};
+      for (const [key, ref] of objEntries) {
+        result[key] =
+          ref.kind === "container"
+            ? this.materializeContainer(ref.nodeId)
+            : ref.value;
       }
+      return result;
     }
-    this.sparseArrays.clear();
+    const arrEntries = this.arrayContainers.get(nodeId);
+    if (arrEntries !== undefined) {
+      arrEntries.sort((a, b) => a.order - b.order || a.seq - b.seq);
+      return arrEntries.map((entry) =>
+        entry.ref.kind === "container"
+          ? this.materializeContainer(entry.ref.nodeId)
+          : entry.ref.value,
+      );
+    }
+    return undefined;
   }
 
   /**
    * Resolves any out-of-order deferred nodes, checks for cycles, materializes
-   * sparse arrays, and returns the reconstructed root value.
-   * 순서가 어긋난 지연 노드를 해소하고 순환 참조를 검사하며 희소 배열을 구체화한 뒤
+   * containers, and returns the reconstructed root value.
+   * 순서가 어긋난 지연 노드를 해소하고 순환 참조를 검사하며 컨테이너를 구체화한 뒤
    * 복원된 루트 값을 반환한다.
    *
-   * @returns Reconstructed JSON value, or `undefined` when no root exists. 복원된 JSON 값, 루트가 없으면 `undefined`.
+   * @returns Reconstructed value, or `undefined` when no root exists. 복원된 값, 루트가 없으면 `undefined`.
    */
-  finish(): JsonValue | undefined {
+  finish(): unknown {
     this.resolveDeferredNodes();
-    this.materializeSparseArrays();
     if (!this.hasRoot || this.rootNodeId === null) return undefined;
-    return (
-      this.objectContainers.get(this.rootNodeId) ??
-      this.arrayContainers.get(this.rootNodeId) ??
-      this.rootScalarValue
-    );
+    if (
+      this.objectContainers.has(this.rootNodeId) ||
+      this.arrayContainers.has(this.rootNodeId)
+    ) {
+      return this.materializeContainer(this.rootNodeId);
+    }
+    return this.rootScalarValue;
   }
 }
 
@@ -587,13 +566,13 @@ export class ExtensionNodeStreamBuilder {
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param target - Legacy extension node table name. 레거시 확장 노드 테이블 이름.
  * @param ownerId - Owning entity identifier. 소유 엔티티 식별자.
- * @returns Reconstructed JSON value, or `undefined` when no root exists. 복원된 JSON 값, 루트가 없으면 `undefined`.
+ * @returns Reconstructed value, or `undefined` when no root exists. 복원된 값, 루트가 없으면 `undefined`.
  */
 export async function loadExtensionNodesStreamed(
   trx: Transaction<SqliteDatabase>,
   target: ExtensionNodeTable,
   ownerId: string,
-): Promise<JsonValue | undefined> {
+): Promise<unknown> {
   const tableRef = sql.raw(target);
   const ownerRef = sql.raw(EXTENSION_NODE_OWNER_COLUMNS[target]);
   const builder = new ExtensionNodeStreamBuilder();
@@ -644,7 +623,7 @@ export async function loadMessageExtensionNodesStreamed(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
   messageId: string,
-): Promise<JsonValue | undefined> {
+): Promise<unknown> {
   const builder = new ExtensionNodeStreamBuilder();
   let lastNodeId: number | null = null;
 

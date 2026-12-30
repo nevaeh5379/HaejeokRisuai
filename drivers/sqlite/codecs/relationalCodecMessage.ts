@@ -2,6 +2,11 @@
 // `chat.messages` rows and reassembles a message from its relation rows.
 
 import { z } from "zod";
+import {
+  rawMessageSourceSchema,
+  rawPromptInfoSchema,
+  type RawMessageSource,
+} from "../../common/relationalCodecSchemas.ts";
 import type {
   AttributeRow,
   MessageCoreRow,
@@ -10,7 +15,6 @@ import type {
   MessagePromptToggleRow,
   MessageSplit,
 } from "../../common/relationalRows.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import {
   storedMessageRelatedSchema,
   type StoredGenerationRow,
@@ -20,9 +24,19 @@ import {
   type StoredPromptToggleRow,
 } from "../../common/messageRelationSchemas.ts";
 import {
+  openAIChatSchema,
+} from "../../common/domainSchemas.ts";
+import type {
+  Message,
+  MessageGenerationInfo,
+  MessagePresetInfo,
+} from "../../../shared/protocol/domain/legacy/chat.ts";
+import type { Illustration } from "../../../shared/protocol/src/illustration.ts";
+import {
   decodeUtf16LeBytes,
   encodeUtf16LeBytes,
 } from "../kysely/binaryEncoding.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import {
   applyAttributes,
   containsNul,
@@ -30,8 +44,6 @@ import {
   itemField,
   itemText,
   itemTextOrNull,
-  jsonColumn,
-  jsonValue,
   nullableBoolean,
   nullableNumber,
   relatedList,
@@ -73,51 +85,54 @@ const CONSUMED_KEYS = [
   "promptInfo",
 ];
 
-const rawMessageSourceSchema = z.looseObject({
-  role: z.unknown().optional(),
-  data: z.unknown().optional(),
-  saying: z.unknown().optional(),
-  time: z.unknown().optional(),
-  name: z.unknown().optional(),
-  otherUser: z.unknown().optional(),
-  disabled: z.unknown().optional(),
-  isComment: z.unknown().optional(),
-  generationInfo: z.unknown().optional(),
-  promptInfo: z.unknown().optional(),
-});
+const RAW_MESSAGE_KEYS: ReadonlySet<string> = new Set(
+  Object.keys(rawMessageSourceSchema.shape),
+);
 
-type RawMessageSource = z.infer<typeof rawMessageSourceSchema>;
+function pickMessageFields(source: object): object {
+  const entries: Array<[string, unknown]> = [];
+  for (const [key, value] of Object.entries(source)) {
+    if (RAW_MESSAGE_KEYS.has(key)) entries.push([key, value]);
+  }
+  return Object.fromEntries(entries);
+}
 
-const rawStageTimingSchema = z.looseObject({
-  stage1: z.unknown().optional(),
-  stage2: z.unknown().optional(),
-  stage3: z.unknown().optional(),
-  stage4: z.unknown().optional(),
-});
-
-const rawGenerationInfoSchema = z.looseObject({
-  model: z.unknown().optional(),
-  generationId: z.unknown().optional(),
-  inputTokens: z.unknown().optional(),
-  outputTokens: z.unknown().optional(),
-  maxContext: z.unknown().optional(),
-  stageTiming: z.unknown().optional(),
-});
-
-const storedMessageRowSchema = z.looseObject({
-  id: z.unknown().optional(),
-  role: z.unknown().optional(),
-  content_binary: z.unknown().optional(),
-  content_text: z.unknown().optional(),
-  saying_character_id: z.unknown().optional(),
-  sent_time: z.unknown().optional(),
-  sender_name: z.unknown().optional(),
-  other_user: z.unknown().optional(),
-  disabled_scope: z.unknown().optional(),
-  is_comment: z.unknown().optional(),
+const storedMessageRowSchema = z.strictObject({
+  id: z.string(),
+  chat_id: z.string().optional(),
+  position: z.number().optional(),
+  depth: z.number().optional(),
+  role: z.enum(["user", "char"]),
+  content_binary: z
+    .union([z.instanceof(Uint8Array), z.string()])
+    .nullable()
+    .optional(),
+  content_text: z.string().nullable().optional(),
+  saying_character_id: z.string().nullable().optional(),
+  sent_time: z.union([z.number(), z.string()]).nullable().optional(),
+  sender_name: z.string().nullable().optional(),
+  other_user: z.union([z.boolean(), z.number()]).nullable().optional(),
+  disabled_scope: z.union([z.string(), z.boolean()]).nullable().optional(),
+  is_comment: z.union([z.boolean(), z.number()]).nullable().optional(),
+  updated_at: z.union([z.string(), z.date()]).nullable().optional(),
+  parent_message_id: z.string().nullable().optional(),
+  origin_branch_id: z.string().nullable().optional(),
+  original_message_id: z.string().nullable().optional(),
+  archive_id: z.string().optional(),
+  chat_position: z.number().optional(),
 });
 
 type StoredMessageRow = z.infer<typeof storedMessageRowSchema>;
+
+type RebuiltPromptInfo = Omit<MessagePresetInfo, "promptToggles"> & {
+  promptToggles?: { key: string; value: string | null }[];
+};
+type RebuiltMessage = Omit<Message, "promptInfo"> & {
+  chatId: string;
+  illustrations: Illustration[];
+  promptInfo?: RebuiltPromptInfo;
+};
+type LegacyStageTiming = NonNullable<MessageGenerationInfo["stageTiming"]>;
 
 /**
  * Validates a nullable text column value, throwing when non-string.
@@ -150,7 +165,7 @@ function safeText(
 ): string | null {
   consumed.add(property);
   if (typeof value === "string" && value.includes("\0")) {
-    attributes.push({ key: property, value: jsonColumn(value) });
+    attributes.push({ key: property, value: encodeJsonValue(value) });
     return null;
   }
   return nullableTextField(value, property);
@@ -188,35 +203,34 @@ function generationRow(
 ): MessageGenerationRow | null {
   const raw = source.generationInfo;
   consumed.add("generationInfo");
-  const generation = containsNul(raw) ? null : raw;
-  if (raw && generation === null) {
-    attributes.push({ key: "generationInfo", value: jsonColumn(raw) });
+  if (!raw) return null;
+  if (containsNul(raw)) {
+    attributes.push({
+      key: "generationInfo",
+      value: encodeJsonValue(raw) ?? null,
+    });
     return null;
   }
-  const parsed = rawGenerationInfoSchema.safeParse(generation);
-  if (!parsed.success) return null;
-  const info = parsed.data;
-  const timingParsed = rawStageTimingSchema.safeParse(info.stageTiming);
-  const timing = timingParsed.success ? timingParsed.data : null;
+  const timing = raw.stageTiming;
   return {
     chat_id: requireText(row, "chatId"),
     message_id: requireText(row, "id"),
-    model: nullableTextField(info.model, "model"),
-    generation_id: nullableTextField(info.generationId, "generationId"),
-    input_tokens: nullableNumber(info.inputTokens),
-    output_tokens: nullableNumber(info.outputTokens),
-    max_context: nullableNumber(info.maxContext),
-    stage1_time: timing ? nullableNumber(timing.stage1) : null,
-    stage2_time: timing ? nullableNumber(timing.stage2) : null,
-    stage3_time: timing ? nullableNumber(timing.stage3) : null,
-    stage4_time: timing ? nullableNumber(timing.stage4) : null,
+    model: nullableTextField(raw.model, "model"),
+    generation_id: nullableTextField(raw.generationId, "generationId"),
+    input_tokens: nullableNumber(raw.inputTokens),
+    output_tokens: nullableNumber(raw.outputTokens),
+    max_context: nullableNumber(raw.maxContext),
+    stage1_time: nullableNumber(timing?.stage1),
+    stage2_time: nullableNumber(timing?.stage2),
+    stage3_time: nullableNumber(timing?.stage3),
+    stage4_time: nullableNumber(timing?.stage4),
   };
 }
 
 function toggleRow(
   chatId: string,
   messageId: string,
-  item: JsonValue,
+  item: unknown,
   position: number,
 ): MessagePromptToggleRow {
   return {
@@ -238,27 +252,29 @@ function promptSplit(
   consumed.add("promptInfo");
   const info = containsNul(raw) ? null : raw;
   if (raw && info === null) {
-    attributes.push({ key: "promptInfo", value: jsonColumn(raw) });
+    attributes.push({ key: "promptInfo", value: encodeJsonValue(raw) ?? null });
     return null;
   }
-  if (!info || typeof info !== "object") return null;
+  const parsedInfo = rawPromptInfoSchema.safeParse(info);
+  if (!parsedInfo.success) return null;
+  const promptData = parsedInfo.data;
   const chatId = requireText(row, "chatId");
   const messageId = requireText(row, "id");
-  const promptName = itemField(info, "promptName");
+  const promptName = itemField(promptData, "promptName");
   return {
     info: {
       chat_id: chatId,
       message_id: messageId,
       prompt_name: nullableTextField(promptName, "promptName"),
     },
-    toggles: relatedList(info, "promptToggles").map((item, position) =>
+    toggles: relatedList(promptData, "promptToggles").map((item, position) =>
       toggleRow(chatId, messageId, item, position),
     ),
-    items: relatedList(info, "promptText").map((item, position) => ({
+    items: relatedList(promptData, "promptText").map((item, position) => ({
       chat_id: chatId,
       message_id: messageId,
       position,
-      payload: jsonColumn(item),
+      payload: openAIChatSchema.parse(item),
     })),
   };
 }
@@ -266,7 +282,7 @@ function promptSplit(
 /** Splits one message document into its relational rows. */
 export function splitMessage(row: MessageSplitInput): MessageSplitResult {
   const source = splitSource(row.data);
-  const parsed = rawMessageSourceSchema.parse(source);
+  const parsed = rawMessageSourceSchema.parse(pickMessageFields(source));
   const attributes: AttributeRow[] = [];
   const consumed = new Set<string>();
   const core = messageCoreRow(row, parsed, attributes, consumed);
@@ -289,20 +305,20 @@ function messageContent(row: StoredMessageRow): string {
     return decodeUtf16LeBytes(binary);
   }
   const text = row.content_text;
-  return text === null || text === undefined ? "" : String(text);
+  return text === null || text === undefined ? "" : text;
 }
 
-function applySimpleColumns(message: JsonObject, row: StoredMessageRow): void {
+function applySimpleColumns(message: RebuiltMessage, row: StoredMessageRow): void {
   if (row.saying_character_id != null) {
-    message.saying = jsonValue(row.saying_character_id);
+    message.saying = row.saying_character_id;
   }
   if (row.sent_time != null) message.time = Number(row.sent_time);
-  if (row.sender_name != null) message.name = jsonValue(row.sender_name);
+  if (row.sender_name != null) message.name = row.sender_name;
   if (row.other_user != null) message.otherUser = Boolean(row.other_user);
   if (row.is_comment != null) message.isComment = Boolean(row.is_comment);
 }
 
-function applyDisabledScope(message: JsonObject, row: StoredMessageRow): void {
+function applyDisabledScope(message: RebuiltMessage, row: StoredMessageRow): void {
   const scope = row.disabled_scope;
   if (scope === null || scope === undefined) return;
   if (scope === "false") {
@@ -314,48 +330,47 @@ function applyDisabledScope(message: JsonObject, row: StoredMessageRow): void {
   }
 }
 
-const GENERATION_COLUMNS = [
-  ["model", "model"],
-  ["generation_id", "generationId"],
-  ["input_tokens", "inputTokens"],
-  ["output_tokens", "outputTokens"],
-  ["max_context", "maxContext"],
-] as const;
-
-const STAGE_COLUMNS = [
-  ["stage1_time", "stage1"],
-  ["stage2_time", "stage2"],
-  ["stage3_time", "stage3"],
-  ["stage4_time", "stage4"],
-] as const;
+function stageTiming(generation: StoredGenerationRow): LegacyStageTiming {
+  const timing: LegacyStageTiming = {};
+  if (generation.stage1_time != null) timing.stage1 = generation.stage1_time;
+  if (generation.stage2_time != null) timing.stage2 = generation.stage2_time;
+  if (generation.stage3_time != null) timing.stage3 = generation.stage3_time;
+  if (generation.stage4_time != null) timing.stage4 = generation.stage4_time;
+  return timing;
+}
 
 function applyGenerationInfo(
-  message: JsonObject,
+  message: RebuiltMessage,
   generation: StoredGenerationRow | null | undefined,
 ): void {
   if (!generation) return;
-  const info: JsonObject = {};
-  for (const [column, property] of GENERATION_COLUMNS) {
-    const value = generation[column];
-    if (value !== null && value !== undefined) info[property] = value;
+  const info: MessageGenerationInfo = {};
+  if (generation.model != null) info.model = generation.model;
+  if (generation.generation_id != null) {
+    info.generationId = generation.generation_id;
   }
-  const timing: JsonObject = {};
-  for (const [column, property] of STAGE_COLUMNS) {
-    const value = generation[column];
-    if (value !== null && value !== undefined) timing[property] = value;
+  if (generation.input_tokens != null) {
+    info.inputTokens = generation.input_tokens;
   }
+  if (generation.output_tokens != null) {
+    info.outputTokens = generation.output_tokens;
+  }
+  if (generation.max_context != null) {
+    info.maxContext = generation.max_context;
+  }
+  const timing = stageTiming(generation);
   if (Object.keys(timing).length) info.stageTiming = timing;
   message.generationInfo = info;
 }
 
 function applyPromptInfo(
-  message: JsonObject,
+  message: RebuiltMessage,
   promptInfo: StoredPromptInfoRow | null | undefined,
   promptToggles: readonly StoredPromptToggleRow[] | undefined,
   promptItems: readonly StoredPromptItemRow[] | undefined,
 ): void {
   if (!promptInfo) return;
-  const prompt: JsonObject = {};
+  const prompt: RebuiltPromptInfo = {};
   if (
     promptInfo.prompt_name !== null &&
     promptInfo.prompt_name !== undefined
@@ -370,7 +385,7 @@ function applyPromptInfo(
   }
   if (promptItems && promptItems.length > 0) {
     prompt.promptText = promptItems.map((item) =>
-      jsonValue(decodeJson(item.payload)),
+      openAIChatSchema.parse(decodeJson(item.payload)),
     );
   }
   message.promptInfo = prompt;
@@ -380,13 +395,13 @@ function applyPromptInfo(
 export function rebuildMessage(
   row: object,
   related: StoredMessageRelated = {},
-): JsonObject {
+): RebuiltMessage {
   const parsedRow = storedMessageRowSchema.parse(row);
   const parsedRelated = storedMessageRelatedSchema.parse(related);
-  const message: JsonObject = {
-    chatId: jsonValue(parsedRow.id),
+  const message: RebuiltMessage = {
+    chatId: parsedRow.id,
     illustrations: [],
-    role: jsonValue(parsedRow.role),
+    role: parsedRow.role,
     data: messageContent(parsedRow),
     saying: "",
     time: 0,
@@ -406,7 +421,7 @@ export function rebuildMessage(
     parsedRelated.promptToggles,
     parsedRelated.promptItems,
   );
-  applyAttributes(message, parsedRelated.attributes);
-  message.chatId = jsonValue(parsedRow.id);
-  return message;
+  const result = applyAttributes(message, parsedRelated.attributes);
+  result.chatId = parsedRow.id;
+  return result;
 }

@@ -187,7 +187,7 @@ function assertAssetPlanMatchesSource(
   }
 }
 
-const sqlPlanFormatVersionSchema = z.object({ formatVersion: z.number() });
+const sqlPlanFormatVersionSchema = z.strictObject({ formatVersion: z.number() });
 
 function assertSqlPlanMatchesSource(
   source: StorageSyncSqlSourcePlan,
@@ -602,7 +602,7 @@ interface VerifyStageInput {
   signal?: AbortSignal; onProgress?: (progress: StorageSyncStageProgress) => void;
 }
 
-const preflightStatusSchema = z.object({ status: z.literal("ready") });
+const preflightStatusSchema = z.strictObject({ status: z.literal("ready") });
 
 function assertPreflightMatches(
   preflight: NodeStorageSyncFinalizePreflight,

@@ -7,11 +7,11 @@ import {
   type CharacterUpdate,
 } from "../../../shared/protocol/domain/character.ts";
 import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
-import type { JsonObject, JsonRecord } from "../../../shared/protocol/json.ts";
 import type {
   SqlCharacterListItem,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
+import type { CharacterTables, CharactersTable } from "../../../shared/protocol/tables/character.ts";
+import type { AttributeRow } from "../../common/relationalRows.ts";
 import { encodeJsonValue } from "../jsonCodec.ts";
 import { characterPatch } from "../patch/character/index.ts";
 import type { Rows as CharacterAttributePatchRows } from "../patch/character/attributes.ts";
@@ -45,6 +45,27 @@ const RELATION_KEYS = typedKeys(CHARACTER_RELATIONS);
 /** One member of the `CHARACTER_RELATIONS` schema constant. `CHARACTER_RELATIONS` 스키마 상수의 단일 멤버. */
 type CharacterRelationSpec =
   (typeof CHARACTER_RELATIONS)[keyof typeof CHARACTER_RELATIONS];
+
+/** Table name of any character relation. 캐릭터 관계 테이블 이름. */
+type CharacterRelationTable =
+  (typeof CHARACTER_RELATIONS)[keyof typeof CHARACTER_RELATIONS]["table"];
+
+/** Selected row of any character relation table. 캐릭터 관계 테이블의 조회 행. */
+type CharacterRelationRow = Selectable<CharacterTables[CharacterRelationTable]>;
+
+/**
+ * Converts loaded attribute rows into the key/value record expected by the character read decoder.
+ * 로드된 속성 행을 캐릭터 읽기 디코더가 기대하는 키/값 레코드로 변환한다.
+ *
+ * @param rows - Attribute rows loaded for one character. 한 캐릭터에 대해 로드된 속성 행.
+ * @returns Attribute key/value record for decoding. 디코딩용 속성 키/값 레코드.
+ */
+function attributeRecordOf(rows: readonly AttributeRow[] | undefined): object {
+  const entries = (rows ?? []).map(
+    (row): [string, AttributeRow["value"]] => [row.key, row.value],
+  );
+  return Object.fromEntries(entries);
+}
 
 /** Column, relation, and attribute keys requested by one read projection. 단일 읽기 투영이 요청한 컬럼·관계·속성 키. */
 type CharacterKeyPlan = {
@@ -91,8 +112,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async readCharacterAttributesMany(
     ids: readonly string[],
     keys: readonly (keyof CharacterFields)[],
-  ): Promise<Map<string, JsonRecord>> {
-    const map = new Map<string, JsonRecord>();
+  ): Promise<Map<string, AttributeRow[]>> {
+    const map = new Map<string, AttributeRow[]>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("character.attributes")
@@ -101,8 +122,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       .where("key", "in", keys)
       .execute();
     for (const row of rows) {
-      const entry = map.get(row.character_id) ?? {};
-      entry[row.key] = row.value;
+      const entry = map.get(row.character_id) ?? [];
+      entry.push({ key: row.key, value: row.value });
       map.set(row.character_id, entry);
     }
     return map;
@@ -111,7 +132,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async loadRelationRows(
     ids: readonly string[],
     relation: CharacterRelationSpec,
-  ): Promise<Array<{ character_id: string } & JsonObject>> {
+  ): Promise<CharacterRelationRow[]> {
     switch (relation.table) {
       case "character.greetings":
         return this.ctx.db
@@ -162,8 +183,16 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async readCharacterRelationsMany(
     ids: readonly string[],
     keys: readonly (keyof typeof CHARACTER_RELATIONS)[],
-  ): Promise<Map<string, Record<string, JsonObject[]>>> {
-    const result = new Map<string, Record<string, JsonObject[]>>();
+  ): Promise<
+    Map<
+      string,
+      Partial<Record<keyof typeof CHARACTER_RELATIONS, CharacterRelationRow[]>>
+    >
+  > {
+    const result = new Map<
+      string,
+      Partial<Record<keyof typeof CHARACTER_RELATIONS, CharacterRelationRow[]>>
+    >();
     if (ids.length === 0 || keys.length === 0) return result;
 
     const entries = await Promise.all(
@@ -465,7 +494,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
         ...relationsByChar.get(id),
         id,
         kind: "character",
-        __attributes: attributesByChar.get(id),
+        __attributes: attributeRecordOf(attributesByChar.get(id)),
         __revision: 0,
       },
       unique,
@@ -525,7 +554,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
           ...relationsByChar.get(chaId),
           id: chaId,
           kind: "character",
-          __attributes: attributesByChar.get(chaId),
+          __attributes: attributeRecordOf(attributesByChar.get(chaId)),
           __revision: 0,
         },
         unique,

@@ -1,5 +1,4 @@
 import { untrack } from "svelte";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { findKeyValue } from "../util/util";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
@@ -47,7 +46,7 @@ const GLOBAL_VAR_SETTING_KEYS = ["globalChatVariables"] as const;
  * @param b - Newly loaded object. 새로 불러온 객체.
  * @returns `true` if every key and value matches. 모든 키와 값이 같으면 `true`.
  */
-function shallowRecordEqual<T extends JsonObject | undefined>(
+function shallowRecordEqual<T extends object | undefined>(
   a: T,
   b: T,
 ): boolean {
@@ -57,7 +56,11 @@ function shallowRecordEqual<T extends JsonObject | undefined>(
   const bKeys = Object.keys(b);
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, key) || a[key] !== b[key]) {
+    if (
+      !Object.hasOwn(b, key) ||
+      Object.getOwnPropertyDescriptor(a, key)?.value !==
+        Object.getOwnPropertyDescriptor(b, key)?.value
+    ) {
       return false;
     }
   }

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { z } from "zod";
 import { listen } from "@tauri-apps/api/event";
 import { registerPlugin } from "@capacitor/core";
 import { sleep } from "../../../util/util";
@@ -23,10 +24,6 @@ import {
   nodeProxy2Url,
   webLocalNetworkBlockedMessage,
 } from "./shared";
-import {
-  parseJsonObject,
-} from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../../../shared/protocol/json.ts";
 
 let fetchIndex = 0;
 
@@ -101,41 +98,29 @@ let streamedFetchListening = false;
 /** Streamed fetch plugin instance. 스트리밍 페치 플러그인 인스턴스. */
 let capStreamedFetch: StreamedFetchPlugin | undefined;
 
-/**
- * Converts a parsed JSON object into a plain string-valued header record,
- * dropping entries whose values are not strings.
- * 파싱된 JSON 객체를 문자열 값 전용 헤더 레코드로 변환하고,
- * 문자열이 아닌 값 항목은 제외함.
- */
-function toHeaderRecord(value: JsonObject): { [key: string]: string } {
-  const result: { [key: string]: string } = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") result[key] = item;
-  }
-  return result;
-}
-
-/**
- * Parses the `headers` streamed chunk variant, returning null when the
- * header payload is not a JSON object.
- * `headers` 스트리밍 청크 변형을 파싱하고, 헤더 페이로드가 JSON 객체가
- * 아니면 null을 반환함.
- */
-function parseHeaderChunk(
-  parsed: JsonObject,
-): StreamedFetchHeaderData | null {
-  if (parsed.type !== "headers" || typeof parsed.status !== "number") {
-    return null;
-  }
-  const headers = parseJsonObject(parsed.body);
-  if (headers === null) return null;
-  return {
-    type: "headers",
-    body: toHeaderRecord(headers),
-    id: typeof parsed.id === "string" ? parsed.id : "",
-    status: parsed.status,
-  };
-}
+const streamedFetchChunkEnvelopeSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("chunk"),
+    id: z.string(),
+    body: z.string(),
+  }),
+  z.strictObject({
+    type: z.literal("headers"),
+    id: z.string(),
+    status: z.number(),
+    body: z.record(z.string(), z.string()),
+  }),
+  z.strictObject({
+    type: z.literal("end"),
+    id: z.string(),
+    success: z.boolean().optional(),
+    error: z.string().optional(),
+  }),
+]);
+const tauriStreamedFetchResultSchema = z.strictObject({
+  success: z.boolean().optional(),
+  body: z.string().optional(),
+});
 
 /**
  * Validates an unknown streamed fetch payload into a concrete chunk object,
@@ -144,21 +129,23 @@ function parseHeaderChunk(
  * 알려진 청크 형태와 일치하지 않으면 null을 반환함.
  */
 function parseStreamedFetchChunk(value: unknown): StreamedFetchChunk | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed || typeof parsed.id !== "string") return null;
-  if (parsed.type === "chunk" && typeof parsed.body === "string") {
-    return { type: "chunk", body: parsed.body, id: parsed.id };
+  const parsed = streamedFetchChunkEnvelopeSchema.safeParse(value);
+  if (!parsed.success) return null;
+  if (parsed.data.type === "chunk") {
+    return { type: "chunk", body: parsed.data.body, id: parsed.data.id };
   }
-  if (parsed.type === "headers") {
-    return parseHeaderChunk({ ...parsed, id: parsed.id });
+  if (parsed.data.type === "headers") {
+    return {
+      type: "headers",
+      body: parsed.data.body,
+      id: parsed.data.id,
+      status: parsed.data.status,
+    };
   }
-  if (parsed.type === "end") {
-    const chunk: StreamedFetchEndData = { type: "end", id: parsed.id };
-    if (typeof parsed.success === "boolean") chunk.success = parsed.success;
-    if (typeof parsed.error === "string") chunk.error = parsed.error;
-    return chunk;
-  }
-  return null;
+  const chunk: StreamedFetchEndData = { type: "end", id: parsed.data.id };
+  if (parsed.data.success !== undefined) chunk.success = parsed.data.success;
+  if (parsed.data.error !== undefined) chunk.error = parsed.data.error;
+  return chunk;
 }
 
 if (isTauri) {
@@ -472,9 +459,9 @@ class NativeStreamSession {
    */
   private handleTauriResult(res: unknown): void {
     try {
-      const parsed = parseJsonObject(res);
-      if (parsed && parsed.success !== true) {
-        this.error = typeof parsed.body === "string" ? parsed.body : "";
+      const parsed = tauriStreamedFetchResultSchema.safeParse(res);
+      if (parsed.success && parsed.data.success !== true) {
+        this.error = parsed.data.body ?? "";
         this.resolved = true;
       }
     } catch (e) {

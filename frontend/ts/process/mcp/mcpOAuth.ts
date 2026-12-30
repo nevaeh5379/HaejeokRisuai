@@ -6,26 +6,26 @@ import type { MCPClient } from "./mcplib";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 
-const tokenResponseSchema = z.object({
+const tokenResponseSchema = z.strictObject({
   access_token: z.string().optional().catch(undefined),
   refresh_token: z.string().optional().catch(undefined),
 });
 
-const discoveryResponseSchema = z.object({
+const discoveryResponseSchema = z.strictObject({
   authorization_endpoint: z.string().optional().catch(undefined),
   token_endpoint: z.string().optional().catch(undefined),
   registration_endpoint: z.string().optional().catch(undefined),
 });
 
-const registerClientResponseSchema = z.object({
+const registerClientResponseSchema = z.strictObject({
   client_id: z.string().min(1),
   client_secret: z.string().min(1),
 });
 
-const authHelperResponseSchema = z.object({
+const authHelperResponseSchema = z.strictObject({
   success: z.literal(true),
   payload: z
-    .object({
+    .strictObject({
       code: z.string().optional().catch(undefined),
     })
     .optional()

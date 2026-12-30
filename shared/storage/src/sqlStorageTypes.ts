@@ -257,7 +257,6 @@ export type { LorebookFields, LorebookUpdate } from "../../protocol/domain/loreb
 export type { Module, ModuleFields, ModuleUpdate } from "../../protocol/domain/module.ts";
 export type { PromptFields, PromptUpdate } from "../../protocol/domain/prompt.ts";
 export type { SettingFields } from "../../protocol/domain/setting.ts";
-export type { PluginStorageValue } from "../../protocol/domain/pluginTypes.ts";
 export type { IPluginStorage } from "../../protocol/domain/pluginStorage.ts";
 export type { SqlCommit, SqlCommitResult } from "../../protocol/src/sqlCommit.ts";
 export type { LegacyBackupSqlRecord } from "../../backup/src/format/legacyRecords.ts";

@@ -8,13 +8,13 @@
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresColumnInfo } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { NodePostgresTableRow } from '../types'
     import { readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableName: string
         columns: NodePostgresColumnInfo[]
-        detailRow: JsonObject | null
+        detailRow: NodePostgresTableRow | null
         isMobile: boolean
         onClose: () => void
         onCopyJson: () => void
@@ -41,7 +41,7 @@
         columns.filter((col) => {
             if (!fieldFilter) return true
             const q = fieldFilter.toLowerCase()
-            const valStr = detailRow ? String(detailRow[col.name] ?? '').toLowerCase() : ''
+            const valStr = detailRow ? String(readRowValue(detailRow, col.name) ?? '').toLowerCase() : ''
             return col.name.toLowerCase().includes(q) || valStr.includes(q) || col.dataType.toLowerCase().includes(q)
         })
     )

@@ -1,4 +1,4 @@
-import type { AuthorNote, AuthorNoteFields, AuthorNoteUpdate, Chat, ChatFields, ChatFolder, ChatFolderUpdate, ExactChatUpdate, GroupChat, GroupChatFields, GroupChatUpdate, Message, MessageFields, MessageUpdate, customscript, Database, Persona, PersonaFields, PersonaUpdate, Preset, PresetFields, PresetUpdate, LorebookFields, LorebookUpdate, Module, ModuleFields, ModuleUpdate, PromptFields, PromptUpdate, SettingFields, PluginStorageValue, IPluginStorage, SqlCommit, SqlCommitResult, Character, CharacterFields, CharacterUpdate, NodePostgresTableInfo, NodePostgresTableData, NodePostgresTokenUsage, NodePostgresBotChatStats, NodePostgresRevision, NodePostgresRevisionDetails, NodePostgresRevisionDiff, NodePostgresRestorePreview, NodePostgresMessageSearchResult, NodePostgresCharacterSearchResult, SqlBackendKind, State, SqlDatabaseSnapshotResult, SqlStorageSyncSummary, SqlMessagePage, SqlChatBranchSummary, SqlChatBranchGraphData, SqlChatBranchGraphPage, SqlCreateChatBranchInput, SqlCharacterListItem, SqlChatListItem, RecentChat, RestoreRecord, RestoreApplyProgress, RestoreApplyResult, RestoreStagingStatus, AssetCatalogInput, AssetCatalogPage, AssetCatalogState, AssetCatalogStats } from "./sqlStorageTypes.ts";
+import type { AuthorNote, AuthorNoteFields, AuthorNoteUpdate, Chat, ChatFields, ChatFolder, ChatFolderUpdate, ExactChatUpdate, GroupChat, GroupChatFields, GroupChatUpdate, Message, MessageFields, MessageUpdate, customscript, Database, Persona, PersonaFields, PersonaUpdate, Preset, PresetFields, PresetUpdate, LorebookFields, LorebookUpdate, Module, ModuleFields, ModuleUpdate, PromptFields, PromptUpdate, SettingFields, IPluginStorage, SqlCommit, SqlCommitResult, Character, CharacterFields, CharacterUpdate, NodePostgresTableInfo, NodePostgresTableData, NodePostgresTokenUsage, NodePostgresBotChatStats, NodePostgresRevision, NodePostgresRevisionDetails, NodePostgresRevisionDiff, NodePostgresRestorePreview, NodePostgresMessageSearchResult, NodePostgresCharacterSearchResult, SqlBackendKind, State, SqlDatabaseSnapshotResult, SqlStorageSyncSummary, SqlMessagePage, SqlChatBranchSummary, SqlChatBranchGraphData, SqlChatBranchGraphPage, SqlCreateChatBranchInput, SqlCharacterListItem, SqlChatListItem, RecentChat, RestoreRecord, RestoreApplyProgress, RestoreApplyResult, RestoreStagingStatus, AssetCatalogInput, AssetCatalogPage, AssetCatalogState, AssetCatalogStats } from "./sqlStorageTypes.ts";
 
 /**
  * Core SQL storage interface that every backend (Node server, web SQLite WASM,
@@ -446,8 +446,8 @@ export interface ISqlStorage {
     /** Keys only, ordered lexically. */
     keys(options: { offset: number; limit: number }): Promise<string[]>;
     /** Missing keys return undefined. */
-    get(key: string): Promise<PluginStorageValue>;
-    set(key: string, value: PluginStorageValue): Promise<void>;
+    get(key: string): Promise<unknown>;
+    set(key: string, value: unknown): Promise<void>;
     /** Missing keys are a no-op. */
     delete(key: string): Promise<void>;
     clear(): Promise<void>;

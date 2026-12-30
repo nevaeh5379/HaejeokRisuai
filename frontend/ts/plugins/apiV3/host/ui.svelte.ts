@@ -10,8 +10,6 @@ import {
   type MenuDef,
 } from "src/ts/core/stores.svelte";
 import { v4 } from "uuid";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
@@ -218,11 +216,20 @@ function registerButtonEntry(
  * @returns Interceptor ID, or `null` when permission is denied. 인터셉터 ID이거나,
  * 권한이 거부되면 `null`.
  */
+function parseInterceptorBody(value: unknown): object | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value;
+}
+
+type InterceptorBody = object;
+
 async function registerBodyIntercepterEntry(
   getPermission: UiPermissionChecker,
   onUnload: UiUnloadHandler,
   callback: (
-    body: JsonObject,
+    body: InterceptorBody,
     type: string,
   ) => unknown | Promise<unknown>,
 ): Promise<{ id: string } | null> {
@@ -232,9 +239,9 @@ async function registerBodyIntercepterEntry(
   bodyIntercepterStore.push({
     id,
     callback: async (body, type) => {
-      const jsonBody = parseJsonObject(body);
-      if (!jsonBody) return undefined;
-      return await callback(jsonBody, type);
+      const parsed = parseInterceptorBody(body);
+      if (parsed === null) return undefined;
+      return await callback(parsed, type);
     },
   });
   onUnload(() => {
@@ -346,7 +353,7 @@ export function createPluginUi(
     },
     registerBodyIntercepter: (
       callback: (
-        body: JsonObject,
+        body: InterceptorBody,
         type: string,
       ) => unknown | Promise<unknown>,
     ) => registerBodyIntercepterEntry(getPermission, onUnload, callback),

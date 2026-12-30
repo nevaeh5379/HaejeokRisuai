@@ -1,18 +1,19 @@
 // Re-exports the legacy relational codec surface implemented in `relationalCodec*.ts`.
 // `relationalCodec*.ts`에 구현된 레거시 관계 코덱의 공개 인터페이스를 재내보낸다.
 
+import { z } from "zod";
 import type {
   CharacterFields,
   CharacterUpdate,
 } from "../../shared/protocol/domain/character.ts";
 import type {
-  JsonObject,
-  JsonRecord,
-  JsonValue,
-} from "../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
-import { asUnknownArray } from "../common/relationalRows.ts";
-import { projectRuntimeFields } from "../common/fieldProjection.ts";
+  CharacterRelationName,
+  CharacterSplit,
+} from "../common/relationalRows.ts";
+import {
+  projectRuntimeFields,
+  withProperty,
+} from "../common/fieldProjection.ts";
 import { characterFieldsBase } from "../common/projectionBases.ts";
 import {
   CHARACTER_KEYS,
@@ -36,11 +37,7 @@ import {
   decodeSetting,
   encodeSetting,
 } from "./relationalCodecSettings.ts";
-import {
-  parseJsonLoose,
-  positionOf,
-  jsonValue,
-} from "./relationalCodecCore.ts";
+import { positionOf } from "./relationalCodecCore.ts";
 
 export {
   CHAT_SCALARS,
@@ -70,66 +67,90 @@ export {
 };
 export { CHARACTER_KEYS, characterDefault };
 
-export interface CharacterReadRow {
-  id: string;
-  kind: string;
-  __revision: string | number;
-  __attributes?: JsonRecord | string | null;
-  [column: string]: JsonValue | string | number | JsonRecord | Date | undefined;
-}
+export const characterReadRowSchema = z.strictObject({
+  id: z.string(),
+  kind: z.string(),
+  __revision: z.union([z.string(), z.number()]),
+  __attributes: z.unknown().optional(),
+});
 
-function readAttributeRecord(
-  raw: JsonRecord | string | null | undefined,
-): JsonRecord {
-  if (typeof raw === "string") {
-    const parsed = parseJsonLoose(raw);
-    return parseJsonObject(parsed) ?? {};
+export type CharacterReadRow = z.infer<typeof characterReadRowSchema>;
+
+type AttributeRecord = object;
+
+function parseJsonLoose(raw: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed;
+  } catch {
+    return null;
   }
-  return raw ?? {};
 }
 
-function relationRowsFrom(
-  raw: JsonValue | string | number | JsonRecord | Date | undefined,
-): JsonValue[] {
-  if (typeof raw === "string") {
-    return asUnknownArray(parseJsonLoose(raw)) ?? [];
+/** Reads an own property of a runtime row by name. 런타임 행의 고유 속성을 이름으로 읽는다. */
+function readOwnValue(source: object, key: string): unknown {
+  for (const [entryKey, value] of Object.entries(source)) {
+    if (entryKey === key) return value;
   }
-  return asUnknownArray(raw) ?? [];
+  return undefined;
 }
 
-function defaultFieldValue(key: keyof CharacterFields): JsonValue | undefined {
-  const value = characterDefault(key);
-  return value === undefined ? undefined : jsonValue(value);
+function readAttributeRecord(raw: unknown): AttributeRecord {
+  const value = typeof raw === "string" ? parseJsonLoose(raw) : raw;
+  if (value === null || value === undefined) return {};
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Character attributes must be an object");
+  }
+  return value;
+}
+
+function relationRowsFrom(raw: unknown): object[] {
+  const value = typeof raw === "string" ? parseJsonLoose(raw) : raw;
+  if (!Array.isArray(value)) return [];
+  const rows: object[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item: unknown = value[i];
+    if (item !== null && typeof item === "object") rows.push(item);
+  }
+  return rows;
+}
+
+function defaultFieldValue(key: keyof CharacterFields): unknown {
+  return characterDefault(key);
 }
 
 function decodeColumnOrRelation(
   row: CharacterReadRow,
   key: keyof CharacterFields,
-): JsonValue | undefined {
+): unknown {
   const column = characterColumn(key);
-  if (column && row[column] != null) {
-    return CHARACTER_BIGINT_COLUMNS.has(column)
-      ? Number(row[column])
-      : jsonValue(row[column]);
+  if (column) {
+    const value = readOwnValue(row, column);
+    if (value != null) {
+      return CHARACTER_BIGINT_COLUMNS.has(column) ? Number(value) : value;
+    }
   }
   const relation = characterRelation(key);
   if (!relation) return undefined;
-  const rows = relationRowsFrom(row[key]);
+  const rows = [...relationRowsFrom(readOwnValue(row, String(key)))];
   if (!rows.length) return undefined;
   rows.sort((a, b) => positionOf(a) - positionOf(b));
-  return rebuildCharacter(row, { [relation.related]: rows })[key];
+  const rebuilt = rebuildCharacter(row, { [relation.related]: rows });
+  return readOwnValue(rebuilt, String(key));
 }
 
 function decodeCharacterField(
   row: CharacterReadRow,
-  attributes: JsonRecord,
+  attributes: AttributeRecord,
   key: keyof CharacterFields,
-): JsonValue | undefined {
+): unknown {
   let value = defaultFieldValue(key);
   const projected = decodeColumnOrRelation(row, key);
   if (projected !== undefined) value = projected;
   if (isCharacterAttributeKey(key) && Object.hasOwn(attributes, key)) {
-    value = jsonValue(decodeJsonValue(attributes[key]));
+    value = decodeJsonValue(
+      Object.getOwnPropertyDescriptor(attributes, key)?.value,
+    );
   }
   if (key === "viewScreen" && value !== "emotion" && value !== "imggen") {
     value = "none";
@@ -145,20 +166,22 @@ export function decodeCharacterReadRow<K extends keyof CharacterFields>(
   keys: readonly K[],
 ): Pick<CharacterFields, K> {
   const attributes = readAttributeRecord(row.__attributes);
-  const full: JsonObject = {};
+  let full: object = {};
   for (const key of keys) {
     const value = decodeCharacterField(row, attributes, key);
-    if (value !== undefined) full[key] = value;
+    if (value !== undefined) full = withProperty(full, String(key), value);
   }
   return projectRuntimeFields(characterFieldsBase(), full, keys);
 }
 
+type EncodedCharacterColumns = object;
+
 export interface EncodedCharacterPatch {
-  columns: JsonObject;
+  columns: EncodedCharacterColumns;
   relations: Array<
     CharacterRelation & {
       key: string;
-      rows: JsonObject[];
+      rows: CharacterSplit[CharacterRelationName];
     }
   >;
   attributeKeys: string[];
@@ -193,7 +216,11 @@ export function encodeCharacterPatch(
     const column = characterColumnByName(key);
     const relation = characterRelationByName(key);
     if (column) {
-      result.columns[column] = jsonColumnValue(value);
+      result.columns = withProperty(
+        result.columns,
+        column,
+        encodeJsonValue(value) ?? null,
+      );
     }
 
     if (relation) {
@@ -214,8 +241,4 @@ export function encodeCharacterPatch(
     }
   }
   return result;
-}
-
-function jsonColumnValue(value: unknown): JsonValue {
-  return jsonValue(encodeJsonValue(value));
 }

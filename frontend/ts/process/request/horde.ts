@@ -18,17 +18,17 @@ import { tryExecuteNodeProvider } from "./nodeProviderExecutor";
 import { applyAdditionalParameters, getAdditionalParameters } from "./shared";
 import { readPresetFields } from "./openAI/shared";
 
-const hordeAsyncResponseSchema = z.object({
+const hordeAsyncResponseSchema = z.strictObject({
   id: z.string().optional(),
   message: z.string().optional(),
 });
 
-const hordeStatusResponseSchema = z.object({
+const hordeStatusResponseSchema = z.strictObject({
   is_possible: z.boolean().optional(),
   done: z.boolean().optional(),
   generations: z
     .array(
-      z.object({
+      z.strictObject({
         text: z.string().optional(),
       }),
     )

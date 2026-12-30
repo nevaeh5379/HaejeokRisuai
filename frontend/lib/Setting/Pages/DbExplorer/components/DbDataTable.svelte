@@ -9,20 +9,20 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, getObjectKeyCount, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableData: NodePostgresTableData
         sortColumn: string
         sortOrder: 'asc' | 'desc'
-        detailRow: JsonObject | null
+        detailRow: NodePostgresTableRow | null
         onToggleSort: (column: NodePostgresColumnInfo) => void
-        onSelectRow: (row: JsonObject) => void
+        onSelectRow: (row: NodePostgresTableRow) => void
         onCellContextMenu: (
             e: MouseEvent,
             column: NodePostgresColumnInfo,
-            row: JsonObject,
+            row: NodePostgresTableRow,
             value: unknown
         ) => void
         onHeaderContextMenu: (

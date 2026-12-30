@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { DB_STREAM_VERSION } from "../../../../../shared/backup/src/stream/databaseBackup.ts";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import { toServerError } from "../../http/serverError.ts";
@@ -19,8 +20,59 @@ import type {
   LocalBackupErrorMapping,
 } from "../../backup/localBackupService.ts";
 
-const dbStreamFinalizeBodySchema = z.object({
-  manifest: z.unknown().optional(),
+const nonNegativeSafeIntSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(Number.MAX_SAFE_INTEGER);
+
+const positiveSafeIntSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(Number.MAX_SAFE_INTEGER);
+
+const dbStreamManifestCountsSchema = z.strictObject({
+  meta: nonNegativeSafeIntSchema.optional(),
+  "author-note": nonNegativeSafeIntSchema.optional(),
+  "author-note-settings": nonNegativeSafeIntSchema.optional(),
+  setting: nonNegativeSafeIntSchema.optional(),
+  "plugin-storage": nonNegativeSafeIntSchema.optional(),
+  plugin: nonNegativeSafeIntSchema.optional(),
+  module: nonNegativeSafeIntSchema.optional(),
+  preset: nonNegativeSafeIntSchema.optional(),
+  character: nonNegativeSafeIntSchema.optional(),
+  chat: nonNegativeSafeIntSchema.optional(),
+  branch: nonNegativeSafeIntSchema.optional(),
+  "active-branch": nonNegativeSafeIntSchema.optional(),
+  message: nonNegativeSafeIntSchema.optional(),
+});
+
+const dbStreamManifestFields = {
+  revision: nonNegativeSafeIntSchema,
+  totalFragments: positiveSafeIntSchema,
+  totalRecords: positiveSafeIntSchema,
+  counts: dbStreamManifestCountsSchema,
+};
+
+const dbStreamManifestSchema = z.union([
+  z.strictObject({
+    format: z.literal("haejeok-stream-manifest"),
+    version: z.literal(DB_STREAM_VERSION),
+    complete: z.literal(true).optional(),
+    ...dbStreamManifestFields,
+  }),
+  z.strictObject({
+    format: z.literal("risu-portable-database-stream"),
+    version: z.literal(1),
+    complete: z.literal(true),
+    ...dbStreamManifestFields,
+  }),
+]);
+export type DbStreamManifest = z.infer<typeof dbStreamManifestSchema>;
+
+const dbStreamFinalizeBodySchema = z.strictObject({
+  manifest: dbStreamManifestSchema.optional(),
 });
 
 /** Dependencies for local backup routes. 로컬 백업 라우트의 의존성. */
@@ -62,8 +114,8 @@ export interface LocalBackupRouteDependencies {
   ) => Promise<LocalBackupDatabaseStreamSession>;
   finalizeDbStreamSession: (
     sessionId: string,
-    manifest: unknown,
-    sourceClientId: unknown,
+    manifest: DbStreamManifest | undefined,
+    sourceClientId: string | undefined,
   ) => Promise<LocalBackupDbStreamFinalizeResponse>;
   cleanupDbStreamSession: (sessionId: string) => Promise<void>;
   mapError: (error: unknown) => LocalBackupErrorMapping | null;

@@ -9,17 +9,17 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableData: NodePostgresTableData
-        detailRow: JsonObject | null
-        onSelectRow: (row: JsonObject) => void
+        detailRow: NodePostgresTableRow | null
+        onSelectRow: (row: NodePostgresTableRow) => void
         onCellContextMenu: (
             e: MouseEvent,
             column: NodePostgresColumnInfo,
-            row: JsonObject,
+            row: NodePostgresTableRow,
             value: unknown
         ) => void
     }

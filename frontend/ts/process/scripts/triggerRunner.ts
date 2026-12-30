@@ -65,7 +65,7 @@ type TriggerArg = {
   preloadedModules?: RisuModule[];
 };
 
-const triggerScriptSchema = z.object({
+const triggerScriptSchema = z.strictObject({
   comment: z.string(),
   type: z.enum(["start", "manual", "output", "input", "display", "request"]),
   conditions: z.array(triggerConditionSchema),

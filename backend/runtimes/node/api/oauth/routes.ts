@@ -3,9 +3,9 @@ import type { Configuration } from "openid-client";
 import { z } from "zod";
 import { loadOpenid } from "../../util/runtimeModules.ts";
 
-const oauthRegistrationSchema = z.object({
-  client_id: z.string().catch(""),
-  client_secret: z.string().catch(""),
+const oauthRegistrationSchema = z.strictObject({
+  client_id: z.string().min(1),
+  client_secret: z.string().min(1),
 });
 
 /**

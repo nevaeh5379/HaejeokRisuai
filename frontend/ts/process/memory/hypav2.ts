@@ -121,8 +121,8 @@ function isSubset<T>(subset: Set<T>, superset: Set<T | undefined>): boolean {
   return true;
 }
 
-const textTargetSchema = z.object({ text: z.string(), targetId: z.string() });
-const oldHypaV2DataSchema = z.object({
+const textTargetSchema = z.strictObject({ text: z.string(), targetId: z.string() });
+const oldHypaV2DataSchema = z.strictObject({
   chunks: z.array(textTargetSchema),
   mainChunks: z.array(textTargetSchema),
 });

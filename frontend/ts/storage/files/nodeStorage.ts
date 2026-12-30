@@ -38,7 +38,6 @@ import {
   type StorageSyncDirection,
 } from "@risuai/storage-remote/nodeApiClient";
 import type { FetchTransport } from "../../../api/transport";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { getNodeClientSessionId } from "../../network/nodeClientSession";
 import type { AssetStorageTarget } from "../../../../shared/protocol/storageConfig.ts";
 import type {
@@ -358,7 +357,11 @@ export class NodeStorage {
     return await this.computeClient.clearVectorCache();
   }
 
-  async startHypaMemorySession(request: unknown): Promise<JsonValue> {
+  async startHypaMemorySession(
+    request: unknown,
+  ): Promise<
+    Awaited<ReturnType<RemoteComputeClient["startHypaMemorySession"]>>
+  > {
     return await this.computeClient.startHypaMemorySession(request);
   }
 
@@ -366,7 +369,9 @@ export class NodeStorage {
     sessionId: string,
     actionId: string,
     value: unknown,
-  ): Promise<JsonValue> {
+  ): Promise<
+    Awaited<ReturnType<RemoteComputeClient["continueHypaMemorySession"]>>
+  > {
     return await this.computeClient.continueHypaMemorySession(
       sessionId,
       actionId,

@@ -36,13 +36,13 @@ import {
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { LLM_FORMATS } from "../../../../shared/protocol/modelFormat.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import {
   normalizeNodeProviderExecutionRequest,
   normalizeNodeProviderTransportRequest,
+  type NodeProviderExecutionPayload,
   type NodeProviderExecutionResult,
   type NodeProviderSerializableResponse,
+  type NodeProviderTransportPayload,
   type NodeProviderTransportResult,
 } from "../../../../shared/protocol/providerExecution.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
@@ -73,7 +73,10 @@ interface ProviderExecutionContext {
 interface ProviderExecutorOptions {
   sleep?: (delayMs?: number) => Promise<void>;
   fetchImpl?: typeof fetch;
-  extraHandlers?: ProviderHandlers<JsonObject, ProviderExecutionContext>;
+  extraHandlers?: ProviderHandlers<
+    NodeProviderExecutionPayload,
+    ProviderExecutionContext
+  >;
   extraFormats?: readonly number[];
 }
 
@@ -102,6 +105,12 @@ interface JsonTransportPayload {
   headers: Record<string, string>;
 }
 
+/** Provider payload fields consumed by JSON transport normalization. JSON 전송 정규화에 사용하는 제공자 페이로드 필드. */
+type JsonTransportSource = Pick<
+  NodeProviderExecutionPayload,
+  "body" | "headers"
+>;
+
 /** Resolved transport target. 결정된 전송 대상. */
 interface TransportTarget {
   name: string;
@@ -119,7 +128,10 @@ interface TransportRequest {
 interface ProviderExecutorSurface {
   sleep: (delayMs?: number) => Promise<void>;
   fetchImpl: typeof fetch;
-  handlers: ProviderHandlers<JsonObject, ProviderExecutionContext>;
+  handlers: ProviderHandlers<
+    NodeProviderExecutionPayload,
+    ProviderExecutionContext
+  >;
   formats: readonly number[];
   routes: readonly ProviderRoute[];
   transportFormats: readonly number[];
@@ -146,14 +158,15 @@ function defaultSleep(delayMs?: number): Promise<void> {
  * @returns Normalized Echo input. 정규화된 Echo 입력.
  * @throws For non-string messages or out-of-range delays. / 문자열이 아닌 메시지·범위 초과 지연 시.
  */
-function normalizeEchoPayload(payload: JsonObject): EchoPayload {
+function normalizeEchoPayload(
+  payload: NodeProviderExecutionPayload,
+): EchoPayload {
   const message = payload.message;
   if (typeof message !== "string") {
     throw new TypeError("echo message must be a string");
   }
   const rawDelay = payload.delayMs ?? 0;
   if (
-    typeof rawDelay !== "number" ||
     !Number.isInteger(rawDelay) ||
     rawDelay < 0 ||
     rawDelay > MAX_ECHO_DELAY_MS
@@ -194,15 +207,18 @@ function requireObjectPayload(
  * @returns Normalized Mistral input. 정규화된 Mistral 입력.
  * @throws For invalid body, apiKey, prefix or oversized bodies. / 잘못된 본문·apiKey·접두사·크기 초과 시.
  */
-function normalizeMistralPayload(payload: JsonObject): MistralPayload {
+function normalizeMistralPayload(
+  payload: NodeProviderExecutionPayload,
+): MistralPayload {
   const body = requireObjectPayload(payload.body, "mistral", "body");
-  if (typeof payload.apiKey !== "string" || payload.apiKey.length > 16_384) {
+  const apiKey = payload.apiKey;
+  if (typeof apiKey !== "string" || apiKey.length > 16_384) {
     throw new TypeError(
       "mistral apiKey must be a string up to 16384 characters",
     );
   }
   const httpErrorPrefix = payload.httpErrorPrefix ?? "";
-  if (typeof httpErrorPrefix !== "string" || httpErrorPrefix.length > 4096) {
+  if (httpErrorPrefix.length > 4096) {
     throw new TypeError(
       "mistral httpErrorPrefix must be a string up to 4096 characters",
     );
@@ -211,7 +227,7 @@ function normalizeMistralPayload(payload: JsonObject): MistralPayload {
   if (Buffer.byteLength(serialized) > MAX_BODY_BYTES) {
     throw new RangeError("mistral body exceeds 16 MiB");
   }
-  return { body: serialized, apiKey: payload.apiKey, httpErrorPrefix };
+  return { body: serialized, apiKey, httpErrorPrefix };
 }
 
 /**
@@ -224,22 +240,16 @@ function normalizeMistralPayload(payload: JsonObject): MistralPayload {
  * @throws For invalid body, headers or oversized bodies. / 잘못된 본문·헤더·크기 초과 시.
  */
 function normalizeJsonTransportPayload(
-  payload: JsonObject,
+  payload: JsonTransportSource,
   providerName: string,
 ): JsonTransportPayload {
   const body = requireObjectPayload(payload.body, providerName, "body");
-  const headers = requireObjectPayload(
-    payload.headers,
-    providerName,
-    "headers",
-  );
+  const headers = payload.headers;
+  if (!headers) {
+    throw new TypeError(`${providerName} headers must be an object`);
+  }
   const normalizedHeaders: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
-    if (typeof value !== "string") {
-      throw new TypeError(
-        `${providerName} headers must contain string values`,
-      );
-    }
     if (FORBIDDEN_TRANSPORT_HEADERS.has(key.toLowerCase())) continue;
     normalizedHeaders[key] = value;
   }
@@ -258,7 +268,7 @@ function normalizeJsonTransportPayload(
  * @returns Serialized body, headers and validated identifiers. 직렬화된 본문·헤더·검증된 식별자.
  */
 function normalizeGoogleTransportPayload(
-  payload: JsonObject,
+  payload: NodeProviderTransportPayload,
 ): JsonTransportPayload & { modelId: string; apiKey: string } {
   const normalized = normalizeJsonTransportPayload(payload, "google");
   const modelId = payload.modelId;
@@ -272,12 +282,13 @@ function normalizeGoogleTransportPayload(
       "google modelId must be a safe model identifier up to 256 characters",
     );
   }
-  if (typeof payload.apiKey !== "string" || payload.apiKey.length > 16_384) {
+  const apiKey = payload.apiKey;
+  if (typeof apiKey !== "string" || apiKey.length > 16_384) {
     throw new TypeError(
       "google apiKey must be a string up to 16384 characters",
     );
   }
-  return { ...normalized, modelId, apiKey: payload.apiKey };
+  return { ...normalized, modelId, apiKey };
 }
 
 /**
@@ -288,8 +299,8 @@ function normalizeGoogleTransportPayload(
  * @returns Serialized body, headers and validated variant. 직렬화된 본문·헤더·검증된 variant.
  */
 function normalizeNovelAITransportPayload(
-  payload: JsonObject,
-): JsonTransportPayload & { variant: string } {
+  payload: NodeProviderTransportPayload,
+): JsonTransportPayload & { variant: "kayra" | "clio" } {
   const normalized = normalizeJsonTransportPayload(payload, "novelai");
   const variant = payload.variant;
   if (variant === "kayra" || variant === "clio") {
@@ -305,7 +316,9 @@ function normalizeNovelAITransportPayload(
  * @param value - Raw api field. 원시 api 필드.
  * @returns The allowed API, or null. 허용된 API 또는 null.
  */
-function parseNanoGPTApi(value: unknown): NanoGPTTransportApi | null {
+function parseNanoGPTApi(
+  value: NodeProviderTransportPayload["api"],
+): NanoGPTTransportApi | null {
   if (value === "chat" || value === "responses") return value;
   return null;
 }
@@ -317,7 +330,9 @@ function parseNanoGPTApi(value: unknown): NanoGPTTransportApi | null {
  * @param value - Raw api field. 원시 api 필드.
  * @returns The allowed API, or null. 허용된 API 또는 null.
  */
-function parseOllamaApi(value: unknown): OllamaCloudTransportApi | null {
+function parseOllamaApi(
+  value: NodeProviderTransportPayload["api"],
+): OllamaCloudTransportApi | null {
   for (const api of OLLAMA_ALLOWED_APIS) {
     if (value === api) return api;
   }
@@ -332,17 +347,18 @@ function parseOllamaApi(value: unknown): OllamaCloudTransportApi | null {
  * @returns Serialized body, headers and validated transport options. 직렬화된 본문·헤더·검증된 전송 옵션.
  */
 function normalizeNanoGPTTransportPayload(
-  payload: JsonObject,
+  payload: NodeProviderTransportPayload,
 ): JsonTransportPayload & { api: NanoGPTTransportApi; subscription: boolean } {
   const normalized = normalizeJsonTransportPayload(payload, "nanogpt");
   const api = parseNanoGPTApi(payload.api);
   if (api === null) {
     throw new TypeError("nanogpt api must be chat or responses");
   }
-  if (typeof payload.subscription !== "boolean") {
+  const subscription = payload.subscription;
+  if (typeof subscription !== "boolean") {
     throw new TypeError("nanogpt subscription must be a boolean");
   }
-  return { ...normalized, api, subscription: payload.subscription };
+  return { ...normalized, api, subscription };
 }
 
 /**
@@ -353,7 +369,7 @@ function normalizeNanoGPTTransportPayload(
  * @returns Serialized body, headers and validated API. 직렬화된 본문·헤더·검증된 API.
  */
 function normalizeOllamaTransportPayload(
-  payload: JsonObject,
+  payload: NodeProviderTransportPayload,
 ): JsonTransportPayload & { api: OllamaCloudTransportApi } {
   const normalized = normalizeJsonTransportPayload(
     payload,
@@ -404,10 +420,11 @@ function getTransportTarget(format: number): TransportTarget | null {
  * @param text - Raw JSON text. 원시 JSON 텍스트.
  * @returns The parsed object, or null. 파싱된 객체 또는 null.
  */
-function parseHordeJob(text: string): JsonObject | null {
+function parseHordeJob(text: string): HordeJob | null {
   try {
     const parsed: unknown = JSON.parse(text);
-    return parseJsonObject(parsed);
+    const job = hordeJobSchema.safeParse(parsed);
+    return job.success ? job.data : null;
   } catch {
     return null;
   }
@@ -420,7 +437,7 @@ function parseHordeJob(text: string): JsonObject | null {
  * @param job - Parsed Horde job document. 파싱된 Horde 잡 문서.
  * @returns Status URL, or null when the id is invalid. 상태 URL 또는 id가 잘못되면 null.
  */
-function readHordeStatusUrl(job: JsonObject): string | null {
+function readHordeStatusUrl(job: HordeJob): string | null {
   const id = job.id;
   if (typeof id !== "string") return null;
   return buildStableHordeStatusUrl(id);
@@ -433,14 +450,24 @@ function readHordeStatusUrl(job: JsonObject): string | null {
  * @param job - Parsed Horde job document. 파싱된 Horde 잡 문서.
  * @returns Warning suffix, empty when absent. 경고 접미사 또는 없을 때 빈 문자열.
  */
-function readHordeWarning(job: JsonObject): string {
+function readHordeWarning(job: HordeJob): string {
   const message = job.message;
   return message ? `with ${message}` : "";
 }
 
-const hordeGenerationSchema = z.object({
-  text: z.string().optional().catch(undefined),
+const hordeGenerationSchema = z.strictObject({
+  text: z.string().nullable().optional(),
 });
+
+const hordeJobSchema = z.strictObject({
+  id: z.string().optional(),
+  message: z.string().optional(),
+  is_possible: z.boolean().optional(),
+  done: z.boolean().optional(),
+  generations: z.array(hordeGenerationSchema).optional(),
+});
+
+type HordeJob = z.infer<typeof hordeJobSchema>;
 
 /**
  * Reads the first generated text of a completed Horde response.
@@ -449,19 +476,18 @@ const hordeGenerationSchema = z.object({
  * @param data - Parsed Horde status document. 파싱된 Horde 상태 문서.
  * @returns Success or empty-generation failure response. 성공 또는 generation 없음 실패 응답.
  */
-function readHordeCompletion(data: JsonObject): NodeProviderSerializableResponse {
-  const generations = data.generations;
-  if (!Array.isArray(generations) || generations.length === 0) {
+function readHordeCompletion(data: HordeJob): NodeProviderSerializableResponse {
+  const generation = data.generations?.[0];
+  if (!generation) {
     return {
       type: "fail",
       result: "No Generations when done",
       noRetry: true,
     };
   }
-  const parsed = hordeGenerationSchema.safeParse(generations[0]);
   return {
     type: "success",
-    result: parsed.success ? (parsed.data.text ?? "") : "",
+    result: generation.text ?? "",
   };
 }
 
@@ -538,7 +564,7 @@ function readHordeStatusUpdate(
       cancelJob: true,
     };
   }
-  if (data.done && Array.isArray(data.generations)) {
+  if (data.done && data.generations) {
     return { response: readHordeCompletion(data), cancelJob: false };
   }
   return null;
@@ -593,7 +619,7 @@ async function pollHordeStatus(
 async function runHordeHandler(
   fetchImpl: typeof fetch,
   sleep: (delayMs?: number) => Promise<void>,
-  payload: JsonObject,
+  payload: NodeProviderExecutionPayload,
   context: ProviderExecutionContext | undefined,
 ): Promise<NodeProviderSerializableResponse> {
   const input = normalizeJsonTransportPayload(payload, "stable horde");
@@ -641,7 +667,7 @@ async function runHordeHandler(
  */
 function buildProviderHandlers(
   options: ProviderExecutorOptions,
-): ProviderHandlers<JsonObject, ProviderExecutionContext> {
+): ProviderHandlers<NodeProviderExecutionPayload, ProviderExecutionContext> {
   const sleep = options.sleep ?? defaultSleep;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   return {
@@ -757,7 +783,7 @@ async function executeProvider(
  */
 function buildTransportRequest(
   format: number,
-  payload: JsonObject,
+  payload: NodeProviderTransportPayload,
 ): TransportRequest | null {
   if (format === LLM_FORMATS.GoogleCloud) {
     const normalized = normalizeGoogleTransportPayload(payload);

@@ -1,5 +1,3 @@
-import type { JsonValue } from "@risuai/protocol/json.ts";
-
 export type AnthropicCacheControl = {
   type: "ephemeral";
   ttl?: "5m" | "1h";
@@ -25,7 +23,7 @@ export type AnthropicToolUseBlock = {
   type: "tool_use";
   id: string;
   name: string;
-  input: JsonValue;
+  input: unknown;
   cache_control?: AnthropicCacheControl;
 };
 
@@ -75,7 +73,7 @@ export type AnthropicRequestBody = {
   tools?: {
     name: string;
     description: string;
-    input_schema: JsonValue;
+    input_schema: unknown;
   }[];
   temperature?: number;
   top_k?: number;

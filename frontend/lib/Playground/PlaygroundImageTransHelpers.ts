@@ -107,14 +107,14 @@ export const MANUAL_PROMPT = `extract text from the image, and translate it to {
   "\\n",
 );
 
-const manualTranslationSchema = z.looseObject({
+const manualTranslationSchema = z.strictObject({
   bg_hex_color: z.string(),
   text_hex_color: z.string(),
   content: z.string(),
   translation: z.string(),
 });
 
-const imageTransEntrySchema = z.looseObject({
+const imageTransEntrySchema = z.strictObject({
   x_min: z.number(),
   y_min: z.number(),
   x_max: z.number(),

@@ -14,7 +14,7 @@ import {
   type BulkAssetStorage,
 } from "./bulkWriteProtocol.ts";
 
-const readBulkBodySchema = z.object({
+const readBulkBodySchema = z.strictObject({
   filePaths: z.unknown().optional(),
   prefix: z.unknown().optional(),
   thumb: z.unknown().optional(),

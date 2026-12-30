@@ -2,29 +2,36 @@ import * as crypto from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { JsonValue } from "../../../../shared/protocol/json.ts";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../../../shared/protocol/jsonValue.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
 
-const trustedPublicKeySchema = z.object({
+const trustedPublicKeySchema = z.strictObject({
   kty: z.string().min(1),
   crv: z.string().min(1),
   x: z.string().min(1),
   y: z.string().min(1),
 });
+type TrustedPublicKey = z.infer<typeof trustedPublicKeySchema>;
 
-const jwtHeaderSchema = z.object({
-  alg: z.unknown().optional(),
+const jwtHeaderSchema = z.strictObject({
+  alg: z.string().nullable().optional(),
+});
+type JwtHeader = z.infer<typeof jwtHeaderSchema>;
+
+const rawPublicKeySchema = z.strictObject({
+  kty: z.string().min(1),
+  crv: z.string().min(1),
+  x: z.string().min(1),
+  y: z.string().min(1),
+});
+type RawPublicKey = z.infer<typeof rawPublicKeySchema>;
+
+const jwtPayloadSchema = z.strictObject({
+  exp: z.number().nullable().optional(),
+  pub: rawPublicKeySchema,
 });
 
-const jwtPayloadSchema = z.object({
-  exp: z.unknown().optional(),
-  pub: z.unknown().optional(),
-});
+const knownPublicKeyHashesSchema = z.array(z.string());
 
 interface JwtParts {
   readonly headerText: string;
@@ -35,19 +42,13 @@ interface JwtParts {
 interface DecodedJwt {
   readonly headerText: string;
   readonly payloadText: string;
-  readonly header: { readonly alg: unknown };
+  readonly header: JwtHeader;
   readonly payload: {
-    readonly exp: unknown;
-    readonly pub: JsonValue | null;
+    readonly exp: number | null;
+    readonly pub: RawPublicKey;
+    readonly publicKey: TrustedPublicKey;
   };
   readonly signature: Buffer;
-}
-
-interface TrustedPublicKey {
-  readonly kty: string;
-  readonly crv: string;
-  readonly x: string;
-  readonly y: string;
 }
 
 /** Authentication state shared by HTTP and WebSocket entry points. HTTP와 WebSocket 진입점이 공유하는 인증 상태. */
@@ -95,14 +96,15 @@ function splitJwt(token: string): JwtParts | null {
   };
 }
 
-function decodeJsonObject(text: string): Record<string, JsonValue> | null {
-  return parseJsonObject(
-    JSON.parse(Buffer.from(text, "base64url").toString("utf-8")),
+function decodeJsonSegment(text: string): unknown {
+  const parsed: unknown = JSON.parse(
+    Buffer.from(text, "base64url").toString("utf-8"),
   );
+  return parsed;
 }
 
 function readPublicKey(value: unknown): TrustedPublicKey | null {
-  const parsed = trustedPublicKeySchema.safeParse(parseJsonObject(value));
+  const parsed = trustedPublicKeySchema.safeParse(value);
   if (!parsed.success) return null;
   return {
     kty: parsed.data.kty,
@@ -112,7 +114,7 @@ function readPublicKey(value: unknown): TrustedPublicKey | null {
   };
 }
 
-function readExpiry(value: unknown): number | null {
+function readExpiry(value: number | null | undefined): number | null {
   if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
   return value;
 }
@@ -120,20 +122,21 @@ function readExpiry(value: unknown): number | null {
 function decodeJwt(token: string): DecodedJwt | null {
   const parts = splitJwt(token);
   if (!parts) return null;
-  const header = jwtHeaderSchema.safeParse(decodeJsonObject(parts.headerText));
+  const header = jwtHeaderSchema.safeParse(decodeJsonSegment(parts.headerText));
   const payload = jwtPayloadSchema.safeParse(
-    decodeJsonObject(parts.payloadText),
+    decodeJsonSegment(parts.payloadText),
   );
   if (!header.success || !payload.success) return null;
-  const pub = parseJsonObject(payload.data.pub);
-  if (!pub || !readPublicKey(pub)) return null;
+  const publicKey = readPublicKey(payload.data.pub);
+  if (!publicKey) return null;
   return {
     headerText: parts.headerText,
     payloadText: parts.payloadText,
-    header: { alg: header.data.alg },
+    header: header.data,
     payload: {
       exp: readExpiry(payload.data.exp),
-      pub,
+      pub: payload.data.pub,
+      publicKey,
     },
     signature: parts.signature,
   };
@@ -147,8 +150,7 @@ function exactBytes(source: Buffer): Uint8Array<ArrayBuffer> {
 
 async function verifyJwtParts(jwt: DecodedJwt): Promise<boolean> {
   if (jwt.header.alg !== "ES256") return false;
-  const publicKey = readPublicKey(jwt.payload.pub);
-  if (!publicKey) return false;
+  const publicKey = jwt.payload.publicKey;
   return crypto.subtle.verify(
     { name: "ECDSA", hash: { name: "SHA-256" } },
     await crypto.subtle.importKey(
@@ -167,15 +169,13 @@ async function evaluateDecodedJwt(
   jwt: DecodedJwt,
   knownPublicKeysHashes: readonly string[],
 ): Promise<AuthEvaluation> {
-  if (typeof jwt.payload.exp !== "number") {
+  const exp = jwt.payload.exp;
+  if (exp === null) {
     return { ok: false, status: 400, error: "Invalid Signature" };
   }
-  if (jwt.payload.exp < Math.floor(Date.now() / 1000)) {
+  if (exp < Math.floor(Date.now() / 1000)) {
     console.log("Token expired");
     return { ok: false, status: 400, error: "Token Expired" };
-  }
-  if (!jwt.payload.pub) {
-    return { ok: false, status: 400, error: "Unknown Public Key" };
   }
   const pubKeyHash = hashJSON(jwt.payload.pub);
   if (!knownPublicKeysHashes.includes(pubKeyHash)) {
@@ -194,12 +194,10 @@ async function evaluateDecodedJwt(
   return { ok: true };
 }
 
-function readStringArray(value: JsonValue | null): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    const parsed = typeof item === "string" ? item : "";
-    return parsed ? [parsed] : [];
-  });
+function readKnownPublicKeyHashes(text: string): string[] {
+  const parsed = knownPublicKeyHashesSchema.safeParse(JSON.parse(text));
+  if (!parsed.success) return [];
+  return parsed.data.filter((hash) => hash.length > 0);
 }
 
 interface AuthState {
@@ -221,9 +219,8 @@ async function verifyJwt(
   const normalized = normalizeAuthHeader(authHeader);
   if (!normalized) return false;
   const jwt = decodeJwt(normalized);
-  if (!jwt || typeof jwt.payload.exp !== "number") return false;
+  if (!jwt || jwt.payload.exp === null) return false;
   if (jwt.payload.exp < Math.floor(Date.now() / 1000)) return false;
-  if (!jwt.payload.pub) return false;
   if (!state.knownPublicKeysHashes.includes(hashJSON(jwt.payload.pub))) {
     return false;
   }
@@ -266,7 +263,7 @@ async function evaluateProxyRequest(
 function getAuthenticatedIndexScope(request: Request): Promise<string> {
   const authHeader = normalizeAuthHeader(request.headers.get("risu-auth"));
   const jwt = decodeJwt(authHeader);
-  if (!jwt?.payload.pub) {
+  if (!jwt) {
     throw new TypeError("Authentication token has no public key");
   }
   return Promise.resolve(hashJSON(jwt.payload.pub));
@@ -297,14 +294,10 @@ export function createAuthService(savePath: string): AuthService {
     knownPublicKeysHashes: existsSync(
       path.join(savePath, "__known_public_key_hashes.json"),
     )
-      ? readStringArray(
-          parseJsonValue(
-            JSON.parse(
-              readFileSync(
-                path.join(savePath, "__known_public_key_hashes.json"),
-                "utf-8",
-              ),
-            ),
+      ? readKnownPublicKeyHashes(
+          readFileSync(
+            path.join(savePath, "__known_public_key_hashes.json"),
+            "utf-8",
           ),
         )
       : [],

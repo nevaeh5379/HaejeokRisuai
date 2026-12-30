@@ -11,20 +11,21 @@
  * 구현한다. 방언별 문장과 단일 조회 두 개만 드라이버가 제공한다.
  */
 
+import { z } from "zod";
 import type { SqlDialect } from "../../../../drivers/common/sqlDialect.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import type { SqlResultRow } from "../../../../drivers/common/domainSchemas.ts";
 import { groupMessageRows } from "../../../../drivers/common/sqlStorageCommon.ts";
 import type {
   MessageGenerationRow,
   MessagePromptInfoRow,
 } from "../../../../drivers/common/relationalRows.ts";
-import { asRows } from "../../../../drivers/common/relationalRows.ts";
 import { messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema } from "../../../../drivers/common/rowSchemas.ts";
 import type { MessageSplit } from "../../../../drivers/common/relationalRows.ts";
 import { rebuildMessage, splitMessage } from "../../../../drivers/postgres/relationalCodec.ts";
 import {
   buildLegacyBranchMigrationPlan,
+  legacyBranchChatInputSchema,
+  type LegacyBranchMessageInput,
   type LegacyBranchMigrationPlan,
 } from "../../../../shared/protocol/legacyBranchMigration.ts";
 
@@ -45,15 +46,29 @@ export type BranchMigrationOptions = {
     branchState: unknown;
   }>;
   /** Linear message list of the chat, in position order. */
-  readLinearMessages: () => Promise<SqlRow[]>;
+  readLinearMessages: () => Promise<LegacyBranchMessageInput[]>;
   /** Decodes the stored `branchState` value (Postgres wraps JSON scalars). */
   decodeState?: (value: unknown) => unknown;
   /** Generator for the ids of the synthesized branches. */
   newId: () => string;
 };
 
-/** Raw SQL row returned by the driver. 드라이버가 반환한 원시 SQL 행. */
-type SqlRow = JsonObject;
+/** Schema of one linear message row keyed by chat and message id. 채팅 및 메시지 ID로 식별되는 선형 메시지 행 스키마. */
+const linearMessageRowSchema = z.strictObject({
+  chat_id: z.string(),
+  id: z.string(),
+});
+
+/**
+ * Parses raw SQL rows with the given Zod row schema.
+ * 원시 SQL 행 목록을 지정된 Zod 행 스키마로 파싱한다.
+ */
+function parseRows<TRow>(
+  rows: readonly SqlResultRow[],
+  schema: z.ZodType<TRow>,
+): TRow[] {
+  return rows.map((row) => schema.parse(row));
+}
 
 /** Parses JSON text and passes everything else through unchanged. */
 export function decodeLegacyBranchState(value: unknown): unknown {
@@ -78,10 +93,14 @@ export async function migrateLegacyBranchStateWith(
   if (legacy.branchCount > 1 || legacy.branchState == null) return false;
 
   const decode = options.decodeState ?? decodeLegacyBranchState;
-  const branchState = parseJsonObject(decode(legacy.branchState));
-  if (branchState === null) return false;
+  const parsedChat = legacyBranchChatInputSchema.safeParse({
+    branchState: decode(legacy.branchState),
+  });
+  if (!parsedChat.success) return false;
+  const branchState = parsedChat.data.branchState;
+  if (!branchState) return false;
   const branches = branchState.branches;
-  if (!Array.isArray(branches) || branches.length <= 1) return false;
+  if (!branches || branches.length <= 1) return false;
 
   const messages = await options.readLinearMessages();
   const plan = buildLegacyBranchMigrationPlan(
@@ -269,35 +288,36 @@ async function insertBranchRows(
  * The drivers use this as {@link BranchMigrationOptions.readLineMessages}.
  */
 export function rebuildLinearMessages(rows: {
-  messages: readonly SqlRow[];
-  attributes: readonly SqlRow[];
-  generations: readonly SqlRow[];
-  promptInfos: readonly SqlRow[];
-  promptToggles: readonly SqlRow[];
-  promptItems: readonly SqlRow[];
-}): SqlRow[] {
+  messages: readonly SqlResultRow[];
+  attributes: readonly SqlResultRow[];
+  generations: readonly SqlResultRow[];
+  promptInfos: readonly SqlResultRow[];
+  promptToggles: readonly SqlResultRow[];
+  promptItems: readonly SqlResultRow[];
+}): LegacyBranchMessageInput[] {
   const attributes = groupMessageRows(
-    asRows(rows.attributes, messageAttributeRowSchema),
+    parseRows(rows.attributes, messageAttributeRowSchema),
   );
   const generations = new Map<string, MessageGenerationRow>(
-    asRows(rows.generations, messageGenerationRowSchema).map((row) => [
+    parseRows(rows.generations, messageGenerationRowSchema).map((row) => [
       `${row.chat_id}\0${row.message_id}`,
       row,
     ]),
   );
   const promptInfos = new Map<string, MessagePromptInfoRow>(
-    asRows(rows.promptInfos, messagePromptInfoRowSchema).map((row) => [
+    parseRows(rows.promptInfos, messagePromptInfoRowSchema).map((row) => [
       `${row.chat_id}\0${row.message_id}`,
       row,
     ]),
   );
   const promptToggles = groupMessageRows(
-    asRows(rows.promptToggles, messagePromptToggleRowSchema),
+    parseRows(rows.promptToggles, messagePromptToggleRowSchema),
   );
   const promptItems = groupMessageRows(
-    asRows(rows.promptItems, messagePromptItemRowSchema),
+    parseRows(rows.promptItems, messagePromptItemRowSchema),
   );
-  return rows.messages.map((row) => {
+  const messageRows = parseRows(rows.messages, linearMessageRowSchema);
+  return messageRows.map((row) => {
     const key = `${row.chat_id}\0${row.id}`;
     return rebuildMessage(row, {
       attributes: attributes.get(key),

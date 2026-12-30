@@ -42,10 +42,10 @@
  * ```
  */
 import type { z } from "zod";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import {
   errorBodyCode,
   errorBodyMessage,
+  parseErrorBody,
   readJsonBody,
   readRequiredJsonBody,
 } from "./jsonBody";
@@ -850,7 +850,7 @@ async function throwCapabilitiesFailure(
     );
   }
 
-  const record = parseJsonObject(await readJsonBody(response));
+  const record = parseErrorBody(await readJsonBody(response));
   if (response.status === 403 && record?.code === "cors_denied") {
     throw new Error(
       `The storage server rejected this app origin (${pageOrigin()}). Add it to RISUAI_ALLOWED_ORIGINS on the Node server. For changing localhost dev ports, use http://localhost:*.`,
@@ -859,7 +859,7 @@ async function throwCapabilitiesFailure(
 
   const errorText = record?.error;
   const detail =
-    typeof errorText === "string" && errorText.trim()
+    errorText !== undefined && errorText.trim()
       ? ` ${errorText.trim()}`
       : "";
   throw new Error(
@@ -1114,8 +1114,8 @@ export class NodeApiClient {
       signal,
     });
     if (response.status === 409) {
-      const body = await readJsonBody(response);
-      const currentRevision = parseJsonObject(body)?.currentRevision;
+      const body = parseErrorBody(await readJsonBody(response));
+      const currentRevision = body?.currentRevision;
       throw new NodeStorageSyncRevisionConflictError(
         typeof currentRevision === "number" &&
           Number.isSafeInteger(currentRevision)

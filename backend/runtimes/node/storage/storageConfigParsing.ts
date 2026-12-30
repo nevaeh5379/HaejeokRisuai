@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import {
   SQL_DATABASE_VENDORS,
 } from "../../../../shared/protocol/storageConfig.ts";
@@ -25,85 +24,107 @@ const PARAM_STRING_KEYS = [
   "walletPassword",
 ] as const;
 
+/** Positive safe-integer schema used by normalized settings. 정규화 설정에 사용하는 양의 안전 정수 스키마. */
+const positiveSafeIntegerSchema = z
+  .number()
+  .refine((value) => Number.isSafeInteger(value) && value > 0, {
+    message: "Expected a positive safe integer",
+  });
+
 /** Normalized per-vendor connection parameters. 벤더별 정규화 연결 파라미터. */
-export interface VendorConnectionParams {
-  connectionString?: string;
-  server?: string;
-  database?: string;
-  user?: string;
-  password?: string;
-  tnsAlias?: string;
-  walletPath?: string;
-  walletPassword?: string;
-  port?: number;
-  poolMax?: number;
-}
-
-/** Normalized backup configuration section read from the config file. 설정 파일에서 읽은 정규화 백업 설정 섹션. */
-export interface BackupSection {
-  vendor: SqlVendor;
-  enabled: boolean;
-  poolMax: number;
-  params: VendorConnectionParams;
-  mirroring: { enabled: boolean };
-  snapshot: { enabled: boolean; intervalMinutes: number };
-}
-
-/** Stored `__db_config.json` payload shape. 저장된 `__db_config.json` 페이로드 형태. */
-export interface StoredDbConfig {
-  vendor: string | null;
-  enabled: boolean;
-  poolMax: number;
-  params: VendorConnectionParams;
-  backup: BackupSection | null;
-}
+const vendorConnectionParamsSchema = z.strictObject({
+  connectionString: z.string().optional(),
+  server: z.string().optional(),
+  database: z.string().optional(),
+  user: z.string().optional(),
+  password: z.string().optional(),
+  tnsAlias: z.string().optional(),
+  walletPath: z.string().optional(),
+  walletPassword: z.string().optional(),
+  port: positiveSafeIntegerSchema.optional(),
+  poolMax: positiveSafeIntegerSchema.optional(),
+});
+export type VendorConnectionParams = z.infer<
+  typeof vendorConnectionParamsSchema
+>;
 
 /** Raw vendor connection parameter schema. 원시 벤더 연결 파라미터 스키마. */
-const vendorParamsRawSchema = z.object({
-  connectionString: z.unknown().optional(),
-  server: z.unknown().optional(),
-  database: z.unknown().optional(),
-  user: z.unknown().optional(),
-  password: z.unknown().optional(),
-  tnsAlias: z.unknown().optional(),
-  walletPath: z.unknown().optional(),
-  walletPassword: z.unknown().optional(),
-  port: z.unknown().optional(),
-  poolMax: z.unknown().optional(),
+const vendorParamsRawSchema = z.strictObject({
+  connectionString: z.string().nullable().optional(),
+  server: z.string().nullable().optional(),
+  database: z.string().nullable().optional(),
+  user: z.string().nullable().optional(),
+  password: z.string().nullable().optional(),
+  tnsAlias: z.string().nullable().optional(),
+  walletPath: z.string().nullable().optional(),
+  walletPassword: z.string().nullable().optional(),
+  port: z.number().nullable().optional(),
+  poolMax: z.number().nullable().optional(),
 });
+type VendorParamsRaw = z.infer<typeof vendorParamsRawSchema>;
 
 /** Raw backup mirroring section schema. 원시 백업 미러링 섹션 스키마. */
-const mirroringSectionRawSchema = z.object({
-  enabled: z.unknown().optional(),
+const mirroringSectionRawSchema = z.strictObject({
+  enabled: z.boolean().nullable().optional(),
 });
+type MirroringSectionRaw = z.infer<typeof mirroringSectionRawSchema>;
 
 /** Raw backup snapshot section schema. 원시 백업 스냅샷 섹션 스키마. */
-const snapshotSectionRawSchema = z.object({
-  enabled: z.unknown().optional(),
-  intervalMinutes: z.unknown().optional(),
+const snapshotSectionRawSchema = z.strictObject({
+  enabled: z.boolean().nullable().optional(),
+  intervalMinutes: z.number().nullable().optional(),
 });
+type SnapshotSectionRaw = z.infer<typeof snapshotSectionRawSchema>;
+
+/** Normalized backup configuration section read from the config file. 설정 파일에서 읽은 정규화 백업 설정 섹션. */
+const backupSectionSchema = z.strictObject({
+  vendor: z.enum(SQL_DATABASE_VENDORS),
+  enabled: z.boolean(),
+  poolMax: positiveSafeIntegerSchema,
+  params: vendorConnectionParamsSchema,
+  mirroring: z.strictObject({ enabled: z.boolean() }),
+  snapshot: z.strictObject({
+    enabled: z.boolean(),
+    intervalMinutes: positiveSafeIntegerSchema,
+  }),
+});
+export type BackupSection = z.infer<typeof backupSectionSchema>;
 
 /** Raw backup configuration section schema. 원시 백업 설정 섹션 스키마. */
-const backupSectionRawSchema = z.object({
-  vendor: z.unknown().optional(),
-  enabled: z.unknown().optional(),
-  poolMax: z.unknown().optional(),
-  params: z.unknown().optional(),
-  mirroring: z.unknown().optional(),
-  snapshot: z.unknown().optional(),
+const backupSectionRawSchema = z.strictObject({
+  vendor: z.string().nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+  poolMax: z.number().nullable().optional(),
+  params: vendorParamsRawSchema.nullable().optional(),
+  mirroring: mirroringSectionRawSchema.nullable().optional(),
+  snapshot: snapshotSectionRawSchema.nullable().optional(),
 });
+type BackupSectionRaw = z.infer<typeof backupSectionRawSchema>;
+
+/** Stored `__db_config.json` payload schema. 저장된 `__db_config.json` 페이로드 스키마. */
+export const storedDbConfigSchema = z.strictObject({
+  vendor: z.string().nullable(),
+  enabled: z.boolean(),
+  poolMax: positiveSafeIntegerSchema,
+  params: vendorConnectionParamsSchema,
+  backup: backupSectionSchema.nullable(),
+});
+export type StoredDbConfig = z.infer<typeof storedDbConfigSchema>;
 
 /** Raw stored DB config schema. 원시 저장 DB 설정 스키마. */
-const storedDbConfigRawSchema = z.object({
-  vendor: z.unknown().optional(),
-  enabled: z.unknown().optional(),
-  poolMax: z.unknown().optional(),
-  params: z.unknown().optional(),
-  backup: z.unknown().optional(),
+const storedDbConfigRawSchema = z.strictObject({
+  vendor: z.string().nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+  poolMax: z.number().nullable().optional(),
+  params: vendorParamsRawSchema.nullable().optional(),
+  backup: backupSectionRawSchema.nullable().optional(),
 });
+type StoredDbConfigRaw = z.infer<typeof storedDbConfigRawSchema>;
 
 /** Returns the value when it is a positive safe integer, otherwise undefined. 양의 안전 정수이면 값을 반환하고 그 외에는 undefined를 반환한다. */
-function readOptionalPositiveInteger(value: unknown): number | undefined {
+function readOptionalPositiveInteger(
+  value: number | null | undefined,
+): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : undefined;
@@ -111,12 +132,53 @@ function readOptionalPositiveInteger(value: unknown): number | undefined {
 
 /** Reads a positive safe integer, falling back when invalid. 양의 안전 정수를 읽고 유효하지 않으면 폴백한다. */
 function readPositiveIntegerOrDefault(
-  value: unknown,
+  value: number | null | undefined,
   fallback: number,
 ): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : fallback;
+}
+
+/** Builds normalized vendor params from already parsed raw input. 이미 파싱된 원시 입력에서 정규화된 벤더 파라미터를 생성한다. */
+function buildVendorParams(
+  raw: VendorParamsRaw | null | undefined,
+): VendorConnectionParams {
+  if (!raw) return {};
+  const params: VendorConnectionParams = {};
+  for (const key of PARAM_STRING_KEYS) {
+    const text = raw[key];
+    if (typeof text === "string") params[key] = text;
+  }
+  const port = readOptionalPositiveInteger(raw.port);
+  if (port !== undefined) params.port = port;
+  const poolMax = readOptionalPositiveInteger(raw.poolMax);
+  if (poolMax !== undefined) params.poolMax = poolMax;
+  return params;
+}
+
+/** Builds a normalized backup section from already parsed raw input. 이미 파싱된 원시 입력에서 정규화된 백업 섹션을 생성한다. */
+function buildBackupSection(raw: BackupSectionRaw): BackupSection | null {
+  const vendor = parseVendor(raw.vendor);
+  if (!vendor) return null;
+  const mirroring: MirroringSectionRaw | null | undefined = raw.mirroring;
+  const snapshot: SnapshotSectionRaw | null | undefined = raw.snapshot;
+  return {
+    vendor,
+    enabled: raw.enabled === true,
+    poolMax: readPositiveIntegerOrDefault(raw.poolMax, 10),
+    params: buildVendorParams(raw.params),
+    mirroring: {
+      enabled: mirroring?.enabled === true,
+    },
+    snapshot: {
+      enabled: snapshot?.enabled === true,
+      intervalMinutes: readPositiveIntegerOrDefault(
+        snapshot?.intervalMinutes,
+        DEFAULT_BACKUP_INTERVAL_MINUTES,
+      ),
+    },
+  };
 }
 
 /** Parses a runtime value into a supported SQL vendor, or null. 런타임 값을 지원 SQL 벤더로 파싱하고, 아니면 null을 반환한다. */
@@ -132,53 +194,21 @@ export function parseBooleanFlag(value: unknown): boolean {
 
 /** Parses vendor connection parameters into a normalized record. 벤더 연결 파라미터를 정규화된 레코드로 파싱한다. */
 export function parseVendorParams(value: unknown): VendorConnectionParams {
-  const raw = vendorParamsRawSchema.safeParse(parseJsonObject(value));
+  const raw = vendorParamsRawSchema.safeParse(value);
   if (!raw.success) return {};
-  const params: VendorConnectionParams = {};
-  for (const key of PARAM_STRING_KEYS) {
-    const text = raw.data[key];
-    if (typeof text === "string") params[key] = text;
-  }
-  const port = readOptionalPositiveInteger(raw.data.port);
-  if (port !== undefined) params.port = port;
-  const poolMax = readOptionalPositiveInteger(raw.data.poolMax);
-  if (poolMax !== undefined) params.poolMax = poolMax;
-  return params;
+  return buildVendorParams(raw.data);
 }
 
 /** Parses a backup configuration section, returning null when invalid. 백업 설정 섹션을 파싱하고 유효하지 않으면 null을 반환한다. */
 export function parseBackupSection(value: unknown): BackupSection | null {
-  const raw = backupSectionRawSchema.safeParse(parseJsonObject(value));
+  const raw = backupSectionRawSchema.safeParse(value);
   if (!raw.success) return null;
-  const vendor = parseVendor(raw.data.vendor);
-  if (!vendor) return null;
-  const mirroring = mirroringSectionRawSchema.safeParse(
-    parseJsonObject(raw.data.mirroring),
-  );
-  const snapshot = snapshotSectionRawSchema.safeParse(
-    parseJsonObject(raw.data.snapshot),
-  );
-  return {
-    vendor,
-    enabled: raw.data.enabled === true,
-    poolMax: readPositiveIntegerOrDefault(raw.data.poolMax, 10),
-    params: parseVendorParams(raw.data.params),
-    mirroring: {
-      enabled: mirroring.success && mirroring.data.enabled === true,
-    },
-    snapshot: {
-      enabled: snapshot.success && snapshot.data.enabled === true,
-      intervalMinutes: readPositiveIntegerOrDefault(
-        snapshot.success ? snapshot.data.intervalMinutes : undefined,
-        DEFAULT_BACKUP_INTERVAL_MINUTES,
-      ),
-    },
-  };
+  return buildBackupSection(raw.data);
 }
 
 /** Parses the stored DB config payload. 저장된 DB 설정 페이로드를 파싱한다. */
 export function parseStoredDbConfig(value: unknown): StoredDbConfig {
-  const raw = storedDbConfigRawSchema.safeParse(parseJsonObject(value));
+  const raw = storedDbConfigRawSchema.safeParse(value);
   if (!raw.success) {
     return {
       vendor: null,
@@ -188,13 +218,18 @@ export function parseStoredDbConfig(value: unknown): StoredDbConfig {
       backup: null,
     };
   }
-  const vendor = raw.data.vendor;
+  return buildStoredDbConfig(raw.data);
+}
+
+/** Builds the stored DB config from already parsed raw input. 이미 파싱된 원시 입력에서 저장 DB 설정을 생성한다. */
+function buildStoredDbConfig(raw: StoredDbConfigRaw): StoredDbConfig {
+  const vendor = raw.vendor;
   return {
     vendor: typeof vendor === "string" ? vendor : null,
-    enabled: raw.data.enabled === true,
-    poolMax: readPositiveIntegerOrDefault(raw.data.poolMax, 10),
-    params: parseVendorParams(raw.data.params),
-    backup: parseBackupSection(raw.data.backup),
+    enabled: raw.enabled === true,
+    poolMax: readPositiveIntegerOrDefault(raw.poolMax, 10),
+    params: buildVendorParams(raw.params),
+    backup: raw.backup ? buildBackupSection(raw.backup) : null,
   };
 }
 

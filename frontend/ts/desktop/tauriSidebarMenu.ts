@@ -168,7 +168,7 @@ function popupStorageKey(label: string): string {
   return `${POPUP_STORAGE_PREFIX}${label}`;
 }
 
-const sidebarMenuItemSchema = z.object({
+const sidebarMenuItemSchema = z.strictObject({
   action: z.union([
     z.enum(["settings", "home", "playground", "search", "grid"]),
     z.templateLiteral([z.literal("plugin:"), z.string()]),
@@ -178,9 +178,9 @@ const sidebarMenuItemSchema = z.object({
   icon: z.string(),
 });
 
-const sidebarMenuPayloadSchema = z.object({
+const sidebarMenuPayloadSchema = z.strictObject({
   items: z.array(sidebarMenuItemSchema),
-  theme: z.object({
+  theme: z.strictObject({
     textColor: z.string(),
     selectedColor: z.string(),
     darkBg: z.string(),

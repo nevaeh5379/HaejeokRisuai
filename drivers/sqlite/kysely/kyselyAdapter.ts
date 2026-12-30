@@ -9,11 +9,11 @@ import {
   type Driver,
   type QueryResult,
 } from "kysely";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import {
   executeStatements,
   type ISqliteExecutor,
   type SqliteBatchStatement,
+  type SqliteRow,
 } from "../adapters/executor.ts";
 import { bytesToBase64 } from "./binaryEncoding.ts";
 import { SqliteRelationalPlugin } from "./kyselyPlugin.ts";
@@ -183,7 +183,7 @@ class SqliteExecutorConnection implements DatabaseConnection {
   private readonly batchBuffer: SqliteBatchStatement[] = [];
   private batchBytes = 0;
   private bridgeConnection: DatabaseConnection | null = null;
-  private pendingRows: readonly JsonObject[] = [];
+  private pendingRows: readonly SqliteRow[] = [];
 
   constructor(rootExecutor: ISqliteExecutor) {
     this.rootExecutor = rootExecutor;

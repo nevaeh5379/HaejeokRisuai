@@ -2,8 +2,6 @@ import { z } from "zod";
 import type { SettingItem, SettingContext, SettingKey } from "./types";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 
 const BLOCKED_KEYS: ReadonlySet<string> = new Set([
   "__proto__",
@@ -31,7 +29,7 @@ function readSafeProperty(target: unknown, key: string): unknown {
     const item: unknown = target[Number(key)];
     return item;
   }
-  const parsed = z.object({ [key]: z.unknown() }).safeParse(target);
+  const parsed = z.strictObject({ [key]: z.unknown() }).safeParse(target);
   return parsed.success ? parsed.data[key] : undefined;
 }
 import {
@@ -207,6 +205,46 @@ export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown
   return undefined;
 }
 
+function parseBindPathObject(value: unknown): object | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value;
+}
+
+function readOwnProperty(target: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(target, key)?.value;
+}
+
+function setObjectField(target: object, key: string, value: unknown): object {
+  const entries: Array<[string, unknown]> = Object.entries(target);
+  const index = entries.findIndex(([entryKey]) => entryKey === key);
+  if (index >= 0) entries[index] = [key, value];
+  else entries.push([key, value]);
+  return Object.fromEntries(entries);
+}
+
+function setNestedBindPathField(
+  target: unknown,
+  parts: readonly string[],
+  leaf: string,
+  value: unknown,
+): object {
+  const base = parseBindPathObject(target) ?? {};
+  if (parts.length === 0) {
+    return setObjectField(base, leaf, value);
+  }
+  const part = parts[0];
+  const rest = parts.slice(1);
+  const child = setNestedBindPathField(
+    readOwnProperty(base, part),
+    rest,
+    leaf,
+    value,
+  );
+  return setObjectField(base, part, child);
+}
+
 /**
  * Writes one value through a nested bindPath, creating missing intermediate
  * objects, and persists the mutated root object.
@@ -224,19 +262,12 @@ async function writeBindPathValue(
   if (root === undefined || leaf === undefined) return;
   const rootKey = findObjectSettingKey(root);
   if (rootKey === undefined) return;
-  const state = parseJsonObject(readSettingValue(root, ctx)) ?? {};
-  let obj: JsonObject = state;
-  for (const part of parts) {
-    const next = obj[part];
-    if (typeof next === "object" && next !== null && !Array.isArray(next)) {
-      obj = next;
-    } else {
-      const created: JsonObject = {};
-      obj[part] = created;
-      obj = created;
-    }
-  }
-  obj[leaf] = parseJsonValue(newValue) ?? null;
+  const state = setNestedBindPathField(
+    readSettingValue(root, ctx),
+    parts,
+    leaf,
+    newValue ?? null,
+  );
   await setSetting(rootKey, state, ctx.preset.id);
 }
 

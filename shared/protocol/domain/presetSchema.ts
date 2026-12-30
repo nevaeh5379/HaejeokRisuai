@@ -29,29 +29,29 @@ function retain<T extends z.ZodType>(schema: T): T {
   return schema;
 }
 function defaultString(value = "") {
-  return z.string().catch(value);
+  return z.string().default(value);
 }
 function defaultNumber(value: number) {
-  return z.number().catch(value);
+  return z.number().default(value);
 }
 function defaultBoolean(value: boolean) {
-  return z.boolean().catch(value);
+  return z.boolean().default(value);
 }
 function defaultArray<T extends z.ZodType>(item: T) {
-  return z.array(item).catch(() => []);
+  return z.array(item).default([]);
 }
 function defaultStringArray() {
   return defaultArray(z.string());
 }
 function defaultLooseObject<T extends z.ZodRawShape>(entries: T) {
-  const schema = z.looseObject(entries);
-  return schema.catch(() => schema.parse({}));
+  const schema = z.strictObject(entries);
+  return defaultObject(schema, () => schema.parse({}));
 }
-function defaultObject<T extends z.ZodType>(
-  schema: T,
-  fallback: () => z.output<T>,
+function defaultObject<T extends object>(
+  schema: z.ZodType<T>,
+  fallback: () => T,
 ) {
-  return schema.catch(fallback);
+  return schema.default(fallback);
 }
 export const promptSettingsDefaults = {
   assistantPrefill: defaultString(),
@@ -153,7 +153,7 @@ const providerOverrides: Record<keyof typeof axisModels, ProviderModelOverride> 
   otherAx: {},
 };
 
-const separateParametersSchema: z.ZodType<SeparateParameters> = z.object({
+const separateParametersSchema: z.ZodType<SeparateParameters> = z.strictObject({
   temperature: z.number().optional(),
   top_k: z.number().optional(),
   repetition_penalty: z.number().optional(),
@@ -173,7 +173,7 @@ const separateParametersSchema: z.ZodType<SeparateParameters> = z.object({
   outputImageModal: z.boolean().optional(),
   verbosity: z.number().optional(),
 });
-const providerModelOverrideSchema: z.ZodType<ProviderModelOverride> = z.object({
+const providerModelOverrideSchema: z.ZodType<ProviderModelOverride> = z.strictObject({
   ollamaModel: z.string().optional(),
   ollamaModelName: z.string().optional(),
   ollamaCloudModel: z.string().optional(),
@@ -186,23 +186,23 @@ const providerModelOverrideSchema: z.ZodType<ProviderModelOverride> = z.object({
   nanogptUseSubscriptionEndpoint: z.boolean().optional(),
 });
 const emptySeparateParameters = () => ({});
-const separateParameterSetSchema = z.object({
-  memory: separateParametersSchema.catch(emptySeparateParameters),
-  emotion: separateParametersSchema.catch(emptySeparateParameters),
-  translate: separateParametersSchema.catch(emptySeparateParameters),
-  otherAx: separateParametersSchema.catch(emptySeparateParameters),
-  overrides: z.record(z.string(), separateParametersSchema).catch(() => ({})),
+const separateParameterSetSchema = z.strictObject({
+  memory: separateParametersSchema.default(emptySeparateParameters),
+  emotion: separateParametersSchema.default(emptySeparateParameters),
+  translate: separateParametersSchema.default(emptySeparateParameters),
+  otherAx: separateParametersSchema.default(emptySeparateParameters),
+  overrides: z.record(z.string(), separateParametersSchema).default(() => ({})),
 });
 const emptyProviderOverride = () => ({});
-const providerOverridesSchema = z.object({
-  memory: providerModelOverrideSchema.catch(emptyProviderOverride),
-  emotion: providerModelOverrideSchema.catch(emptyProviderOverride),
-  translate: providerModelOverrideSchema.catch(emptyProviderOverride),
-  otherAx: providerModelOverrideSchema.catch(emptyProviderOverride),
+const providerOverridesSchema = z.strictObject({
+  memory: providerModelOverrideSchema.default(emptyProviderOverride),
+  emotion: providerModelOverrideSchema.default(emptyProviderOverride),
+  translate: providerModelOverrideSchema.default(emptyProviderOverride),
+  otherAx: providerModelOverrideSchema.default(emptyProviderOverride),
 });
 const oobaRequestParamsSchema: z.ZodType<OobaChatCompletionRequestParams> =
-  z.object({
-    mode: z.enum(["instruct", "chat", "chat-instruct"]).catch("instruct"),
+  z.strictObject({
+    mode: z.enum(["instruct", "chat", "chat-instruct"]).default("instruct"),
     turn_template: z.string().optional(),
     name1_instruct: z.string().optional(),
     name2_instruct: z.string().optional(),
@@ -248,7 +248,7 @@ const oobaRequestParamsSchema: z.ZodType<OobaChatCompletionRequestParams> =
     skip_special_tokens: z.boolean().optional(),
     grammar_string: z.string().optional(),
   });
-const customScriptSchema: z.ZodType<customscript> = z.object({
+const customScriptSchema: z.ZodType<customscript> = z.strictObject({
   comment: z.string(),
   in: z.string(),
   out: z.string(),
@@ -258,14 +258,14 @@ const customScriptSchema: z.ZodType<customscript> = z.object({
 });
 const promptRoleSchema = z.enum(["user", "bot", "system"]);
 const promptItemSchema: z.ZodType<PromptItem> = z.union([
-  z.object({
+  z.strictObject({
     type: z.enum(["plain", "jailbreak", "cot"]),
     type2: z.enum(["normal", "globalNote", "main"]),
     text: z.string(),
     role: promptRoleSchema,
     name: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     type: z.enum([
       "persona",
       "description",
@@ -277,40 +277,40 @@ const promptItemSchema: z.ZodType<PromptItem> = z.union([
     role2: promptRoleSchema.optional(),
     name: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("authornote"),
     innerFormat: z.string().optional(),
     defaultText: z.string().optional(),
     role2: promptRoleSchema.optional(),
     name: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("chat"),
     rangeStart: z.number(),
     rangeEnd: z.union([z.number(), z.literal("end")]),
     chatAsOriginalOnSystem: z.boolean().optional(),
     name: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("chatML"),
     text: z.string(),
     name: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("cache"),
     name: z.string(),
     depth: z.number(),
     role: z.enum(["user", "assistant", "system", "all"]),
   }),
 ]);
-const dynamicOutputSchema: z.ZodType<DynamicOutput> = z.object({
-  autoAdjustSchema: z.boolean().catch(false),
-  dynamicMessages: z.boolean().catch(false),
-  dynamicMemory: z.boolean().catch(false),
-  dynamicResponseTiming: z.boolean().catch(false),
-  dynamicOutputPrompt: z.boolean().catch(false),
-  showTypingEffect: z.boolean().catch(false),
-  dynamicRequest: z.boolean().catch(false),
+const dynamicOutputSchema: z.ZodType<DynamicOutput> = z.strictObject({
+  autoAdjustSchema: z.boolean().default(false),
+  dynamicMessages: z.boolean().default(false),
+  dynamicMemory: z.boolean().default(false),
+  dynamicResponseTiming: z.boolean().default(false),
+  dynamicOutputPrompt: z.boolean().default(false),
+  showTypingEffect: z.boolean().default(false),
+  dynamicRequest: z.boolean().default(false),
 });
 const formattingOrderItemSchema = z.enum(FormatingOrderItemKeys);
 const llmFlagSchema = z.union([
@@ -344,15 +344,15 @@ const llmFlagSchema = z.union([
   z.literal(27),
   z.literal(28),
 ]);
-const fallbackModelsSchema = z.object({
-  memory: z.array(z.string()).catch(() => []),
-  emotion: z.array(z.string()).catch(() => []),
-  translate: z.array(z.string()).catch(() => []),
-  otherAx: z.array(z.string()).catch(() => []),
-  model: z.array(z.string()).catch(() => []),
+const fallbackModelsSchema = z.strictObject({
+  memory: z.array(z.string()).default(() => []),
+  emotion: z.array(z.string()).default(() => []),
+  translate: z.array(z.string()).default(() => []),
+  otherAx: z.array(z.string()).default(() => []),
+  model: z.array(z.string()).default(() => []),
 });
 
-export const presetSchema = z.object({
+export const presetSchema = z.strictObject({
   apiType: retain(defaultString("gemini-3-flash-preview")),
   localNetworkMode: retain(defaultBoolean(false)),
   localNetworkTimeoutSec: retain(defaultNumber(600)),
@@ -367,7 +367,7 @@ export const presetSchema = z.object({
   formatingOrder: retain(
     z
       .array(formattingOrderItemSchema)
-      .catch(() => [...FormatingOrderItemKeys]),
+      .default(() => [...FormatingOrderItemKeys]),
   ),
   aiModel: retain(defaultString("gemini-3-flash-preview")),
   subModel: retain(defaultString("gemini-3-flash-preview")),
@@ -376,7 +376,7 @@ export const presetSchema = z.object({
       z.enum(GOOGLE_SAFETY_CATEGORIES),
       z.enum(GOOGLE_SAFETY_THRESHOLDS),
     )
-    .catch(() => ({})),
+    .default(() => ({})),
   currentPluginProvider: retain(defaultString()),
   textgenWebUIStreamURL: retain(defaultString()),
   textgenWebUIBlockingURL: retain(defaultString()),
@@ -397,10 +397,10 @@ export const presetSchema = z.object({
   promptTemplate: z
     .array(promptItemSchema)
     .nullable()
-    .catch(null),
+    .default(null),
   NAIadventure: defaultBoolean(false),
   NAIappendName: defaultBoolean(false),
-  localStopStrings: z.array(z.string()).optional().catch(undefined),
+  localStopStrings: z.array(z.string()).optional(),
   customProxyRequestModel: defaultString(),
   customProxySubRequestModel: defaultString(),
   reverseProxyOobaArgs: defaultObject(oobaRequestParamsSchema, () =>
@@ -409,19 +409,18 @@ export const presetSchema = z.object({
   top_p: defaultNumber(1),
   promptSettings: defaultLooseObject({
     ...promptSettingsDefaults,
-    trimStartNewChat: z.boolean().optional().catch(undefined),
+    trimStartNewChat: z.boolean().optional(),
   }),
-  repetition_penalty: z.number().optional().catch(undefined),
-  min_p: z.number().optional().catch(undefined),
-  top_a: z.number().optional().catch(undefined),
+  repetition_penalty: z.number().optional(),
+  min_p: z.number().optional(),
+  top_a: z.number().optional(),
   openrouterProvider: z
-    .object({
+    .strictObject({
       order: defaultStringArray(),
       only: defaultStringArray(),
       ignore: defaultStringArray(),
     })
-    .optional()
-    .catch(undefined),
+    .optional(),
   useInstructPrompt: defaultBoolean(false),
   customPromptTemplateToggle: defaultString(),
   templateDefaultVariables: defaultString(),
@@ -438,24 +437,24 @@ export const presetSchema = z.object({
   seperateParametersEnabled: defaultBoolean(false),
   customAPIFormat: z
     .enum(LLMFormat)
-    .catch(LLMFormat.OpenAICompatible),
+    .default(LLMFormat.OpenAICompatible),
   systemContentReplacement: defaultString(),
-  systemRoleReplacement: z.enum(["user", "assistant"]).catch("user"),
+  systemRoleReplacement: z.enum(["user", "assistant"]).default("user"),
   customFlags: defaultArray(llmFlagSchema),
   enableCustomFlags: defaultBoolean(false),
   regex: defaultArray(customScriptSchema),
   reasonEffort: defaultNumber(0),
-  thinkingTokens: z.number().nullable().catch(null),
-  thinkingType: z.enum(["off", "budget", "adaptive"]).catch("budget"),
-  deepseekThinkingType: z.enum(["off", "enabled"]).catch("off"),
+  thinkingTokens: z.number().nullable().default(null),
+  thinkingType: z.enum(["off", "budget", "adaptive"]).default("budget"),
+  deepseekThinkingType: z.enum(["off", "enabled"]).default("off"),
   adaptiveThinkingEffort: z
     .enum(["low", "medium", "high", "xhigh", "max"])
-    .catch("high"),
-  deepseekReasoningEffort: z.enum(["high", "max"]).catch("high"),
+    .default("high"),
+  deepseekReasoningEffort: z.enum(["high", "max"]).default("high"),
   outputImageModal: defaultBoolean(false),
   seperateModelsForAxModels: defaultBoolean(false),
   seperateModels: defaultObject(
-    z.object({
+    z.strictObject({
       memory: defaultString(),
       emotion: defaultString(),
       translate: defaultString(),
@@ -479,7 +478,7 @@ export const presetSchema = z.object({
   ),
   modelTools: defaultStringArray(),
   verbosity: defaultNumber(1),
-  dynamicOutput: dynamicOutputSchema.optional().catch(undefined),
+  dynamicOutput: dynamicOutputSchema.optional(),
 });
 
 export type PresetSettings = z.infer<typeof presetSchema>;

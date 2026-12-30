@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { safeStructuredClone } from "src/ts/util/polyfill";
 
 import { extractJSON } from "../../templates/jsonSchema";
@@ -9,9 +8,11 @@ import { resolveRequestParserContext } from "../requestContext";
 import {
   continuationFunctionCallItemSchema,
   continuationMessageItemSchema,
-  continuationObjectSchema,
   responsesApiResponseSchema,
+  type ResponseReasoningEntry,
+  type ResponseReasoningValue,
   type ResponsesApiResponse,
+  type ResponsesContentItem,
   type ResponsesOutputItem,
 } from "./schemas";
 import type {
@@ -75,15 +76,17 @@ export function sanitizeResponsesContinuationItem(
   return null;
 }
 
-function sanitizeExternalInputItem(item: JsonValue): JsonValue[] {
+function sanitizeExternalInputItem(item: ResponseItem): ResponseItem[] {
   const sanitized = sanitizeResponsesContinuationItem(item);
   if (sanitized) return [sanitized];
-  const object = continuationObjectSchema.safeParse(item);
-  if (!object.success) return [item];
-  if (object.data.type === "reasoning") return [];
-  const { id: _serverItemId, ...clientItem } = object.data;
-  void _serverItemId;
-  return [clientItem];
+  if (!("type" in item)) return [item];
+  if (item.type === "reasoning") return [];
+  if (item.type === "function_call") {
+    const { id: _serverItemId, ...clientItem } = item;
+    void _serverItemId;
+    return [clientItem];
+  }
+  return [item];
 }
 
 export function toExternalResponsesBody(
@@ -100,25 +103,41 @@ export function toExternalResponsesBody(
   return requestBody;
 }
 
-function collectReasoningValue(value: JsonValue | undefined): string[] {
+function collectReasoningEntry(entry: ResponseReasoningEntry): string[] {
+  const texts: string[] = [];
+  for (const value of [
+    entry.text,
+    entry.summary_text,
+    entry.reasoning_text,
+    entry.reasoning,
+  ]) {
+    if (value) texts.push(value);
+  }
+  return texts;
+}
+
+function collectReasoningValue(
+  value: ResponseReasoningValue | null | undefined,
+): string[] {
   if (!value) return [];
   if (typeof value === "string") return [value];
   if (Array.isArray(value)) {
-    return value.flatMap((item) => collectReasoningValue(item));
+    return value.flatMap((item) =>
+      typeof item === "string" ? [item] : collectReasoningEntry(item),
+    );
   }
-  if (typeof value !== "object") return [];
+  return collectReasoningEntry(value);
+}
+
+function collectReasoningContentItem(item: ResponsesContentItem): string[] {
   const texts: string[] = [];
-  const keys = [
-    "text",
-    "summary_text",
-    "reasoning_text",
-    "reasoning",
-    "summary",
-  ] as const;
-  for (const key of keys) {
-    const entry = value[key];
-    if (typeof entry === "string") texts.push(entry);
-  }
+  if (item.text) texts.push(item.text);
+  texts.push(
+    ...collectReasoningValue(item.summary_text),
+    ...collectReasoningValue(item.reasoning_text),
+    ...collectReasoningValue(item.reasoning),
+    ...collectReasoningValue(item.summary),
+  );
   return texts;
 }
 
@@ -126,10 +145,10 @@ function extractResponsesReasoningTexts(
   item: ResponsesOutputItem,
 ): string[] {
   if (item.type !== "reasoning") return [];
-  const texts = [
-    ...collectReasoningValue(item.summary),
-    ...collectReasoningValue(item.content),
-  ];
+  const texts = [...collectReasoningValue(item.summary)];
+  for (const content of item.content ?? []) {
+    texts.push(...collectReasoningContentItem(content));
+  }
   for (const key of [
     "text",
     "summary_text",
@@ -244,14 +263,19 @@ export function extractResponsesFunctionCalls(
 }
 
 function appendLastOutputItem(
-  input: JsonValue[],
-  item: JsonValue,
+  input: ResponseItem[],
+  item: ResponsesOutputItem,
   simplifiedToolUse: boolean,
 ): void {
   const sanitized = sanitizeResponsesContinuationItem(item);
   if (!sanitized) return;
   const message = continuationMessageItemSchema.safeParse(item);
-  if (simplifiedToolUse && message.success) {
+  if (
+    simplifiedToolUse &&
+    message.success &&
+    "type" in sanitized &&
+    sanitized.type === "message"
+  ) {
     input.push({ ...sanitized, content: [] });
     return;
   }

@@ -6,10 +6,8 @@ import type {
   PersonaUpdate,
 } from "../../../shared/protocol/domain/persona.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
 import { risuPersonaSchema } from "../../common/domainSchemas.ts";
-import { projectFields } from "../../common/fieldProjection.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
@@ -32,10 +30,10 @@ function personaId(entry: object, idx: number): string {
 }
 
 function normalizePersonaList(raw: unknown): RisuPersona[] {
-  const list = asUnknownArray(raw);
-  if (list === null) return [];
+  if (!Array.isArray(raw)) return [];
   const personas: RisuPersona[] = [];
-  for (const [idx, entry] of list.entries()) {
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry: unknown = raw[idx];
     if (
       entry === null ||
       typeof entry !== "object" ||
@@ -43,14 +41,15 @@ function normalizePersonaList(raw: unknown): RisuPersona[] {
     ) {
       continue;
     }
-    const persona: JsonObject = {
-      ...entry,
-      id: personaId(entry, idx),
-      name: entryText(entry, "name") ?? "",
-      personaPrompt: entryText(entry, "personaPrompt") ?? "",
-      icon: entryText(entry, "icon") ?? "",
-    };
-    personas.push(risuPersonaSchema.parse(persona));
+    personas.push(
+      risuPersonaSchema.parse({
+        ...entry,
+        id: personaId(entry, idx),
+        name: entryText(entry, "name") ?? "",
+        personaPrompt: entryText(entry, "personaPrompt") ?? "",
+        icon: entryText(entry, "icon") ?? "",
+      }),
+    );
   }
   return personas;
 }
@@ -128,14 +127,13 @@ export async function updatePersona(
       throw new Error(`Persona not found: ${id}`);
     }
 
-    const updated: JsonObject = { ...personas[idx] };
-    const entries: Array<[string, JsonObject[string] | undefined]> =
-      Object.entries(patch);
-    for (const [key, value] of entries) {
+    let updated: RisuPersona = { ...personas[idx] };
+    for (const [key, rawValue] of Object.entries(patch)) {
+      const value: unknown = rawValue;
       if (value === undefined) {
-        delete updated[key];
+        Reflect.deleteProperty(updated, key);
       } else {
-        updated[key] = value;
+        updated = withProperty(updated, key, value);
       }
     }
     updated.id = id;

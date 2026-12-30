@@ -1,4 +1,3 @@
-import { encodeJsonValue } from "../../jsonCodec.ts";
 import type { CharacterUpdate } from "../../../../shared/protocol/domain/character.ts";
 import type { Insertable } from "kysely";
 import type { CharacterTables } from "../../../../shared/protocol/tables/character.ts";
@@ -64,7 +63,7 @@ const relationMappers: RelationMappers = {
     script_type: script.type,
     flag: null,
     able_flag: null,
-    trigger_payload: JSON.stringify(encodeJsonValue(script)),
+    trigger_payload: script,
   }),
   additionalAssets: ([name, uri, extension]) => ({
     asset_source: "additional",
@@ -97,10 +96,7 @@ const relationMappers: RelationMappers = {
     use_regex: entry.useRegex ?? null,
     book_version: entry.bookVersion ?? null,
     folder: entry.folder ?? null,
-    cache_payload:
-      entry.loreCache === undefined
-        ? null
-        : JSON.stringify(encodeJsonValue(entry.loreCache)),
+    cache_payload: entry.loreCache ?? null,
   }),
 };
 

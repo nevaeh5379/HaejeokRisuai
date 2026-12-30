@@ -3,8 +3,6 @@ import type { customscript } from "../../../shared/protocol/domain/database.ts";
 import { customScriptSchema } from "../../common/domainSchemas.ts";
 import { withProperty } from "../../common/fieldProjection.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
-import type { JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
@@ -18,10 +16,10 @@ import {
 const GLOBAL_SCRIPT_SETTING_KEY = "globalscript";
 
 function normalizeScripts(raw: unknown): customscript[] {
-  const list = asUnknownArray(raw);
-  if (list === null) return [];
+  if (!Array.isArray(raw)) return [];
   const scripts: customscript[] = [];
-  for (const entry of list) {
+  for (let index = 0; index < raw.length; index++) {
+    const entry: unknown = raw[index];
     if (entry === null || typeof entry !== "object") continue;
     scripts.push(customScriptSchema.parse(entry));
   }
@@ -114,9 +112,8 @@ export async function updateScript(
     assertValidIndex(position, scripts.length, "script");
 
     let updated: customscript = { ...scripts[position] };
-    const entries: Array<[string, JsonValue | undefined]> =
-      Object.entries(patch);
-    for (const [key, value] of entries) {
+    for (const [key, rawValue] of Object.entries(patch)) {
+      const value: unknown = rawValue;
       if (value === undefined) {
         Reflect.deleteProperty(updated, key);
       } else {

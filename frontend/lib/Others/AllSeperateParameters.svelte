@@ -17,7 +17,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
     type AuxModelKey = 'memory' | 'emotion' | 'translate' | 'otherAx'
     const auxModelKeys: AuxModelKey[] = ['memory', 'emotion', 'translate', 'otherAx']
-    const separateParametersImportSchema = z.object({
+    const separateParametersImportSchema = z.strictObject({
         temperature: z.number().optional(),
         top_k: z.number().optional(),
         repetition_penalty: z.number().optional(),

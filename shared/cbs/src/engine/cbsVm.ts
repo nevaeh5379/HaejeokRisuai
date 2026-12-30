@@ -1,7 +1,6 @@
-import type { JsonValue } from "../json";
 import { calcString } from "../calc";
 import { substituteCalcVarsWithReader } from "../calcVars";
-import type { matcherArg } from "../types";
+import type { CbsArray, matcherArg } from "../types";
 import { makeArray } from "../utils";
 import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
 import { evalCalcIr } from "./cbsCalcIr";
@@ -22,7 +21,7 @@ import { blockStartMatcher, type CbsMatcherRuntime } from "./cbsMatcher";
 type SlotOnlyCachedEntry = {
   singleProgram: CompiledProgram | null;
   singleFallback: string | null;
-  multiEntries: readonly JsonValue[] | null;
+  multiEntries: CbsArray | null;
 };
 
 export type CbsVmContext = {
@@ -37,7 +36,7 @@ export type CbsVmContext = {
 };
 
 export type CompiledEachRequest = {
-  array: readonly JsonValue[];
+  array: CbsArray;
   matchResult: string;
   slotName: string;
   keep: boolean;
@@ -156,13 +155,13 @@ function runCachedBlockCode(code: string, ctx: CbsVmContext): string {
  * @returns Concatenated output. 이어 붙인 출력 문자열.
  */
 function execSlotOnlyArray(
-  array: readonly JsonValue[],
+  array: CbsArray,
   keep: boolean,
   ctx: CbsVmContext,
 ): string {
   let out = "";
   for (let i = 0; i < array.length; i++) {
-    const entry = array[i];
+    const entry = array.at(i);
     const raw = typeof entry === "string" ? entry : JSON.stringify(entry);
     const code = keep ? raw : raw.trim();
     if (code.length === 0) continue;
@@ -212,7 +211,7 @@ function runSlotOnlyCachedEntry(
  * @returns Cache entry. 캐시 항목.
  */
 function buildSlotOnlyCacheEntry(
-  array: readonly JsonValue[],
+  array: CbsArray,
   keep: boolean,
 ): SlotOnlyCachedEntry {
   if (array.length === 0) {
@@ -221,7 +220,7 @@ function buildSlotOnlyCacheEntry(
   if (array.length > 1) {
     return { singleProgram: null, singleFallback: null, multiEntries: array };
   }
-  const first = array[0];
+  const first = array.at(0);
   const raw = typeof first === "string" ? first : JSON.stringify(first);
   const code = keep ? raw : raw.trim();
   const prog = code.length > 0 ? compileCbsTemplate(code, null) : null;
@@ -305,7 +304,7 @@ function execSlottedEachItem(
 }
 
 function execCompiledEachBody(
-  array: readonly JsonValue[],
+  array: CbsArray,
   meta: EachMeta,
   body: CompiledProgram,
   ctx: CbsVmContext,
@@ -318,7 +317,7 @@ function execCompiledEachBody(
   const prevSlot = ctx.slots[slotName];
   let out = "";
   for (let i = 0; i < array.length; i++) {
-    const entry = array[i];
+    const entry = array.at(i);
     const val = typeof entry === "string" ? entry : JSON.stringify(entry);
     const piece = execSlottedEachItem(val, meta, body, ctx);
     if (piece.length > 0) out = out.length === 0 ? piece : out + piece;

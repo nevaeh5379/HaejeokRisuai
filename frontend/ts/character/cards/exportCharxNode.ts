@@ -1,4 +1,5 @@
 import { v4 } from "uuid";
+import { z } from "zod";
 import * as m from "src/paraglide/messages";
 import { alertNormal, alertWait } from "../../gui/alert";
 import {
@@ -6,8 +7,6 @@ import {
   saveAsset,
 } from "../../core/globalApi.svelte";
 import { isKnownUri } from "../../util/util";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { NodeStorage } from "../../storage/files/nodeStorage";
@@ -39,13 +38,21 @@ type AssetNaming = {
   contentType: string;
 };
 
-/**
- * Reads a JSON value as a string, undefined otherwise.
- * JSON 값을 문자열로 읽으며, 그 외에는 undefined를 반환함.
- */
-function readJsonString(value: JsonValue | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
+/** Zod schema for an error response body. 오류 응답 본문의 Zod 스키마. */
+const charxErrorBodySchema = z.strictObject({
+  error: z.string().nullish(),
+});
+
+/** Zod schema for a CharX export job response body. CharX 내보내기 작업 응답 본문의 Zod 스키마. */
+const charxJobBodySchema = z.strictObject({
+  id: z.string().nullish(),
+});
+
+/** Zod schema for a CharX export completion response body. CharX 내보내기 완료 응답 본문의 Zod 스키마. */
+const charxCompletionBodySchema = z.strictObject({
+  status: z.string().nullish(),
+  error: z.string().nullish(),
+});
 
 /**
  * Derives the archive naming data for one card asset.
@@ -174,16 +181,15 @@ async function startNodeCharxExport(
     }),
   });
   if (!response.ok) {
-    const errorBody: unknown = await response.json().catch(() => null);
-    const parsedError = parseJsonObject(errorBody);
+    const errorBody: unknown = await response.json();
+    const parsedError = charxErrorBodySchema.parse(errorBody);
     throw new Error(
-      readJsonString(parsedError?.error) ??
-        `CharX export failed (${response.status})`,
+      parsedError.error ?? `CharX export failed (${response.status})`,
     );
   }
   const responseBody: unknown = await response.json();
-  const parsedBody = parseJsonObject(responseBody);
-  const jobId = readJsonString(parsedBody?.id);
+  const parsedBody = charxJobBodySchema.parse(responseBody);
+  const jobId = parsedBody.id;
   if (!jobId) throw new Error("CharX export job has no download ID");
 
   await triggerCharxDownload(params, jobId, auth);
@@ -213,12 +219,10 @@ async function triggerCharxDownload(
   anchor.remove();
   alertWait("Loading... (Downloading)");
   const completed = await completionResponse;
-  const completionBodyValue: unknown = await completed
-    .json()
-    .catch(() => null);
-  const completionBody = parseJsonObject(completionBodyValue);
-  const status = readJsonString(completionBody?.status);
-  const errorMessage = readJsonString(completionBody?.error);
+  const completionBodyValue: unknown = await completed.json();
+  const completionBody = charxCompletionBodySchema.parse(completionBodyValue);
+  const status = completionBody.status;
+  const errorMessage = completionBody.error;
   if (!completed.ok || status !== "complete") {
     throw new Error(
       errorMessage ?? `CharX download failed (${completed.status})`,

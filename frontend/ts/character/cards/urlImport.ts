@@ -34,7 +34,7 @@ declare global {
 }
 
 /** Zod schema for a legacy lorebook entry. 레거시 loreBook 엔트리의 Zod 스키마. */
-const legacyLoreBookSchema = z.looseObject({
+const legacyLoreBookSchema = z.strictObject({
   key: z.string(),
   secondkey: z.string(),
   insertorder: z.number(),
@@ -44,11 +44,11 @@ const legacyLoreBookSchema = z.looseObject({
   alwaysActive: z.boolean(),
   selective: z.boolean(),
   extentions: z.optional(
-    z.looseObject({ risu_case_sensitive: z.boolean() }),
+    z.strictObject({ risu_case_sensitive: z.boolean() }),
   ),
   activationPercent: z.optional(z.number()),
   loreCache: z.optional(
-    z.looseObject({ key: z.string(), data: z.array(z.string()) }),
+    z.strictObject({ key: z.string(), data: z.array(z.string()) }),
   ),
   useRegex: z.optional(z.boolean()),
   bookVersion: z.optional(z.number()),
@@ -57,7 +57,7 @@ const legacyLoreBookSchema = z.looseObject({
 });
 
 /** Zod schema for a regex custom script. 정규식 커스텀 스크립트의 Zod 스키마. */
-const customScriptSchema = z.looseObject({
+const customScriptSchema = z.strictObject({
   comment: z.string(),
   in: z.string(),
   out: z.string(),
@@ -67,7 +67,7 @@ const customScriptSchema = z.looseObject({
 });
 
 /** Zod schema for a module request rule. 모듈 요청 규칙의 Zod 스키마. */
-const moduleRequestRuleSchema = z.looseObject({
+const moduleRequestRuleSchema = z.strictObject({
   enabled: z.boolean(),
   phrases: z.array(z.string()),
   sourceModuleId: z.optional(z.string()),
@@ -77,7 +77,7 @@ const moduleRequestRuleSchema = z.looseObject({
 });
 
 /** Zod schema for a shared module payload. 공유 모듈 페이로드의 Zod 스키마. */
-const risuModuleImportSchema = z.looseObject({
+const risuModuleImportSchema = z.strictObject({
   name: z.optional(z.string()),
   description: z.optional(z.string()),
   lorebook: z.optional(z.array(legacyLoreBookSchema)),
@@ -92,7 +92,7 @@ const risuModuleImportSchema = z.looseObject({
   ),
   namespace: z.optional(z.string()),
   customModuleToggle: z.optional(z.string()),
-  mcp: z.optional(z.looseObject({ url: z.string() })),
+  mcp: z.optional(z.strictObject({ url: z.string() })),
   icon: z.optional(z.string()),
   folderId: z.optional(z.string()),
   subModel: z.optional(z.string()),

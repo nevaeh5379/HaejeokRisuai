@@ -8,12 +8,12 @@ export const dbVendorSchema = z.enum(SQL_DATABASE_VENDORS);
 
 const poolMax = z.number().int().positive();
 
-const postgresParamsSchema = z.object({
+const postgresParamsSchema = z.strictObject({
   connectionString: z.string(),
   poolMax,
 });
 
-const oracleParamsSchema = z.object({
+const oracleParamsSchema = z.strictObject({
   user: z.string(),
   password: z.string(),
   tnsAlias: z.string(),
@@ -22,7 +22,7 @@ const oracleParamsSchema = z.object({
   poolMax,
 });
 
-const azureParamsSchema = z.object({
+const azureParamsSchema = z.strictObject({
   server: z.string(),
   database: z.string(),
   user: z.string(),
@@ -32,25 +32,25 @@ const azureParamsSchema = z.object({
 });
 
 export const dbVendorConfigSchema = z.discriminatedUnion("vendor", [
-  z.object({ vendor: z.literal("postgres"), params: postgresParamsSchema }),
-  z.object({ vendor: z.literal("oracle"), params: oracleParamsSchema }),
-  z.object({ vendor: z.literal("azure"), params: azureParamsSchema }),
+  z.strictObject({ vendor: z.literal("postgres"), params: postgresParamsSchema }),
+  z.strictObject({ vendor: z.literal("oracle"), params: oracleParamsSchema }),
+  z.strictObject({ vendor: z.literal("azure"), params: azureParamsSchema }),
 ]);
 
 const migrateSchema = z.boolean().optional().default(false);
 
 export const dbConfigUpdateRequestSchema = z.discriminatedUnion("vendor", [
-  z.object({
+  z.strictObject({
     vendor: z.literal("postgres"),
     params: postgresParamsSchema,
     migrate: migrateSchema,
   }),
-  z.object({
+  z.strictObject({
     vendor: z.literal("oracle"),
     params: oracleParamsSchema,
     migrate: migrateSchema,
   }),
-  z.object({
+  z.strictObject({
     vendor: z.literal("azure"),
     params: azureParamsSchema,
     migrate: migrateSchema,
@@ -59,7 +59,7 @@ export const dbConfigUpdateRequestSchema = z.discriminatedUnion("vendor", [
 
 export const dbConfigTestRequestSchema = dbVendorConfigSchema;
 
-export const dbConfigResponseSchema = z.object({
+export const dbConfigResponseSchema = z.strictObject({
   success: z.literal(true).optional(),
   vendor: dbVendorSchema,
   enabled: z.boolean(),
@@ -69,11 +69,11 @@ export const dbConfigResponseSchema = z.object({
   initialized: z.boolean(),
   storedVendor: dbVendorSchema.nullable(),
   params: z.record(z.string(), z.unknown()),
-  runtime: z.object({
+  runtime: z.strictObject({
     status: z.enum(SQL_RUNTIME_STATUSES),
     vendor: dbVendorSchema,
     error: z
-      .object({
+      .strictObject({
         code: z.string(),
         message: z.string(),
         hint: z.string().nullable(),

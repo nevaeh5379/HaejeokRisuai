@@ -1,16 +1,22 @@
 import { Buffer } from "buffer";
 import {
+  imagenImageResponseSchema,
   readCharacterImageBase64,
   rethrowAsError,
-  responseObject,
   sleep,
   throwProviderError,
+  wavespeedResponseSchema,
   type ImageGenerationContext,
   type ImageGenerationResult,
   type ImageGenerationRuntime,
   type ImageGenerationSettings,
+  type ImageLora,
+  type ImagenRequestBody,
+  type WavespeedRequestBody,
+  type WavespeedTaskData,
 } from "./imageGeneration.ts";
-import type { JsonObject } from "../json.ts";
+
+export type { ImagenRequestBody, WavespeedRequestBody };
 
 // ---------------------------------------------------------------------------
 // Google Imagen
@@ -21,16 +27,6 @@ const IMAGEN_SIZED_MODELS = [
   "imagen-4.0-generate-001",
   "imagen-4.0-ultra-generate-001",
 ] as const;
-
-type ImagenRequestBody = {
-  instances: Array<{ prompt: string }>;
-  parameters: {
-    sampleCount: number;
-    aspectRatio: string;
-    personGeneration: string;
-    sampleImageSize?: string;
-  };
-};
 
 /**
  * Builds the Imagen `predict` body for a single sample.
@@ -56,19 +52,6 @@ function buildImagenRequestBody(
   };
 }
 
-function imagenPrediction(responseData: JsonObject | null): JsonObject | null {
-  const predictions = responseData?.predictions;
-  return Array.isArray(predictions) && predictions.length > 0
-    ? responseObject(predictions[0])
-    : null;
-}
-
-function imagenMimeType(prediction: JsonObject): string {
-  return typeof prediction.mimeType === "string" && prediction.mimeType
-    ? prediction.mimeType
-    : "image/png";
-}
-
 /**
  * Generates an image with Google Imagen and keeps the returned MIME type.
  *
@@ -86,12 +69,14 @@ export async function generateWithImagen(
     method: "POST",
     body: buildImagenRequestBody(db, prompt),
   });
-  const prediction = imagenPrediction(responseObject(response.data));
+  const parsed = imagenImageResponseSchema.safeParse(response.data);
+  const prediction = parsed.success ? parsed.data.predictions[0] : undefined;
   const base64 = prediction?.bytesBase64Encoded;
-  if (typeof base64 !== "string" || !base64) {
+  if (!base64) {
     throwProviderError(JSON.stringify(response.data));
   }
-  return `data:${imagenMimeType(prediction)};base64,${base64}`;
+  const mimeType = prediction.mimeType || "image/png";
+  return `data:${mimeType};base64,${base64}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +94,7 @@ const WAVESPEED_MAX_WAIT_MS = 10 * 60 * 1000;
  *
  * 한국어: 업로드한 이미지 또는 캐릭터 기본 이미지에서 WaveSpeed 참조 그림을 결정하는 함수.
  */
-async function resolveWavespeedReferenceImage(
+async function selectWavespeedReferenceImage(
   context: ImageGenerationContext,
 ): Promise<string> {
   const config = context.db.wavespeedImage;
@@ -126,9 +111,7 @@ async function resolveWavespeedReferenceImage(
  *
  * 한국어: 경로가 비어 있지 않은 LoRA만 남기고, 강도가 없으면 1.0으로 채우는 함수.
  */
-function buildWavespeedLoras(
-  loras: Array<{ path: string; scale: number }>,
-): Array<{ path: string; scale: number }> {
+function buildWavespeedLoras(loras: ImageLora[]): ImageLora[] {
   return loras
     .filter((lora) => lora.path && lora.path.trim() !== "")
     .map((lora) => ({
@@ -136,12 +119,6 @@ function buildWavespeedLoras(
       scale: typeof lora.scale === "number" ? lora.scale : 1.0,
     }));
 }
-
-type WavespeedRequestBody = {
-  prompt: string;
-  images?: string[];
-  loras?: Array<{ path: string; scale: number }>;
-};
 
 /**
  * Builds the WaveSpeed task body with prompt, optional reference image and LoRAs.
@@ -153,7 +130,7 @@ async function buildWavespeedRequestBody(
 ): Promise<WavespeedRequestBody> {
   const config = context.db.wavespeedImage;
   const body: WavespeedRequestBody = { prompt: context.prompt };
-  const referenceImage = await resolveWavespeedReferenceImage(context);
+  const referenceImage = await selectWavespeedReferenceImage(context);
   if (referenceImage) body.images = [referenceImage];
   if (Array.isArray(config.loras)) {
     body.loras = buildWavespeedLoras(config.loras);
@@ -184,20 +161,17 @@ async function submitWavespeedTask(
       Authorization: "Bearer " + apiKey,
     },
   });
-  const responseData = responseObject(response.data);
-  const task = responseObject(responseData?.data);
-  const id = task?.id;
-  if (typeof id !== "string" || !id) {
+  const parsed = wavespeedResponseSchema.safeParse(response.data);
+  const id = parsed.success ? parsed.data.data.id : undefined;
+  if (!id) {
     throwProviderError("WaveSpeed did not return a task id");
   }
   return id;
 }
 
-function completedWavespeedUrl(task: JsonObject | null): string {
-  const outputs = task?.outputs;
-  const resultUrl =
-    Array.isArray(outputs) && outputs.length > 0 ? outputs.at(0) : undefined;
-  if (typeof resultUrl !== "string" || !resultUrl) {
+function completedWavespeedUrl(task: WavespeedTaskData): string {
+  const resultUrl = task.outputs?.at(0);
+  if (!resultUrl) {
     throwProviderError("Task finished but no result URL");
   }
   return resultUrl;
@@ -232,10 +206,10 @@ async function waitForWavespeedResultUrl(
         Authorization: "Bearer " + apiKey,
       },
     });
-    const responseData = responseObject(response.data);
-    const task = responseObject(responseData?.data);
+    const parsed = wavespeedResponseSchema.safeParse(response.data);
+    const task = parsed.success ? parsed.data.data : undefined;
     const status = task?.status;
-    if (status === "completed") {
+    if (status === "completed" && task) {
       return completedWavespeedUrl(task);
     }
     if (status === "failed") {
@@ -300,13 +274,3 @@ export async function generateWithWavespeed(
     return downloadWavespeedImage(fetchJson, config.key, resultUrl);
   });
 }
-
-// ---------------------------------------------------------------------------
-// Entry point / 진입점
-// ---------------------------------------------------------------------------
-
-/**
- * Maps every registered image provider ID to its handler.
- *
- * 한국어: 등록된 모든 이미지 제공자 ID를 처리 함수에 연결하는 등록표.
- */

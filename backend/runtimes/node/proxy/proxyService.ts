@@ -7,19 +7,20 @@ import type {
 } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
 import { toServerError } from "../http/serverError.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 
-const tokenClientDataSchema = z.object({
-  refresh_token: z.unknown().optional(),
-  client_id: z.unknown().optional(),
-  client_secret: z.unknown().optional(),
+const tokenClientDataSchema = z.strictObject({
+  refresh_token: z.string().optional(),
+  client_id: z.string().optional(),
+  client_secret: z.string().optional(),
 });
+type TokenClientData = z.infer<typeof tokenClientDataSchema>;
 
-const tokenResponseSchema = z.object({
-  access_token: z.unknown().optional(),
-  refresh_token: z.unknown().optional(),
-  expires_in: z.unknown().optional(),
+const tokenResponseSchema = z.strictObject({
+  access_token: z.string().optional(),
+  refresh_token: z.string().optional(),
+  expires_in: z.number().optional(),
 });
+type TokenResponseData = z.infer<typeof tokenResponseSchema>;
 import {
   normalizeForwardHeaders,
 } from "./proxyHeaders.ts";
@@ -66,18 +67,6 @@ export interface ProxyServiceDependencies {
   authCodePath: string;
 }
 
-interface TokenClientData {
-  refresh_token?: string;
-  client_id?: string;
-  client_secret?: string;
-}
-
-interface TokenResponseData {
-  access_token?: string;
-  refresh_token?: string;
-  expires_in?: number;
-}
-
 function getRequestTimeoutMs(timeoutHeader: string | null): number | null {
   if (!timeoutHeader) return null;
   const timeoutMs = Number.parseInt(timeoutHeader, 10);
@@ -119,44 +108,14 @@ function jsonError(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
 }
 
-function readStringValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 function readTokenClientData(value: unknown): TokenClientData {
-  const parsed = tokenClientDataSchema.safeParse(parseJsonObject(value));
-  if (!parsed.success) {
-    return {
-      refresh_token: undefined,
-      client_id: undefined,
-      client_secret: undefined,
-    };
-  }
-  return {
-    refresh_token: readStringValue(parsed.data.refresh_token),
-    client_id: readStringValue(parsed.data.client_id),
-    client_secret: readStringValue(parsed.data.client_secret),
-  };
+  const parsed = tokenClientDataSchema.safeParse(value);
+  return parsed.success ? parsed.data : {};
 }
 
 function readTokenResponse(value: unknown): TokenResponseData {
-  const parsed = tokenResponseSchema.safeParse(parseJsonObject(value));
-  if (!parsed.success) {
-    return {
-      access_token: undefined,
-      refresh_token: undefined,
-      expires_in: undefined,
-    };
-  }
-  const expiresIn = parsed.data.expires_in;
-  return {
-    access_token: readStringValue(parsed.data.access_token),
-    refresh_token: readStringValue(parsed.data.refresh_token),
-    expires_in:
-      typeof expiresIn === "number" && Number.isFinite(expiresIn)
-        ? expiresIn
-        : undefined,
-  };
+  const parsed = tokenResponseSchema.safeParse(value);
+  return parsed.success ? parsed.data : {};
 }
 
 function readClientData(deps: ProxyServiceDependencies): {
@@ -170,11 +129,10 @@ function readClientData(deps: ProxyServiceDependencies): {
   if (!existsSync(clientDataPath)) {
     throw new Error("No Sionyw client data found");
   }
+  const raw: unknown = JSON.parse(readFileSync(clientDataPath, "utf-8"));
   return {
     path: clientDataPath,
-    data: readTokenClientData(
-      JSON.parse(readFileSync(clientDataPath, "utf-8")),
-    ),
+    data: readTokenClientData(raw),
   };
 }
 
@@ -197,7 +155,8 @@ async function requestFreshToken(
   if (!tokenResponse.ok) {
     throw new Error("Failed to refresh Sionyw access token");
   }
-  return readTokenResponse(await tokenResponse.json());
+  const raw: unknown = await tokenResponse.json();
+  return readTokenResponse(raw);
 }
 
 function persistRefreshedToken(
@@ -242,10 +201,8 @@ function reverseUrlParam(request: Request): string | null {
 
 function reverseRequestHeaders(request: Request): Record<string, string> {
   const header = request.headers.get("risu-header");
-  const rawHeader = header
-    ? parseJsonObject(
-        JSON.parse(decodeURIComponent(normalizeAuthHeader(header))),
-      )
+  const rawHeader: unknown = header
+    ? JSON.parse(decodeURIComponent(normalizeAuthHeader(header)))
     : Object.fromEntries(request.headers.entries());
   return normalizeForwardHeaders(rawHeader);
 }

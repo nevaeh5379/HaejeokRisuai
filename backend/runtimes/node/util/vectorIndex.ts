@@ -91,12 +91,12 @@ interface ClearCacheResult {
   diskBytes: number;
 }
 
-const rawDescriptorSchema = z.object({
+const rawDescriptorSchema = z.strictObject({
   id: z.unknown(),
   signature: z.unknown(),
 });
 
-const rawEntrySchema = z.object({
+const rawEntrySchema = z.strictObject({
   id: z.unknown(),
   signature: z.unknown(),
   embedding: z.unknown(),

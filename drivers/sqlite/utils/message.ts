@@ -696,7 +696,7 @@ export async function bulkUpsertMessagesInTransaction(
   return batches.saved;
 }
 
-const legacyMessageIdSchema = z.looseObject({
+const legacyMessageIdSchema = z.strictObject({
   id: z.string(),
 });
 

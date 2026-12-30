@@ -133,24 +133,42 @@ export interface WavespeedModel {
     supportsLoras: boolean;
 }
 
-const wavespeedResponseSchema = z.object({
+const wavespeedLoraSchema = z.strictObject({
+    path: z.string(),
+    scale: z.number(),
+});
+
+const wavespeedPropertySchema = z.strictObject({
+    type: z.string().optional(),
+});
+
+const wavespeedResponseSchema = z.strictObject({
     code: z.number(),
     data: z.array(
-        z.object({
+        z.strictObject({
             model_id: z.string(),
             name: z.string(),
             base_price: z.number(),
             type: z.string(),
             api_schema: z
-                .object({
+                .strictObject({
                     api_schemas: z
                         .array(
-                            z.object({
+                            z.strictObject({
                                 request_schema: z
-                                    .object({
+                                    .strictObject({
                                         properties: z
-                                            .object({
-                                                loras: z.json().optional(),
+                                            .strictObject({
+                                                loras: z
+                                                    .union([
+                                                        wavespeedPropertySchema,
+                                                        z.array(wavespeedLoraSchema),
+                                                        z.string(),
+                                                        z.number(),
+                                                        z.boolean(),
+                                                        z.null(),
+                                                    ])
+                                                    .optional(),
                                             })
                                             .optional(),
                                     })
@@ -234,14 +252,14 @@ export function filterWavespeedModels(
 export type NaiVibeData = NonNullable<SettingFields["NAIImgConfig"]["vibe_data"]>;
 export type NaiVibeEncoding = NaiVibeData["encodings"][string][string];
 
-const naiVibeEncodingSchema = z.object({
+const naiVibeEncodingSchema = z.strictObject({
     encoding: z.string(),
-    params: z.object({
+    params: z.strictObject({
         information_extracted: z.number(),
     }),
 });
 
-const naiVibeDataSchema = z.object({
+const naiVibeDataSchema = z.strictObject({
     identifier: z.string(),
     version: z.number(),
     type: z.string(),
@@ -254,7 +272,7 @@ const naiVibeDataSchema = z.object({
     name: z.string(),
     thumbnail: z.string(),
     createdAt: z.number(),
-    importInfo: z.object({
+    importInfo: z.strictObject({
         model: z.string(),
         information_extracted: z.number(),
         strength: z.number(),
@@ -339,7 +357,7 @@ export function hasNaiVibeEncoding(vibeData: NaiVibeData, model: string): boolea
     return Object.hasOwn(vibeData.encodings, model);
 }
 
-const hypaV3SettingsImportSchema = z.object({
+const hypaV3SettingsImportSchema = z.strictObject({
     summarizationPrompt: z.string().optional().catch(undefined),
     reSummarizationPrompt: z.string().optional().catch(undefined),
     memoryTokensRatio: z.number().optional().catch(undefined),
@@ -361,9 +379,9 @@ const hypaV3SettingsImportSchema = z.object({
     queryChatCount: z.number().optional().catch(undefined),
 });
 
-const hypaV3ImportSchema = z.object({
+const hypaV3ImportSchema = z.strictObject({
     type: z.literal("risu"),
-    data: z.object({
+    data: z.strictObject({
         name: z.string().optional().catch(undefined),
         settings: hypaV3SettingsImportSchema.optional().catch(undefined),
     }),

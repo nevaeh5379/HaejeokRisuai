@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 const realmFrameMessageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("filedata"), success: z.boolean() }),
-  z.object({ type: z.literal("pong") }),
-  z.object({ type: z.literal("close") }),
-  z.object({ type: z.literal("success"), id: z.string() }),
+  z.strictObject({ type: z.literal("filedata"), success: z.boolean() }),
+  z.strictObject({ type: z.literal("pong") }),
+  z.strictObject({ type: z.literal("close") }),
+  z.strictObject({ type: z.literal("success"), id: z.string() }),
 ]);
 
 export type RealmFrameMessage = z.infer<typeof realmFrameMessageSchema>;

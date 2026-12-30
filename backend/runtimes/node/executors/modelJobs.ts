@@ -18,7 +18,6 @@ import {
   type ModelJobStatus,
   type NormalizedCreateModelJobRequest,
 } from "../../../../shared/protocol/modelJobs.ts";
-import type { JsonValue } from "../../../../shared/protocol/json.ts";
 import {
   normalizeHeaders,
   normalizeTimeout,
@@ -45,12 +44,9 @@ const TERMINAL = new Set<string>(MODEL_JOB_TERMINAL_STATUSES);
  * 호스트 서버가 제공해야 하는 최소 로거 계약.
  */
 interface JobLogger {
-  error: (message: string, ...args: LogArg[]) => void;
-  warn?: (message: string, ...args: LogArg[]) => void;
+  error: (message: string, ...args: Error[]) => void;
+  warn?: (message: string, ...args: Error[]) => void;
 }
-
-/** Extra logger payload: JSON-safe values or caught errors. 로거 추가 페이로드 (JSON 안전 값 또는 오류). */
-type LogArg = JsonValue | Error;
 
 /**
  * Lifecycle phase emitted for durable model-job realtime events.

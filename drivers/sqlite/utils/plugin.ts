@@ -7,7 +7,6 @@ import type {
   PluginMetadata,
   PluginRecordWithScript,
   PluginScript,
-  PluginStorageValue,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import {
   appendAll,
@@ -20,12 +19,11 @@ import {
   decodeScript,
   encodeJsonValue,
   encodeScript,
-} from "../codecs/jsonCodec.ts";
+} from "../../postgres/jsonCodec.ts";
 import {
   splitSetting,
   type SettingValueRowLike,
 } from "../codecs/settingsCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { createPluginArgumentPatcher } from "../../common/pluginArguments.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -308,7 +306,7 @@ export async function loadAllPluginsWithScripts(
 async function replacePluginValueRows(
   trx: Transaction<PostgresDatabase>,
   pluginId: string,
-  extensionData: JsonObject,
+  extensionData: object,
 ): Promise<void> {
   await trx
     .deleteFrom("system.plugin_values")
@@ -664,7 +662,7 @@ export async function listPluginCustomStorageKeys(
 export async function getPluginCustomStorageValue(
   db: DbOrTrx,
   key: string,
-): Promise<PluginStorageValue> {
+): Promise<unknown> {
   const row = await db
     .selectFrom("system.plugin_custom_storage")
     .select("value")
@@ -685,7 +683,7 @@ export async function getPluginCustomStorageValue(
 export async function setPluginCustomStorageValue(
   db: Kysely<PostgresDatabase>,
   key: string,
-  value: PluginStorageValue,
+  value: unknown,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {

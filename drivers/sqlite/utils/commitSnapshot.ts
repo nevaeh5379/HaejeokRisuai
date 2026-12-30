@@ -7,15 +7,12 @@ import {
   rebuildDatabaseGraph,
   rebuildPluginRecords,
 } from "../kysely/commonHelpers.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { jsonValueSchema } from "../../common/domainSchemas.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
+import { asPlainObject, requirePlainObject } from "../../common/valueGuards.ts";
 import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
-import { sqlResultRowSchema } from "../../common/domainSchemas.ts";
-import { decodeJsonValue, decodeScript } from "../codecs/jsonCodec.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
+import { decodeJsonValue, decodeScript } from "../../postgres/jsonCodec.ts";
 import { rebuildCharacter, rebuildMessage } from "../codecs/relationalCodec.ts";
 import { rebuildSettings } from "../codecs/settingsCodec.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { rebuildChatSnapshot } from "./chat.ts";
 
@@ -24,7 +21,7 @@ function scalarSettingValue(row: {
   text_val: string | null;
   num_val: number | null;
   bool_val: boolean | null;
-}): JsonValue {
+}): string | number | boolean | null {
   if (row.bool_val !== null) return row.bool_val;
   if (row.num_val !== null) return row.num_val;
   if (row.text_val === null) return null;
@@ -315,11 +312,11 @@ type SnapshotSystemRows = Awaited<ReturnType<typeof loadSnapshotCore>> &
   Awaited<ReturnType<typeof loadSnapshotPlugins>>;
 
 /** Merges scalar settings into the rebuilt settings document. */
-function mergeScalarSettings(
-  database: JsonObject,
+function collectScalarSettingEntries(
   settingsRows: SnapshotSystemRows["settingsRows"],
   settingValueRows: SnapshotSystemRows["settingValueRows"],
-): void {
+): Array<[string, unknown]> {
+  const entries: Array<[string, unknown]> = [];
   const complexKeys = new Set(settingValueRows.map((r) => r.setting_key));
   const complexSettings = settingsRows.filter((r) => complexKeys.has(r.key));
   const rebuilt = rebuildSettings(
@@ -327,39 +324,41 @@ function mergeScalarSettings(
     settingValueRows,
   );
   for (const [key, value] of Object.entries(rebuilt)) {
-    database[key] = value;
+    entries.push([key, value]);
   }
   for (const row of settingsRows) {
     if (!complexKeys.has(row.key)) {
-      database[row.key] = scalarSettingValue(row);
+      entries.push([row.key, scalarSettingValue(row)]);
     }
   }
+  return entries;
 }
 
-/** Writes the plugin-related sections of the snapshot database. */
-function writeSnapshotPlugins(
-  database: JsonObject,
+/** Collects the plugin-related sections of the snapshot database. */
+function collectSnapshotPluginEntries(
   rows: Pick<
     SnapshotSystemRows,
     "pluginCustomStorageRows" | "moduleRecords" | "moduleValues" |
     "pluginRecords" | "pluginValues" | "pluginScripts" | "botPresetRows"
   >,
-): void {
+): Array<[string, unknown]> {
+  const entries: Array<[string, unknown]> = [];
   if (rows.pluginCustomStorageRows.length > 0) {
-    const storage: JsonObject = {};
-    for (const r of rows.pluginCustomStorageRows) {
-      storage[r.key] = jsonValueSchema.parse(decodeJsonValue(r.value));
-    }
-    database.pluginCustomStorage = storage;
+    const storageEntries: Array<[string, unknown]> =
+      rows.pluginCustomStorageRows.map((r) => [r.key, decodeJsonValue(r.value)]);
+    entries.push(["pluginCustomStorage", Object.fromEntries(storageEntries)]);
   }
 
   if (rows.botPresetRows.length > 0) {
-    database.botPresets = rows.botPresetRows.map((row): JsonObject => {
-      const data = parseJsonObject(decodeJsonValue(row.data));
-      return data === null
-        ? { id: row.preset_id, name: row.name }
-        : { ...data, id: row.preset_id };
-    });
+    entries.push([
+      "botPresets",
+      rows.botPresetRows.map((row): SqlRow => {
+        const data = asPlainObject(decodeJsonValue(row.data));
+        return data
+          ? { ...data, id: row.preset_id }
+          : { id: row.preset_id, name: row.name };
+      }),
+    ]);
   }
 
   if (rows.moduleRecords.length > 0) {
@@ -367,10 +366,17 @@ function writeSnapshotPlugins(
       rows.moduleRecords.map((r) => ({ key: r.module_id })),
       rows.moduleValues,
     );
-    database.modules = rows.moduleRecords.map((r) => {
-      const stored = parseJsonObject(rebuiltModules[r.module_id]) ?? {};
-      return { ...stored, id: r.module_id };
-    });
+    entries.push([
+      "modules",
+      rows.moduleRecords.map((r) => {
+        const rawModule: unknown = Object.getOwnPropertyDescriptor(
+          rebuiltModules,
+          r.module_id,
+        )?.value;
+        const parsed = requirePlainObject(rawModule, "module data");
+        return { ...parsed, id: r.module_id };
+      }),
+    ]);
   }
 
   if (rows.pluginRecords.length > 0) {
@@ -381,11 +387,15 @@ function writeSnapshotPlugins(
       [...rows.pluginRecords],
       rows.pluginValues,
     );
-    database.plugins = rebuiltPlugins.map((p) => ({
-      ...p,
-      script: scriptMap.get(String(p.id)) ?? "",
-    }));
+    entries.push([
+      "plugins",
+      rebuiltPlugins.map((p) => ({
+        ...p,
+        script: scriptMap.get(String(p.id)) ?? "",
+      })),
+    ]);
   }
+  return entries;
 }
 
 /** Relational snapshot rows grouped by domain. */
@@ -399,18 +409,12 @@ type SnapshotGraphRows = {
 
 /** Rebuilds the relational graph sections of the snapshot database. */
 /** Bridges raw SQL rows into the JSON row shape the graph rebuild consumes. */
-function sqlRows<T extends object>(rows: readonly T[]): JsonObject[] {
-  return sqlResultRowSchema.parse(rows).map((row) => {
-    let result: JsonObject = {};
-    for (const [key, value] of Object.entries(row)) {
-      result = withProperty(result, key, value);
-    }
-    return result;
-  });
+function sqlRows<T extends object>(rows: readonly T[]): SqlRow[] {
+  return rows.map((row) => requirePlainObject(row, "snapshot row"));
 }
 
 function rebuildSnapshotGraph(
-  database: JsonObject,
+  database: SqlRow,
   rows: SnapshotGraphRows,
 ): void {
   const { charCore, charRelations, chatCore, chatRelations, messageRows } = rows;
@@ -490,13 +494,14 @@ export async function exportDatabaseSnapshot(
     const chatRelations = await loadSnapshotChatRelations(trx);
     const messageRows = await loadSnapshotMessages(trx);
 
-    const database: JsonObject = {};
-    mergeScalarSettings(database, core.settingsRows, core.settingValueRows);
-    writeSnapshotPlugins(database, {
-      ...core,
-      ...modules,
-      ...plugins,
-    });
+    const database: SqlRow = Object.fromEntries([
+      ...collectScalarSettingEntries(core.settingsRows, core.settingValueRows),
+      ...collectSnapshotPluginEntries({
+        ...core,
+        ...modules,
+        ...plugins,
+      }),
+    ]);
     rebuildSnapshotGraph(database, {
       charCore,
       charRelations,

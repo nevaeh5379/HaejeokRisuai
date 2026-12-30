@@ -4,11 +4,11 @@ import type { MCPToolCallContext } from "./mcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
-const chatMessageInputSchema = z.object({
+const chatMessageInputSchema = z.strictObject({
   role: z.enum(["system", "user", "assistant", "function"]),
   content: z.string(),
 });
-const runLLMArgsSchema = z.object({
+const runLLMArgsSchema = z.strictObject({
   model: z.string().min(1),
   messages: z.array(chatMessageInputSchema),
 });

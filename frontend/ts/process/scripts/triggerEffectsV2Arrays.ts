@@ -1,7 +1,6 @@
 import type { EffectHandlerEntry } from "./triggerEffectTypes";
 import type { TriggerRuntime } from "./triggerRuntime";
 import {
-  getArrayItem,
   jsonValueToVarString,
   parseJsonArrayText,
   parseJsonTextValue,
@@ -46,7 +45,7 @@ function handleGetArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
     return;
   }
   const index = runtime.resolveNumber(effect.index, effect.indexType);
-  const item = getArrayItem(arr, index);
+  const item = arr.at(index);
   runtime.setVarText(effect.outputVar, jsonValueToVarString(item));
 }
 
@@ -176,7 +175,7 @@ function handleSetArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
   const varName = runtime.parseText(effect.var);
   const arr = parseJsonArrayText(runtime.getVar(varName));
   if (!arr) return;
-  arr[index] = value;
+  arr.set(index, value);
   runtime.setVar(varName, JSON.stringify(arr));
 }
 

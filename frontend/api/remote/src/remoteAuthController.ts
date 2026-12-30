@@ -1,6 +1,10 @@
-import { type JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { readJsonBody, readRequiredJsonBody } from "./jsonBody";
+import { z } from "zod";
+import {
+  parseErrorBody,
+  parseSchema,
+  readJsonBody,
+  readRequiredJsonBody,
+} from "./jsonBody";
 import type { NodeApiClient, NodeApiRequestInit } from "./nodeApiClient";
 import {
   digestRemotePassword,
@@ -19,6 +23,10 @@ export type RemoteAuthPasswordReason = "set-password" | "password";
  * 모바일 네트워크)으로 간주한다.
  */
 const AUTH_CHECK_TIMEOUT_MS = 15_000;
+
+const authStatusResponseSchema = z.strictObject({
+  status: z.string(),
+});
 
 /**
  * Result of one `GET /api/test_auth` attempt, normalized so the retry loop
@@ -130,9 +138,9 @@ export class RemoteAuthController {
     });
     if (!response.ok) {
       let message = `Login failed (${response.status})`;
-      const body = parseJsonObject(await readJsonBody(response));
+      const body = parseErrorBody(await readJsonBody(response));
       const error = body?.error;
-      if (typeof error === "string" && error) message = error;
+      if (error) message = error;
       await this.options.reportError?.(message, true);
       throw new Error(message);
     }
@@ -150,8 +158,12 @@ export class RemoteAuthController {
       throw new Error(`Authentication check failed (${response.status}).`);
     }
 
-    const data = parseJsonObject(await readRequiredJsonBody(response));
-    const status = data?.status;
+    const data = parseSchema(
+      authStatusResponseSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid auth status.",
+    );
+    const status = data.status;
     if (status === "success") {
       this.authChecked = true;
       this.authValidatedAt = Date.now();
@@ -207,16 +219,20 @@ export class RemoteAuthController {
     // credentials is worse than surfacing the error.
     if (!response.ok) return { kind: "http-error", status: response.status };
 
-    let data: JsonObject | null;
+    let status: string;
     try {
-      data = parseJsonObject(await readRequiredJsonBody(response));
+      const data = parseSchema(
+        authStatusResponseSchema,
+        await readRequiredJsonBody(response),
+        "The storage server returned an invalid auth status.",
+      );
+      status = data.status;
     } catch {
       // A 200 whose body is not JSON never comes from the storage server:
       // an intermediate device answered instead.
       return { kind: "invalid-json" };
     }
 
-    const status = data?.status;
     if (status === "unset" || status === "incorrect") {
       // The server answered authoritatively, so this is not a transport
       // failure — do not retry the check.

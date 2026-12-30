@@ -1,65 +1,32 @@
+import { z } from "zod";
 import { globalFetch } from "../core/globalApi.svelte";
 import type { ModelGridItem } from "./modelGrid";
-import {
-  readJsonProperty,
-  readJsonNumber,
-  readJsonString,
-  type JsonValue,
-} from "./unknownReader";
 
 export type OllamaModelSource = "local" | "cloud";
 
-type OllamaTagModel = {
-  name?: string;
-  model?: string;
-  remote_model?: string;
-  remote_host?: string;
-  modified_at?: string | Date;
-  size?: number;
-  digest?: string;
-  details?: {
-    format?: string;
-    family?: string;
-    parameter_size?: string;
-    quantization_level?: string;
-  };
-};
+const ollamaTagModelSchema = z.strictObject({
+  name: z.string().optional(),
+  model: z.string().optional(),
+  remote_model: z.string().optional(),
+  remote_host: z.string().optional(),
+  modified_at: z.union([z.string(), z.date()]).optional(),
+  size: z.number().optional(),
+  digest: z.string().optional(),
+  details: z
+    .strictObject({
+      format: z.string().optional(),
+      family: z.string().optional(),
+      parameter_size: z.string().optional(),
+      quantization_level: z.string().optional(),
+    })
+    .optional(),
+});
 
-/**
- * Converts one raw JSON entry of the Ollama `/api/tags` response into an
- * `OllamaTagModel`, using `undefined` for every missing field.
- * Ollama `/api/tags` 응답의 원시 JSON 항목 하나를 `OllamaTagModel`로
- * 변환하며, 누락된 모든 필드에는 `undefined`를 사용함.
- *
- * @param item - Raw JSON entry. 원시 JSON 항목.
- * @returns Normalized tag model. 정규화된 태그 모델.
- */
-function toOllamaTagModel(item: JsonValue): OllamaTagModel {
-  const detailsValue = readJsonProperty(item, "details");
-  const details =
-    detailsValue === null
-      ? undefined
-      : {
-          format: readJsonString(readJsonProperty(detailsValue, "format")),
-          family: readJsonString(readJsonProperty(detailsValue, "family")),
-          parameter_size: readJsonString(
-            readJsonProperty(detailsValue, "parameter_size"),
-          ),
-          quantization_level: readJsonString(
-            readJsonProperty(detailsValue, "quantization_level"),
-          ),
-        };
-  return {
-    name: readJsonString(readJsonProperty(item, "name")),
-    model: readJsonString(readJsonProperty(item, "model")),
-    remote_model: readJsonString(readJsonProperty(item, "remote_model")),
-    remote_host: readJsonString(readJsonProperty(item, "remote_host")),
-    modified_at: readJsonString(readJsonProperty(item, "modified_at")),
-    size: readJsonNumber(readJsonProperty(item, "size")),
-    digest: readJsonString(readJsonProperty(item, "digest")),
-    details,
-  };
-}
+const ollamaTagsResponseSchema = z.strictObject({
+  models: z.array(ollamaTagModelSchema).optional(),
+});
+
+type OllamaTagModel = z.infer<typeof ollamaTagModelSchema>;
 
 export async function getOllamaModels(
   host: string,
@@ -82,13 +49,10 @@ export async function getOllamaModels(
     });
 
     if (!response.ok) return [];
-    const rawModels = readJsonProperty(response.data, "models");
-    const models =
-      rawModels !== null && Array.isArray(rawModels) ? rawModels : [];
+    const parsed = ollamaTagsResponseSchema.parse(response.data);
+    const models = parsed.models ?? [];
 
-    return models.map((model) =>
-      toModelGridItem(toOllamaTagModel(model), source),
-    );
+    return models.map((model) => toModelGridItem(model, source));
   } catch {
     return [];
   }

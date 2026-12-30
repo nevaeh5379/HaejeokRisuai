@@ -1,6 +1,8 @@
-import { PortableDatabaseStreamCollector } from "./collector.ts";
+import {
+  PortableDatabaseStreamCollector,
+  type CollectedPortableDatabase,
+} from "./collector.ts";
 import { MANIFEST_NAME, Fragment, Manifest } from "./databaseBackup.ts";
-import type { JsonObject } from "../../../protocol/json.ts";
 
 /**
  * Target sink receiving validated streaming database fragments.
@@ -164,10 +166,10 @@ export class StreamRestore<TSink extends FragmentSink> {
    * @returns Collected legacy database JSON object, or `null` outside collector mode. 수집된 레거시 DB JSON 객체, 컬렉터 외 모드면 `null`.
    * @throws Error when the collector state is missing or incomplete. 컬렉터 상태 누락·불완전 시.
    */
-  finishCollected(): JsonObject | null {
+  finishCollected(): CollectedPortableDatabase | null {
     if (this.#mode !== "collector") return null;
     const collector: PortableDatabaseStreamCollector = this.#requireCollector();
-    const database: JsonObject = collector.finish();
+    const database: CollectedPortableDatabase = collector.finish();
     this.#collector = null;
     return database;
   }

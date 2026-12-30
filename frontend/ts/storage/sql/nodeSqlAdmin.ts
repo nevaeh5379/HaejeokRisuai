@@ -16,7 +16,6 @@ import type {
   NodePostgresServerConfigUpdate,
   SqlVendorConnectionParams,
 } from "../../../../shared/protocol/storageConfig.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { FetchTransport } from "../../../api/transport";
 import { RpcSqlStorage } from "../../../api/rpcSqlStorage";
@@ -26,34 +25,6 @@ import { StorageRpcWebSocketClient } from "../../../api/storageRpcWebSocket";
 type RemoteDatabaseAuthProvider = ConstructorParameters<
   typeof RemoteDatabaseAdminClient
 >[1];
-
-/**
- * Converts typed vendor connection parameters into an index-signature JSON
- * object accepted by the remote backup client.
- * 원격 백업 클라이언트가 받는 인덱스 서명 JSON 객체로 타입된 벤더 연결
- * 매개변수를 변환함.
- */
-function vendorParamsToJson(
-  params: SqlVendorConnectionParams,
-): JsonObject {
-  const result: JsonObject = {};
-  const entries: [string, string | number | undefined][] = [
-    ["connectionString", params.connectionString],
-    ["server", params.server],
-    ["database", params.database],
-    ["user", params.user],
-    ["password", params.password],
-    ["tnsAlias", params.tnsAlias],
-    ["walletPath", params.walletPath],
-    ["walletPassword", params.walletPassword],
-    ["port", params.port],
-    ["poolMax", params.poolMax],
-  ];
-  for (const [key, value] of entries) {
-    if (value !== undefined) result[key] = value;
-  }
-  return result;
-}
 
 /**
  * Node-only connection management layered on top of the storage RPC client.
@@ -217,7 +188,7 @@ function createAdminMethods(
     migrateLegacyData: () => admin.migrateLegacyData(),
     getBackupStatus: () => backup.getStatus(),
     testBackupConnection: (vendor, params) =>
-      backup.testConnection(vendor, vendorParamsToJson(params)),
+      backup.testConnection(vendor, params),
     configureBackup: (update) => backup.configure(update),
     resyncBackup: (onProgress) => backup.resync(onProgress),
     restoreFromBackup: (onProgress) => backup.restore(onProgress),

@@ -4,8 +4,10 @@ import type {
   PresetFields,
   PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
-import type { PresetSettings } from "../../../shared/protocol/domain/presetSchema.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import {
+  createPresetSettings,
+  type PresetSettings,
+} from "../../../shared/protocol/domain/presetSchema.ts";
 import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { presetFieldsBase } from "../../common/projectionBases.ts";
 import {
@@ -19,7 +21,8 @@ import {
   defaultOoba,
 } from "../../../shared/protocol/domain/providerDefaults.ts";
 import { LLM_FORMATS } from "../../../shared/protocol/modelFormat.ts";
-import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
+import type { SqlStorageRow } from "../../common/relationalRows.ts";
+import { requirePlainObject } from "../../common/valueGuards.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   canUseText,
@@ -407,18 +410,13 @@ export function buildInitialPresetRecord(name: string): {
   serializedData: string;
   contentHash: string;
 } {
-  const data: JsonObject = { name };
-  for (const key of PRESET_SETTING_KEY_LIST) {
-    const value = PRESET_SETTING_DEFAULTS[key]();
-    if (value !== undefined) {
-      data[key] = parseJsonValue(value) ?? null;
-    }
-  }
+  const settings = createPresetSettings();
+  const data = { name, ...settings };
 
   const encoded = encodeJsonValue(data);
   const serializedData = JSON.stringify(encoded);
-  const apiType = String(data.apiType ?? "");
-  const aiModel = String(data.aiModel ?? "");
+  const apiType = settings.apiType;
+  const aiModel = settings.aiModel;
 
   return {
     nameColumn: canUseText(name) ? name : "",
@@ -477,20 +475,25 @@ export function applyPresetPatch(
   contentHash: string;
 } {
   const base = parseStoredObject(existingData);
-  const nextData: JsonObject = { ...base };
-  delete nextData.id;
+  let nextData: object = { ...base };
+  Reflect.deleteProperty(nextData, "id");
 
   const columnUpdates: PresetColumnUpdates = {};
 
   for (const key of patch.clearedKeys) {
-    delete nextData[key];
+    Reflect.deleteProperty(nextData, key);
     if (key === "image") {
       columnUpdates.image = "";
     }
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData[key] = parseJsonValue(encodeJsonValue(value)) ?? null;
+    const encoded = encodeJsonValue(value);
+    nextData = withProperty(
+      nextData,
+      key,
+      encoded === undefined ? null : encoded,
+    );
     applyPresetColumnUpdate(columnUpdates, key, value);
   }
 
@@ -636,12 +639,10 @@ export async function clearActivePresetId(
     .execute();
 }
 
-function parseStoredObject(value: unknown): JsonObject {
-  if (typeof value === "string") {
-    const parsed: unknown = JSON.parse(value);
-    return parseJsonObject(parsed) ?? {};
-  }
-  return parseJsonObject(value) ?? {};
+function parseStoredObject(value: unknown): SqlStorageRow {
+  if (value === undefined || value === null) return {};
+  const parsed: unknown = typeof value === "string" ? JSON.parse(value) : value;
+  return requirePlainObject(parsed, "preset data");
 }
 
 function decodeDedicatedString(
@@ -672,7 +673,7 @@ function dedicatedValue(
 
 function decodePresetField(
   row: PresetQueryRow,
-  projectedData: JsonObject,
+  projectedData: SqlStorageRow,
   key: keyof PresetFields,
 ): unknown {
   switch (key) {
@@ -700,7 +701,11 @@ function decodePresetField(
       );
     default: {
       if (Object.hasOwn(projectedData, key)) {
-        return cloneIfObject(decodeJsonValue(projectedData[key]));
+        return cloneIfObject(
+          decodeJsonValue(
+            Object.getOwnPropertyDescriptor(projectedData, key)?.value,
+          ),
+        );
       }
       return PRESET_SETTING_DEFAULTS[key]();
     }

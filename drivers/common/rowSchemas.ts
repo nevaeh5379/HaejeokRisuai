@@ -1,26 +1,27 @@
 import { z } from "zod";
-import type { JsonObject } from "../../shared/protocol/json.ts";
-import { jsonValueSchema } from "./domainSchemas.ts";
-import { withProperty } from "./fieldProjection.ts";
-
-/** Concrete schema of a generic SQL row object. */
-export const sqlObjectRowSchema: z.ZodType<JsonObject> = z
-  .object({})
-  .catchall(z.union([jsonValueSchema, z.date(), z.instanceof(Uint8Array)]))
-  .transform((row) => {
-    let result: JsonObject = {};
-    for (const [key, value] of Object.entries(row)) {
-      result = withProperty(result, key, value);
-    }
-    return result;
-  });
+import {
+  chatMemoryPayloadSchema,
+  loreCacheSchema,
+  openAIChatSchema,
+  storedBotPresetDataSchema,
+  triggerScriptPayloadSchema,
+} from "./domainSchemas.ts";
 
 const numberOrText = z.union([z.number(), z.string()]);
 const nullableText = z.string().nullable();
 const nullableNumber = z.number().nullable();
+const nullableNumeric = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .regex(/^-?\d+(?:\.\d+)?$/)
+      .transform(Number),
+  ])
+  .nullable();
 const nullableBoolean = z.boolean().nullable();
 /** Schema of a `system.settings` scalar row. */
-export const settingScalarRowSchema = z.object({
+export const settingScalarRowSchema = z.strictObject({
   key: z.string(),
   text_val: nullableText,
   num_val: nullableNumber,
@@ -44,41 +45,41 @@ const settingValueEmptyColumns = {
 
 /** Schema of a `system.setting_values` flattened setting row. */
 export const settingValueRowSchema = z.discriminatedUnion("value_type", [
-  z.object({
+  z.strictObject({
     ...settingValueBaseShape,
     value_type: z.literal("null"),
     ...settingValueEmptyColumns,
   }),
-  z.object({
+  z.strictObject({
     ...settingValueBaseShape,
     value_type: z.literal("text"),
     ...settingValueEmptyColumns,
     text_value: z.string(),
   }),
-  z.object({
+  z.strictObject({
     ...settingValueBaseShape,
     value_type: z.literal("encoded-text"),
     ...settingValueEmptyColumns,
     encoded_text_value: z.string(),
   }),
-  z.object({
+  z.strictObject({
     ...settingValueBaseShape,
     value_type: z.literal("number"),
     ...settingValueEmptyColumns,
     number_value: z.number(),
   }),
-  z.object({
+  z.strictObject({
     ...settingValueBaseShape,
     value_type: z.literal("boolean"),
     ...settingValueEmptyColumns,
     boolean_value: z.boolean(),
   }),
-  z.object({
+  z.strictObject({
     ...settingValueBaseShape,
     value_type: z.literal("array"),
     ...settingValueEmptyColumns,
   }),
-  z.object({
+  z.strictObject({
     ...settingValueBaseShape,
     value_type: z.literal("object"),
     ...settingValueEmptyColumns,
@@ -86,13 +87,13 @@ export const settingValueRowSchema = z.discriminatedUnion("value_type", [
 ]);
 
 /** Schema of a `system.module_records` listing row. */
-export const moduleRecordRowSchema = z.object({
+export const moduleRecordRowSchema = z.strictObject({
   module_id: z.string(),
   position: numberOrText,
 });
 
 /** Schema of a `system.plugin_records` row. */
-export const pluginRecordRowSchema = z.object({
+export const pluginRecordRowSchema = z.strictObject({
   plugin_id: z.string(),
   position: numberOrText,
   name: z.string(),
@@ -104,25 +105,25 @@ export const pluginRecordRowSchema = z.object({
 });
 
 /** Schema of a `system.plugin_scripts` row. */
-export const pluginScriptRowSchema = z.object({
+export const pluginScriptRowSchema = z.strictObject({
   plugin_id: z.string(),
   script: z.string(),
 });
 
 /** Schema of a `system.bot_presets` row carrying its payload. */
-export const botPresetDataRowSchema = z.object({
+export const botPresetDataRowSchema = z.strictObject({
   preset_id: z.string(),
   position: numberOrText,
   name: nullableText,
   image: nullableText,
   api_type: nullableText,
   ai_model: nullableText,
-  data: jsonValueSchema,
+  data: storedBotPresetDataSchema,
   content_hash: nullableText,
 });
 
 /** Schema of a `character.characters` core row. */
-export const characterCoreRowSchema = z.object({
+export const characterCoreRowSchema = z.strictObject({
   id: z.string(),
   position: z.number(),
   kind: z.enum(["character", "group"]),
@@ -142,7 +143,7 @@ export const characterCoreRowSchema = z.object({
   character_version: nullableText.optional(),
   nickname: nullableText.optional(),
   view_screen: nullableText.optional(),
-  first_message_index: numberOrText.nullable().optional(),
+  first_message_index: nullableNumeric.optional(),
   utility_bot: nullableBoolean.optional(),
   is_private: nullableBoolean.optional(),
   realm_id: nullableText.optional(),
@@ -152,28 +153,28 @@ export const characterCoreRowSchema = z.object({
   translator_note: nullableText.optional(),
   background_html: nullableText.optional(),
   background_css: nullableText.optional(),
-  creation_time: numberOrText.nullable().optional(),
-  modification_time: numberOrText.nullable().optional(),
-  last_interaction_time: numberOrText.nullable().optional(),
-  trash_time: numberOrText.nullable().optional(),
+  creation_time: nullableNumeric.optional(),
+  modification_time: nullableNumeric.optional(),
+  last_interaction_time: nullableNumeric.optional(),
+  trash_time: nullableNumeric.optional(),
 });
 
 /** Schema of a `character.attributes` row. */
-export const characterAttributeRowSchema = z.object({
+export const characterAttributeRowSchema = z.strictObject({
   character_id: z.string(),
   key: z.string(),
-  value: jsonValueSchema,
+  value: z.unknown(),
 });
 
 /** Schema of a `character.tags` row. */
-export const characterTagRowSchema = z.object({
+export const characterTagRowSchema = z.strictObject({
   character_id: z.string(),
   position: z.number(),
   tag: z.string(),
 });
 
 /** Schema of a `character.greetings` row. */
-export const characterGreetingRowSchema = z.object({
+export const characterGreetingRowSchema = z.strictObject({
   character_id: z.string(),
   greeting_type: z.enum(["alternate", "group-only"]),
   position: z.number(),
@@ -181,7 +182,7 @@ export const characterGreetingRowSchema = z.object({
 });
 
 /** Schema of a `character.biases` row. */
-export const characterBiasRowSchema = z.object({
+export const characterBiasRowSchema = z.strictObject({
   character_id: z.string(),
   position: z.number(),
   phrase: z.string(),
@@ -189,7 +190,7 @@ export const characterBiasRowSchema = z.object({
 });
 
 /** Schema of a `character.emotions` row. */
-export const characterEmotionRowSchema = z.object({
+export const characterEmotionRowSchema = z.strictObject({
   character_id: z.string(),
   position: z.number(),
   emotion: z.string(),
@@ -197,14 +198,14 @@ export const characterEmotionRowSchema = z.object({
 });
 
 /** Schema of a `character.modules` row. */
-export const characterModuleRowSchema = z.object({
+export const characterModuleRowSchema = z.strictObject({
   character_id: z.string(),
   position: z.number(),
   module_id: z.string(),
 });
 
 /** Schema of a `character.group_members` row. */
-export const characterGroupMemberRowSchema = z.object({
+export const characterGroupMemberRowSchema = z.strictObject({
   group_id: z.string(),
   position: z.number(),
   character_id: z.string(),
@@ -213,7 +214,7 @@ export const characterGroupMemberRowSchema = z.object({
 });
 
 /** Schema of a `character.chat_folders` row. */
-export const characterChatFolderRowSchema = z.object({
+export const characterChatFolderRowSchema = z.strictObject({
   character_id: z.string(),
   position: z.number(),
   folder_id: z.string(),
@@ -223,7 +224,7 @@ export const characterChatFolderRowSchema = z.object({
 });
 
 /** Schema of a `character.scripts` row. */
-export const characterScriptRowSchema = z.object({
+export const characterScriptRowSchema = z.strictObject({
   character_id: z.string(),
   script_kind: z.enum(["custom", "trigger"]),
   position: z.number(),
@@ -233,11 +234,11 @@ export const characterScriptRowSchema = z.object({
   script_type: nullableText,
   flag: nullableText,
   able_flag: nullableBoolean,
-  trigger_payload: jsonValueSchema,
+  trigger_payload: triggerScriptPayloadSchema.nullable(),
 });
 
 /** Schema of a `character.sd_data` row. */
-export const characterSdRowSchema = z.object({
+export const characterSdRowSchema = z.strictObject({
   character_id: z.string(),
   position: z.number(),
   key: z.string(),
@@ -245,7 +246,7 @@ export const characterSdRowSchema = z.object({
 });
 
 /** Schema of a `character.assets` row. */
-export const characterAssetRowSchema = z.object({
+export const characterAssetRowSchema = z.strictObject({
   character_id: z.string(),
   position: z.number(),
   asset_source: z.enum(["additional", "character-card"]),
@@ -272,44 +273,78 @@ const loreEntryShape = {
   use_regex: nullableBoolean,
   book_version: nullableNumber,
   folder: nullableText,
-  cache_payload: jsonValueSchema.nullable(),
+  cache_payload: loreCacheSchema.nullable(),
 };
 
 /** Schema of a `character.lore_entries` row. */
-export const characterLoreRowSchema = z.object({
+export const characterLoreRowSchema = z.strictObject({
   ...loreEntryShape,
   character_id: z.string(),
 });
 
 /** Schema of a `chat.lore_entries` row. */
-export const chatLoreRowSchema = z.object({
+export const chatLoreRowSchema = z.strictObject({
   ...loreEntryShape,
   chat_id: z.string(),
 });
 
+/** Schema of a `chat.chats` core row. */
+export const chatCoreRowSchema = z.strictObject({
+  id: z.string(),
+  character_id: z.string(),
+  position: z.number(),
+  name: z.string(),
+  note: z.string(),
+  sd_data: nullableText.optional(),
+  supa_memory_data: nullableText.optional(),
+  last_memory: nullableText.optional(),
+  is_streaming: nullableBoolean.optional(),
+  streaming_optimization_mode: nullableText.optional(),
+  bound_persona_id: nullableText.optional(),
+  first_message_index: nullableNumeric.optional(),
+  folder_id: nullableText.optional(),
+  last_message_time: nullableNumeric.optional(),
+});
+
+/** Schema of a `chat.messages` core row. */
+export const messageCoreRowSchema = z.strictObject({
+  chat_id: z.string(),
+  id: z.string(),
+  position: z.number(),
+  role: z.enum(["user", "char"]),
+  content_text: nullableText,
+  content_binary: z.instanceof(Buffer).nullable(),
+  saying_character_id: nullableText,
+  sent_time: nullableNumeric,
+  sender_name: nullableText,
+  other_user: nullableBoolean,
+  disabled_scope: nullableText,
+  is_comment: nullableBoolean,
+});
+
 /** Schema of a `chat.attributes` row. */
-export const chatAttributeRowSchema = z.object({
+export const chatAttributeRowSchema = z.strictObject({
   chat_id: z.string(),
   key: z.string(),
-  value: jsonValueSchema,
+  value: z.unknown(),
 });
 
 /** Schema of a `chat.suggestions` row. */
-export const chatSuggestionRowSchema = z.object({
+export const chatSuggestionRowSchema = z.strictObject({
   chat_id: z.string(),
   position: z.number(),
   content: z.string(),
 });
 
 /** Schema of a `chat.modules` row. */
-export const chatModuleRowSchema = z.object({
+export const chatModuleRowSchema = z.strictObject({
   chat_id: z.string(),
   position: z.number(),
   module_id: z.string(),
 });
 
 /** Schema of a `chat.script_state` row. */
-export const chatScriptStateRowSchema = z.object({
+export const chatScriptStateRowSchema = z.strictObject({
   chat_id: z.string(),
   key: z.string(),
   value_type: z.enum(["text", "number", "boolean", "null"]),
@@ -319,7 +354,7 @@ export const chatScriptStateRowSchema = z.object({
 });
 
 /** Schema of a `chat.bookmarks` row. */
-export const chatBookmarkRowSchema = z.object({
+export const chatBookmarkRowSchema = z.strictObject({
   chat_id: z.string(),
   position: z.number(),
   message_id: z.string(),
@@ -327,22 +362,22 @@ export const chatBookmarkRowSchema = z.object({
 });
 
 /** Schema of a `chat.memory` row. */
-export const chatMemoryRowSchema = z.object({
+export const chatMemoryRowSchema = z.strictObject({
   chat_id: z.string(),
   memory_type: z.string(),
-  payload: jsonValueSchema,
+  payload: chatMemoryPayloadSchema,
 });
 
 /** Schema of a `chat.message_attributes` row. */
-export const messageAttributeRowSchema = z.object({
+export const messageAttributeRowSchema = z.strictObject({
   chat_id: z.string(),
   message_id: z.string(),
   key: z.string(),
-  value: jsonValueSchema,
+  value: z.unknown(),
 });
 
 /** Schema of a `chat.message_generation` row. */
-export const messageGenerationRowSchema = z.object({
+export const messageGenerationRowSchema = z.strictObject({
   chat_id: z.string(),
   message_id: z.string(),
   model: nullableText,
@@ -357,14 +392,14 @@ export const messageGenerationRowSchema = z.object({
 });
 
 /** Schema of a `chat.message_prompt_info` row. */
-export const messagePromptInfoRowSchema = z.object({
+export const messagePromptInfoRowSchema = z.strictObject({
   chat_id: z.string(),
   message_id: z.string(),
   prompt_name: nullableText,
 });
 
 /** Schema of a `chat.message_prompt_toggles` row. */
-export const messagePromptToggleRowSchema = z.object({
+export const messagePromptToggleRowSchema = z.strictObject({
   chat_id: z.string(),
   message_id: z.string(),
   position: z.number(),
@@ -373,10 +408,10 @@ export const messagePromptToggleRowSchema = z.object({
 });
 
 /** Schema of a `chat.message_prompt_items` row. */
-export const messagePromptItemRowSchema = z.object({
+export const messagePromptItemRowSchema = z.strictObject({
   chat_id: z.string(),
   message_id: z.string(),
   position: z.number(),
-  payload: jsonValueSchema,
+  payload: openAIChatSchema,
 });
 

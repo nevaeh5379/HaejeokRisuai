@@ -112,9 +112,9 @@ export type CoreValidatedDefaults = Required<
   Pick<Database, keyof typeof coreScalarDefaults | "characterOrder">
 >;
 
-type CoreDatabaseTarget = {
-  [K in keyof typeof coreScalarDefaults]?: unknown;
-} & {
+type CoreDatabaseTarget = Partial<
+  Pick<Database, keyof typeof coreScalarDefaults>
+> & {
   characterOrder?: unknown;
   formatingOrder?: unknown;
   pluginCustomStorage?: unknown;

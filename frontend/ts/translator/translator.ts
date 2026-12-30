@@ -286,13 +286,13 @@ export async function runTranslator(
 
 /** Zod schema of a successful DeepL API response.
  * 성공한 DeepL API 응답의 Zod 스키마. */
-const deeplResponseSchema = z.object({
-  translations: z.array(z.object({ text: z.string() })),
+const deeplResponseSchema = z.strictObject({
+  translations: z.array(z.strictObject({ text: z.string() })),
 });
 
 /** Zod schema of a successful DeepLX API response.
  * 성공한 DeepLX API 응답의 Zod 스키마. */
-const deeplXResponseSchema = z.object({ data: z.string() });
+const deeplXResponseSchema = z.strictObject({ data: z.string() });
 
 /**
  * Translates text through the DeepL REST API.

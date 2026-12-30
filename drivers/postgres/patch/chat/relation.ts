@@ -2,7 +2,6 @@ import type { Insertable } from "kysely";
 import type { ChatUpdate } from "../../../../shared/protocol/domain/chat.ts";
 import type { ChatTables } from "../../../../shared/protocol/tables/chat.ts";
 import { splitLore } from "../../relationalCodec.ts";
-import { encodeJsonValue } from "../../jsonCodec.ts";
 import { typedKeys } from "../../utils/keys.ts";
 
 //TODO 중복 선언?
@@ -29,17 +28,7 @@ type RelationMappers = {
 };
 
 const relationMappers: RelationMappers = {
-  localLore: (id, value) => {
-    // splitLore yields object cache payloads; the map below serializes them.
-    const rows = splitLore({ chat_id: id }, value);
-    return rows.map((row) => {
-      let cachePayload: string | null = null;
-      if (row.cache_payload != null) {
-        cachePayload = JSON.stringify(row.cache_payload);
-      }
-      return { ...row, cache_payload: cachePayload };
-    });
-  },
+  localLore: (id, value) => splitLore({ chat_id: id }, value),
   suggestMessages: (id, values) =>
     values.map((content, position) => ({ chat_id: id, position, content })),
   modules: (id, values) =>
@@ -87,14 +76,14 @@ const relationMappers: RelationMappers = {
     {
       chat_id: id,
       memory_type: "hypa-v2",
-      payload: JSON.stringify(encodeJsonValue(value)),
+      payload: value,
     },
   ],
   hypaV3Data: (id, value) => [
     {
       chat_id: id,
       memory_type: "hypa-v3",
-      payload: JSON.stringify(encodeJsonValue(value)),
+      payload: value,
     },
   ],
 };

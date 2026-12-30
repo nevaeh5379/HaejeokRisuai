@@ -10,7 +10,6 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
 import { pickHashRand } from "src/ts/util/util";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import {
   type loreBook,
   type customscript,
@@ -18,12 +17,9 @@ import {
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import { MODULE_TOOLS } from "./moduleTools";
 import {
-  parseArgsObject,
-  readBooleanField,
-  readNumberField,
-  readObjectField,
-  readStringArrayField,
-  readStringField,
+  parseModuleToolArgs,
+  type ModuleInfoData,
+  type ModuleToolArgs,
 } from "./toolArgs";
 
 const moduleNotFound = (id: string): RPCToolCallContent[] => [
@@ -188,11 +184,6 @@ function getModuleInfoField(
   }
 }
 
-function stringifyFieldValue(value: JsonValue | undefined): string {
-  if (value === undefined || value === null) return "";
-  return String(value);
-}
-
 function createLorebookEntry(
   name: string,
   options: SetModuleLorebookOptions,
@@ -223,45 +214,23 @@ function createRegexScript(
   };
 }
 
-function applyModuleInfoField(
-  key: string,
-  value: JsonValue | undefined,
-  patch: ModuleUpdate,
-): boolean | undefined {
-  switch (key) {
-    case "enabled":
-      return Boolean(value);
-    case "name":
-      patch.name = stringifyFieldValue(value);
-      return undefined;
-    case "description":
-      patch.description = stringifyFieldValue(value);
-      return undefined;
-    case "lowLevelAccess":
-      patch.lowLevelAccess = Boolean(value);
-      return undefined;
-    case "backgroundEmbedding":
-      patch.backgroundEmbedding = stringifyFieldValue(value);
-      return undefined;
-    case "customModuleToggle":
-      patch.customModuleToggle = stringifyFieldValue(value);
-      return undefined;
-    default:
-      return undefined;
-  }
-}
-
-function parseModuleInfoPatch(data: JsonObject): {
+function parseModuleInfoPatch(data: ModuleInfoData): {
   patch: ModuleUpdate;
   enabledValue: boolean | undefined;
 } {
   const patch: ModuleUpdate = {};
-  let enabledValue: boolean | undefined;
-  for (const [key, value] of Object.entries(data)) {
-    const enabled = applyModuleInfoField(key, value, patch);
-    if (enabled !== undefined) enabledValue = enabled;
+  if (data.name !== undefined) patch.name = data.name;
+  if (data.description !== undefined) patch.description = data.description;
+  if (data.lowLevelAccess !== undefined) {
+    patch.lowLevelAccess = data.lowLevelAccess;
   }
-  return { patch, enabledValue };
+  if (data.backgroundEmbedding !== undefined) {
+    patch.backgroundEmbedding = data.backgroundEmbedding;
+  }
+  if (data.customModuleToggle !== undefined) {
+    patch.customModuleToggle = data.customModuleToggle;
+  }
+  return { patch, enabledValue: data.enabled };
 }
 
 function updateLorebookEntry(
@@ -306,92 +275,59 @@ export class ModuleHandler extends MCPToolHandler {
 
   private getQueryToolHandlers(): Record<
     string,
-    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+    ((args: ModuleToolArgs) => Promise<RPCToolCallContent[]>) | undefined
   > {
     return {
       "risu-list-modules": (args) =>
-        this.listModules(
-          readNumberField(args, "count"),
-          readNumberField(args, "offset"),
-        ),
+        this.listModules(args.count, args.offset),
       "risu-get-module-info": (args) =>
-        this.getModuleInfo(
-          readStringField(args, "id") ?? "",
-          readStringArrayField(args.fields),
-        ),
+        this.getModuleInfo(args.id ?? "", args.fields),
       "risu-set-module-info": (args) =>
-        this.setModuleInfo(
-          readStringField(args, "id") ?? "",
-          readObjectField(args, "data") ?? {},
-        ),
+        this.setModuleInfo(args.id ?? "", args.data),
       "risu-list-module-lorebooks": (args) =>
-        this.listModuleLorebooks(
-          readStringField(args, "id") ?? "",
-          readNumberField(args, "count"),
-          readNumberField(args, "offset"),
-        ),
+        this.listModuleLorebooks(args.id ?? "", args.count, args.offset),
       "risu-get-module-lorebook": (args) =>
-        this.getModuleLorebook(
-          readStringField(args, "id") ?? "",
-          readStringArrayField(args.names) ?? [],
-        ),
+        this.getModuleLorebook(args.id ?? "", args.names ?? []),
       "risu-set-module-lorebook": (args) =>
-        this.setModuleLorebook(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-          {
-            content: readStringField(args, "content"),
-            keys: readStringArrayField(args.keys),
-            newName: readStringField(args, "newName"),
-            alwaysActive: readBooleanField(args, "alwaysActive"),
-          },
-        ),
+        this.setModuleLorebook(args.id ?? "", args.name ?? "", {
+          content: args.content,
+          keys: args.keys,
+          newName: args.newName,
+          alwaysActive: args.alwaysActive,
+        }),
     };
   }
 
   private getEditToolHandlers(): Record<
     string,
-    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+    ((args: ModuleToolArgs) => Promise<RPCToolCallContent[]>) | undefined
   > {
     return {
       "risu-delete-module-lorebook": (args) =>
-        this.deleteModuleLorebook(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-        ),
+        this.deleteModuleLorebook(args.id ?? "", args.name ?? ""),
       "risu-get-module-regex-scripts": (args) =>
-        this.getModuleRegexScripts(readStringField(args, "id") ?? ""),
+        this.getModuleRegexScripts(args.id ?? ""),
       "risu-set-module-regex-script": (args) =>
-        this.setModuleRegexScript(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-          {
-            newName: readStringField(args, "newName"),
-            regexIn: readStringField(args, "in"),
-            regexOut: readStringField(args, "out"),
-            type: readStringField(args, "type"),
-            flag: readStringField(args, "flag"),
-            ableFlag: readBooleanField(args, "ableFlag"),
-          },
-        ),
+        this.setModuleRegexScript(args.id ?? "", args.name ?? "", {
+          newName: args.newName,
+          regexIn: args.in,
+          regexOut: args.out,
+          type: args.type,
+          flag: args.flag,
+          ableFlag: args.ableFlag,
+        }),
       "risu-delete-module-regex-script": (args) =>
-        this.deleteModuleRegexScript(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-        ),
+        this.deleteModuleRegexScript(args.id ?? "", args.name ?? ""),
       "risu-get-module-lua-script": (args) =>
-        this.getModuleLuaScript(readStringField(args, "id") ?? ""),
+        this.getModuleLuaScript(args.id ?? ""),
       "risu-set-module-lua-script": (args) =>
-        this.setModuleLuaScript(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "code") ?? "",
-        ),
+        this.setModuleLuaScript(args.id ?? "", args.code ?? ""),
     };
   }
 
   private getToolHandlers(): Record<
     string,
-    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+    ((args: ModuleToolArgs) => Promise<RPCToolCallContent[]>) | undefined
   > {
     return {
       ...this.getQueryToolHandlers(),
@@ -405,7 +341,7 @@ export class ModuleHandler extends MCPToolHandler {
   ): Promise<RPCToolCallContent[] | null> {
     const handler = this.getToolHandlers()[toolName];
     if (!handler) return null;
-    return await handler(parseArgsObject(args));
+    return await handler(parseModuleToolArgs(args));
   }
 
   async listModules(
@@ -486,7 +422,7 @@ export class ModuleHandler extends MCPToolHandler {
 
   async setModuleInfo(
     id: string,
-    data: JsonObject,
+    data: ModuleInfoData = {},
   ): Promise<RPCToolCallContent[]> {
     const module = await readModule(id);
     if (!module || module.mcp) {

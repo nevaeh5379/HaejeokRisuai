@@ -1,7 +1,7 @@
 // Legacy single-setting row codec: one value per `system.settings`-style row.
 
-import type { JsonValue } from "../../../shared/protocol/json.ts";
-import { decodeJson, jsonColumn } from "./relationalCodecCore.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
+import { decodeJson } from "./relationalCodecCore.ts";
 
 /** One legacy setting row: a typed scalar column plus a JSON fallback. */
 export type LegacySettingRow = {
@@ -10,7 +10,7 @@ export type LegacySettingRow = {
   text_value: string | null;
   number_value: number | null;
   boolean_value: boolean | null;
-  json_value?: JsonValue | null;
+  json_value?: unknown;
 };
 
 const EMPTY_COLUMNS = {
@@ -41,7 +41,11 @@ export function encodeSetting(key: string, value: unknown): LegacySettingRow {
   if (typeof value === "boolean") {
     return { ...base, value_type: "boolean", boolean_value: value };
   }
-  return { ...base, value_type: "json", json_value: jsonColumn(value) };
+  return {
+    ...base,
+    value_type: "json",
+    json_value: encodeJsonValue(value) ?? null,
+  };
 }
 
 /**

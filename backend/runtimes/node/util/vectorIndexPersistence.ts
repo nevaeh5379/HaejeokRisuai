@@ -79,12 +79,12 @@ interface PersistedFileInfo {
   mtimeMs: number;
 }
 
-const persistedMetadataSchema = z.object({
+const persistedMetadataSchema = z.strictObject({
   version: z.number(),
   indexId: z.string(),
   revision: z.string().nullable(),
   dimension: z.number().nullable(),
-  entries: z.array(z.object({ id: z.string(), signature: z.string() })),
+  entries: z.array(z.strictObject({ id: z.string(), signature: z.string() })),
 });
 
 const PERSIST_MAGIC = Buffer.from("RISUVEC1");

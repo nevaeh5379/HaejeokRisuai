@@ -1,8 +1,3 @@
-import { z } from "zod";
-import type { JsonValue } from "@risuai/protocol/json.ts";
-
-const jsonValueSchema = z.json();
-
 const relaxedJsonKeywords = [
   ["True", "true"],
   ["False", "false"],
@@ -78,25 +73,19 @@ function normalizeRelaxedJsonKeywords(value: string) {
   return normalized;
 }
 
-function tryParseJson(value: string): JsonValue | undefined {
-  let parsed: unknown;
+/**
+ * Parses a relaxed `json::` additional parameter string into an opaque JSON value.
+ * 완화된 `json::` 추가 매개변수 문자열을 불투명 JSON 값으로 파싱함.
+ *
+ * @param rawValue - Raw parameter string after `json::`. `json::` 뒤의 원본 매개변수 문자열.
+ * @returns Parsed value, or `undefined` when invalid. 파싱된 값, 유효하지 않으면 `undefined`.
+ */
+export function parseAdditionalParamJson(rawValue: string): unknown {
   try {
-    parsed = JSON.parse(value);
+    return JSON.parse(normalizeRelaxedJsonKeywords(rawValue));
   } catch {
     return undefined;
   }
-  const result = jsonValueSchema.safeParse(parsed);
-  return result.success ? result.data : undefined;
 }
 
-export function parseAdditionalParamJsonValue(
-  value: string,
-): JsonValue | undefined {
-  const direct = tryParseJson(value);
-  if (direct !== undefined) return direct;
 
-  const normalized = normalizeRelaxedJsonKeywords(value);
-  if (normalized === value) return undefined;
-
-  return tryParseJson(normalized);
-}

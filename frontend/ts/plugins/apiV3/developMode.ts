@@ -5,7 +5,7 @@ import { sleep } from "src/ts/util/util";
 
 // Boundary schema for the File System Access API handle returned when a
 // user picks a plugin file; parsed once here, then used as a concrete type.
-const fileHandleSchema = z.object({
+const fileHandleSchema = z.strictObject({
   getFile: z.function({
     input: [],
     output: z.promise(z.instanceof(File)),

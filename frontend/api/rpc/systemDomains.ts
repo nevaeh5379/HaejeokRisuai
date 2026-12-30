@@ -18,8 +18,7 @@ import type {
   MessagePatch,
 } from "../../../shared/protocol/domain/message.ts";
 import {
-  projectFields,
-  withProperty,
+  projectRuntimeFields,
 } from "../../../drivers/common/fieldProjection.ts";
 import type {
   LorebookFields,
@@ -29,7 +28,6 @@ import type {
   PluginMetadata,
   PluginRecordWithScript,
   PluginScript,
-  PluginStorageValue,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import type {
   IPluginStorage,
@@ -54,7 +52,6 @@ import type {
   SqlCreateChatBranchInput,
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
-import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
 import type { RpcDomainContext } from "./domainContext.ts";
 import {
   assetCatalogPageSchema,
@@ -85,22 +82,21 @@ import {
   revisionListSchema,
   scriptListSchema,
   singleCustomScriptSchema,
+  parseShallowObjectList,
   stringArraySchema,
   tableDataSchema,
   tableInfoListSchema,
   tokenUsageListSchema,
+  toShallowWireObject,
 } from "./wireSchemas.ts";
 import { messageSchema } from "../../../drivers/common/domainSchemas.ts";
-import { z } from "zod";
-
-const wireRecordSchema = z.looseObject({});
 
 /**
  * Validates that a caller-supplied value can be serialized as a storage RPC
  * wire argument.
  * 호출자가 전달한 값이 저장소 RPC 와이어 인수로 직렬화될 수 있는지 검증함.
  */
-function toWireArg(value: unknown): StorageRpcWireArg {
+function toWireArg(value: unknown): unknown {
   if (
     value === undefined ||
     value === null ||
@@ -260,20 +256,11 @@ const messageFieldsBase = (): MessageFields => ({
   isComment: false,
 });
 
-const wireRecordListSchema = z.array(wireRecordSchema);
-
 function projectMessageFields<K extends keyof MessageFields>(
   raw: object,
   keys: readonly K[],
 ): Pick<MessageFields, K> {
-  const allowed = new Set<string>(keys.map(String));
-  let full = messageFieldsBase();
-  for (const [name, value] of Object.entries(raw)) {
-    if (allowed.has(name)) {
-      full = withProperty(full, name, value);
-    }
-  }
-  return projectFields(full, keys);
+  return projectRuntimeFields(messageFieldsBase(), raw, keys);
 }
 
 /**
@@ -298,17 +285,18 @@ export function createMessageDomain(
       ...keys: [K, ...K[]]
     ): Promise<Pick<MessageFields, K>> =>
       projectMessageFields(
-        await ctx.rpc("message", "read", wireRecordSchema, [id, ...keys]),
+        toShallowWireObject(
+          await ctx.rpcRaw("message", "read", [id, ...keys]),
+        ),
         keys,
       ),
     readMany: async <K extends keyof MessageFields>(
       ids: readonly string[],
       keys: readonly [K, ...K[]],
     ): Promise<Array<Pick<MessageFields, K>>> => {
-      const rows = await ctx.rpc("message", "readMany", wireRecordListSchema, [
-        ids,
-        keys,
-      ]);
+      const rows = parseShallowObjectList(
+        await ctx.rpcRaw("message", "readMany", [ids, keys]),
+      );
       return rows.map((row) => projectMessageFields(row, keys));
     },
     update: (id: string, patch: MessagePatch): Promise<void> =>
@@ -475,9 +463,9 @@ export function createPluginCustomStorageDomain(
       ctx.rpc("pluginCustomStorage", "count", numberSchema),
     keys: (options: { offset: number; limit: number }): Promise<string[]> =>
       ctx.rpc("pluginCustomStorage", "keys", stringArraySchema, [options]),
-    get: (key: string): Promise<PluginStorageValue> =>
+    get: (key: string): Promise<unknown> =>
       ctx.rpcRaw("pluginCustomStorage", "get", [key]),
-    set: (key: string, value: PluginStorageValue): Promise<void> =>
+    set: (key: string, value: unknown): Promise<void> =>
       ctx.rpcVoid("pluginCustomStorage", "set", [key, toWireArg(value)]),
     delete: (key: string): Promise<void> =>
       ctx.rpcVoid("pluginCustomStorage", "delete", [key]),

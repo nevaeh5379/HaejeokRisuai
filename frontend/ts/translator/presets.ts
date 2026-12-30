@@ -7,13 +7,11 @@ import { z } from "zod";
 import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js.js";
 
 import type { TranslatorPreset } from "../../../shared/protocol/domain/translatorPresets.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 
 export interface TranslatorPresetStateLike {
   translatorPrompt?: string;
   translatorMaxResponse?: number;
-  translatorPresets?: JsonValue[] | TranslatorPreset[];
+  translatorPresets?: Array<Partial<TranslatorPreset>>;
   translatorPresetId?: number;
 }
 
@@ -133,8 +131,12 @@ export function normalizeTranslatorPresetState<
       ? state.translatorPresets
       : [defaultPreset];
 
+  const presetObjectSchema = z.strictObject({
+    name: z.string().optional(),
+  });
   const normalizedPresets = sourcePresets.map((preset, index) => {
-    const normalizedPreset: JsonObject = parseJsonObject(preset) ?? {};
+    const parsed = presetObjectSchema.safeParse(preset);
+    const normalizedPreset = parsed.success ? parsed.data : {};
     return createTranslatorPreset(
       getNormalizedTranslatorPresetName(normalizedPreset.name, index),
       normalizedPreset,

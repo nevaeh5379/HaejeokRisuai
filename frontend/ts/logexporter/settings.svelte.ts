@@ -15,7 +15,7 @@ const GLOBAL_SETTINGS_KEY = "logExporterGlobalSettings";
 type CharacterSettingsMap = Record<string, Partial<LogExporterSettings>>;
 
 /** Zod schema validating one persisted settings patch (unknown keys pass through). */
-const settingsPatchSchema = z.looseObject({
+const settingsPatchSchema = z.strictObject({
   format: z.enum(["basic", "html", "markdown", "text"]).optional(),
   theme: z
     .enum(["basic", "custom", "modern", "smart", "simple", "log", "raw"])
@@ -61,7 +61,7 @@ const settingsPatchSchema = z.looseObject({
   embedImages: z.boolean().optional(),
   replacementRules: z
     .array(
-      z.object({
+      z.strictObject({
         id: z.string(),
         pattern: z.string(),
         replacement: z.string(),
@@ -98,7 +98,7 @@ const settingsPatchSchema = z.looseObject({
 
 const charSettingsMapSchema = z.record(z.string(), settingsPatchSchema);
 
-const globalSettingsSchema = z.looseObject({
+const globalSettingsSchema = z.strictObject({
   filteredParticipants: z.array(z.string()).optional(),
 });
 

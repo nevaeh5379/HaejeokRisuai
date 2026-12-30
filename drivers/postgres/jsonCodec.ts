@@ -1,7 +1,4 @@
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../shared/protocol/jsonValue.ts";
-import { asUnknownArray } from "../common/relationalRows.ts";
 
 // Persisted tag values must remain compatible with previously stored data.
 const TEXT_TAG = "__risu_pg_text_utf16le_v1_8e81b0b9__";
@@ -12,8 +9,14 @@ const textWrapperSchema = z.strictObject({
   [TEXT_TAG]: z.string(),
 });
 
+type TextWrapper = { [TEXT_TAG]: string };
+
+const encodedKeySchema = z.union([z.string(), textWrapperSchema]);
+const encodedEntrySchema = z.tuple([encodedKeySchema, z.unknown()]);
+type EncodedEntry = z.infer<typeof encodedEntrySchema>;
+
 const entriesWrapperSchema = z.strictObject({
-  [OBJECT_ENTRIES_TAG]: z.array(z.unknown()),
+  [OBJECT_ENTRIES_TAG]: z.array(encodedEntrySchema),
 });
 
 function encodeScript(script: string): string;
@@ -53,27 +56,35 @@ function mapJsonArrayCopyOnWrite<T>(values: T[], mapper: (val: T) => T): T[] {
   return mapped || values;
 }
 
-type TextWrapper = { [TEXT_TAG]: string };
-type ObjectEntry = [string | TextWrapper, unknown];
+function property(value: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
+function entriesOf(value: object): Array<[string, unknown]> {
+  return Object.keys(value).map((key): [string, unknown] => [
+    key,
+    property(value, key),
+  ]);
+}
 
 /** True when a key would collide with a storage wrapper tag. */
 function isReservedJsonKey(key: string): boolean {
   return key.includes("\0") || key === TEXT_TAG || key === OBJECT_ENTRIES_TAG;
 }
 
-function encodeObjectEntries(entries: readonly [string, unknown][]) {
+function encodeObjectEntries(
+  entries: ReadonlyArray<readonly [string, unknown]>,
+): object {
   return {
-    [OBJECT_ENTRIES_TAG]: entries.map(
-      ([key, entry]): ObjectEntry => [
-        encodeJsonValue(key),
-        encodeJsonValue(entry),
-      ],
-    ),
+    [OBJECT_ENTRIES_TAG]: entries.map(([key, entry]): EncodedEntry => [
+      encodeJsonValue(key),
+      encodeJsonValue(entry),
+    ]),
   };
 }
 
 function encodeJsonObjectValue(value: object): unknown {
-  const entries = Object.entries(value);
+  const entries = entriesOf(value);
   if (entries.some(([key]) => isReservedJsonKey(key))) {
     return encodeObjectEntries(entries);
   }
@@ -84,12 +95,12 @@ function encodeJsonObjectValue(value: object): unknown {
   );
   if (changed === -1) return value;
 
-  const result: JsonObject = {};
-  for (let index = 0; index < entries.length; index++) {
-    const next: unknown = index < changed ? entries[index][1] : encoded[index];
-    result[entries[index][0]] = parseJsonValue(next) ?? null;
-  }
-  return result;
+  return Object.fromEntries(
+    entries.map(([key, original], index): [string, unknown] => [
+      key,
+      index < changed ? original : encoded[index],
+    ]),
+  );
 }
 
 // Only unsafe strings are wrapped; unrelated values retain their original shape.
@@ -126,41 +137,39 @@ function decodeTextWrapper(value: object): string | null {
   return decoded.includes("\0") ? decoded : null;
 }
 
-function decodeEntryList(entries: JsonValue[]): JsonObject | null {
-  const decoded: JsonObject = {};
-  for (const element of entries) {
-    if (!Array.isArray(element) || element.length !== 2) return null;
-
-    const key = decodeJsonValue(element[0]);
+function decodeEntryList(
+  entries: ReadonlyArray<EncodedEntry>,
+): object | null {
+  const decodedEntries: Array<[string, unknown]> = [];
+  for (const [rawKey, rawValue] of entries) {
+    const key = decodeJsonValue(rawKey);
     if (typeof key !== "string") return null;
 
-    decoded[key] = parseJsonValue(decodeJsonValue(element[1])) ?? null;
+    decodedEntries.push([key, decodeJsonValue(rawValue)]);
   }
-  return decoded;
+  return Object.fromEntries(decodedEntries);
 }
 
-function decodeObjectEntries(value: object): JsonObject | null {
+function decodeObjectEntries(value: object): object | null {
   const parsed = entriesWrapperSchema.safeParse(value);
   if (!parsed.success) return null;
-  const entries = asUnknownArray(parsed.data[OBJECT_ENTRIES_TAG]);
-  if (!entries) return null;
-  return decodeEntryList(entries);
+  return decodeEntryList(parsed.data[OBJECT_ENTRIES_TAG]);
 }
 
 function decodeJsonObject(value: object): object {
-  const entries = Object.entries(value);
+  const entries = entriesOf(value);
   const decoded = entries.map(([, entry]) => decodeJsonValue(entry));
   const changed = decoded.findIndex(
     (next, index) => next !== entries[index][1],
   );
   if (changed === -1) return value;
 
-  const result: JsonObject = {};
-  for (let index = 0; index < entries.length; index++) {
-    const next: unknown = index < changed ? entries[index][1] : decoded[index];
-    result[entries[index][0]] = parseJsonValue(next) ?? null;
-  }
-  return result;
+  return Object.fromEntries(
+    entries.map(([key, original], index): [string, unknown] => [
+      key,
+      index < changed ? original : decoded[index],
+    ]),
+  );
 }
 
 function decodeJsonObjectValue(value: object): unknown {

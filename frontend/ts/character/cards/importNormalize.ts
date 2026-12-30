@@ -1,26 +1,22 @@
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import type { CharacterCardV3 } from "@risuai/ccardlib";
 import type { CharacterCardV2Risu } from "./types";
 import type {
   NormalizedCard,
   NormalizedCardData,
+  RawCardData,
+  RawCardObject,
+  RawCardExtensions,
   V3Asset,
 } from "./importTypes";
-import {
-  jsonNumber,
-  jsonStringArray,
-  jsonText,
-  toCharacterBook,
-  toCharacterVersion,
-  toJsonObject,
-  toRisuaiExtensions,
-  toV3Assets,
-} from "./importParse";
+import { rawCardExtensionsSchema } from "./importTypes";
+import { cleanCardExtensions, toCharacterBook } from "./importParse";
+
+/** Empty card data used when a card omits its data object. 카드가 데이터 객체를 생략할 때 사용하는 빈 카드 데이터. */
+const EMPTY_RAW_CARD_DATA: RawCardData = {};
 
 /** Raw import source of a card. 카드의 원본 가져오기 출처. */
 export type CardInput =
-  | { kind: "json"; json: JsonValue }
+  | { kind: "json"; json: RawCardObject }
   | { kind: "v2"; card: CharacterCardV2Risu }
   | { kind: "v3"; card: CharacterCardV3 };
 
@@ -38,89 +34,56 @@ export function normalizeCardInput(input: CardInput): NormalizedCard | null {
 }
 
 /**
- * Normalizes raw JSON text into a spec card.
- * 원본 JSON 텍스트를 스펙 카드로 정규화한다.
+ * Normalizes a spec card JSON object into the shared import shape.
+ * 스펙 카드 JSON 객체를 공유 가져오기 형태로 정규화한다.
  *
- * @param json - Parsed JSON value. 파싱된 JSON 값.
+ * @param json - Validated raw card object. 검증된 원본 카드 객체.
  * @returns Normalized card, null for off-spec JSON. 정규화된 카드, 오프 스펙 JSON이면 null.
  */
-function normalizeJsonCard(json: JsonValue): NormalizedCard | null {
-  const obj = toJsonObject(json);
-  if (!obj) return null;
-  const spec = obj.spec;
-  if (spec === "chara_card_v2") {
-    return { spec, data: extractJsonCardData(obj.data) };
+function normalizeJsonCard(json: RawCardObject): NormalizedCard | null {
+  const data = json.data ?? EMPTY_RAW_CARD_DATA;
+  if (json.spec === "chara_card_v2") {
+    return { spec: "chara_card_v2", data: extractJsonCardData(data) };
   }
-  if (spec === "chara_card_v3") {
-    return { spec, data: extractJsonCardData(obj.data) };
+  if (json.spec === "chara_card_v3") {
+    return { spec: "chara_card_v3", data: extractJsonCardData(data) };
   }
   return null;
 }
 
 /**
- * Removes the risuai and depth_prompt keys from a cloned extensions object.
- * 클론된 확장 객체에서 risuai와 depth_prompt 키를 제거한다.
+ * Extracts the normalized data object from raw card data.
+ * 원본 카드 데이터에서 정규화된 데이터 객체를 추출한다.
  *
- * @param extensions - Cloned extensions object. 클론된 확장 객체.
- * @returns Cleaned extensions, undefined when absent. 정리된 확장 객체, 없으면 undefined.
- */
-function cleanExtensions(
-  extensions: JsonObject | undefined,
-): JsonObject | undefined {
-  if (!extensions) return undefined;
-  delete extensions["risuai"];
-  delete extensions["depth_prompt"];
-  return extensions;
-}
-
-/**
- * Extracts the normalized data object from raw JSON card data.
- * 원본 JSON 카드 데이터에서 정규화된 데이터 객체를 추출한다.
- *
- * @param value - Raw card data value. 원본 카드 데이터 값.
+ * @param data - Raw card data object. 원본 카드 데이터 객체.
  * @returns Normalized card data. 정규화된 카드 데이터.
  */
-function extractJsonCardData(value: JsonValue | undefined): NormalizedCardData {
-  const data = toJsonObject(value);
-  const extensions = toJsonObject(data?.extensions);
+function extractJsonCardData(data: RawCardData): NormalizedCardData {
+  const extensions = data.extensions;
   return {
-    name: jsonText(data, "name"),
-    description: jsonText(data, "description"),
-    personality: jsonText(data, "personality"),
-    scenario: jsonText(data, "scenario"),
-    first_mes: jsonText(data, "first_mes"),
-    mes_example: jsonText(data, "mes_example"),
-    creator_notes: jsonText(data, "creator_notes"),
-    system_prompt: jsonText(data, "system_prompt"),
-    post_history_instructions: jsonText(data, "post_history_instructions"),
-    alternate_greetings: jsonStringArray(data, "alternate_greetings"),
-    tags: jsonStringArray(data, "tags"),
-    creator: jsonText(data, "creator"),
-    character_version: toCharacterVersion(data?.character_version),
-    character_book: toCharacterBook(data?.character_book),
-    risuai: toRisuaiExtensions(extensions?.risuai),
-    extensions: cleanExtensions(extensions),
-    assets: toV3Assets(data?.assets),
-    nickname: jsonText(data, "nickname"),
-    source: jsonStringArray(data, "source"),
-    group_only_greetings: jsonStringArray(data, "group_only_greetings"),
-    creation_date: jsonNumber(data, "creation_date"),
-    modification_date: jsonNumber(data, "modification_date"),
+    name: data.name,
+    description: data.description,
+    personality: data.personality,
+    scenario: data.scenario,
+    first_mes: data.first_mes,
+    mes_example: data.mes_example,
+    creator_notes: data.creator_notes,
+    system_prompt: data.system_prompt,
+    post_history_instructions: data.post_history_instructions,
+    alternate_greetings: data.alternate_greetings,
+    tags: data.tags,
+    creator: data.creator,
+    character_version: data.character_version,
+    character_book: toCharacterBook(data.character_book),
+    risuai: extensions?.risuai,
+    extensions: cleanCardExtensions(extensions),
+    assets: data.assets,
+    nickname: data.nickname,
+    source: data.source,
+    group_only_greetings: data.group_only_greetings,
+    creation_date: data.creation_date,
+    modification_date: data.modification_date,
   };
-}
-
-/**
- * Re-parses a typed card extensions object into a JSON object.
- * 타입된 카드 확장 객체를 JSON 객체로 다시 파싱한다.
- *
- * @param extensions - Typed extensions object. 타입된 확장 객체.
- * @returns JSON object view, undefined when absent. JSON 객체 뷰, 없으면 undefined.
- */
-function typedExtensionsToObject(
-  extensions: object | undefined,
-): JsonObject | undefined {
-  if (!extensions) return undefined;
-  return parseJsonObject(extensions) ?? undefined;
 }
 
 /**
@@ -140,6 +103,17 @@ function toTypedV3Asset(asset: {
 }
 
 /**
+ * Normalizes the typed extensions of a card through the boundary schema.
+ * 경계 스키마를 통해 타입된 카드 확장을 정규화한다.
+ *
+ * @param value - Typed card extensions object. 타입된 카드 확장 객체.
+ * @returns Parsed raw card extensions. 파싱된 원본 카드 확장.
+ */
+function parseTypedExtensions(value: object): RawCardExtensions {
+  return rawCardExtensionsSchema.parse(value);
+}
+
+/**
  * Normalizes a typed v2 card into the shared import shape.
  * 타입된 v2 카드를 공유 가져오기 형태로 정규화한다.
  *
@@ -147,7 +121,7 @@ function toTypedV3Asset(asset: {
  * @returns Normalized card. 정규화된 카드.
  */
 function normalizeTypedV2Card(card: CharacterCardV2Risu): NormalizedCard {
-  const extensions = typedExtensionsToObject(card.data.extensions);
+  const extensions = parseTypedExtensions(card.data.extensions);
   const data = card.data;
   return {
     spec: "chara_card_v2",
@@ -166,8 +140,8 @@ function normalizeTypedV2Card(card: CharacterCardV2Risu): NormalizedCard {
       creator: data.creator,
       character_version: data.character_version,
       character_book: data.character_book,
-      risuai: extensions ? toRisuaiExtensions(extensions.risuai) : undefined,
-      extensions: cleanExtensions(extensions),
+      risuai: extensions.risuai,
+      extensions: cleanCardExtensions(extensions),
     },
   };
 }
@@ -180,7 +154,7 @@ function normalizeTypedV2Card(card: CharacterCardV2Risu): NormalizedCard {
  * @returns Normalized card. 정규화된 카드.
  */
 function normalizeTypedV3Card(card: CharacterCardV3): NormalizedCard {
-  const extensions = typedExtensionsToObject(card.data.extensions);
+  const extensions = parseTypedExtensions(card.data.extensions);
   const data = card.data;
   const assets = data.assets;
   return {
@@ -200,8 +174,8 @@ function normalizeTypedV3Card(card: CharacterCardV3): NormalizedCard {
       creator: data.creator,
       character_version: data.character_version,
       character_book: data.character_book,
-      risuai: extensions ? toRisuaiExtensions(extensions.risuai) : undefined,
-      extensions: cleanExtensions(extensions),
+      risuai: extensions.risuai,
+      extensions: cleanCardExtensions(extensions),
       assets: assets ? assets.map(toTypedV3Asset) : undefined,
       nickname: data.nickname,
       source: data.source,
@@ -211,4 +185,3 @@ function normalizeTypedV3Card(card: CharacterCardV3): NormalizedCard {
     },
   };
 }
-

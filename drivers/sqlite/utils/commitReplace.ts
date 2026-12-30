@@ -14,29 +14,80 @@ import type {
   SqlPresetUpsert,
   SqlSettingUpsert,
 } from "../../../shared/protocol/src/sqlCommit.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { z } from "zod";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+  moduleDataSchema,
+  pluginDataSchema,
+  presetDataSchema,
+} from "../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { commitChanges } from "./commitChanges.ts";
 
-/** Object rows of one legacy snapshot list, dropping non-objects. */
-function listObjects(value: unknown): JsonObject[] {
-  const list = asUnknownArray(value);
-  if (list === null) return [];
-  const rows: JsonObject[] = [];
-  for (const item of list) {
-    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
-      rows.push(item);
-    }
+/** Legacy snapshot sections validated before destructive replacement. 파괴적 교체 전에 검증하는 레거시 스냅샷 구역. */
+type LegacySnapshotInput = Omit<Database, "pluginCustomStorage"> & {
+  pluginCustomStorage?: unknown;
+  globalAuthorNotes?: unknown;
+  globalAuthorNoteSettings?: unknown;
+};
+
+const authorNoteRowSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  content: z.string(),
+  contentHash: z.string(),
+  updatedAt: z.number(),
+});
+const authorNoteRowsSchema = z.array(authorNoteRowSchema);
+const authorNoteSettingsSchema = z.strictObject({
+  allowScriptWrite: z.boolean(),
+});
+
+const snapshotMessageSchema = messageDataSchema;
+const snapshotChatSchema = z.strictObject({
+  ...chatDataSchema.shape,
+  message: z.array(snapshotMessageSchema).optional(),
+});
+type SnapshotChat = z.infer<typeof snapshotChatSchema>;
+
+const snapshotCharacterSchema = z.strictObject({
+  ...characterDataSchema.shape,
+  chats: z.array(snapshotChatSchema).optional(),
+});
+type SnapshotCharacter = z.infer<typeof snapshotCharacterSchema>;
+
+const snapshotPresetSchema = presetDataSchema;
+const snapshotModuleSchema = moduleDataSchema;
+const snapshotPluginSchema = z.strictObject({
+  ...pluginDataSchema.shape,
+  script: z.string().optional(),
+});
+
+const snapshotPresetIndexSchema = z
+  .union([z.number(), z.string().regex(/^-?\d+$/)])
+  .nullish();
+
+/** Parses an optional snapshot array while rejecting invalid values. 선택적 스냅샷 배열을 검증하며 잘못된 값은 거부한다. */
+function parseOptionalArray<T>(
+  value: unknown,
+  schema: z.ZodType<T[]>,
+  label: string,
+): T[] {
+  if (value === undefined) return [];
+  try {
+    return schema.parse(value);
+  } catch (error) {
+    throw new TypeError(`${label} is invalid`, { cause: error });
   }
-  return rows;
 }
 
-/** Non-empty string id of one row, or the generated fallback. */
-function rowId(row: JsonObject, key: string, fallback: () => string): string {
-  const value = Object.hasOwn(row, key) ? row[key] : undefined;
+/** Returns a non-empty string id, or the generated fallback. 비어 있지 않은 문자열 ID 또는 생성된 대체 ID를 반환한다. */
+function nonEmptyId(
+  value: string | null | undefined,
+  fallback: () => string,
+): string {
   return typeof value === "string" && value.length > 0 ? value : fallback();
 }
 
@@ -55,7 +106,7 @@ const SNAPSHOT_ROOT_SECTION_KEYS = new Set([
 ]);
 
 /** Collects the root setting upserts of one legacy snapshot. */
-function collectRootUpserts(raw: JsonObject): SqlSettingUpsert[] {
+function collectRootUpserts(raw: LegacySnapshotInput): SqlSettingUpsert[] {
   const rootUpserts: SqlSettingUpsert[] = [];
   for (const [key, value] of Object.entries(raw)) {
     if (SNAPSHOT_ROOT_SECTION_KEYS.has(key)) continue;
@@ -64,42 +115,37 @@ function collectRootUpserts(raw: JsonObject): SqlSettingUpsert[] {
   return rootUpserts;
 }
 
-const authorNoteRowSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  content: z.string(),
-  contentHash: z.string(),
-  updatedAt: z.number(),
-});
-const authorNoteRowsSchema = z.array(authorNoteRowSchema);
-const authorNoteSettingsSchema = z.object({
-  allowScriptWrite: z.boolean(),
-});
-
+/** Collects the author-note restore of one legacy snapshot. 레거시 스냅샷 하나의 작성자 노트 복원을 수집한다. */
 function collectAuthorNoteRestore(
-  raw: JsonObject,
+  raw: LegacySnapshotInput,
 ): NonNullable<SqlCommit["authorNotes"]> {
-  const rows = authorNoteRowsSchema.safeParse(raw.globalAuthorNotes);
-  const settings = authorNoteSettingsSchema.safeParse(
-    raw.globalAuthorNoteSettings,
-  );
+  const rows =
+    raw.globalAuthorNotes === undefined
+      ? []
+      : authorNoteRowsSchema.parse(raw.globalAuthorNotes);
+  const settings =
+    raw.globalAuthorNoteSettings === undefined
+      ? undefined
+      : authorNoteSettingsSchema.parse(raw.globalAuthorNoteSettings);
   return [
     {
       type: "restore",
-      rows: rows.success ? rows.data : [],
-      allowScriptWrite: settings.success
-        ? settings.data.allowScriptWrite
-        : false,
+      rows,
+      allowScriptWrite:
+        settings === undefined ? false : settings.allowScriptWrite,
       clear: true,
     },
   ];
 }
 
 /** Collects the plugin custom storage upserts of one snapshot. */
-function collectPluginStorageUpserts(raw: JsonObject): SqlSettingUpsert[] {
-  const storage = parseJsonObject(raw.pluginCustomStorage);
+function collectPluginStorageUpserts(raw: LegacySnapshotInput): SqlSettingUpsert[] {
+  const storage = raw.pluginCustomStorage;
   const upserts: SqlSettingUpsert[] = [];
-  if (storage === null) return upserts;
+  if (storage === undefined) return upserts;
+  if (storage === null || typeof storage !== "object" || Array.isArray(storage)) {
+    throw new TypeError("pluginCustomStorage must be an object");
+  }
   for (const [key, value] of Object.entries(storage)) {
     upserts.push({ key, value });
   }
@@ -107,31 +153,36 @@ function collectPluginStorageUpserts(raw: JsonObject): SqlSettingUpsert[] {
 }
 
 /** Collects the preset upserts of one legacy snapshot. */
-function collectPresetUpserts(raw: JsonObject): SqlPresetUpsert[] {
+function collectPresetUpserts(raw: LegacySnapshotInput): SqlPresetUpsert[] {
   const presetUpserts: SqlPresetUpsert[] = [];
-  const presets = listObjects(raw.botPresets);
+  const presets = parseOptionalArray(
+    raw.botPresets,
+    z.array(snapshotPresetSchema),
+    "botPresets",
+  );
   for (let i = 0; i < presets.length; i++) {
     const preset = presets[i];
-    const id = rowId(preset, "id", randomUuid);
-    presetUpserts.push({ id, position: i, data: preset });
+    presetUpserts.push({
+      id: nonEmptyId(preset.id, randomUuid),
+      position: i,
+      data: preset,
+    });
   }
   return presetUpserts;
 }
 
 function collectPresetSection(
-  raw: JsonObject,
+  raw: LegacySnapshotInput,
 ): NonNullable<SqlCommit["presets"]> {
   const upserts = collectPresetUpserts(raw);
-  const presetCount = listObjects(raw.botPresets).length;
+  const presetCount = upserts.length;
+  const rawIndex = snapshotPresetIndexSchema.parse(raw.botPresetsId);
   const activeIndex =
     presetCount === 0
       ? -1
       : Math.max(
           0,
-          Math.min(
-            Math.trunc(Number(raw.botPresetsId) || 0),
-            presetCount - 1,
-          ),
+          Math.min(Math.trunc(Number(rawIndex ?? 0)), presetCount - 1),
         );
   const active =
     upserts.find((item) => item.position === activeIndex) ?? upserts.at(0);
@@ -144,31 +195,44 @@ function collectPresetSection(
 }
 
 /** Collects the module upserts of one legacy snapshot. */
-function collectModuleUpserts(raw: JsonObject): SqlModuleUpsert[] {
+function collectModuleUpserts(raw: LegacySnapshotInput): SqlModuleUpsert[] {
   const moduleUpserts: SqlModuleUpsert[] = [];
-  const modules = listObjects(raw.modules);
+  const modules = parseOptionalArray(
+    raw.modules,
+    z.array(snapshotModuleSchema),
+    "modules",
+  );
   for (let i = 0; i < modules.length; i++) {
     const mod = modules[i];
-    const id = rowId(mod, "id", randomUuid);
-    moduleUpserts.push({ id, position: i, data: mod });
+    moduleUpserts.push({
+      id: nonEmptyId(mod.id, randomUuid),
+      position: i,
+      data: mod,
+    });
   }
   return moduleUpserts;
 }
 
 /** Collects the plugin upserts and scripts of one legacy snapshot. */
-function collectPluginUpserts(raw: JsonObject): {
+function collectPluginUpserts(raw: LegacySnapshotInput): {
   pluginUpserts: SqlPluginUpsert[];
   pluginScripts: SqlPluginScriptUpsert[];
 } {
   const pluginUpserts: SqlPluginUpsert[] = [];
   const pluginScripts: SqlPluginScriptUpsert[] = [];
-  const plugins = listObjects(raw.plugins);
+  const plugins = parseOptionalArray(
+    raw.plugins,
+    z.array(snapshotPluginSchema),
+    "plugins",
+  );
   for (let i = 0; i < plugins.length; i++) {
-    const p = plugins[i];
-    const id = rowId(p, "id", () => rowId(p, "name", randomUuid));
-    const { script, ...meta } = p;
-    pluginUpserts.push({ id, position: i, data: meta });
-    if (typeof script === "string") {
+    const plugin = plugins[i];
+    const id = nonEmptyId(plugin.id, () =>
+      nonEmptyId(plugin.name, randomUuid),
+    );
+    const { script, ...data } = plugin;
+    pluginUpserts.push({ id, position: i, data });
+    if (script !== undefined) {
       pluginScripts.push({ id, script });
     }
   }
@@ -177,15 +241,19 @@ function collectPluginUpserts(raw: JsonObject): {
 
 /** Collects the message upserts of one legacy chat object. */
 function collectMessageUpserts(
-  chatObj: JsonObject,
+  chatObj: SnapshotChat,
   chatId: string,
 ): SqlMessageUpsert[] {
   const messageUpserts: SqlMessageUpsert[] = [];
-  const msgList = listObjects(chatObj.message);
-  for (let mi = 0; mi < msgList.length; mi++) {
-    const msgObj = msgList[mi];
-    const msgId = rowId(msgObj, "chatId", randomUuid);
-    messageUpserts.push({ id: msgId, chatId, position: mi, data: msgObj });
+  const messages = chatObj.message ?? [];
+  for (let mi = 0; mi < messages.length; mi++) {
+    const message = messages[mi];
+    messageUpserts.push({
+      id: nonEmptyId(message.chatId, randomUuid),
+      chatId,
+      position: mi,
+      data: message,
+    });
   }
   return messageUpserts;
 }
@@ -198,22 +266,22 @@ type CharacterChatUpserts = {
 
 /** Collects the chat and message upserts of one legacy character. */
 function collectChatUpserts(
-  charObj: JsonObject,
+  charObj: SnapshotCharacter,
   charId: string,
 ): CharacterChatUpserts {
   const chatUpserts: SqlChatUpsert[] = [];
   const messageUpserts: SqlMessageUpsert[] = [];
-  const chatList = listObjects(charObj.chats);
-  for (let hi = 0; hi < chatList.length; hi++) {
-    const chatObj = chatList[hi];
-    const nestedChatId = rowId(chatObj, "id", randomUuid);
-    const chatRest: JsonObject = { ...chatObj };
-    delete chatRest.message;
+  const chats = charObj.chats ?? [];
+  for (let hi = 0; hi < chats.length; hi++) {
+    const chatObj = chats[hi];
+    const nestedChatId = nonEmptyId(chatObj.id, randomUuid);
+    const chatData = { ...chatObj };
+    Reflect.deleteProperty(chatData, "message");
     chatUpserts.push({
       id: nestedChatId,
       characterId: charId,
       position: hi,
-      data: chatRest,
+      data: chatData,
     });
     appendAll(messageUpserts, collectMessageUpserts(chatObj, nestedChatId));
   }
@@ -229,18 +297,22 @@ type CharacterGraphUpserts = {
 
 /** Collects the character graph upserts of one legacy snapshot. */
 function collectCharacterGraphUpserts(
-  raw: JsonObject,
+  raw: LegacySnapshotInput,
 ): CharacterGraphUpserts {
   const characterUpserts: SqlCharacterUpsert[] = [];
   const chatUpserts: SqlChatUpsert[] = [];
   const messageUpserts: SqlMessageUpsert[] = [];
-  const characters = listObjects(raw.characters);
+  const characters = parseOptionalArray(
+    raw.characters,
+    z.array(snapshotCharacterSchema),
+    "characters",
+  );
   for (let ci = 0; ci < characters.length; ci++) {
     const charObj = characters[ci];
-    const charId = rowId(charObj, "chaId", randomUuid);
-    const charRest: JsonObject = { ...charObj };
-    delete charRest.chats;
-    characterUpserts.push({ id: charId, position: ci, data: charRest });
+    const charId = nonEmptyId(charObj.chaId, randomUuid);
+    const charData = { ...charObj };
+    Reflect.deleteProperty(charData, "chats");
+    characterUpserts.push({ id: charId, position: ci, data: charData });
     const nested = collectChatUpserts(charObj, charId);
     appendAll(chatUpserts, nested.chatUpserts);
     appendAll(messageUpserts, nested.messageUpserts);
@@ -275,7 +347,7 @@ export async function replaceDatabase(
   const { onProgress, onRevision, batchController } = options ?? {};
   onProgress?.("Preparing SQLite database replacement...", 0);
 
-  const raw = parseJsonObject(database) ?? {};
+  const raw: LegacySnapshotInput = database;
   const rootUpserts = collectRootUpserts(raw);
   const pluginStorageUpserts = collectPluginStorageUpserts(raw);
   const presets = collectPresetSection(raw);

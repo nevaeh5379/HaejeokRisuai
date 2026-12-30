@@ -16,13 +16,20 @@ import {
 import { BackupImportPlanError } from "../../../../shared/backup/src/node/import/plan.ts";
 import { StorageSyncFinalizeError } from "../sync/storageSyncFinalize.ts";
 import { toServerError } from "../http/serverError.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import type { ServerError } from "../serverTypes.ts";
+
+/** Structured error body returned by local-backup routes. 로컬 백업 라우트가 반환하는 구조화된 오류 본문. */
+export interface LocalBackupErrorBody {
+  error: string;
+  code: string;
+  expectedOffset?: number;
+  currentRevision?: number;
+}
 
 /** Error response produced by a failed local-backup operation. 실패한 로컬 백업 작업의 오류 응답. */
 export interface LocalBackupErrorMapping {
   status: number;
-  body: JsonObject;
+  body: LocalBackupErrorBody;
 }
 
 /** Codes that map a missing job to 404. 잡 누락을 404로 매핑하는 코드. */
@@ -69,7 +76,7 @@ function uploadErrorMapping(
   error: BackupImportUploadError,
   serverError: ServerError,
 ): LocalBackupErrorMapping {
-  const body: JsonObject = {
+  const body: LocalBackupErrorBody = {
     error: serverError.message,
     code: error.code,
   };

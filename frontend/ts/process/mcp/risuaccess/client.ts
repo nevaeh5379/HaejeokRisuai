@@ -4,11 +4,10 @@ import type { MCPTool, MCPToolHandler, RPCToolCallContent } from "../mcplib";
 import { CharacterHandler } from "./characters";
 import { ChatHandler } from "./chats";
 import { ModuleHandler } from "./modules";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { z } from "zod";
 
-const argsWithIdSchema = z.object({
-  id: z.json().optional(),
+const argsWithIdSchema = z.strictObject({
+  id: z.string().optional(),
 });
 
 const ADDITIONAL_SERVER_INFO = `
@@ -71,13 +70,11 @@ function injectDefaultCharacterId(
   args: unknown,
   context?: MCPToolCallContext,
 ): unknown {
-  const parsedArgs = parseJsonObject(args);
-  const parsedId = parsedArgs
-    ? argsWithIdSchema.safeParse(parsedArgs)
-    : undefined;
-  const hasId = parsedId?.success ? Boolean(parsedId.data.id) : false;
+  const parsedArgs = argsWithIdSchema.safeParse(args);
+  if (!parsedArgs.success) return args;
+  const hasId = Boolean(parsedArgs.data.id);
   if (!hasId && context?.currentChar?.chaId) {
-    return { ...(parsedArgs ?? {}), id: context.currentChar.chaId };
+    return { ...parsedArgs.data, id: context.currentChar.chaId };
   }
   return args;
 }

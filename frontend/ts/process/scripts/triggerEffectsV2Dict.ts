@@ -5,7 +5,6 @@ import {
   getOptionalJsonItem,
   parseJsonObjectText,
 } from "./triggerJson";
-import type { OptionalJsonObject } from "./triggerJson";
 
 type EffectLike = Parameters<EffectHandlerEntry[1]>[2];
 type ReplacementArg =
@@ -32,7 +31,7 @@ function handleClearDict(runtime: TriggerRuntime, effect: EffectLike): void {
   runtime.setVarText(effect.var, "{}");
 }
 
-function readDictVar(runtime: TriggerRuntime, effect: EffectLike): OptionalJsonObject | null {
+function readDictVar(runtime: TriggerRuntime, effect: EffectLike): object | null {
   if (
     effect.type !== "v2GetDictVar" &&
     effect.type !== "v2SetDictVar" &&
@@ -71,13 +70,11 @@ function handleSetDictVar(runtime: TriggerRuntime, effect: EffectLike): void {
   const key = runtime.resolveValue(effect.key, effect.keyType);
   const dict = readDictVar(runtime, effect);
   if (!dict) {
-    const created: OptionalJsonObject = {};
-    created[key] = value;
-    runtime.setVarText(effect.var, JSON.stringify(created));
+    runtime.setVarText(effect.var, JSON.stringify({ [key]: value }));
     return;
   }
-  dict[key] = value;
-  runtime.setVarText(effect.var, JSON.stringify(dict));
+  const updated = Object.fromEntries([...Object.entries(dict), [key, value]]);
+  runtime.setVarText(effect.var, JSON.stringify(updated));
 }
 
 function handleDeleteDictKey(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -89,8 +86,10 @@ function handleDeleteDictKey(runtime: TriggerRuntime, effect: EffectLike): void 
     return;
   }
   const key = runtime.resolveValue(effect.key, effect.keyType);
-  delete dict[key];
-  runtime.setVarText(effect.var, JSON.stringify(dict));
+  const updated = Object.fromEntries(
+    Object.entries(dict).filter(([entryKey]) => entryKey !== key),
+  );
+  runtime.setVarText(effect.var, JSON.stringify(updated));
 }
 
 function handleHasDictKey(runtime: TriggerRuntime, effect: EffectLike): void {

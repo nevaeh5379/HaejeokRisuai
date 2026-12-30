@@ -1,6 +1,6 @@
 import type { GlobalFetchArgs, globalFetch } from "../../core/globalApi.svelte";
 import type { ObjectInfo } from "./comfyWorkflow";
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import { asPlainObject } from "../../../../drivers/common/valueGuards.ts";
 import { z } from "zod";
 
 export const COMFY_WORKFLOW_REQUEST_TIMEOUT_MS = 30_000;
@@ -10,41 +10,50 @@ export const COMFY_WORKFLOW_LIST_PATH =
 
 const SKIPPED_NODE_TYPES = ["PrimitiveNode", "Reroute", "Note", "MarkdownNote"];
 
-const jsonValueSchema = z.json();
 
-/** Validates any non-array JSON object coming from user files or ComfyUI. */
-const jsonObjectSchema = z.record(z.string(), jsonValueSchema);
+const workflowNodeRefSchema = z.strictObject({
+  id: z.union([z.string(), z.number()]).optional(),
+  type: z.string().optional(),
+  mode: z.number().optional(),
+});
+type WorkflowNodeRef = z.infer<typeof workflowNodeRefSchema>;
+
+const workflowGraphSchema = z.strictObject({
+  id: z.string().optional(),
+  nodes: z.array(workflowNodeRefSchema).optional(),
+  definitions: z
+    .strictObject({
+      subgraphs: z.array(z.strictObject({ id: z.string().optional() })).optional(),
+    })
+    .optional(),
+});
+type WorkflowGraphObject = z.infer<typeof workflowGraphSchema>;
 
 const inputSpecSchema = z.tuple([
   z.union([z.string(), z.array(z.string())]),
   z
-    .looseObject({
+    .strictObject({
       forceInput: z.boolean().optional(),
-      default: jsonValueSchema.optional(),
+      default: z.unknown().optional(),
       control_after_generate: z.union([z.boolean(), z.string()]).optional(),
     })
     .optional(),
 ]);
 
-const objectInfoEntrySchema = z.looseObject({
-  input: z.looseObject({
+const objectInfoEntrySchema = z.strictObject({
+  input: z.strictObject({
     required: z.record(z.string(), inputSpecSchema).optional(),
     optional: z.record(z.string(), inputSpecSchema).optional(),
   }),
   input_order: z
-    .looseObject({
+    .strictObject({
       required: z.array(z.string()).optional(),
       optional: z.array(z.string()).optional(),
     })
     .optional(),
 });
 
-const workflowListPathSchema = z.object({ path: z.string() });
-
-function parseJsonObject(value: unknown): JsonObject | null {
-  const parsed = jsonObjectSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
+const workflowListPathSchema = z.strictObject({ path: z.string() });
 
 function parseObjectInfoEntry(value: unknown): ObjectInfo[string] | null {
   const parsed = objectInfoEntrySchema.safeParse(value);
@@ -54,9 +63,9 @@ function parseObjectInfoEntry(value: unknown): ObjectInfo[string] | null {
 function responseShape(value: unknown): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return `array(${value.length})`;
-  const record = parseJsonObject(value);
-  if (record) {
-    return `object keys: ${Object.keys(record).slice(0, 8).join(", ") || "(empty)"}`;
+  const parsed = asPlainObject(value);
+  if (parsed) {
+    return `object keys: ${Object.keys(parsed).slice(0, 8).join(", ") || "(empty)"}`;
   }
   return typeof value;
 }
@@ -64,45 +73,43 @@ function responseShape(value: unknown): string {
 function indexDefinitions(
   graph: unknown,
   seen: Set<unknown>,
-  definitions: Map<string, JsonObject>,
+  definitions: Map<string, WorkflowGraphObject>,
 ) {
-  const graphObject = parseJsonObject(graph);
-  if (!graphObject || seen.has(graph)) return;
+  const parsed = workflowGraphSchema.safeParse(graph);
+  if (!parsed.success || seen.has(graph)) return;
   seen.add(graph);
-  const defs = parseJsonObject(graphObject.definitions)?.subgraphs;
-  if (!Array.isArray(defs)) return;
+  const defs = parsed.data.definitions?.subgraphs;
+  if (!defs) return;
   for (const def of defs) {
-    const defObject = parseJsonObject(def);
-    if (defObject && typeof defObject.id === "string") {
-      definitions.set(defObject.id, defObject);
+    const defParsed = workflowGraphSchema.safeParse(def);
+    if (defParsed.success && defParsed.data.id !== undefined) {
+      definitions.set(defParsed.data.id, defParsed.data);
     }
     indexDefinitions(def, seen, definitions);
   }
 }
 
-function isSkippedNode(node: JsonObject): boolean {
+function isSkippedNode(node: WorkflowNodeRef): boolean {
   if (node.mode === 2 || node.mode === 4) return true;
-  return typeof node.type === "string" && SKIPPED_NODE_TYPES.includes(node.type);
+  return node.type !== undefined && SKIPPED_NODE_TYPES.includes(node.type);
 }
 
 function collect(
   graph: unknown,
   seen: Set<unknown>,
   required: Map<string, string>,
-  definitions: Map<string, JsonObject>,
+  definitions: Map<string, WorkflowGraphObject>,
 ) {
-  const graphObject = parseJsonObject(graph);
-  if (!graphObject || seen.has(graph) || !Array.isArray(graphObject.nodes)) {
+  const parsed = workflowGraphSchema.safeParse(graph);
+  if (!parsed.success || seen.has(graph) || !parsed.data.nodes) {
     return;
   }
   seen.add(graph);
-  for (const node of graphObject.nodes) {
-    const nodeObject = parseJsonObject(node);
-    if (!nodeObject || typeof nodeObject.type !== "string") continue;
-    if (isSkippedNode(nodeObject)) continue;
-    const subgraph = definitions.get(nodeObject.type);
+  for (const node of parsed.data.nodes) {
+    if (node.type === undefined || isSkippedNode(node)) continue;
+    const subgraph = definitions.get(node.type);
     if (subgraph) collect(subgraph, seen, required, definitions);
-    else required.set(nodeObject.type, String(nodeObject.id));
+    else required.set(node.type, String(node.id));
   }
 }
 
@@ -118,9 +125,11 @@ async function loadNodeDefinition(
   id: string,
 ): Promise<ObjectInfo[string]> {
   const single = await context.getJson(path);
-  const singleObject = parseJsonObject(single);
+  const singleObject = asPlainObject(single);
   const entry = singleObject
-    ? parseObjectInfoEntry(singleObject[type])
+    ? parseObjectInfoEntry(
+        Object.getOwnPropertyDescriptor(singleObject, type)?.value,
+      )
     : null;
   if (!entry) {
     throw new Error(
@@ -138,7 +147,7 @@ export async function fetchComfyWorkflowObjectInfo(
   onProgress?: (completed: number, total: number) => void,
 ): Promise<ObjectInfo> {
   const required = new Map<string, string>();
-  const definitions = new Map<string, JsonObject>();
+  const definitions = new Map<string, WorkflowGraphObject>();
   const seen = new Set<unknown>();
   indexDefinitions(workflow, seen, definitions);
   seen.clear();

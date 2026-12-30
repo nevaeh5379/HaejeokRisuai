@@ -174,11 +174,6 @@ export type RealtimeEventFrame = {
   [K in RealtimeEventName]: { event: K; data: RealtimeEventMap[K] };
 }[RealtimeEventName];
 
-/**
- * Strips `readonly` modifiers so parsers can populate fields incrementally.
- * 파서가 필드를 단계적으로 채울 수 있도록 `readonly`를 제거한다.
- */
-type Writable<T> = { -readonly [K in keyof T]: T[K] };
 const MAX_EVENT_ACTION_LENGTH = 64;
 const MAX_EVENT_DATABASE_ID_LENGTH = 4000;
 const MAX_EVENT_CHAT_ID_LENGTH = 256;
@@ -222,17 +217,15 @@ const optionalIdOrNull = (maxLength: number) =>
 const nonNegativeInteger = z.number().int().min(0);
 const idArray = (maxLength: number) =>
   z.array(boundedString(maxLength));
-const generationStateSchema = z.object({
+const generationStateSchema = z.strictObject({
   chatId: boundedString(MAX_EVENT_CHAT_ID_LENGTH),
   lifecycleId: boundedString(MAX_EVENT_LIFECYCLE_ID_LENGTH),
   state: z.enum(GENERATION_LIFECYCLE_STATES),
-  sourceClientId: boundedString(MAX_EVENT_CLIENT_ID_LENGTH)
-    .nullable()
-    .catch(null),
+  sourceClientId: boundedString(MAX_EVENT_CLIENT_ID_LENGTH).nullable(),
   error: boundedString(MAX_EVENT_ERROR_LENGTH).optional(),
   updatedAt: nonNegativeInteger.optional(),
 });
-const databaseChangeSchema = z.object({
+const databaseChangeSchema = z.strictObject({
   replaceAll: z.boolean().optional(),
   chatIds: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
   characterIds: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
@@ -253,11 +246,11 @@ const databaseChangeSchema = z.object({
   pluginName: boundedString(MAX_EVENT_CLIENT_ID_LENGTH).optional(),
   pluginEnabled: z.boolean().optional(),
 });
-const localBackupSchema = z.object({
+const localBackupSchema = z.strictObject({
   jobId: boundedString(MAX_EVENT_CHAT_ID_LENGTH),
   status: z.enum(LOCAL_BACKUP_IMPORT_STATUSES),
   progress: z
-    .object({
+    .strictObject({
       stage: z.enum(LOCAL_BACKUP_IMPORT_STAGES),
       current: nonNegativeInteger.optional(),
       total: nonNegativeInteger.optional(),
@@ -265,20 +258,61 @@ const localBackupSchema = z.object({
     })
     .optional(),
 });
-const resyncSchema = z.object({
+const resyncSchema = z.strictObject({
   latestEventId: nonNegativeInteger,
   oldestRetainedId: nonNegativeInteger.optional(),
 });
-
-function property(value: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(value, key)?.value;
-}
-
-function parseObject(value: unknown): object | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : null;
-}
+const modelJobSummarySchema = z
+  .strictObject({
+    id: z.string().max(256).optional(),
+    chatId: boundedString(MAX_EVENT_CHAT_ID_LENGTH).optional(),
+    generationId: z
+      .string()
+      .max(MAX_EVENT_LIFECYCLE_ID_LENGTH)
+      .nullable()
+      .optional(),
+    status: z.enum(MODEL_JOB_STATUS_VALUES).optional(),
+    recoverable: z.boolean().optional(),
+    protocol: z.string().optional(),
+    model: z.string().nullable().optional(),
+    speakerId: z.string().nullable().optional(),
+    targetOrigin: z.string().optional(),
+    streaming: z.boolean().optional(),
+    upstreamStatus: z.number().nullable().optional(),
+    contentType: z.string().nullable().optional(),
+    error: z.string().nullable().optional(),
+    createdAt: z.number().optional(),
+    endedAt: z.number().nullable().optional(),
+    bytes: z.number().optional(),
+    claimed: z.boolean().optional(),
+    sourceClientId: z.string().nullable().optional(),
+  })
+  .transform((job): RealtimeModelJobSummary => {
+    const summary: RealtimeModelJobSummary = {};
+    if (job.id !== undefined) summary.id = job.id;
+    if (job.chatId !== undefined) summary.chatId = job.chatId;
+    if (job.generationId !== undefined) {
+      summary.generationId = job.generationId;
+    }
+    if (job.status !== undefined) summary.status = job.status;
+    if (job.recoverable !== undefined) {
+      summary.recoverable = job.recoverable;
+    }
+    return summary;
+  });
+const modelJobEventSchema = z.strictObject({
+  phase: z.enum(["created", "terminal"]),
+  job: modelJobSummarySchema.nullable().optional(),
+  sourceClientId: boundedString(MAX_EVENT_CLIENT_ID_LENGTH)
+    .nullable()
+    .optional(),
+});
+const readyEventSchema = z.strictObject({
+  clientId: boundedString(MAX_EVENT_CLIENT_ID_LENGTH).nullable().optional(),
+  connectedAt: nonNegativeInteger.optional(),
+  latestEventId: nonNegativeInteger,
+  activeGenerations: z.array(generationStateSchema).optional().default([]),
+});
 
 function parseKnown<T extends string>(
   values: readonly T[],
@@ -303,63 +337,10 @@ function parseDatabaseChangeEvent(
   return parseFrame(databaseChangeSchema, value);
 }
 
-function modelJobIdentity(job: object): RealtimeModelJobSummary {
-  const result: RealtimeModelJobSummary = {};
-  const id = property(job, "id");
-  const chatId = property(job, "chatId");
-  const generationId = property(job, "generationId");
-  if (typeof id === "string" && id.length <= 256) result.id = id;
-  if (typeof chatId === "string" && chatId.length <= MAX_EVENT_CHAT_ID_LENGTH) {
-    result.chatId = chatId;
-  }
-  if (
-    generationId === null ||
-    (typeof generationId === "string" &&
-      generationId.length <= MAX_EVENT_LIFECYCLE_ID_LENGTH)
-  ) {
-    result.generationId = generationId;
-  }
-  return result;
-}
-
-function parseModelJobSummary(
-  value: unknown,
-): RealtimeModelJobSummary | undefined {
-  const job = parseObject(value);
-  if (!job) return undefined;
-  const result = modelJobIdentity(job);
-  const status = parseKnown(MODEL_JOB_STATUS_VALUES, property(job, "status"));
-  const recoverable = property(job, "recoverable");
-  if (status) result.status = status;
-  if (typeof recoverable === "boolean") result.recoverable = recoverable;
-  return result;
-}
-
 function parseModelJobEvent(
   value: unknown,
 ): RealtimeModelJobEvent | null {
-  const eventObject = parseObject(value);
-  if (!eventObject) return null;
-  const phase = parseKnown(["created", "terminal"] as const, property(eventObject, "phase"));
-  if (!phase) return null;
-  const event: Writable<RealtimeModelJobEvent> = { phase };
-  const rawJob = property(eventObject, "job");
-  if (rawJob !== undefined) {
-    const job = parseModelJobSummary(rawJob);
-    if (job) event.job = job;
-  }
-  const sourceClientId = optionalClientId(property(eventObject, "sourceClientId"));
-  if (sourceClientId !== undefined) event.sourceClientId = sourceClientId;
-  return event;
-}
-
-function optionalClientId(value: unknown): string | null | undefined {
-  if (value === null) return null;
-  return typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MAX_EVENT_CLIENT_ID_LENGTH
-    ? value
-    : undefined;
+  return parseFrame(modelJobEventSchema, value);
 }
 
 function parseGenerationState(
@@ -374,53 +355,8 @@ function parseLocalBackupImportProgress(
   return parseFrame(localBackupSchema, value);
 }
 
-function readyMetadata(
-  eventObject: object,
-): Writable<RealtimeReadyEvent> | null {
-  const latestEventId = property(eventObject, "latestEventId");
-  if (
-    typeof latestEventId !== "number" ||
-    !Number.isSafeInteger(latestEventId) ||
-    latestEventId < 0
-  ) {
-    return null;
-  }
-  const event: Writable<RealtimeReadyEvent> = {
-    latestEventId,
-    activeGenerations: [],
-  };
-  const clientId = property(eventObject, "clientId");
-  if (
-    typeof clientId === "string" &&
-    clientId.length > 0 &&
-    clientId.length <= MAX_EVENT_CLIENT_ID_LENGTH
-  ) {
-    event.clientId = clientId;
-  }
-  const connectedAt = property(eventObject, "connectedAt");
-  if (
-    typeof connectedAt === "number" &&
-    Number.isSafeInteger(connectedAt) &&
-    connectedAt >= 0
-  ) {
-    event.connectedAt = connectedAt;
-  }
-  return event;
-}
-
 function parseReadyEvent(value: unknown): RealtimeReadyEvent | null {
-  const eventObject = parseObject(value);
-  if (!eventObject) return null;
-  const event = readyMetadata(eventObject);
-  if (!event) return null;
-  const activeGenerations = property(eventObject, "activeGenerations");
-  if (Array.isArray(activeGenerations)) {
-    for (const rawGeneration of activeGenerations) {
-      const generation = parseGenerationState(rawGeneration);
-      if (generation) event.activeGenerations.push(generation);
-    }
-  }
-  return event;
+  return parseFrame(readyEventSchema, value);
 }
 
 function hasControlCharacter(value: string): boolean {
@@ -432,7 +368,7 @@ const wireId = z
   .min(1)
   .max(256)
   .refine((value) => !hasControlCharacter(value));
-const illustrationProgressSchema = z.object({
+const illustrationProgressSchema = z.strictObject({
   characterId: wireId,
   chatId: wireId,
   messageId: wireId,

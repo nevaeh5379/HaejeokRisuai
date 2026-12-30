@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 import sharp from "sharp";
 import { unzip } from "fflate";
-import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
 import type { ImageGenerationRuntime } from "../../../../shared/protocol/src/imageGeneration.ts";
 
 /**
@@ -94,7 +93,7 @@ async function fetchJsonResponse(
     ok: response.ok,
     status: response.status,
     headers: Object.fromEntries(response.headers),
-    data: parseJsonValue(parsed) ?? null,
+    data: parsed,
   };
 }
 

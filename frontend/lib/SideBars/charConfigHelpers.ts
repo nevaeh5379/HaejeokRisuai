@@ -148,10 +148,10 @@ export interface FishSpeechModel {
 const [FIRST_CHARACTER_KEY, ...REST_CHARACTER_KEYS] = CHARACTER_KEYS;
 const [FIRST_GROUP_KEY, ...REST_GROUP_KEYS] = GROUP_CHAT_KEYS;
 
-const fishSpeechResponseSchema = z.object({
+const fishSpeechResponseSchema = z.strictObject({
   items: z
     .array(
-      z.object({
+      z.strictObject({
         _id: z.string().nullable().optional(),
         title: z.string().nullable().optional(),
         description: z.string().nullable().optional(),

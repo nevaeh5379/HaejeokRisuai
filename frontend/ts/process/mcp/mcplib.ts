@@ -1,48 +1,46 @@
 import { v4 } from "uuid";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { fetchNative } from "../../core/globalApi.svelte";
-import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { z } from "zod";
 import { performOAuthLogin } from "./mcpOAuth.ts";
+import { parseRpcFromText, parseRpcMessage } from "./mcpParsing.ts";
 import {
-  parsePrompts,
-  parseRpcFromText,
-  parseRpcMessage,
-  parseServerInfo,
-  parseToolCallContents,
-  parseTools,
-} from "./mcpParsing.ts";
+  mcpPromptSchema,
+  mcpServerInfoSchema,
+  mcpToolSchema,
+  rpcToolCallResultSchema,
+  type MCPPrompt,
+  type MCPServerCapabilities,
+  type MCPServerInfo,
+  type MCPTool,
+  type RPCToolCallContent,
+  type RPCToolCallContentResource,
+  type RPCToolCallImageAudioContent,
+  type RPCToolCallTextContent,
+} from "./mcpSchemas.ts";
 
-export type MCPPrompt = {
-  name: string; // Unique identifier for the prompt
-  description?: string; // Human-readable description
-  arguments?: {
-    // Optional list of arguments
-    name: string; // Argument identifier
-    description?: string; // Argument description
-    required?: boolean; // Whether argument is required
-  }[];
-  url?: string;
-};
-
-export type MCPTool = {
-  name: string;
-  description: string;
-  inputSchema: JsonObject; // JSON schema for input validation
-  annotations?: JsonValue; // Annotations for the tool, can be used for documentation or metadata
-  mcpURL?: string;
+export type {
+  MCPPrompt,
+  MCPServerCapabilities,
+  MCPServerInfo,
+  MCPTool,
+  RPCToolCallContent,
+  RPCToolCallContentResource,
+  RPCToolCallImageAudioContent,
+  RPCToolCallTextContent,
 };
 
 export type JsonRPC = {
   jsonrpc: "2.0";
   id?: number | string;
   method?: string;
-  params?: JsonValue;
-  result?: JsonValue;
+  // Opaque wire payload; method-specific endpoints parse it with their own schema.
+  // 엔드포인트별 스키마로 파싱되는 불투명한 전송 페이로드.
+  params?: unknown;
+  result?: unknown;
   error?: {
     code: number;
     message: string;
-    data?: JsonValue;
+    data?: unknown;
   };
 };
 
@@ -65,31 +63,6 @@ export type SseEventDetail = {
   data: JsonRPC;
 };
 
-export type RPCToolCallTextContent = {
-  type: "text";
-  text: string;
-};
-
-export type RPCToolCallImageAudioContent = {
-  type: "image" | "audio";
-  data: string; // Base64 encoded image
-  mimeType: string; // e.g. 'image/png', 'image/jpeg'
-};
-
-export type RPCToolCallContentResource = {
-  type: "resource";
-  resource: {
-    uri: string;
-    mimeType: string;
-    text: string;
-  };
-};
-
-export type RPCToolCallContent =
-  | RPCToolCallTextContent
-  | RPCToolCallImageAudioContent
-  | RPCToolCallContentResource;
-
 export abstract class MCPToolHandler {
   abstract getTools(): MCPTool[];
   abstract handle(
@@ -98,16 +71,6 @@ export abstract class MCPToolHandler {
     context?: unknown,
   ): Promise<RPCToolCallContent[] | null>;
 }
-
-export type MCPServerInfo = {
-  protocolVersion: string;
-  capabilities: JsonObject;
-  serverInfo: {
-    name: string;
-    version: string;
-  };
-  instructions?: string;
-};
 
 declare global {
   interface DocumentEventMap {
@@ -124,7 +87,7 @@ type RequestOptions = {
 type HttpResponseContext = {
   body: JsonRPC;
   method: string;
-  params?: JsonValue;
+  params?: unknown;
   options: RequestOptions;
   responsePromise: Promise<RPCRequestResult> | null;
   abortController: AbortController;
@@ -132,19 +95,16 @@ type HttpResponseContext = {
   httpStatus: number;
 };
 
-const sseEndpointResultSchema = z.object({
+const sseEndpointResultSchema = z.strictObject({
   endpoint: z.string().min(1),
 });
-const promptsListResultSchema = z.object({
-  prompts: z.array(z.json()),
-  nextCursor: z.string().optional().catch(undefined),
+const promptsListResultSchema = z.strictObject({
+  prompts: z.array(mcpPromptSchema),
+  nextCursor: z.string().optional(),
 });
-const toolsListResultSchema = z.object({
-  tools: z.array(z.json()),
-  nextCursor: z.string().optional().catch(undefined),
-});
-const toolCallResultSchema = z.object({
-  content: z.array(z.json()).optional().catch(undefined),
+const toolsListResultSchema = z.strictObject({
+  tools: z.array(mcpToolSchema),
+  nextCursor: z.string().optional(),
 });
 
 function headersToRecord(headers: Headers): Record<string, string> {
@@ -308,7 +268,7 @@ export class MCPClient {
 
   private buildRequestBody(
     method: string,
-    params: JsonValue | undefined,
+    params: unknown,
     options: RequestOptions,
   ): JsonRPC {
     const body: JsonRPC =
@@ -403,7 +363,7 @@ export class MCPClient {
 
   async request(
     method: string,
-    params?: JsonValue,
+    params?: unknown,
     options: RequestOptions = {},
   ): Promise<RPCRequestResult> {
     const initMethod = options.initMethod || "none";
@@ -511,10 +471,10 @@ export class MCPClient {
   private dispatchSseError(
     response: Response,
     method: string,
-    params: JsonValue | undefined,
+    params: unknown,
     bodyId: string | number | undefined,
   ): void {
-    const data: JsonObject = { method };
+    const data: { method: string; params?: unknown } = { method };
     if (params !== undefined) data.params = params;
     const details: SseEventDetail = {
       mcpClientObjectId: this.mcpClientObjectId,
@@ -599,7 +559,7 @@ export class MCPClient {
     };
   }
 
-  async getCapabilities(): Promise<JsonObject> {
+  async getCapabilities(): Promise<MCPServerCapabilities> {
     await this.checkHandshake();
     return this.serverInfo.capabilities;
   }
@@ -678,10 +638,10 @@ export class MCPClient {
   }
 
   private applyHandshakeResult(value: unknown): MCPServerInfo | null {
-    const info = parseServerInfo(value);
-    if (!info) return null;
-    this.serverInfo = info;
-    return info;
+    const parsed = mcpServerInfoSchema.safeParse(value);
+    if (!parsed.success) return null;
+    this.serverInfo = parsed.data;
+    return parsed.data;
   }
 
   async handshake(): Promise<MCPServerInfo> {
@@ -731,14 +691,12 @@ export class MCPClient {
     const prompts: MCPPrompt[] = [];
     let cursor: string | null = null;
     for (;;) {
-      const args: JsonObject = {};
+      const args: { cursor?: string } = {};
       if (cursor) args.cursor = cursor;
       const response = await this.request("prompts/list", args);
       const parsed = promptsListResultSchema.safeParse(response.rpc.result);
       if (!parsed.success) break;
-      const pagePrompts = parsePrompts(parsed.data.prompts);
-      if (!pagePrompts) break;
-      prompts.push(...pagePrompts);
+      prompts.push(...parsed.data.prompts);
       if (parsed.data.nextCursor) {
         cursor = parsed.data.nextCursor;
       } else break;
@@ -761,15 +719,13 @@ export class MCPClient {
     const tools: MCPTool[] = [];
     let cursor: string | null = null;
     for (;;) {
-      const args: JsonObject = {};
+      const args: { cursor?: string } = {};
       if (cursor) args.cursor = cursor;
       const response = await this.request("tools/list", args);
       console.log("MCP Tools List Response", response);
       const parsed = toolsListResultSchema.safeParse(response.rpc.result);
       if (!parsed.success) break;
-      const pageTools = parseTools(parsed.data.tools);
-      if (!pageTools) break;
-      tools.push(...pageTools);
+      tools.push(...parsed.data.tools);
       if (parsed.data.nextCursor) {
         cursor = parsed.data.nextCursor;
       } else break;
@@ -801,7 +757,7 @@ export class MCPClient {
 
     const response = await this.request("tools/call", {
       name: toolName,
-      arguments: parseJsonValue(args) ?? null,
+      arguments: args === undefined ? null : args,
     });
 
     if (response.rpc.error) {
@@ -813,10 +769,8 @@ export class MCPClient {
       ];
     }
 
-    const parsed = toolCallResultSchema.safeParse(response.rpc.result);
-    return parseToolCallContents(
-      parsed.success ? parsed.data.content : undefined,
-    );
+    const parsed = rpcToolCallResultSchema.parse(response.rpc.result);
+    return parsed.content;
   }
 
   destroy() {

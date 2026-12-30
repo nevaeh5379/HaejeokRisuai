@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { JsonObject } from "../../../protocol/json.ts";
 
 export type LocalBackupMode = "native" | "compatible" | "partial";
 
@@ -32,7 +31,7 @@ export interface LocalBackupDatabaseStreamSession {
 
 export interface LocalBackupDatabaseStreamAppendInput {
   fragmentIndex: number;
-  records: JsonObject[];
+  records: object[];
   fragmentComplete: boolean;
 }
 
@@ -94,13 +93,13 @@ const EXPORT_JOB_STATUSES = [
   "error",
 ] as const;
 
-const localBackupProgressSchema = z.object({
+const localBackupProgressSchema = z.strictObject({
   stage: z.enum(LOCAL_BACKUP_PROGRESS_STAGES),
   current: nonNegativeSafeIntSchema.optional(),
   total: nonNegativeSafeIntSchema.optional(),
 });
 
-const exportJobCompletionSchema = z.object({
+const exportJobCompletionSchema = z.strictObject({
   status: z.enum(EXPORT_JOB_STATUSES),
   error: z.string().nullable().optional(),
 });
@@ -380,14 +379,14 @@ const LOCAL_BACKUP_IMPORT_STATUSES = [
   "error",
 ] as const;
 
-const importProgressSchema = z.object({
+const importProgressSchema = z.strictObject({
   stage: z.enum(LOCAL_BACKUP_IMPORT_PROGRESS_STAGES),
   current: nonNegativeSafeIntSchema.optional(),
   total: nonNegativeSafeIntSchema.optional(),
   detail: z.string().optional(),
 });
 
-const importJobCompletionSchema = z.object({
+const importJobCompletionSchema = z.strictObject({
   status: z.enum(LOCAL_BACKUP_IMPORT_STATUSES),
   error: z.string().nullable().optional(),
   revision: nonNegativeSafeIntSchema.optional(),

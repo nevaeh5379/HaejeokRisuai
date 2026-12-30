@@ -1,39 +1,24 @@
-import type { ColumnType, Generated } from "kysely";
-import type { JsonValue } from "./character.ts";
+import type { Generated, Selectable } from "kysely";
+import type { botPreset } from "../domain/database.ts";
+import type { RestoreRecord } from "../../storage/src/sqlStorageTypes.ts";
+import type { CharacterTables } from "./character.ts";
+import type { ChatTables } from "./chat.ts";
+import type { ColdTables } from "./cold.ts";
 
-type BigintInput = string | number | bigint;
-type BigintColumn = ColumnType<string, BigintInput, BigintInput>;
-type NullableBigintColumn = ColumnType<
-  string | null,
-  BigintInput | null | undefined,
-  BigintInput | null
->;
-type DefaultBigintColumn = ColumnType<
-  string,
-  BigintInput | undefined,
-  BigintInput
->;
-type BigserialColumn = ColumnType<string, BigintInput | undefined, BigintInput>;
-type TimestampColumn = ColumnType<
-  Date,
-  Date | string | undefined,
-  Date | string
->;
-// JSONB writes use serialized JSON so JSON `null` stays distinct from SQL NULL.
-type JsonColumn = ColumnType<JsonValue, string, string>;
-type NullableJsonColumn = ColumnType<
-  JsonValue | null,
-  string | null | undefined,
-  string | null
->;
+type AuditedTables = CharacterTables &
+  ChatTables &
+  ColdTables &
+  Omit<SystemTables, "system.audit_log">;
+
+export type AuditRowSnapshot = Selectable<AuditedTables[keyof AuditedTables]>;
 
 export interface StorageMetaTable {
   singleton: Generated<true>;
   schema_version: Generated<number>;
   schema_layout: Generated<string>;
-  revision: DefaultBigintColumn;
+  revision: Generated<number>;
   initialized: Generated<boolean>;
-  updated_at: TimestampColumn;
+  updated_at: Generated<Date>;
 }
 
 export interface AssetCatalogStateTable {
@@ -45,42 +30,42 @@ export interface AssetCatalogStateTable {
 
 export interface AssetCatalogTable {
   asset_key: string;
-  size_bytes: NullableBigintColumn;
+  size_bytes: number | null;
   etag: string | null;
-  updated_at: TimestampColumn;
+  updated_at: Generated<Date>;
 }
 
 export interface RestoreQueueTable {
   singleton: Generated<true>;
-  source_revision: NullableBigintColumn;
-  total_records: NullableBigintColumn;
-  appended_records: NullableBigintColumn;
-  declared_at: TimestampColumn | null;
+  source_revision: number | null;
+  total_records: number | null;
+  appended_records: number | null;
+  declared_at: Date | null;
 }
 
 export interface RestoreRecordsTable {
-  sequence_no: DefaultBigintColumn;
-  payload: JsonColumn;
+  sequence_no: Generated<number>;
+  payload: RestoreRecord;
 }
 
 export interface RevisionsTable {
-  id: BigserialColumn;
-  storage_revision: NullableBigintColumn;
+  id: Generated<number>;
+  storage_revision: number | null;
   database_initialized: boolean | null;
   scope: "database" | "cold-storage" | "restore";
   action: string;
-  restored_from_revision: NullableBigintColumn;
-  created_at: TimestampColumn;
+  restored_from_revision: number | null;
+  created_at: Generated<Date>;
 }
 
 export interface AuditLogTable {
-  sequence: BigserialColumn;
-  revision_id: BigintColumn;
+  sequence: Generated<number>;
+  revision_id: number;
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: NullableJsonColumn;
-  after_row: NullableJsonColumn;
-  recorded_at: TimestampColumn;
+  before_row: AuditRowSnapshot | null;
+  after_row: AuditRowSnapshot | null;
+  recorded_at: Generated<Date>;
 }
 
 export interface SettingsTable {
@@ -88,7 +73,7 @@ export interface SettingsTable {
   text_val: string | null;
   num_val: number | null;
   bool_val: boolean | null;
-  updated_at: TimestampColumn;
+  updated_at: Generated<Date>;
 }
 
 export interface SettingValuesTable {
@@ -115,7 +100,7 @@ export interface SettingValuesTable {
 export interface ModuleRecordsTable {
   module_id: string;
   position: number;
-  updated_at: TimestampColumn;
+  updated_at: Generated<Date>;
 }
 
 export interface ModuleValuesTable {
@@ -148,13 +133,13 @@ export interface PluginRecordsTable {
   plugin_version: string | null;
   update_url: string | null;
   enabled: Generated<boolean>;
-  updated_at: TimestampColumn;
+  updated_at: Generated<Date>;
 }
 
 export interface PluginScriptsTable {
   plugin_id: string;
   script: string;
-  updated_at: TimestampColumn;
+  updated_at: Generated<Date>;
 }
 
 export interface PluginValuesTable {
@@ -180,8 +165,8 @@ export interface PluginValuesTable {
 
 export interface PluginCustomStorageTable {
   key: string;
-  value: JsonColumn;
-  updated_at: TimestampColumn;
+  value: unknown;
+  updated_at: Generated<Date>;
 }
 
 export interface BotPresetsTable {
@@ -191,9 +176,9 @@ export interface BotPresetsTable {
   image: Generated<string>;
   api_type: Generated<string>;
   ai_model: Generated<string>;
-  data: JsonColumn;
+  data: botPreset;
   content_hash: string;
-  updated_at: TimestampColumn;
+  updated_at: Generated<Date>;
 }
 
 export interface PersonasTable {
@@ -314,7 +299,7 @@ export interface LoadoutsTable {
   position: number;
   id: string | null;
   name: string | null;
-  last_used: NullableBigintColumn;
+  last_used: number | null;
   favorite: boolean | null;
   preset_name: string | null;
   persona_id: string | null;
@@ -414,13 +399,13 @@ export interface GlobalAuthorNotesTable {
   name: string;
   content: Generated<string>;
   content_hash: string;
-  updated_at: BigintColumn;
+  updated_at: number;
 }
 
 export interface GlobalAuthorNoteSettingsTable {
   singleton: 1;
   allow_script_write: Generated<boolean>;
-  updated_at: BigintColumn;
+  updated_at: number;
 }
 
 export interface SystemTables {

@@ -4,94 +4,84 @@
  */
 import { z } from "zod";
 
-const outputTextPartSchema = z.object({
+const textValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+type TextValue = z.infer<typeof textValueSchema>;
+
+const outputTextPartSchema = z.strictObject({
   type: z.literal("output_text"),
-  text: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  text: textValueSchema.optional(),
 });
 
-const responseBlockSchema = z.object({
-  type: z.string().optional().catch(undefined),
-  thought: z.boolean().optional().catch(undefined),
-  text: z.union([z.string(), z.number(), z.boolean()]).optional().catch(undefined),
-  content: z.array(outputTextPartSchema.optional().catch(undefined)).optional().catch(undefined),
+const responseBlockSchema = z.strictObject({
+  type: z.string().optional(),
+  thought: z.boolean().optional(),
+  text: textValueSchema.optional(),
+  content: z.array(outputTextPartSchema).optional(),
 });
+type ResponseBlock = z.infer<typeof responseBlockSchema>;
 
-const tagResponseChoiceSchema = z.object({
+const responseContentSchema = z.union([
+  textValueSchema,
+  z.array(responseBlockSchema),
+]);
+type ResponseContent = z.infer<typeof responseContentSchema>;
+
+const tagResponseChoiceSchema = z.strictObject({
   message: z
-    .object({ content: z.unknown().optional() })
-    .optional()
-    .catch(undefined),
-  text: z.unknown().optional(),
+    .strictObject({ content: responseContentSchema.optional() })
+    .optional(),
+  text: responseContentSchema.optional(),
 });
 
-const tagResponseTextItemSchema = z.object({
-  text: z.unknown().optional(),
+const tagResponseTextItemSchema = z.strictObject({
+  text: textValueSchema.optional(),
 });
 
-const tagResponseCandidateSchema = z.object({
+const tagResponseCandidateSchema = z.strictObject({
   content: z
-    .object({ parts: z.unknown().optional() })
-    .optional()
-    .catch(undefined),
+    .strictObject({ parts: z.array(responseBlockSchema).optional() })
+    .optional(),
 });
 
-const tagResponseSchema = z.object({
-  choices: z
-    .array(tagResponseChoiceSchema.optional().catch(undefined))
-    .optional()
-    .catch(undefined),
+const tagResponseSchema = z.strictObject({
+  choices: z.array(tagResponseChoiceSchema).optional(),
   message: z
-    .object({ content: z.unknown().optional() })
-    .optional()
-    .catch(undefined),
-  output_text: z.unknown().optional(),
-  text: z.unknown().optional(),
-  output: z.unknown().optional(),
-  results: z
-    .array(tagResponseTextItemSchema.optional().catch(undefined))
-    .optional()
-    .catch(undefined),
-  generations: z
-    .array(tagResponseTextItemSchema.optional().catch(undefined))
-    .optional()
-    .catch(undefined),
-  data: z.array(z.unknown()).optional().catch(undefined),
-  content: z.unknown().optional(),
-  candidates: z
-    .array(tagResponseCandidateSchema.optional().catch(undefined))
-    .optional()
-    .catch(undefined),
+    .strictObject({ content: responseContentSchema.optional() })
+    .optional(),
+  output_text: textValueSchema.optional(),
+  text: textValueSchema.optional(),
+  output: responseContentSchema.optional(),
+  results: z.array(tagResponseTextItemSchema).optional(),
+  generations: z.array(tagResponseTextItemSchema).optional(),
+  data: z.array(responseContentSchema).optional(),
+  content: responseContentSchema.optional(),
+  candidates: z.array(tagResponseCandidateSchema).optional(),
 });
 
 type ParsedTagResponse = z.infer<typeof tagResponseSchema>;
 
-const responseBlocksSchema = z.array(
-  responseBlockSchema.optional().catch(undefined),
-);
-
-type ResponseBlock = z.infer<typeof responseBlockSchema>;
+const responseBlocksSchema = z.array(responseBlockSchema);
 
 /** Extracts visible text from one response block, skipping reasoning/thinking blocks. */
-function extractBlockText(block: ResponseBlock | undefined): string | null {
-  if (!block) return "";
+function extractBlockText(block: ResponseBlock): string | null {
   if (block.type === "thinking" || block.thought) return null;
   if (block.text !== undefined) return String(block.text);
   if (!block.content) return "";
   return block.content
-    .flatMap((part) => (part ? [String(part.text ?? "")] : []))
+    .flatMap((part) => [String(part.text ?? "")])
     .join("\n");
 }
 
 function firstText(
-  items: readonly ({ text?: unknown } | undefined)[] | undefined,
-): unknown {
+  items: readonly { text?: TextValue }[] | undefined,
+): TextValue | undefined {
   return items?.at(0)?.text;
 }
 
 /** Picks the first present tag candidate from a parsed provider response. */
-function firstCandidate(data: ParsedTagResponse): unknown {
+function firstCandidate(data: ParsedTagResponse): ResponseContent | undefined {
   const firstChoice = data.choices?.at(0);
-  const candidates = [
+  const candidates: (ResponseContent | undefined)[] = [
     firstChoice?.message?.content,
     firstChoice?.text,
     data.message?.content,
@@ -102,13 +92,13 @@ function firstCandidate(data: ParsedTagResponse): unknown {
     firstText(data.generations),
     data.data?.at(0),
   ];
-  return candidates.find((item) => item !== undefined && item !== null);
+  return candidates.find((item) => item !== undefined);
 }
 
 function resolveBlocks(
   data: ParsedTagResponse,
-  candidate: unknown,
-): (ResponseBlock | undefined)[] | null {
+  candidate: ResponseContent,
+): ResponseBlock[] | null {
   const raw = Array.isArray(candidate)
     ? candidate
     : (data.content ?? data.candidates?.at(0)?.content?.parts);
@@ -132,6 +122,9 @@ export function decodeIllustrationTagResponse(data: unknown): string {
   }
   const result = firstCandidate(parsed.data);
   if (typeof result === "string") return result;
+  if (result === undefined) {
+    throw new Error("The submodel returned no image tags");
+  }
   const blocks = resolveBlocks(parsed.data, result);
   if (!blocks) {
     throw new Error("The submodel returned no image tags");

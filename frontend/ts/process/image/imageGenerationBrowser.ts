@@ -14,7 +14,6 @@ import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { fetchNative, globalFetch, readImage } from "../../core/globalApi.svelte";
 import { processZip } from "../files/processzip";
 import { safeStructuredClone } from "../../util/polyfill";
-import { z } from "zod";
 
 const FALLBACK_COMFY_CONFIG: ComfyConfig = {
   workflow: "",
@@ -219,13 +218,9 @@ export async function getImageGenerationSettings(): Promise<ImageGenerationSetti
   return buildImageGenerationSettings(await readImageSettingValues(sql));
 }
 
-const jsonValueSchema = z.json();
-
 function toResponseData(data: unknown): ImageGenerationResponseData {
   if (data instanceof Uint8Array) return data;
-  const parsed = jsonValueSchema.safeParse(data);
-  if (parsed.success) return parsed.data;
-  throw new Error("Provider returned invalid response data");
+  return data;
 }
 
 function toGlobalFetchMethod(

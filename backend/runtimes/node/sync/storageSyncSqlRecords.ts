@@ -1,7 +1,15 @@
 import * as fs from "node:fs";
+import { z } from "zod";
+import type { AuthorNoteRow } from "../../../../shared/protocol/src/authorNotes.ts";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+  moduleDataSchema,
+  pluginDataSchema,
+  presetDataSchema,
+} from "../../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
-import type { JsonObject, JsonRecord } from "../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 
 export type StorageSyncSqlRecordState = {
   sourceRevision: number | null;
@@ -14,14 +22,160 @@ export interface StorageSyncSqlValidationResult {
   counts: Record<string, number>;
 }
 
-export type StorageSyncSqlRecord = JsonRecord & { type: string };
+const MAX_RECORD_STRING_BYTES = 16 * 1024;
+
+const nonNegativeSafeIntegerSchema = z.number().refine(
+  (value) => Number.isSafeInteger(value) && value >= 0,
+  "must be a non-negative safe integer",
+);
+
+const boundedStringSchema = z.string().refine(
+  (value) =>
+    value.length > 0 &&
+    Buffer.byteLength(value, "utf8") <= MAX_RECORD_STRING_BYTES,
+  "must be a non-empty string within the size limit",
+);
+
+const opaqueValueSchema = z.unknown();
+
+const metaRecordSchema = z.strictObject({
+  type: z.literal("meta"),
+  formatVersion: z.literal(1),
+  revision: nonNegativeSafeIntegerSchema,
+});
+
+const authorNoteDataSchema: z.ZodType<AuthorNoteRow> = z.strictObject({
+  id: boundedStringSchema,
+  name: z.string(),
+  content: z.string(),
+  contentHash: z.string(),
+  updatedAt: nonNegativeSafeIntegerSchema,
+});
+
+const authorNoteRecordSchema = z.strictObject({
+  type: z.literal("author-note"),
+  data: authorNoteDataSchema,
+});
+
+const authorNoteSettingsRecordSchema = z.strictObject({
+  type: z.literal("author-note-settings"),
+  allowScriptWrite: z.boolean(),
+});
+
+const settingRecordSchema = z.strictObject({
+  type: z.literal("setting"),
+  key: boundedStringSchema,
+  value: opaqueValueSchema.optional(),
+});
+
+const pluginStorageRecordSchema = z.strictObject({
+  type: z.literal("plugin-storage"),
+  key: boundedStringSchema,
+  value: opaqueValueSchema.optional(),
+});
+
+const coldStorageRecordSchema = z.strictObject({
+  type: z.literal("cold-storage"),
+  key: boundedStringSchema,
+  value: opaqueValueSchema.optional(),
+});
+
+const moduleRecordSchema = z.strictObject({
+  type: z.literal("module"),
+  position: nonNegativeSafeIntegerSchema,
+  id: boundedStringSchema,
+  data: moduleDataSchema.optional(),
+});
+
+const presetRecordSchema = z.strictObject({
+  type: z.literal("preset"),
+  position: nonNegativeSafeIntegerSchema,
+  id: boundedStringSchema,
+  data: presetDataSchema.optional(),
+});
+
+const characterRecordSchema = z.strictObject({
+  type: z.literal("character"),
+  position: nonNegativeSafeIntegerSchema,
+  id: boundedStringSchema,
+  data: characterDataSchema.optional(),
+});
+
+const pluginRecordSchema = z.strictObject({
+  type: z.literal("plugin"),
+  position: nonNegativeSafeIntegerSchema,
+  id: boundedStringSchema,
+  data: pluginDataSchema,
+  script: z.string(),
+});
+
+const chatRecordSchema = z.strictObject({
+  type: z.literal("chat"),
+  characterId: boundedStringSchema,
+  position: nonNegativeSafeIntegerSchema,
+  id: boundedStringSchema,
+  data: chatDataSchema.optional(),
+});
+
+const branchDataSchema = z.strictObject({
+  id: boundedStringSchema,
+  chatId: boundedStringSchema.optional(),
+  parentBranchId: boundedStringSchema.nullish(),
+  forkMessageId: boundedStringSchema.nullish(),
+  headMessageId: boundedStringSchema.nullish(),
+  reason: z.enum(["root", "manual", "reroll"]).optional(),
+  createdAt: z.number().optional(),
+});
+
+const branchRecordSchema = z.strictObject({
+  type: z.literal("branch"),
+  chatId: boundedStringSchema,
+  data: branchDataSchema,
+});
+
+const activeBranchRecordSchema = z.strictObject({
+  type: z.literal("active-branch"),
+  chatId: boundedStringSchema,
+  branchId: boundedStringSchema,
+});
+
+const messageRecordSchema = z.strictObject({
+  type: z.literal("message"),
+  chatId: boundedStringSchema,
+  id: boundedStringSchema,
+  position: nonNegativeSafeIntegerSchema,
+  parentMessageId: boundedStringSchema.optional(),
+  originBranchId: boundedStringSchema,
+  data: messageDataSchema.optional(),
+});
+
+export const storageSyncSqlRecordSchema = z.discriminatedUnion("type", [
+  metaRecordSchema,
+  authorNoteRecordSchema,
+  authorNoteSettingsRecordSchema,
+  settingRecordSchema,
+  pluginStorageRecordSchema,
+  coldStorageRecordSchema,
+  moduleRecordSchema,
+  presetRecordSchema,
+  characterRecordSchema,
+  pluginRecordSchema,
+  chatRecordSchema,
+  branchRecordSchema,
+  activeBranchRecordSchema,
+  messageRecordSchema,
+]);
+export type StorageSyncSqlRecord = z.infer<
+  typeof storageSyncSqlRecordSchema
+>;
+
 interface StorageSyncSqlRecordOptions {
   expectedRecordCount?: number;
   expectedSourceRevision?: number | null;
   onRecord?: (
     record: StorageSyncSqlRecord,
     index: number,
-  ) => unknown | Promise<unknown>;
+  ) => void | Promise<void>;
 }
 
 const STORAGE_SYNC_SQL_RECORD_MAX_BYTES = 16 * 1024 * 1024;
@@ -59,8 +213,6 @@ export class StorageSyncSqlRecordError extends Error {
   }
 }
 
-type RecordValidator = (record: JsonRecord, index: number) => void;
-
 function recordError(
   message: string,
   index: number,
@@ -69,210 +221,45 @@ function recordError(
   return new StorageSyncSqlRecordError(message, code, index);
 }
 
-function requireNestedObject(
-  record: JsonRecord,
-  key: string,
+function decodeRecord(
+  value: unknown,
   index: number,
-): JsonObject {
-  const value = record[key];
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw recordError(`${key} must be an object`, index);
-  }
-  return value;
-}
-
-interface StringValidationOptions {
-  label: string;
-  allowEmpty?: boolean;
-}
-
-function requireStringValue(
-  record: JsonRecord,
-  key: string,
-  index: number,
-  options: StringValidationOptions,
-): string {
-  const value = record[key];
-  const allowEmpty = options.allowEmpty ?? false;
-  if (typeof value !== "string" || (!allowEmpty && value.length === 0)) {
+): StorageSyncSqlRecord {
+  const parsed = storageSyncSqlRecordSchema.safeParse(value);
+  if (!parsed.success) {
     throw recordError(
-      `${options.label} must be a ${allowEmpty ? "string" : "non-empty string"}`,
+      index === 0
+        ? "Storage sync SQL stream must begin with a valid v1 meta record"
+        : "Invalid storage sync SQL record",
       index,
+      index === 0 ? "invalid_sql_meta" : "invalid_sql_record",
     );
   }
-  if (Buffer.byteLength(value, "utf8") > 16 * 1024) {
-    throw recordError(`${options.label} is too long`, index);
-  }
-  return value;
+  return parsed.data;
 }
 
-function requirePositionValue(
-  record: JsonRecord,
-  key: string,
-  label: string,
+function validateMetaRecord(
+  record: StorageSyncSqlRecord,
   index: number,
-): number {
-  const value = record[key];
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw recordError(`${label} must be a non-negative safe integer`, index);
-  }
-  return value;
-}
-
-function requireAuthorNote(record: JsonRecord, index: number): void {
-  const data = requireNestedObject(record, "data", index);
-  requireStringValue(data, "id", index, { label: "author-note.id" });
-  if (
-    typeof data.name !== "string" ||
-    typeof data.content !== "string" ||
-    typeof data.updatedAt !== "number" ||
-    !Number.isSafeInteger(data.updatedAt) ||
-    data.updatedAt < 0
-  ) {
-    throw new StorageSyncSqlRecordError("Invalid author note row");
-  }
-}
-
-function requireAuthorNoteSettings(record: JsonRecord): void {
-  if (typeof record.allowScriptWrite !== "boolean") {
-    throw new StorageSyncSqlRecordError("Invalid author note settings");
-  }
-}
-
-function requireKeyedRecord(record: JsonRecord, index: number): void {
-  requireStringValue(record, "key", index, {
-    label: `${record.type}.key`,
-  });
-}
-
-function requirePositionedRecord(record: JsonRecord, index: number): void {
-  requirePositionValue(record, "position", `${record.type}.position`, index);
-  requireStringValue(record, "id", index, {
-    label: `${record.type}.id`,
-  });
-}
-
-function requirePlugin(record: JsonRecord, index: number): void {
-  requirePositionValue(record, "position", "plugin.position", index);
-  requireStringValue(record, "id", index, { label: "plugin.id" });
-  requireNestedObject(record, "data", index);
-  if (typeof record.script !== "string") {
-    throw recordError("plugin.script must be a string", index);
-  }
-}
-
-function requireChat(record: JsonRecord, index: number): void {
-  requireStringValue(record, "characterId", index, {
-    label: "chat.characterId",
-  });
-  requirePositionValue(record, "position", "chat.position", index);
-  requireStringValue(record, "id", index, { label: "chat.id" });
-}
-
-function requireBranch(record: JsonRecord, index: number): void {
-  requireStringValue(record, "chatId", index, { label: "branch.chatId" });
-  const data = requireNestedObject(record, "data", index);
-  requireStringValue(data, "id", index, { label: "branch.data.id" });
-}
-
-function requireActiveBranch(record: JsonRecord, index: number): void {
-  requireStringValue(record, "chatId", index, {
-    label: "active-branch.chatId",
-  });
-  requireStringValue(record, "branchId", index, {
-    label: "active-branch.branchId",
-  });
-}
-
-function requireMessage(record: JsonRecord, index: number): void {
-  requireStringValue(record, "chatId", index, { label: "message.chatId" });
-  requireStringValue(record, "id", index, { label: "message.id" });
-  requirePositionValue(record, "position", "message.position", index);
-  requireStringValue(record, "originBranchId", index, {
-    label: "message.originBranchId",
-  });
-  if (record.parentMessageId !== undefined) {
-    requireStringValue(record, "parentMessageId", index, {
-      label: "message.parentMessageId",
-    });
-  }
-}
-
-const ROOT_VALIDATORS = new Map<string, RecordValidator>([
-  ["author-note", requireAuthorNote],
-  ["author-note-settings", requireAuthorNoteSettings],
-  ["setting", requireKeyedRecord],
-  ["plugin-storage", requireKeyedRecord],
-  ["cold-storage", requireKeyedRecord],
-  ["module", requirePositionedRecord],
-  ["preset", requirePositionedRecord],
-  ["plugin", requirePlugin],
-]);
-const ENTITY_VALIDATORS = new Map<string, RecordValidator>([
-  ["character", requirePositionedRecord],
-  ["chat", requireChat],
-  ["branch", requireBranch],
-  ["active-branch", requireActiveBranch],
-  ["message", requireMessage],
-]);
-
-function validateMeta(record: JsonRecord, index: number): void {
-  if (
-    record.type !== "meta" ||
-    record.formatVersion !== 1 ||
-    typeof record.revision !== "number" ||
-    !Number.isSafeInteger(record.revision) ||
-    record.revision < 0
-  ) {
+  state: StorageSyncSqlRecordState,
+): StorageSyncSqlRecord {
+  if (record.type !== "meta") {
     throw recordError(
       "Storage sync SQL stream must begin with a valid v1 meta record",
       index,
       "invalid_sql_meta",
     );
   }
-}
-
-function validateRecordCategory(
-  record: StorageSyncSqlRecord,
-  index: number,
-  state: StorageSyncSqlRecordState,
-): void {
-  if (ROOT_RECORD_TYPES.has(record.type)) {
-    if (state.entityPhase) {
-      throw recordError(
-        "Root SQL records cannot appear after entity records",
-        index,
-        "invalid_sql_record_order",
-      );
-    }
-    const validator = ROOT_VALIDATORS.get(record.type);
-    validator?.(record, index);
-    return;
-  }
-  if (ENTITY_RECORD_TYPES.has(record.type)) {
-    state.entityPhase = true;
-    const validator = ENTITY_VALIDATORS.get(record.type);
-    validator?.(record, index);
-    return;
-  }
-  throw recordError(
-    `Unsupported storage sync SQL record type '${record.type}'`,
-    index,
-    "unsupported_sql_record",
-  );
+  state.sourceRevision = record.revision;
+  return record;
 }
 
 function validateRecord(
   record: StorageSyncSqlRecord,
   index: number,
   state: StorageSyncSqlRecordState,
-): void {
-  requireStringValue(record, "type", index, { label: "record.type" });
-  if (index === 0) {
-    validateMeta(record, index);
-    state.sourceRevision = Number(record.revision);
-    return;
-  }
+): StorageSyncSqlRecord {
+  if (index === 0) return validateMetaRecord(record, index, state);
   if (record.type === "meta") {
     throw recordError(
       "Storage sync SQL stream contains more than one meta record",
@@ -280,16 +267,17 @@ function validateRecord(
       "invalid_sql_meta",
     );
   }
-  validateRecordCategory(record, index, state);
-}
-
-function decodeRecord(value: unknown, index: number): StorageSyncSqlRecord {
-  const record = parseJsonObject(value);
-  const type = record?.type;
-  if (!record || typeof type !== "string") {
-    throw recordError("Storage sync SQL record must be an object", index);
+  const isRoot = ROOT_RECORD_TYPES.has(record.type);
+  const isEntity = ENTITY_RECORD_TYPES.has(record.type);
+  if (isRoot && state.entityPhase) {
+    throw recordError(
+      "Root SQL records cannot appear after entity records",
+      index,
+      "invalid_sql_record_order",
+    );
   }
-  return { ...record, type };
+  if (isEntity) state.entityPhase = true;
+  return record;
 }
 
 function validateExpectedCount(value: number | undefined): void {
@@ -342,8 +330,11 @@ class SqlRecordStreamReader {
         "invalid_sql_json",
       );
     }
-    const record = decodeRecord(decodeStorageSyncValue(parsed), this.recordCount);
-    validateRecord(record, this.recordCount, this.state);
+    const rawRecord = decodeRecord(
+      decodeStorageSyncValue(parsed),
+      this.recordCount,
+    );
+    const record = validateRecord(rawRecord, this.recordCount, this.state);
     this.counts.set(record.type, (this.counts.get(record.type) || 0) + 1);
     await this.options.onRecord?.(record, this.recordCount);
     this.recordCount++;
@@ -435,4 +426,10 @@ export async function readStorageSyncSqlRecords(
   }
 }
 
-export { validateRecord as validateStorageSyncSqlRecord };
+export function validateStorageSyncSqlRecord(
+  record: StorageSyncSqlRecord,
+  index: number,
+  state: StorageSyncSqlRecordState,
+): void {
+  validateRecord(record, index, state);
+}

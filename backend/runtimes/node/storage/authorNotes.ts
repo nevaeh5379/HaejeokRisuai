@@ -1,11 +1,33 @@
+import { z } from "zod";
 import { loadMssql, loadOracle } from "./../util/runtimeModules.ts";
 import type { PoolClient } from "pg";
-import type {
-  JsonObject,
-  SqlBindValue,
-} from "../../../../shared/protocol/json.ts";
 import * as notes from "../../../../shared/protocol/src/authorNoteSql.ts";
 import type { AuthorNoteSql } from "../../../../shared/protocol/src/authorNoteSql.ts";
+
+/** Bind value accepted by the author note SQL adapters. 노트 SQL 어댑터가 허용하는 바인드 값. */
+type SqlBindValue = string | number | boolean | bigint | Uint8Array | null;
+
+/** Scalar value stored in one author note SQL result row. 노트 SQL 결과 행 하나에 저장되는 스칼라 값. */
+const authorNoteRowValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.bigint(),
+  z.instanceof(Uint8Array),
+  z.null(),
+]);
+
+/** Concrete shape of one author note SQL result row. 노트 SQL 결과 행 하나의 구체 형태. */
+const authorNoteRowSchema = z.record(z.string(), authorNoteRowValueSchema);
+type SqlRow = z.infer<typeof authorNoteRowSchema>;
+
+/**
+ * Parses raw SQL driver rows into concrete author note rows.
+ * 원시 SQL 드라이버 행을 구체적인 노트 행으로 파싱한다.
+ */
+function parseRows(rows: unknown): SqlRow[] {
+  return z.array(authorNoteRowSchema).parse(rows);
+}
 
 /** Vendor union accepted by the note adapter. 노트 어댑터가 허용하는 벤더 유니온. */
 export type AuthorNoteVendor = "postgres" | "oracle" | "azure";
@@ -26,15 +48,25 @@ export interface OracleNoteClient {
   execute(
     sql: string,
     binds: readonly OracleBind[],
-    options: JsonObject,
-  ): Promise<{ rows?: JsonObject[] }>;
+    options: OracleNoteExecuteOptions,
+  ): Promise<{ rows?: SqlRow[] }>;
   close(): Promise<void>;
+}
+
+/** Oracle note execution options. Oracle 노트 실행 옵션. */
+interface OracleNoteExecuteOptions {
+  outFormat: number;
+  fetchInfo: {
+    CONTENT: { type: number };
+    NAME: { type: number };
+    NOTE_COMMIT_RESULT: { type: number };
+  };
 }
 
 /** Azure SQL note request view. Azure SQL 노트 요청 뷰. */
 export interface AzureNoteRequest {
   input(name: string, type: object, value: SqlBindValue): AzureNoteRequest;
-  query(): Promise<{ recordset?: JsonObject[] }>;
+  query(): Promise<{ recordset?: SqlRow[] }>;
 }
 
 /** Azure SQL note pool view. Azure SQL 노트 풀 뷰. */
@@ -89,8 +121,8 @@ function mssqlInputType(mssql: MssqlModule, value: SqlBindValue): object {
 }
 
 /** Lower-cases every column key of a result row. 결과 행의 모든 컬럼 키를 소문자로 변환한다. */
-function lowerCaseRowKeys(row: JsonObject): JsonObject {
-  const lowerRow: JsonObject = {};
+function lowerCaseRowKeys(row: SqlRow): SqlRow {
+  const lowerRow: SqlRow = {};
   const keys = Object.keys(row);
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
@@ -103,15 +135,16 @@ async function runPostgresNotes(
   client: PoolClient,
   converted: string,
   values: SqlBindValue[],
-): Promise<JsonObject[]> {
-  return (await client.query<JsonObject>(converted, values)).rows;
+): Promise<SqlRow[]> {
+  const result = await client.query(converted, values);
+  return parseRows(result.rows);
 }
 
 async function runAzureNotes(
   pool: AzureNotePool,
   converted: string,
   values: SqlBindValue[],
-): Promise<JsonObject[]> {
+): Promise<SqlRow[]> {
   const request = pool.request();
   const mssql = await loadMssql();
   values.forEach((value, i) =>
@@ -125,7 +158,7 @@ async function runOracleNotes(
   sql: string,
   converted: string,
   values: SqlBindValue[],
-): Promise<JsonObject[]> {
+): Promise<SqlRow[]> {
   const oracle = await loadOracle();
   // Author note CLOBs must retain actual bytes, including NUL and empty content.
   // Bypass the legacy connection's empty-string sentinel adapter.
@@ -183,7 +216,7 @@ function authorNoteDatabase(
   const run = async (
     sql: string,
     values: SqlBindValue[] = [],
-  ): Promise<JsonObject[]> => {
+  ): Promise<SqlRow[]> => {
     const converted = convertPlaceholders(sql, vendor);
     if (vendor === "postgres") {
       return runPostgresNotes(requirePostgresClient(client), converted, values);

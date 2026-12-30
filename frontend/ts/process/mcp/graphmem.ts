@@ -2,65 +2,36 @@ import { getChatVar, setChatVar } from "src/ts/parser/chatVar.svelte";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { HypaProcesser } from "../memory/hypamemory";
-import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { z } from "zod";
 
-const graphIndexSchema = z.object({
+const graphIndexSchema = z.strictObject({
   name: z.string(),
   summary: z.string(),
-  connections: z.array(z.json()).optional().catch(undefined),
+  connections: z.array(z.string()).default([]),
 });
 
-const writeMemoryArgsSchema = z.object({
-  name: z.json().optional(),
-  summary: z.json().optional(),
-  connections: z.json().optional(),
+const graphSchema = z.array(graphIndexSchema);
+
+const writeMemoryArgsSchema = z.strictObject({
+  name: z.string(),
+  summary: z.string(),
+  connections: z.array(z.string()).default([]),
 });
 
-const readMemoryArgsSchema = z.object({
-  query: z.json().optional(),
-  search_depth: z.json().optional(),
+const readMemoryArgsSchema = z.strictObject({
+  query: z.array(z.string()),
+  search_depth: z.number().default(2),
 });
 
-type GraphIndex = {
-  name: string;
-  summary: string;
-  connections: string[];
-};
-
-function parseStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item === "string") result.push(item);
-  }
-  return result;
-}
-
-function parseGraphIndex(value: unknown): GraphIndex | null {
-  const parsed = graphIndexSchema.safeParse(value);
-  if (!parsed.success) return null;
-  return {
-    name: parsed.data.name,
-    summary: parsed.data.summary,
-    connections: parseStringArray(parsed.data.connections),
-  };
-}
+type GraphIndex = z.infer<typeof graphIndexSchema>;
+type WriteMemoryArgs = z.infer<typeof writeMemoryArgsSchema>;
+type ReadMemoryArgs = z.infer<typeof readMemoryArgsSchema>;
 
 function loadGraph(): GraphIndex[] {
-  try {
-    const raw: unknown = JSON.parse(getChatVar("graphmem_graph"));
-    const parsed = parseJsonValue(raw);
-    if (!Array.isArray(parsed)) return [];
-    const graph: GraphIndex[] = [];
-    for (const item of parsed) {
-      const entry = parseGraphIndex(item);
-      if (entry) graph.push(entry);
-    }
-    return graph;
-  } catch {
-    return [];
-  }
+  const stored = getChatVar("graphmem_graph");
+  if (!stored || stored === "null") return [];
+  const raw: unknown = JSON.parse(stored);
+  return graphSchema.parse(raw);
 }
 
 export class GraphMemClient extends MCPClientLike {
@@ -131,10 +102,25 @@ export class GraphMemClient extends MCPClientLike {
     try {
       switch (toolName) {
         case "writeMemory": {
-          return await this.handleWriteMemory(args);
+          const parsed = writeMemoryArgsSchema.safeParse(args);
+          if (!parsed.success) {
+            return [
+              { type: "text", text: "Invalid arguments for writeMemory." },
+            ];
+          }
+          return await this.handleWriteMemory(parsed.data);
         }
         case "readMemory": {
-          return await this.handleReadMemory(args);
+          const parsed = readMemoryArgsSchema.safeParse(args);
+          if (!parsed.success || parsed.data.query.length === 0) {
+            return [
+              {
+                type: "text",
+                text: `Query must be a non-empty array of strings.`,
+              },
+            ];
+          }
+          return await this.handleReadMemory(parsed.data);
         }
         default:
           return [{ type: "text", text: `Unknown tool: ${toolName}` }];
@@ -146,42 +132,29 @@ export class GraphMemClient extends MCPClientLike {
     }
   }
 
-  private handleWriteMemory(args: unknown): Promise<RPCToolCallContent[]> {
-    const parsed = writeMemoryArgsSchema.safeParse(args);
-    const data = parsed.success ? parsed.data : {};
-    const name = typeof data.name === "string" ? data.name : String(data.name);
-    const summary =
-      typeof data.summary === "string" ? data.summary : String(data.summary);
-    const connections =
-      data.connections === undefined ? [] : parseStringArray(data.connections);
-
+  private handleWriteMemory(
+    args: WriteMemoryArgs,
+  ): Promise<RPCToolCallContent[]> {
     const graph = loadGraph();
-    graph.push({ name, summary, connections });
+    graph.push({
+      name: args.name,
+      summary: args.summary,
+      connections: args.connections,
+    });
 
     setChatVar("graphmem_graph", JSON.stringify(graph));
     return Promise.resolve([
-      { type: "text", text: `Memory entry "${name}" written successfully.` },
+      {
+        type: "text",
+        text: `Memory entry "${args.name}" written successfully.`,
+      },
     ]);
   }
 
   private async handleReadMemory(
-    args: unknown,
+    args: ReadMemoryArgs,
   ): Promise<RPCToolCallContent[]> {
-    const parsed = readMemoryArgsSchema.safeParse(args);
-    const data = parsed.success ? parsed.data : {};
-    const queryValue = data.query;
-    const depthValue = data.search_depth;
-    let searchDepth = 2;
-    if (typeof depthValue === "number") searchDepth = depthValue;
-    else if (depthValue !== undefined) searchDepth = Number(depthValue);
-
     const graph = loadGraph();
-
-    if (!Array.isArray(queryValue) || queryValue.length === 0) {
-      return [
-        { type: "text", text: `Query must be a non-empty array of strings.` },
-      ];
-    }
 
     if (graph.length === 0) {
       return [
@@ -192,7 +165,6 @@ export class GraphMemClient extends MCPClientLike {
       ];
     }
 
-    const query = parseStringArray(queryValue);
     const processer = new HypaProcesser();
     await processer.embedDocuments(graph.map((g) => g.name));
 
@@ -200,12 +172,12 @@ export class GraphMemClient extends MCPClientLike {
       queryTerm: string;
       entries: GraphIndex[];
     }[] = [];
-    for (const queryTerm of query) {
+    for (const queryTerm of args.query) {
       const entries = await this.collectEntries(
         processer,
         graph,
         queryTerm,
-        searchDepth,
+        args.search_depth,
       );
       results.push({ queryTerm, entries });
     }

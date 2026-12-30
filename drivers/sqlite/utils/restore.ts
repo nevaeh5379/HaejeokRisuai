@@ -11,7 +11,7 @@ import {
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecords.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { restoreRecordSchema } from "../../common/domainSchemas.ts";
-import { decodeJsonValue, encodeJsonValue } from "../codecs/jsonCodec.ts";
+import { decodeJsonValue, encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { chunkIds, safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import type { SqliteWriteBatchController } from "../kysely/sqlHelpers.ts";

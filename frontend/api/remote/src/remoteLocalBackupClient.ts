@@ -22,11 +22,11 @@ import {
   validateLocalBackupImportJobProgress,
   validateLocalBackupImportUploadState,
 } from "@risuai/backup-core/protocol/api";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import {
   errorBodyCode,
   errorBodyExpectedOffset,
   errorBodyMessage,
+  parseJsonText,
   readJsonBody,
 } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
@@ -465,22 +465,14 @@ export class RemoteLocalBackupClient {
     status: number,
     body: string,
   ): LocalBackupImportJobCompletion {
-    let parsed: unknown = null;
-    if (body.trim()) {
-      try {
-        parsed = JSON.parse(body);
-      } catch {
-        parsed = null;
-      }
-    }
+    const parsed: unknown = body.trim() ? parseJsonText(body) : null;
     if (status < 200 || status >= 300) {
-      const record = parseJsonObject(parsed);
-      const error = record?.error;
-      const errorMessage =
-        typeof error === "string"
-          ? error
-          : `Could not import local backup (${status})`;
-      throw new Error(errorMessage);
+      throw new Error(
+        errorBodyMessage(
+          parsed,
+          `Could not import local backup (${status})`,
+        ),
+      );
     }
     return validateLocalBackupImportJobCompletion(parsed);
   }

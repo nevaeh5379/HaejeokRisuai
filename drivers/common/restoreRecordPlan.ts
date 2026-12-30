@@ -2,9 +2,13 @@
 
 import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
 import type { SqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+  pluginDataSchema,
+} from "../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import type { AuthorNoteRow } from "../../shared/protocol/src/authorNotes.ts";
-import type { JsonObject } from "../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
 
 /** Records applied per `commit()` call. */
@@ -46,18 +50,10 @@ interface PlanContext {
 }
 
 function requirePlainObject(value: unknown, label: string): object {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new StoragePayloadError(`restore ${label} data must be an object`);
   }
   return value;
-}
-
-function requireJsonObject(value: unknown, label: string): JsonObject {
-  const parsed = parseJsonObject(value);
-  if (!parsed) {
-    throw new StoragePayloadError(`restore ${label} data must be a JSON object`);
-  }
-  return parsed;
 }
 
 function createPlan(options: PlanOptions): RestoreBatchPlan {
@@ -98,7 +94,7 @@ function applyPlugin(
   record: Extract<RestoreRecord, { type: "plugin" }>,
   context: PlanContext,
 ): void {
-  const data = requireJsonObject(record.data, "plugin");
+  const data = pluginDataSchema.parse(record.data);
   const plugins = (context.plan.commit.plugins ??= {
     upserts: [],
     deletes: [],
@@ -192,7 +188,7 @@ const handlers: {
     context.plan.commit.characters.push({
       id: record.id,
       position: record.position,
-      data: record.data,
+      data: characterDataSchema.parse(record.data),
     });
   },
   chat: (record, context) => {
@@ -201,7 +197,7 @@ const handlers: {
       id: record.id,
       characterId: record.characterId,
       position: record.position,
-      data: record.data,
+      data: chatDataSchema.parse(record.data),
     });
   },
   message: (record, context) => {
@@ -210,7 +206,7 @@ const handlers: {
       id: record.id,
       chatId: record.chatId,
       position: record.position,
-      data: record.data,
+      data: messageDataSchema.parse(record.data),
     });
   },
   branch: (record, context) => {

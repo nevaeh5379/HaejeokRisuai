@@ -1,3 +1,5 @@
+import type { StorageRpcResult } from "../../../shared/protocol/src/storageRpc.ts";
+
 /**
  * Tracks in-flight read RPCs so concurrent identical transport requests share
  * a single network round-trip without retaining any post-completion cache.
@@ -5,7 +7,7 @@
  * 단일 네트워크 왕복을 공유하도록 진행 중 읽기를 추적함.
  */
 export class ReadCoalescer {
-  private readonly inFlightReads = new Map<string, Promise<unknown>>();
+  private readonly inFlightReads = new Map<string, Promise<StorageRpcResult>>();
 
   /**
    * Returns the in-flight read promise for `cacheKey`, if any.
@@ -14,7 +16,7 @@ export class ReadCoalescer {
    * @param cacheKey - Transport request key. 전송 요청 키.
    * @returns Active promise or undefined. 진행 중 프로미스 또는 undefined.
    */
-  getInFlight(cacheKey: string): Promise<unknown> | undefined {
+  getInFlight(cacheKey: string): Promise<StorageRpcResult> | undefined {
     return this.inFlightReads.get(cacheKey);
   }
 
@@ -25,7 +27,7 @@ export class ReadCoalescer {
    * @param cacheKey - Transport request key. 전송 요청 키.
    * @param task - Active RPC promise. 진행 중 RPC 프로미스.
    */
-  setInFlight(cacheKey: string, task: Promise<unknown>): void {
+  setInFlight(cacheKey: string, task: Promise<StorageRpcResult>): void {
     this.inFlightReads.set(cacheKey, task);
   }
 
@@ -36,7 +38,7 @@ export class ReadCoalescer {
    * @param cacheKey - Transport request key. 전송 요청 키.
    * @param task - Settled RPC promise. 완료된 RPC 프로미스.
    */
-  deleteInFlight(cacheKey: string, task: Promise<unknown>): void {
+  deleteInFlight(cacheKey: string, task: Promise<StorageRpcResult>): void {
     if (this.inFlightReads.get(cacheKey) === task) {
       this.inFlightReads.delete(cacheKey);
     }

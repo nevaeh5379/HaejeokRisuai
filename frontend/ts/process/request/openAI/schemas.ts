@@ -1,23 +1,130 @@
 import { z } from "zod";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { OpenAIChatExtra, ResponseItem, ToolCall } from "./types";
 
-const multimodalSchema = z.object({
+const toolEnumValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+]);
+
+export const toolParameterSchema = z.strictObject({
+  type: z.string().optional(),
+  get properties() {
+    return z.record(z.string(), toolParameterSchema).optional();
+  },
+  required: z.array(z.string()).optional(),
+  get items() {
+    return toolParameterSchema.optional();
+  },
+  enum: z.array(toolEnumValueSchema).optional(),
+  format: z.string().optional(),
+  nullable: z.boolean().optional(),
+  maxLength: z.number().optional(),
+  minLength: z.number().optional(),
+  minProperties: z.number().optional(),
+  maxProperties: z.number().optional(),
+  description: z.string().optional(),
+  get anyOf() {
+    return z.array(toolParameterSchema).optional();
+  },
+});
+export type ToolParameters = z.infer<typeof toolParameterSchema>;
+
+const responseAnnotationSchema = z.strictObject({
+  type: z.string(),
+  url: z.string().optional(),
+  title: z.string().optional(),
+  file_id: z.string().optional(),
+  filename: z.string().optional(),
+  container_id: z.string().optional(),
+  index: z.number().optional(),
+  start_index: z.number().optional(),
+  end_index: z.number().optional(),
+});
+export type ResponseAnnotation = z.infer<typeof responseAnnotationSchema>;
+
+const responseReasoningEntrySchema = z.strictObject({
+  type: z.string().optional(),
+  text: z.string().optional(),
+  summary_text: z.string().optional(),
+  reasoning_text: z.string().optional(),
+  reasoning: z.string().optional(),
+});
+export type ResponseReasoningEntry = z.infer<
+  typeof responseReasoningEntrySchema
+>;
+
+export const responseReasoningValueSchema = z.union([
+  z.string(),
+  z.array(z.union([z.string(), responseReasoningEntrySchema])),
+  responseReasoningEntrySchema,
+]);
+export type ResponseReasoningValue = z.infer<
+  typeof responseReasoningValueSchema
+>;
+
+const jsonSchemaPrimitiveSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+]);
+
+export const jsonSchemaNodeSchema = z.strictObject({
+  $schema: z.string().optional(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  type: z.union([z.string(), z.array(z.string())]).optional(),
+  get properties() {
+    return z.record(z.string(), jsonSchemaNodeSchema).optional();
+  },
+  get additionalProperties() {
+    return z.union([z.boolean(), jsonSchemaNodeSchema]).optional();
+  },
+  required: z.array(z.string()).optional(),
+  get items() {
+    return jsonSchemaNodeSchema.optional();
+  },
+  enum: z.array(jsonSchemaPrimitiveSchema).optional(),
+  const: jsonSchemaPrimitiveSchema.optional(),
+  format: z.string().optional(),
+  nullable: z.boolean().optional(),
+});
+export type JsonSchemaNode = z.infer<typeof jsonSchemaNodeSchema>;
+
+export const openAIResponseJsonSchemaResultSchema = z.strictObject({
+  name: z.string(),
+  strict: z.boolean(),
+  schema: jsonSchemaNodeSchema,
+});
+
+const responseErrorSchema = z.union([
+  z.string(),
+  z.strictObject({
+    code: z.string().nullable().optional(),
+    message: z.string().nullable().optional(),
+    param: z.string().nullable().optional(),
+    type: z.string().nullable().optional(),
+  }),
+]);
+
+const multimodalSchema = z.strictObject({
   type: z.enum(["image", "video", "audio", "signature"]),
   base64: z.string(),
   height: z.number().optional(),
   width: z.number().optional(),
 });
 
-const textContentSchema = z.object({
+const textContentSchema = z.strictObject({
   type: z.literal("text"),
   text: z.string(),
 });
 
-const imageContentSchema = z.object({
+const imageContentSchema = z.strictObject({
   type: z.enum(["image", "image_url"]),
-  image_url: z.object({
+  image_url: z.strictObject({
     url: z.string(),
     detail: z.string(),
   }),
@@ -25,8 +132,8 @@ const imageContentSchema = z.object({
 
 const contentsSchema = z.union([textContentSchema, imageContentSchema]);
 
-const toolCallSchema = z.object({
-  function: z.object({
+const toolCallSchema = z.strictObject({
+  function: z.strictObject({
     name: z.string(),
     arguments: z.string(),
   }),
@@ -34,7 +141,7 @@ const toolCallSchema = z.object({
   type: z.literal("function"),
 });
 
-const openAIChatExtraSchema = z.object({
+const openAIChatExtraSchema = z.strictObject({
   role: z.enum([
     "system",
     "user",
@@ -54,10 +161,10 @@ const openAIChatExtraSchema = z.object({
   reasoning_content: z.string().optional(),
   cachePoint: z.boolean().optional(),
   function: z
-    .object({
+    .strictObject({
       name: z.string(),
       description: z.string().optional(),
-      parameters: z.json(),
+      parameters: toolParameterSchema,
       strict: z.boolean(),
     })
     .optional(),
@@ -103,18 +210,18 @@ export function parseOpenAIChatExtra(message: OpenAIChat): OpenAIChatExtra {
   return parsed.data;
 }
 
-const openAIResponseToolCallSchema = z.object({
+const openAIResponseToolCallSchema = z.strictObject({
   id: z.string().nullable().optional(),
   type: z.string().optional(),
   function: z
-    .object({
+    .strictObject({
       name: z.string().nullable().optional(),
       arguments: z.string().nullable().optional(),
     })
     .optional(),
 });
 
-const openAIResponseMessageSchema = z.object({
+const openAIResponseMessageSchema = z.strictObject({
   role: z.string().optional(),
   content: z.union([z.string(), z.array(contentsSchema)]).nullable().optional(),
   tool_calls: z.array(openAIResponseToolCallSchema).optional(),
@@ -123,25 +230,25 @@ const openAIResponseMessageSchema = z.object({
   name: z.string().optional(),
 });
 
-const openAIResponseChoiceSchema = z.object({
+const openAIResponseChoiceSchema = z.strictObject({
   index: z.number().optional(),
   text: z.string().optional(),
   message: openAIResponseMessageSchema.optional(),
   reasoning_content: z.string().nullable().optional(),
 });
 
-export const openAIChatCompletionResponseSchema = z.object({
+export const openAIChatCompletionResponseSchema = z.strictObject({
   choices: z.array(openAIResponseChoiceSchema).optional(),
   error: z
-    .object({
+    .strictObject({
       message: z.string().optional(),
     })
     .optional(),
 });
 
-export const openAIErrorResponseSchema = z.object({
+export const openAIErrorResponseSchema = z.strictObject({
   error: z
-    .object({
+    .strictObject({
       message: z.string().optional(),
     })
     .optional(),
@@ -153,26 +260,26 @@ export type OpenAIChatCompletionResponse = z.infer<
 export type OpenAIResponseChoice = z.infer<typeof openAIResponseChoiceSchema>;
 export type OpenAIResponseToolCall = z.infer<typeof openAIResponseToolCallSchema>;
 
-export const openAICompletionResponseSchema = z.object({
-  choices: z.array(z.object({ text: z.string() })).min(1),
+export const openAICompletionResponseSchema = z.strictObject({
+  choices: z.array(z.strictObject({ text: z.string() })).min(1),
 });
 
-const openAIStreamToolCallDeltaSchema = z.object({
+const openAIStreamToolCallDeltaSchema = z.strictObject({
   index: z.number().optional(),
   id: z.string().optional(),
   function: z
-    .object({
+    .strictObject({
       name: z.string().optional(),
       arguments: z.string().optional(),
     })
     .optional(),
 });
 
-const openAIStreamChoiceSchema = z.object({
+const openAIStreamChoiceSchema = z.strictObject({
   index: z.number().optional(),
   text: z.string().optional(),
   delta: z
-    .object({
+    .strictObject({
       content: z.string().optional(),
       tool_calls: z.array(openAIStreamToolCallDeltaSchema).optional(),
       reasoning_content: z.string().optional(),
@@ -181,18 +288,18 @@ const openAIStreamChoiceSchema = z.object({
     .optional(),
 });
 
-export const openAIStreamChunkSchema = z.object({
+export const openAIStreamChunkSchema = z.strictObject({
   choices: z.array(openAIStreamChoiceSchema).optional(),
 });
 
 export type OpenAIStreamChunk = z.infer<typeof openAIStreamChunkSchema>;
 export type OpenAIStreamChoice = z.infer<typeof openAIStreamChoiceSchema>;
 
-const storedToolCallSchema = z.object({
+const storedToolCallSchema = z.strictObject({
   id: z.string().nullable().optional(),
   type: z.string().optional(),
   function: z
-    .object({
+    .strictObject({
       name: z.string().nullable().optional(),
       arguments: z.string().nullable().optional(),
     })
@@ -237,18 +344,18 @@ export function normalizeStoredToolCalls(
   return calls;
 }
 
-const responseContentItemSchema = z.object({
+const responseContentItemSchema = z.strictObject({
   type: z.string(),
   text: z.string().optional(),
   refusal: z.string().optional(),
-  annotations: z.array(z.json()).optional(),
-  summary_text: z.json().optional(),
-  reasoning_text: z.json().optional(),
-  reasoning: z.json().optional(),
-  summary: z.json().optional(),
+  annotations: z.array(responseAnnotationSchema).optional(),
+  summary_text: responseReasoningValueSchema.nullable().optional(),
+  reasoning_text: responseReasoningValueSchema.nullable().optional(),
+  reasoning: responseReasoningValueSchema.nullable().optional(),
+  summary: responseReasoningValueSchema.nullable().optional(),
 });
 
-const responseOutputItemSchema = z.object({
+const responseOutputItemSchema = z.strictObject({
   type: z.string(),
   id: z.string().optional(),
   call_id: z.string().optional(),
@@ -257,19 +364,19 @@ const responseOutputItemSchema = z.object({
   status: z.string().optional(),
   role: z.string().optional(),
   content: z.array(responseContentItemSchema).optional(),
-  summary: z.json().optional(),
+  summary: responseReasoningValueSchema.nullable().optional(),
   text: z.string().optional(),
   summary_text: z.string().optional(),
   reasoning_text: z.string().optional(),
   reasoning: z.string().optional(),
 });
 
-export const responsesApiResponseSchema = z.object({
+export const responsesApiResponseSchema = z.strictObject({
   id: z.string().optional(),
   status: z.string().optional(),
-  error: z.json().optional(),
+  error: responseErrorSchema.optional(),
   incomplete_details: z
-    .object({
+    .strictObject({
       reason: z.string().optional(),
     })
     .nullable()
@@ -282,7 +389,7 @@ export type ResponsesApiResponse = z.infer<typeof responsesApiResponseSchema>;
 export type ResponsesOutputItem = z.infer<typeof responseOutputItemSchema>;
 export type ResponsesContentItem = z.infer<typeof responseContentItemSchema>;
 
-const responsesStreamItemSchema = z.object({
+const responsesStreamItemSchema = z.strictObject({
   type: z.string().optional(),
   id: z.string().optional(),
   call_id: z.string().optional(),
@@ -291,7 +398,7 @@ const responsesStreamItemSchema = z.object({
   status: z.string().optional(),
 });
 
-export const responsesStreamEventSchema = z.object({
+export const responsesStreamEventSchema = z.strictObject({
   type: z.string(),
   delta: z.string().optional(),
   text: z.string().optional(),
@@ -299,35 +406,33 @@ export const responsesStreamEventSchema = z.object({
   item_id: z.string().optional(),
   output_index: z.number().optional(),
   item: responsesStreamItemSchema.optional(),
-  error: z.json().optional(),
+  error: responseErrorSchema.optional(),
   response: responsesApiResponseSchema.optional(),
 });
 
 export type ResponsesStreamEvent = z.infer<typeof responsesStreamEventSchema>;
 
-const continuationContentItemSchema = z.object({
+const continuationContentItemSchema = z.strictObject({
   type: z.string().optional(),
   text: z.string().optional(),
-  annotations: z.array(z.json()).optional(),
+  annotations: z.array(responseAnnotationSchema).optional(),
   refusal: z.string().optional(),
 });
 
-export const continuationMessageItemSchema = z.object({
+export const continuationMessageItemSchema = z.strictObject({
   type: z.literal("message"),
   role: z.string().optional(),
   status: z.string().optional(),
   content: z.array(continuationContentItemSchema).optional(),
 });
 
-export const continuationFunctionCallItemSchema = z.object({
+export const continuationFunctionCallItemSchema = z.strictObject({
   type: z.literal("function_call"),
   call_id: z.string().min(1),
   name: z.string().min(1),
   arguments: z.string().optional(),
   status: z.string().optional(),
 });
-
-export const continuationObjectSchema = z.record(z.string(), z.json());
 
 export type ContinuationMessageItem = z.infer<
   typeof continuationMessageItemSchema
@@ -337,25 +442,25 @@ export type ContinuationFunctionCallItem = z.infer<
 >;
 
 export const responseItemSchema: z.ZodType<ResponseItem> = z.union([
-  z.object({
+  z.strictObject({
     type: z.literal("message"),
     role: z.literal("assistant"),
     status: z.enum(["in_progress", "completed", "incomplete"]),
     content: z.array(
       z.union([
-        z.object({
+        z.strictObject({
           type: z.literal("output_text"),
           text: z.string(),
-          annotations: z.array(z.json()),
+          annotations: z.array(responseAnnotationSchema),
         }),
-        z.object({
+        z.strictObject({
           type: z.literal("refusal"),
           refusal: z.string(),
         }),
       ]),
     ),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("function_call"),
     id: z.string().optional(),
     call_id: z.string(),
@@ -363,33 +468,33 @@ export const responseItemSchema: z.ZodType<ResponseItem> = z.union([
     arguments: z.string(),
     status: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("function_call_output"),
     call_id: z.string(),
     output: z.string(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("reasoning"),
     id: z.string().optional(),
     status: z.string().optional(),
-    summary: z.json().optional(),
-    content: z.json().optional(),
+    summary: responseReasoningValueSchema.nullable().optional(),
+    content: responseReasoningValueSchema.nullable().optional(),
     text: z.string().optional(),
     summary_text: z.string().optional(),
     reasoning_text: z.string().optional(),
     reasoning: z.string().optional(),
   }),
-  z.object({
+  z.strictObject({
     role: z.enum(["user", "system", "developer"]),
     content: z.array(
       z.union([
-        z.object({ type: z.literal("input_text"), text: z.string() }),
-        z.object({
+        z.strictObject({ type: z.literal("input_text"), text: z.string() }),
+        z.strictObject({
           detail: z.enum(["high", "low", "auto"]),
           type: z.literal("input_image"),
           image_url: z.string(),
         }),
-        z.object({
+        z.strictObject({
           type: z.literal("input_file"),
           file_data: z.string(),
           filename: z.string().optional(),
@@ -405,13 +510,13 @@ const responseInputItemArraySchema = z.array(responseItemSchema);
  * Validates and normalizes response input items before they are sent to the provider.
  * 제공자에게 전송하기 전에 응답 입력 항목을 검증하고 정규화함.
  */
-export function parseResponseInputItems(value: JsonValue): ResponseItem[] {
+export function parseResponseInputItems(value: unknown): ResponseItem[] {
   const parsed = responseInputItemArraySchema.safeParse(value);
   return parsed.success ? parsed.data : [];
 }
 
 
-const responsesStoredCallSchema = z.object({
+const responsesStoredCallSchema = z.strictObject({
   id: z.string().optional(),
   type: z.string().optional(),
   call_id: z.string(),

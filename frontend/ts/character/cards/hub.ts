@@ -29,7 +29,7 @@ function nullishOptional<T extends z.ZodType>(schema: T) {
 }
 
 /** Zod schema for one v3 lorebook entry. v3 loreBook 엔트리 하나의 Zod 스키마. */
-const lorebookEntrySchema = z.object({
+const lorebookEntrySchema = z.strictObject({
   keys: z.array(z.string()),
   content: z.string(),
   extensions: z.record(z.string(), z.unknown()),
@@ -48,10 +48,10 @@ const lorebookEntrySchema = z.object({
 });
 
 /** Zod schema for a v3 character card. v3 캐릭터 카드의 Zod 스키마. */
-const characterCardV3Schema = z.object({
+const characterCardV3Schema = z.strictObject({
   spec: z.literal("chara_card_v3"),
   spec_version: z.literal("3.0"),
-  data: z.object({
+  data: z.strictObject({
     name: z.string(),
     description: z.string(),
     tags: z.array(z.string()),
@@ -67,7 +67,7 @@ const characterCardV3Schema = z.object({
     scenario: z.string(),
     creator_notes: z.string(),
     character_book: nullishOptional(
-      z.object({
+      z.strictObject({
         name: nullishOptional(z.string()),
         description: nullishOptional(z.string()),
         scan_depth: nullishOptional(z.number()),
@@ -79,7 +79,7 @@ const characterCardV3Schema = z.object({
     ),
     assets: nullishOptional(
       z.array(
-        z.object({
+        z.strictObject({
           type: z.string(),
           uri: z.string(),
           name: z.string(),
@@ -99,7 +99,7 @@ const characterCardV3Schema = z.object({
 });
 
 /** Zod schema for a hub JSON download response. 허브 JSON 다운로드 응답의 Zod 스키마. */
-const hubDownloadSchema = z.object({
+const hubDownloadSchema = z.strictObject({
   card: characterCardV3Schema,
   img: z.string(),
 });

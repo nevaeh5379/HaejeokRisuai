@@ -13,14 +13,14 @@ import {
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { runSummarizer } from "../models/transformers";
 
-const multiModalSchema = z.object({
+const multiModalSchema = z.strictObject({
   type: z.enum(["image", "video", "audio", "signature"]),
   base64: z.string(),
   height: z.number().optional(),
   width: z.number().optional(),
 });
 
-const openAIChatSchema = z.object({
+const openAIChatSchema = z.strictObject({
   role: z.enum(["system", "user", "assistant", "function"]),
   content: z.string(),
   memo: z.string().optional(),
@@ -33,22 +33,22 @@ const openAIChatSchema = z.object({
 });
 
 const hypaActionSchema = z.discriminatedUnion("type", [
-  z.object({
+  z.strictObject({
     id: z.string(),
     type: z.literal("tokenize"),
     messages: z.array(openAIChatSchema),
   }),
-  z.object({
+  z.strictObject({
     id: z.string(),
     type: z.literal("tokenize-texts"),
     texts: z.array(z.string()),
   }),
-  z.object({
+  z.strictObject({
     id: z.string(),
     type: z.literal("distilbart"),
     text: z.string(),
   }),
-  z.object({
+  z.strictObject({
     id: z.string(),
     type: z.literal("summarize"),
     messages: z.array(openAIChatSchema),
@@ -58,7 +58,7 @@ const hypaActionSchema = z.discriminatedUnion("type", [
 
 type HypaAction = z.infer<typeof hypaActionSchema>;
 
-const supaNodeResultSchema = z.object({
+const supaNodeResultSchema = z.strictObject({
   currentTokens: z.number(),
   chats: z.array(openAIChatSchema),
   error: z.string().optional(),
@@ -66,10 +66,10 @@ const supaNodeResultSchema = z.object({
   lastId: z.string().optional(),
 });
 
-const v2MemorySchema = z.object({
+const v2MemorySchema = z.strictObject({
   lastMainChunkID: z.number(),
   mainChunks: z.array(
-    z.object({
+    z.strictObject({
       id: z.number(),
       text: z.string(),
       chatMemos: z.array(z.string().nullable()),
@@ -77,21 +77,21 @@ const v2MemorySchema = z.object({
     }),
   ),
   chunks: z.array(
-    z.object({
+    z.strictObject({
       mainChunkID: z.number(),
       text: z.string(),
     }),
   ),
 });
 
-const v2NodeResultSchema = z.object({
+const v2NodeResultSchema = z.strictObject({
   currentTokens: z.number(),
   chats: z.array(openAIChatSchema),
   error: z.string().optional(),
   memory: v2MemorySchema.optional(),
 });
 
-const serializableSummarySchema = z.object({
+const serializableSummarySchema = z.strictObject({
   text: z.string(),
   chatMemos: z.array(z.string().nullable()),
   isImportant: z.boolean(),
@@ -99,14 +99,14 @@ const serializableSummarySchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
-const v3DataSchema = z.object({
+const v3DataSchema = z.strictObject({
   summaries: z.array(serializableSummarySchema),
   categories: z
-    .array(z.object({ id: z.string(), name: z.string() }))
+    .array(z.strictObject({ id: z.string(), name: z.string() }))
     .optional(),
   lastSelectedSummaries: z.array(z.number()).optional(),
   metrics: z
-    .object({
+    .strictObject({
       lastImportantSummaries: z.array(z.number()),
       lastRecentSummaries: z.array(z.number()),
       lastSimilarSummaries: z.array(z.number()),
@@ -114,7 +114,7 @@ const v3DataSchema = z.object({
     })
     .optional(),
   modalSettings: z
-    .object({
+    .strictObject({
       displayMode: z.enum(["All", "Range", "Recent"]),
       displayRangeFrom: z.number(),
       displayRangeTo: z.number(),
@@ -125,7 +125,7 @@ const v3DataSchema = z.object({
     .optional(),
 });
 
-const v3NodeResultSchema = z.object({
+const v3NodeResultSchema = z.strictObject({
   currentTokens: z.number(),
   chats: z.array(openAIChatSchema),
   error: z.string().optional(),
@@ -152,7 +152,7 @@ export type HypaGenerationContext = {
   chatTarget?: ChatExecutionTarget;
 };
 
-const actionResponseSchema = z.object({
+const actionResponseSchema = z.strictObject({
   status: z.literal("action"),
   sessionId: z.string(),
   action: hypaActionSchema,
@@ -176,7 +176,7 @@ function parseHypaSessionResponse<T>(
   }
 
   const doneParsed = z
-    .object({ status: z.literal("done"), result: resultSchema })
+    .strictObject({ status: z.literal("done"), result: resultSchema })
     .safeParse(raw);
   if (doneParsed.success) {
     return { status: "done", result: doneParsed.data.result };

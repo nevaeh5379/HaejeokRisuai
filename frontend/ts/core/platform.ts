@@ -3,18 +3,18 @@ import { isTauri as detectTauri } from "@tauri-apps/api/core";
 import * as tauriOs from "@tauri-apps/plugin-os";
 import { z } from "zod";
 
-const ChromeWebViewHostSchema = z.object({
-  chrome: z.object({
+const ChromeWebViewHostSchema = z.strictObject({
+  chrome: z.strictObject({
     webview: z.unknown(),
   }),
 });
 
-const NodeServerGlobalSchema = z.object({
+const NodeServerGlobalSchema = z.strictObject({
   __NODE__: z.unknown(),
 });
 
-const TauriInternalsSchema = z.object({
-  __TAURI_INTERNALS__: z.object({
+const TauriInternalsSchema = z.strictObject({
+  __TAURI_INTERNALS__: z.strictObject({
     invoke: z.unknown(),
   }),
 });

@@ -1,7 +1,14 @@
 import { z } from "zod";
+import { illustrationSchema } from "../../../protocol/src/illustration.ts";
 import { COLD_STORAGE_HEADER } from "./coldStorage.ts";
-import { parseJsonShape, parsePlainObject } from "./jsonShape.ts";
-import type { JsonValue } from "../../../protocol/json.ts";
+
+/** Returns `value` when it is a plain non-array object, otherwise `null`. 배열이 아닌 일반 객체이면 반환하고 아니면 `null`을 반환한다. */
+function parsePlainObject(value: unknown): object | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return value;
+}
 
 export type CloneValue = <T>(value: T) => T;
 export type IdFactory = () => string;
@@ -13,27 +20,75 @@ export interface CompatibilityOptions {
   idFactory?: IdFactory;
 }
 
-type LegacyMessageLike = {
-  chatId?: string;
-  data?: JsonValue;
-};
+/** Legacy generation metadata carried by a compatibility message. */
+const legacyMessageGenerationInfoSchema = z.strictObject({
+  model: z.string().nullish(),
+  generationId: z.string().nullish(),
+  inputTokens: z.number().nullish(),
+  outputTokens: z.number().nullish(),
+  maxContext: z.number().nullish(),
+  stageTiming: z
+    .strictObject({
+      stage1: z.number().nullish(),
+      stage2: z.number().nullish(),
+      stage3: z.number().nullish(),
+      stage4: z.number().nullish(),
+    })
+    .nullish(),
+});
 
-const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonValueSchema),
-    z.record(z.string(), jsonValueSchema),
-  ]),
-);
+/** One prompt toggle entry carried by a compatibility message. */
+const legacyMessagePromptToggleSchema = z.strictObject({
+  key: z.string(),
+  value: z.string().nullish(),
+});
+
+/** One legacy OpenAI chat entry carried by compatibility prompt text. */
+const legacyOpenAIChatSchema = z.strictObject({
+  role: z.enum(["system", "user", "assistant", "function"]),
+  content: z.string(),
+  memo: z.string().nullish(),
+  name: z.string().nullish(),
+  removable: z.boolean().nullish(),
+  attr: z.array(z.string()).nullish(),
+  multimodals: z
+    .array(
+      z.strictObject({
+        type: z.enum(["image", "video", "audio", "signature"]),
+        base64: z.string(),
+        height: z.number().nullish(),
+        width: z.number().nullish(),
+      }),
+    )
+    .nullish(),
+  thoughts: z.array(z.string()).nullish(),
+  cachePoint: z.boolean().nullish(),
+});
+
+/** Prompt metadata of a legacy compatibility message. */
+const legacyMessagePromptInfoSchema = z.strictObject({
+  promptName: z.string().nullish(),
+  promptToggles: z.array(legacyMessagePromptToggleSchema).nullish(),
+  promptText: z.array(legacyOpenAIChatSchema).nullish(),
+});
 
 /** Validates the legacy message fields used during compatibility migration. */
-const legacyMessageSchema = z.looseObject({
-  chatId: z.string().optional(),
-  data: jsonValueSchema.optional(),
+const legacyMessageSchema = z.strictObject({
+  illustrations: z.array(illustrationSchema).nullish(),
+  role: z.enum(["user", "char"]).nullish(),
+  data: z.string().nullish(),
+  saying: z.string().nullish(),
+  chatId: z.string().nullish(),
+  time: z.number().nullish(),
+  generationInfo: legacyMessageGenerationInfoSchema.nullish(),
+  promptInfo: legacyMessagePromptInfoSchema.nullish(),
+  name: z.string().nullish(),
+  otherUser: z.boolean().nullish(),
+  disabled: z.union([z.boolean(), z.literal("allBefore")]).nullish(),
+  isComment: z.boolean().nullish(),
 });
+
+type LegacyMessageLike = z.infer<typeof legacyMessageSchema>;
 
 type LegacyBookmarkLike = {
   messageId: string;
@@ -45,8 +100,8 @@ type LegacyBranchLike = {
   reason?: string;
   createdAt?: number;
   messages?: LegacyMessageLike[];
-  scriptstate?: JsonValue | null;
-  GLGlobalVariables?: JsonValue | null;
+  scriptstate?: unknown;
+  GLGlobalVariables?: unknown;
   useLocallySetGlobalVariables?: boolean | null;
 };
 
@@ -60,18 +115,18 @@ type LegacyChatLike = {
   id?: string;
   name?: string;
   message?: LegacyMessageLike[];
-  localLore?: JsonValue[];
-  hypaV2Data?: JsonValue;
-  hypaV3Data?: JsonValue;
-  scriptstate?: JsonValue;
-  GLGlobalVariables?: JsonValue;
+  localLore?: object[];
+  hypaV2Data?: unknown;
+  hypaV3Data?: unknown;
+  scriptstate?: unknown;
+  GLGlobalVariables?: unknown;
   useLocallySetGlobalVariables?: boolean;
   bookmarks?: Array<string | LegacyBookmarkLike>;
   bookmarkNames?: Record<string, string>;
-  branch?: JsonValue;
+  branch?: unknown;
   branchState?: LegacyBranchStateLike;
   isStreaming?: boolean;
-  activeStreamingDisplayOptimizationMode?: JsonValue;
+  activeStreamingDisplayOptimizationMode?: unknown;
   preventMessageCompaction?: boolean;
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
@@ -85,9 +140,9 @@ type LegacyCharacterLike = {
   chats?: LegacyChatLike[];
   chatPage?: number;
   coldstorage?: string;
-  coldStoragedChats?: JsonValue;
-  additionalAssetFolders?: JsonValue;
-  additionalAssetFolderAssignments?: JsonValue;
+  coldStoragedChats?: unknown;
+  additionalAssetFolders?: unknown;
+  additionalAssetFolderAssignments?: unknown;
 };
 
 function parseMessageList(value: unknown): LegacyMessageLike[] | null {
@@ -102,10 +157,8 @@ function parseMessageList(value: unknown): LegacyMessageLike[] | null {
   return messages;
 }
 
-function parseJsonField(value: unknown): JsonValue | undefined {
-  if (value === undefined) return undefined;
-  const parsed = parseJsonShape(value);
-  return parsed === null ? undefined : parsed;
+function parseJsonField(value: unknown): unknown {
+  return value === null ? undefined : value;
 }
 
 function randomUUID(): string {
@@ -136,9 +189,9 @@ function coldStorageValue(
 
 interface StoredColdRecordFields {
   message?: LegacyMessageLike[];
-  hypaV2Data?: JsonValue;
-  hypaV3Data?: JsonValue;
-  scriptstate?: JsonValue;
+  hypaV2Data?: unknown;
+  hypaV3Data?: unknown;
+  scriptstate?: unknown;
   localLore?: unknown;
 }
 
@@ -523,7 +576,7 @@ function expandCharactersForCompatibility(
 
 interface LegacyDatabaseView {
   characters?: LegacyCharacterLike[];
-  moduleFolders?: JsonValue;
+  moduleFolders?: unknown;
 }
 
 function makeLegacyCompatibleDatabase<T extends object>(

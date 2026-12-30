@@ -50,7 +50,7 @@ export interface BackupConfigInput {
   vendor: SqlVendor;
   params: VendorConnectionParams;
   mirroring: { enabled: boolean };
-  snapshot: { enabled: boolean; intervalMinutes: unknown };
+  snapshot: { enabled: boolean; intervalMinutes: number };
 }
 
 /** Backup configuration applied together with its storage instance. 저장소 인스턴스와 함께 적용된 백업 설정. */

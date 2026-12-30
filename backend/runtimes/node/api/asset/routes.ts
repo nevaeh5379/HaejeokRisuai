@@ -90,7 +90,7 @@ export interface AssetRouteDependencies {
   cleanLocalAssets: () => Promise<{ deleted: number; freedBytes: number }>;
 }
 
-const assetConfigUpdateSchema = z.object({
+const assetConfigUpdateSchema = z.strictObject({
   storageType: z.string().optional(),
   enabled: z.boolean().optional(),
   endpoint: z.string().optional(),
@@ -107,7 +107,7 @@ const assetConfigUpdateSchema = z.object({
   azurePort: z.union([z.number(), z.string()]).optional(),
 });
 
-const deleteAssetsBodySchema = z.object({
+const deleteAssetsBodySchema = z.strictObject({
   keys: z.array(z.string()),
   target: z.string().optional(),
 });

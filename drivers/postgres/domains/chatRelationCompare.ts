@@ -1,5 +1,3 @@
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-
 /**
  * Compares object entry tuples by key in UTF-16 code unit order.
  * 객체 엔트리 튜플을 키의 UTF-16 코드 단위 순서로 비교한다.
@@ -13,14 +11,15 @@ function compareEntryKeys(
   return 0;
 }
 
-function canonicalizeJsonText(value: string): JsonValue {
+function canonicalizeJsonText(value: string): unknown {
   const trimmed = value.trim();
   if (
     (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
     (trimmed.startsWith("[") && trimmed.endsWith("]"))
   ) {
     try {
-      return canonicalizeRelationValue(JSON.parse(trimmed));
+      const parsed: unknown = JSON.parse(trimmed);
+      return canonicalizeRelationValue(parsed);
     } catch {
       return value;
     }
@@ -28,16 +27,20 @@ function canonicalizeJsonText(value: string): JsonValue {
   return value;
 }
 
-function canonicalizeRelationValue(value: unknown): JsonValue {
+function canonicalizeRelationValue(value: unknown): unknown {
   if (value === undefined || value === null) return null;
   if (typeof value === "string") return canonicalizeJsonText(value);
-  if (Array.isArray(value)) return value.map(canonicalizeRelationValue);
+  if (Array.isArray(value)) {
+    return value.map((entry: unknown) => canonicalizeRelationValue(entry));
+  }
   if (typeof value === "object") {
-    const sorted: JsonObject = {};
-    for (const [key, entry] of Object.entries(value).sort(compareEntryKeys)) {
-      sorted[key] = canonicalizeRelationValue(entry);
-    }
-    return sorted;
+    const entries = Object.entries(value).sort(compareEntryKeys);
+    return Object.fromEntries(
+      entries.map(([key, entry]): [string, unknown] => [
+        key,
+        canonicalizeRelationValue(entry),
+      ]),
+    );
   }
   if (typeof value === "number" || typeof value === "boolean") return value;
   return null;

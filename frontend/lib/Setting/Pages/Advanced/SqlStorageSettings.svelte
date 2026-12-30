@@ -20,7 +20,6 @@
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { RemoteDatabaseConfig } from "@risuai/storage-remote/remoteDatabaseAdminClient"
-    import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts"
 
     let config = $state<NodePostgresServerConfig|null>(null)
 
@@ -113,19 +112,19 @@
      * @param value - JSON value to coerce. 변환할 JSON 값.
      * @returns The string value, or an empty string for other JSON types. 문자열 값이며, 다른 JSON 유형이면 빈 문자열.
      */
-    function coerceJsonString(value: JsonValue | undefined): string {
+    function coerceJsonString(value: unknown): string {
         return typeof value === 'string' ? value : ''
     }
 
     /**
-     * Coerces a JSON value into a finite number.
-     * JSON 값을 유한한 숫자로 변환함.
+     * Coerces a value into a finite number.
+     * 값을 유한한 숫자로 변환함.
      *
-     * @param value - JSON value to coerce. 변환할 JSON 값.
+     * @param value - Value to coerce. 변환할 값.
      * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값.
      * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값.
      */
-    function coerceJsonNumber(value: JsonValue | undefined, fallback: number): number {
+    function coerceJsonNumber(value: unknown, fallback: number): number {
         if (typeof value === 'number' || typeof value === 'string') {
             return coerceNumberValue(value, fallback)
         }
@@ -315,44 +314,6 @@
      * @param params - Vendor connection parameters. 벤더 연결 매개변수.
      * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체.
      */
-    /**
-     * Converts the string fields of vendor connection parameters into a JSON object.
-     * 벤더 연결 매개변수의 문자열 필드를 JSON 객체로 변환함.
-     *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
-     * @returns JSON object containing only defined string parameters. 정의된 문자열 매개변수만 담은 JSON 객체.
-     */
-    function toBackupStringParams(params: SqlVendorConnectionParams): JsonObject {
-        const result: JsonObject = {}
-        if (params.connectionString !== undefined) result.connectionString = params.connectionString
-        if (params.server !== undefined) result.server = params.server
-        if (params.database !== undefined) result.database = params.database
-        if (params.user !== undefined) result.user = params.user
-        if (params.password !== undefined) result.password = params.password
-        if (params.tnsAlias !== undefined) result.tnsAlias = params.tnsAlias
-        if (params.walletPath !== undefined) result.walletPath = params.walletPath
-        if (params.walletPassword !== undefined) result.walletPassword = params.walletPassword
-        return result
-    }
-
-    /**
-     * Converts the numeric fields of vendor connection parameters into a JSON object.
-     * 벤더 연결 매개변수의 숫자 필드를 JSON 객체로 변환함.
-     *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
-     * @returns JSON object containing only defined numeric parameters. 정의된 숫자 매개변수만 담은 JSON 객체.
-     */
-    function toBackupNumericParams(params: SqlVendorConnectionParams): JsonObject {
-        const result: JsonObject = {}
-        if (params.port !== undefined) result.port = params.port
-        if (params.poolMax !== undefined) result.poolMax = params.poolMax
-        return result
-    }
-
-    function toBackupParamsJson(params: SqlVendorConnectionParams): JsonObject {
-        return { ...toBackupStringParams(params), ...toBackupNumericParams(params) }
-    }
-
     function isBackupParamsComplete(vendor: DbVendor): boolean {
         return isSqlVendorParamsComplete(vendor, getBackupFormValues(vendor))
     }
@@ -437,7 +398,7 @@
         try {
             backup = await getNodeStorage().sql.configureBackup({
                 vendor: backupVendor,
-                params: toBackupParamsJson(buildBackupParams(backupVendor)),
+                params: buildBackupParams(backupVendor),
                 mirroring: { enabled: backupMirroring },
                 snapshot: { enabled: backupSnapshotEnabled, intervalMinutes: backupSnapshotInterval },
             })

@@ -2,7 +2,7 @@ import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
-const rollDiceArgsSchema = z.object({
+const rollDiceArgsSchema = z.strictObject({
   notation: z.string(),
 });
 

@@ -1,13 +1,13 @@
 import type { StorageSyncDirection } from "@risuai/storage-remote/nodeApiClient";
 import { z } from "zod";
 
-const storageMethodsSchema = z.object({
+const storageMethodsSchema = z.strictObject({
   getItem: z.function(),
   setItem: z.function(),
   removeItem: z.function(),
 });
 
-const storageSyncResumeStateSchema = z.object({
+const storageSyncResumeStateSchema = z.strictObject({
   version: z.literal(1),
   serverOrigin: z.string(),
   sessionId: z.string(),
@@ -75,17 +75,14 @@ function parseResumeState(value: unknown): StorageSyncResumeState | null {
   return parsed.success ? parsed.data : null;
 }
 
-function parseJsonValue(text: string): unknown {
-  const value: unknown = JSON.parse(text);
-  return value;
-}
+
 
 export function loadStorageSyncResumeState(
   storage: StorageSyncResumeStorage | null = defaultStorage(),
 ): StorageSyncResumeState | null {
   if (!storage) return null;
   try {
-    const value = parseJsonValue(
+    const value: unknown = JSON.parse(
       storage.getItem(STORAGE_SYNC_RESUME_KEY) ?? "null",
     );
     return parseResumeState(value);

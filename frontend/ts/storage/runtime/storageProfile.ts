@@ -8,11 +8,11 @@
 import { z } from "zod";
 
 const storageProfileRawSchema = z.discriminatedUnion("mode", [
-  z.object({
+  z.strictObject({
     version: z.literal(1),
     mode: z.literal("local"),
   }),
-  z.object({
+  z.strictObject({
     version: z.literal(1),
     mode: z.literal("remote"),
     baseUrl: z.string(),
@@ -20,7 +20,7 @@ const storageProfileRawSchema = z.discriminatedUnion("mode", [
   }),
 ]);
 
-const storageMethodsSchema = z.object({
+const storageMethodsSchema = z.strictObject({
   getItem: z.function(),
   setItem: z.function(),
   removeItem: z.function(),

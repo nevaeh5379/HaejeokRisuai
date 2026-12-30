@@ -37,7 +37,7 @@ const colorKeySchema = z.enum([
  */
 export const COLOR_KEYS: readonly ColorKey[] = colorKeySchema.options;
 
-const logMessageBackupSchema = z.object({
+const logMessageBackupSchema = z.strictObject({
   key: z.string(),
   role: z.enum(["user", "char"]),
   name: z.string(),
@@ -49,7 +49,7 @@ const logMessageBackupSchema = z.object({
   rawMessage: messageSchema.optional(),
 });
 
-const backupEnvelopeSchema = z.object({
+const backupEnvelopeSchema = z.strictObject({
   type: z.literal("risuLogExporter"),
   settings: z.unknown().optional(),
   messages: z.unknown().optional(),

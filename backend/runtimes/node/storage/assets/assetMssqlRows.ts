@@ -18,7 +18,7 @@ export function readRowList(
 }
 
 /** Schema for an asset detail result row. 자산 상세 결과 행 스키마. */
-const detailEntryRowSchema = z.object({
+const detailEntryRowSchema = z.strictObject({
   asset_key: z.string(),
   size: z.unknown().optional(),
   mtime: z.unknown().optional(),

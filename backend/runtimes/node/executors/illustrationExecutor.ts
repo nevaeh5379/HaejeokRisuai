@@ -215,22 +215,37 @@ const targetIdSchema = z
   .max(TARGET_ID_MAX_LENGTH)
   .refine((value) => !hasControlCharacter(value));
 
-const illustrationTargetSchema = z.object({
+const illustrationTargetSchema = z.strictObject({
   characterId: targetIdSchema,
   chatId: targetIdSchema,
   messageId: targetIdSchema,
   illustrationId: targetIdSchema,
 });
 
-const illustrationJobInputSchema = illustrationTargetSchema.extend({
-  version: z.number().int().min(1),
-  action: z.enum(["retry", "regenerate", "rewrite"]).optional(),
-  tagRequest: z.unknown().optional(),
-  selectedImageId: z.string().optional().catch(undefined),
+const illustrationActionSchema = z.enum(["retry", "regenerate", "rewrite"]);
+
+const illustrationTagRequestBodySchema = z.strictObject({
+  stream: z.boolean().optional(),
 });
 
-const retryBodySchema = z.object({
-  action: z.unknown().optional(),
+const illustrationTagRequestSchema = z.strictObject({
+  url: z.string(),
+  headers: z.record(z.string(), z.string()).nullable().optional(),
+  body: illustrationTagRequestBodySchema,
+});
+type ParsedIllustrationTagRequest = z.infer<
+  typeof illustrationTagRequestSchema
+>;
+
+const illustrationJobInputSchema = illustrationTargetSchema.extend({
+  version: z.number().int().min(1),
+  action: illustrationActionSchema.optional(),
+  tagRequest: illustrationTagRequestSchema.optional(),
+  selectedImageId: z.string().optional(),
+});
+
+const retryBodySchema = z.strictObject({
+  action: illustrationActionSchema.optional(),
 });
 
 /**
@@ -440,7 +455,7 @@ interface ParsedJobInput {
   target: IllustrationTarget;
   version: number;
   action?: IllustrationAction;
-  tagRequest: unknown;
+  tagRequest: ParsedIllustrationTagRequest | undefined;
   selectedImageId?: string;
 }
 

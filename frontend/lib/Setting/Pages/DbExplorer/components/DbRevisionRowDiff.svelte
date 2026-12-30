@@ -1,12 +1,12 @@
 <script lang="ts">
     import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon } from '@lucide/svelte'
     import { SvelteSet } from 'svelte/reactivity'
-    import type { JsonObject, JsonValue } from '@risuai/protocol/json.ts'
+    import type { NodePostgresTableRow } from '../types'
     import { readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
-        beforeRow: JsonObject | null
-        afterRow: JsonObject | null
+        beforeRow: NodePostgresTableRow | null
+        afterRow: NodePostgresTableRow | null
         operation: 'INSERT' | 'UPDATE' | 'DELETE'
     }
 
@@ -35,8 +35,8 @@
     }
 
     interface FieldValues {
-        beforeVal: JsonValue | undefined
-        afterVal: JsonValue | undefined
+        beforeVal: unknown
+        afterVal: unknown
         beforeStr: string
         afterStr: string
     }
@@ -99,8 +99,8 @@
      */
     function createFieldDiff(
         key: string,
-        before: JsonObject | null,
-        after: JsonObject | null,
+        before: NodePostgresTableRow | null,
+        after: NodePostgresTableRow | null,
         op: Props['operation']
     ): FieldDiff {
         const beforeVal = readRowValue(before, key)

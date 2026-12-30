@@ -5,7 +5,7 @@ import {
   type PluginDatabaseFields,
 } from "./host/databaseTypes";
 
-const toJsonOwnerSchema = z.object({
+const toJsonOwnerSchema = z.strictObject({
   toJSON: z.function(),
 });
 

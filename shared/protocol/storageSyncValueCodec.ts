@@ -1,54 +1,31 @@
 import { z } from "zod";
-import type { JsonObject } from "./json.ts";
 
 const SPECIAL_TAG = "__risu_storage_sync_special_v1_4bd9821f__";
 const OBJECT_TAG = "__risu_storage_sync_object_v1_4bd9821f__";
 
-interface SpecialValue {
-  matched: boolean;
-  value: unknown;
-}
-
-type SyncJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | SyncJsonValue[]
-  | { [key: string]: SyncJsonValue };
-
-const syncNumberSchema = z.union([
-  z.number(),
-  z.nan(),
-  z.literal(Number.POSITIVE_INFINITY),
-  z.literal(Number.NEGATIVE_INFINITY),
+const specialTagSchema = z.enum([
+  "undefined",
+  "nan",
+  "infinity",
+  "-infinity",
+  "-0",
 ]);
+export type StorageSyncSpecialTag = z.infer<typeof specialTagSchema>;
 
-/** Recursive schema for codec values, including special numbers and undefined sentinels. */
-const syncJsonValueSchema: z.ZodType<SyncJsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    syncNumberSchema,
-    z.boolean(),
-    z.null(),
-    z.undefined(),
-    z.array(syncJsonValueSchema),
-    z.record(z.string(), syncJsonValueSchema),
-  ]),
-);
+const specialEnvelopeSchema = z.strictObject({
+  [SPECIAL_TAG]: specialTagSchema,
+});
+export type StorageSyncSpecialEnvelope = z.infer<
+  typeof specialEnvelopeSchema
+>;
 
-type SyncJsonObject = { [key: string]: SyncJsonValue };
-
-function defineValue(
-  target: SyncJsonObject,
-  key: string,
-  value: unknown,
-): void {
-  target[key] = syncJsonValueSchema.parse(value);
+function entriesOf(value: object): Array<[string, unknown]> {
+  return Object.entries(value);
 }
 
-function encodeSpecialNumber(value: number): number | JsonObject {
+function encodeSpecialNumber(
+  value: number,
+): number | StorageSyncSpecialEnvelope {
   if (Number.isNaN(value)) return { [SPECIAL_TAG]: "nan" };
   if (value === Number.POSITIVE_INFINITY) return { [SPECIAL_TAG]: "infinity" };
   if (value === Number.NEGATIVE_INFINITY) return { [SPECIAL_TAG]: "-infinity" };
@@ -56,112 +33,132 @@ function encodeSpecialNumber(value: number): number | JsonObject {
   return value;
 }
 
-function escapeObject(entries: [string, unknown][]): SyncJsonObject {
-  const result: SyncJsonObject = {};
-  defineValue(
-    result,
-    OBJECT_TAG,
-    entries.map(([key, item]) => [
+function escapeObject(
+  entries: ReadonlyArray<readonly [string, unknown]>,
+): object {
+  return {
+    [OBJECT_TAG]: entries.map(([key, item]): [string, unknown] => [
       key,
       encodeStorageSyncValue(item),
     ]),
-  );
-  return result;
+  };
 }
 
-function encodeObject(value: object): unknown {
-  const entries = Object.entries(value);
+function encodeObject(value: object): object {
+  const entries = entriesOf(value);
   const mustEscape = entries.some(
     ([key]) => key === SPECIAL_TAG || key === OBJECT_TAG,
   );
   if (mustEscape) return escapeObject(entries);
 
-  let encoded: SyncJsonObject | null = null;
+  let encoded: Array<[string, unknown]> | null = null;
   for (let index = 0; index < entries.length; index++) {
     const key = entries[index][0];
-    const next = encodeStorageSyncValue(entries[index][1]);
-    if (next !== entries[index][1] && encoded === null) {
-      encoded = {};
+    const original = entries[index][1];
+    const next = encodeStorageSyncValue(original);
+    if (next !== original && encoded === null) {
+      encoded = [];
       for (let previous = 0; previous < index; previous++) {
-        defineValue(encoded, entries[previous][0], entries[previous][1]);
+        encoded.push([entries[previous][0], entries[previous][1]]);
       }
     }
-    if (encoded !== null) defineValue(encoded, key, next);
+    if (encoded !== null) encoded.push([key, next]);
   }
-  return encoded || value;
+  return encoded === null ? value : Object.fromEntries(encoded);
 }
 
-function encodeStorageSyncValue(value: unknown): unknown;
+function specialValue(tag: StorageSyncSpecialTag): number | undefined {
+  if (tag === "undefined") return undefined;
+  if (tag === "nan") return Number.NaN;
+  if (tag === "infinity") return Number.POSITIVE_INFINITY;
+  if (tag === "-infinity") return Number.NEGATIVE_INFINITY;
+  return -0;
+}
+
+function parseTaggedEntries(
+  raw: unknown,
+): Array<[string, unknown]> | null {
+  if (!Array.isArray(raw)) return null;
+  const entries: Array<[string, unknown]> = [];
+  for (let index = 0; index < raw.length; index++) {
+    const entry: unknown = raw[index];
+    if (!Array.isArray(entry) || entry.length !== 2) return null;
+    const key: unknown = entry[0];
+    if (typeof key !== "string") return null;
+    entries.push([key, entry[1]]);
+  }
+  return entries;
+}
+
+function decodeTaggedEntries(
+  taggedEntries: ReadonlyArray<readonly [string, unknown]>,
+): object {
+  return Object.fromEntries(
+    taggedEntries.map(([key, value]): [string, unknown] => [
+      key,
+      decodeStorageSyncValue(value),
+    ]),
+  );
+}
+
+function decodeStorageSyncObject(
+  value: object,
+  entries: ReadonlyArray<readonly [string, unknown]>,
+): object {
+  let decoded: Array<[string, unknown]> | null = null;
+  for (let index = 0; index < entries.length; index++) {
+    const key = entries[index][0];
+    const original = entries[index][1];
+    const next = decodeStorageSyncValue(original);
+    if (next !== original && decoded === null) {
+      decoded = [];
+      for (let previous = 0; previous < index; previous++) {
+        decoded.push([entries[previous][0], entries[previous][1]]);
+      }
+    }
+    if (decoded !== null) decoded.push([key, next]);
+  }
+  return decoded === null ? value : Object.fromEntries(decoded);
+}
+
+/**
+ * Encodes a runtime value for storage sync transport, preserving special JS values.
+ * 특수 JS 값을 보존하며 저장소 동기화 전송용으로 런타임 값을 인코딩한다.
+ */
 function encodeStorageSyncValue(value: unknown): unknown {
   if (value === undefined) return { [SPECIAL_TAG]: "undefined" };
   if (typeof value === "number") return encodeSpecialNumber(value);
-  if (Array.isArray(value)) return Array.from(value, encodeStorageSyncValue);
+  if (Array.isArray(value)) {
+    return Array.from(value, (item: unknown): unknown =>
+      encodeStorageSyncValue(item),
+    );
+  }
   if (!value || typeof value !== "object") return value;
   return encodeObject(value);
 }
 
-const SPECIAL_VALUES = new Map<string, unknown>([
-  ["undefined", undefined],
-  ["nan", Number.NaN],
-  ["infinity", Number.POSITIVE_INFINITY],
-  ["-infinity", Number.NEGATIVE_INFINITY],
-  ["-0", -0],
-]);
-
-const specialEnvelopeSchema = z.strictObject({
-  [SPECIAL_TAG]: z.string(),
-});
-
-const taggedObjectEnvelopeSchema = z.strictObject({
-  [OBJECT_TAG]: z.array(z.tuple([z.string(), z.unknown()])),
-});
-
-function decodeSpecial(value: unknown): SpecialValue {
-  const parsed = specialEnvelopeSchema.safeParse(value);
-  if (!parsed.success) return { matched: false, value };
-  const tag = parsed.data[SPECIAL_TAG];
-  if (!SPECIAL_VALUES.has(tag)) return { matched: false, value };
-  return { matched: true, value: SPECIAL_VALUES.get(tag) };
-}
-
-function decodeTaggedEntries(
-  taggedEntries: [string, unknown][],
-): SyncJsonObject {
-  const decoded: SyncJsonObject = {};
-  for (const [key, value] of taggedEntries) {
-    defineValue(decoded, key, decodeStorageSyncValue(value));
-  }
-  return decoded;
-}
-
-function decodeStorageSyncValue(value: unknown): unknown;
+/**
+ * Decodes a value from storage sync transport, restoring special JS values.
+ * 저장소 동기화 전송에서 특수 JS 값을 복원하며 값을 디코딩한다.
+ */
 function decodeStorageSyncValue(value: unknown): unknown {
-  if (Array.isArray(value)) return Array.from(value, decodeStorageSyncValue);
+  if (Array.isArray(value)) {
+    return Array.from(value, (item: unknown): unknown =>
+      decodeStorageSyncValue(item),
+    );
+  }
   if (!value || typeof value !== "object") return value;
 
-  const special = decodeSpecial(value);
-  if (special.matched) return special.value;
-  const tagged = taggedObjectEnvelopeSchema.safeParse(value);
-  return tagged.success
-    ? decodeTaggedEntries(tagged.data[OBJECT_TAG])
-    : decodeStorageSyncObject(value);
-}
-
-function decodeStorageSyncObject(value: object): unknown {
-  let decoded: SyncJsonObject | null = null;
-  const entries = Object.entries(value);
-  for (let index = 0; index < entries.length; index++) {
-    const key = entries[index][0];
-    const next = decodeStorageSyncValue(entries[index][1]);
-    if (next !== entries[index][1] && decoded === null) {
-      decoded = {};
-      for (let previous = 0; previous < index; previous++) {
-        defineValue(decoded, entries[previous][0], entries[previous][1]);
-      }
-    }
-    if (decoded !== null) defineValue(decoded, key, next);
+  const entries = entriesOf(value);
+  if (entries.length === 1 && entries[0][0] === SPECIAL_TAG) {
+    const special = specialEnvelopeSchema.safeParse(value);
+    if (special.success) return specialValue(special.data[SPECIAL_TAG]);
   }
-  return decoded || value;
+  if (entries.length === 1 && entries[0][0] === OBJECT_TAG) {
+    const taggedEntries = parseTaggedEntries(entries[0][1]);
+    if (taggedEntries !== null) return decodeTaggedEntries(taggedEntries);
+  }
+  return decodeStorageSyncObject(value, entries);
 }
 
 export {

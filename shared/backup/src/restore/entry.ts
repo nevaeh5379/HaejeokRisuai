@@ -11,7 +11,7 @@ import {
  * Account encryption metadata schema parsed at the entry boundary.
  * 엔트리 경계에서 파싱하는 계정 암호화 메타데이터 스키마.
  */
-export const encryptionMetaSchema = z.object({
+export const encryptionMetaSchema = z.strictObject({
   type: z.literal("account"),
   time: z.number().finite().positive(),
 });

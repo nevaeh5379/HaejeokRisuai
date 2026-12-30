@@ -1,18 +1,16 @@
 import { z } from "zod";
+import {
+  storageRpcItemSchema,
+  type StorageRpcArgs,
+  type StorageRpcEncodedArgs,
+} from "../../shared/protocol/src/storageRpc.ts";
 import { recordWsRpcSend } from "./rpc/wsRpcDebugTracer.ts";
 
 /**
  * Wire payload shape returned by a storage RPC invocation over WebSocket.
  * WebSocket을 통한 저장소 RPC 호출이 반환하는 와이어 페이로드 형식.
  */
-export interface StorageRpcSocketWirePayload {
-  result?: unknown;
-  __type?: string;
-  error?: string;
-  ok?: boolean;
-  code?: string;
-  status?: number;
-}
+export type StorageRpcSocketWirePayload = z.infer<typeof storageRpcItemSchema>;
 
 /**
  * Error thrown when a WebSocket storage RPC cannot be sent or is interrupted
@@ -27,21 +25,7 @@ export class StorageRpcWebSocketDisconnectedError extends Error {
   }
 }
 
-/**
- * A single wire-level storage RPC argument: any JSON-encodable value a caller
- * may pass to a domain method. `undefined` arguments are encoded by the client
- * as a `{ __type: "undefined" }` sentinel before being sent.
- * 와이어 수준의 단일 저장소 RPC 인수: 호출자가 도메인 메서드에 넘길 수 있는
- * JSON 인코딩 가능한 모든 값. `undefined` 인수는 전송 전에 클라이언트가
- * `{ __type: "undefined" }` 센티넬로 인코딩함.
- */
-export type StorageRpcWireArg =
-  | string
-  | number
-  | boolean
-  | null
-  | object
-  | undefined;
+export type { StorageRpcArgs, StorageRpcEncodedArgs };
 
 /**
  * Minimal socket transport contract consumed by `RpcSqlStorage`.
@@ -56,7 +40,7 @@ export interface StorageRpcSocketTransport {
   call(
     domain: string,
     method: string,
-    encodedArgs: StorageRpcWireArg[],
+    encodedArgs: StorageRpcEncodedArgs,
   ): Promise<StorageRpcSocketWirePayload>;
   /** Permanently closes the socket and cancels pending calls and reconnects. 소켓을 영구 종료하고 대기 호출과 재연결을 취소함. */
   close(): void;
@@ -191,7 +175,7 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
   call(
     domain: string,
     method: string,
-    encodedArgs: StorageRpcWireArg[],
+    encodedArgs: StorageRpcEncodedArgs,
   ): Promise<StorageRpcSocketWirePayload> {
     if (!this.isReady() || !this.socket) {
       return Promise.reject(
@@ -403,10 +387,13 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
     this.pending.delete(id);
     clearTimeout(entry.timer);
     if (frame.payload.ok === false) {
-      const detail = frame.payload.error ?? `status ${frame.payload.status ?? 500}`;
+      const code =
+        frame.payload.code === undefined ? "" : ` (${frame.payload.code})`;
+      const detail =
+        frame.payload.error ?? `status ${frame.payload.status ?? 500}`;
       entry.reject(
         new Error(
-          `Storage RPC failed (${entry.domain}.${entry.method}): ${detail}`,
+          `Storage RPC failed (${entry.domain}.${entry.method}): ${detail}${code}`,
         ),
       );
       return;
@@ -474,15 +461,9 @@ function eventText(data: unknown): string {
   return String(data);
 }
 
-const socketRpcFrameSchema = z.object({
+const socketRpcFrameSchema = storageRpcItemSchema.extend({
   type: z.string().optional(),
   id: z.number().optional(),
-  result: z.unknown().optional(),
-  __type: z.string().optional(),
-  error: z.string().optional(),
-  ok: z.boolean().optional(),
-  code: z.string().optional(),
-  status: z.number().optional(),
 });
 
 /**

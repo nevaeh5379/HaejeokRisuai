@@ -10,7 +10,7 @@ type SqlCommitStorage = Pick<ISqlStorage, "commit" | "getRevision">;
 
 const storageQueues = new WeakMap<SqlCommitStorage, Promise<void>>();
 
-const conflictRevisionSchema = z.object({
+const conflictRevisionSchema = z.strictObject({
   currentRevision: z.number().refine(Number.isSafeInteger),
 });
 

@@ -26,7 +26,10 @@ export type {
   SqlCommitResult,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
 import type {
+  SqlCharacterData,
+  SqlChatData,
   SqlCommit,
+  SqlMessageData,
   SqlPresetUpsert,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
 
@@ -151,27 +154,27 @@ export function hasSqlCommitChanges(commit: SqlCommit): boolean {
 
 export { mergeLegacyModulesIntoCommit } from "@risuai/storage-core/sqlCommitCompatibility";
 
-export function sqlCharacterData(value: character | groupChat): unknown {
-  const data = { ...value };
+export function sqlCharacterData(value: character | groupChat): SqlCharacterData {
+  const data: SqlCharacterData = { ...value };
   Reflect.deleteProperty(data, "chats");
   Reflect.deleteProperty(data, "chaId");
   return data;
 }
 
-export function sqlChatData(value: Chat): unknown {
-  const data = { ...value };
+export function sqlChatData(value: Chat): SqlChatData {
+  const data: SqlChatData = { ...value };
   Reflect.deleteProperty(data, "message");
   Reflect.deleteProperty(data, "id");
   return data;
 }
 
-export function sqlMessageData(value: CommitMessageLike): unknown {
-  const data = { ...value };
+export function sqlMessageData(value: CommitMessageLike): SqlMessageData {
+  const data: SqlMessageData = { ...value };
   Reflect.deleteProperty(data, "chatId");
   return data;
 }
 
-const authorNoteRowSchema = z.looseObject({
+const authorNoteRowSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   content: z.string(),
@@ -230,17 +233,17 @@ function ensureUniqueMessageIds(messages: CommitMessageLike[]): string[] {
   return messageIds;
 }
 
-const databaseAuthorNotesSchema = z.object({
+const databaseAuthorNotesSchema = z.strictObject({
   globalAuthorNotes: authorNoteRowsSchema,
 });
 
-const databaseAuthorNoteSettingsSchema = z.object({
-  globalAuthorNoteSettings: z.object({
+const databaseAuthorNoteSettingsSchema = z.strictObject({
+  globalAuthorNoteSettings: z.strictObject({
     allowScriptWrite: z.literal(true),
   }),
 });
 
-const missingPluginStorageSchema = z.object({
+const missingPluginStorageSchema = z.strictObject({
   pluginCustomStorage: z.null().optional(),
 });
 
@@ -272,7 +275,7 @@ function ensurePluginStorage(database: Database): void {
 function buildPluginStorageSection(database: Database) {
   return {
     upserts: Object.entries(database.pluginCustomStorage).map(
-      ([key, value]) => ({ key, value }),
+      ([key, value]: [string, unknown]) => ({ key, value }),
     ),
     deletes: [],
     clear: true,

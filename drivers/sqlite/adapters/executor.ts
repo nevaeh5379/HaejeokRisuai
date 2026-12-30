@@ -1,11 +1,23 @@
 //TODO Files requiring code review
 import { z } from "zod";
-import type {
-  JsonObject,
-  JsonValue,
-  SqlBindValue,
-} from "../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
+import type { SqlBindValue } from "../../common/sqlDialect.ts";
+
+/**
+ * Scalar or byte-array cell value returned by a SQLite adapter query.
+ * SQLite 어댑터 쿼리가 반환하는 스칼라 또는 바이트 배열 셀 값.
+ */
+export type SqliteCellValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly number[];
+
+/**
+ * One normalized row returned by a SQLite adapter query.
+ * SQLite 어댑터 쿼리가 반환하는 정규화된 행 하나.
+ */
+export type SqliteRow = { [key: string]: SqliteCellValue };
 
 /** Result of a non-query SQLite write statement. */
 export interface SqliteRunResult {
@@ -36,7 +48,7 @@ export interface ISqliteExecutor {
   query(
     sql: string,
     params?: readonly SqlBindValue[],
-  ): Promise<JsonObject[]>;
+  ): Promise<SqliteRow[]>;
 
   /**
    * Executes a single parameterized write or PRAGMA statement.
@@ -79,7 +91,7 @@ export interface ISqliteExecutor {
   close(): Promise<void>;
 }
 
-function toSqlCellValue(value: unknown): JsonValue {
+function toSqlCellValue(value: unknown): SqliteCellValue {
   if (
     value === null ||
     typeof value === "string" ||
@@ -91,22 +103,21 @@ function toSqlCellValue(value: unknown): JsonValue {
     return Number.isFinite(value) ? value : null;
   }
   if (typeof value === "bigint") return Number(value);
-  if (value instanceof Uint8Array) return null;
-  return parseJsonValue(value);
+  return null;
 }
 
 /**
- * Shallow-copies SQLite runtime row objects into normalized JSON row objects
+ * Shallow-copies SQLite runtime row objects into normalized SQLite row objects
  * at the database boundary without recursing into serialized JSON strings.
  * 직렬화된 JSON 문자열 내부를 재귀 탐색하지 않고 DB 경계에서 SQLite 런타임 행 객체를
- * 정규화된 JSON 행 객체로 얕게 복사한다.
+ * 정규화된 SQLite 행 객체로 얕게 복사한다.
  *
  * @param rows - Raw row objects returned by a SQLite adapter. SQLite 어댑터가 반환한 원시 행 객체 배열.
- * @returns Copied rows normalized as {@link JsonObject} values. {@link JsonObject} 값으로 정규화된 복사 행 배열.
+ * @returns Copied rows normalized as {@link SqliteRow} values. {@link SqliteRow} 값으로 정규화된 복사 행 배열.
  */
-export function copyRows(rows: readonly object[]): JsonObject[] {
+export function copyRows(rows: readonly object[]): SqliteRow[] {
   return rows.map((row) => {
-    const copy: JsonObject = {};
+    const copy: SqliteRow = {};
     for (const [key, value] of Object.entries(row)) {
       copy[key] = toSqlCellValue(value);
     }

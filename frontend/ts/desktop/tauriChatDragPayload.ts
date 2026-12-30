@@ -26,14 +26,14 @@ interface StoredTauriChatDragPayload {
 const ACTIVE_DRAG_STORAGE_KEY = "risu:chat-workspace-active-drag";
 const ACTIVE_DRAG_MAX_AGE_MS = 30_000;
 
-const RawDragPayloadSchema = z.object({
+const RawDragPayloadSchema = z.strictObject({
   sourceWindowId: z.string().min(1),
   sourceWindowLabel: z.string().min(1),
   transferId: z.string().min(1),
   tab: z.unknown(),
 });
 
-const RawStoredActiveDragSchema = z.object({
+const RawStoredActiveDragSchema = z.strictObject({
   payload: z.unknown().optional(),
   startedAt: z.unknown().optional(),
 });

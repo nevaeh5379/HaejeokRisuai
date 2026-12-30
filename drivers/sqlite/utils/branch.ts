@@ -1,7 +1,8 @@
 //TODO Files requiring code review
 
-import { sql, type Kysely, type Transaction } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
+import type { MessagesTable } from "../../../shared/protocol/tables/chat.ts";
 import type {
   SqlChatBranchGraphData,
   SqlChatBranchGraphPage,
@@ -20,7 +21,6 @@ import type {
   MessagePromptToggleRow,
 } from "../../common/relationalRows.ts";
 import { rebuildMessage } from "../codecs/relationalCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { appendAll } from "../kysely/commonHelpers.ts";
 import { chunkIds } from "../kysely/schemaMetadata.ts";
@@ -223,9 +223,18 @@ async function loadMessageRelations(
   return { attributes, generations, promptInfos, promptToggles, promptItems };
 }
 
+/** Message row selected along a branch path. 브랜치 경로에서 조회한 메시지 행. */
+type BranchMessageRow = Selectable<MessagesTable> & { depth?: number };
+
+/** Message row joined with branch-link metadata. 브랜치 링크 메타데이터와 조인한 메시지 행. */
+type BranchGraphMessageRow = Selectable<MessagesTable> & {
+  parent_message_id: string | null;
+  origin_branch_id: string;
+};
+
 /** Rebuilds message rows with their loaded relation rows. 로드된 관계 행으로 메시지 행을 재구성한다. */
 function hydrateMessageRows(
-  messageRows: readonly JsonObject[],
+  messageRows: readonly BranchMessageRow[],
   relations: HydrationRelations,
 ): Message[] {
   const attrMap = groupRowsByMessage(relations.attributes);
@@ -251,7 +260,7 @@ function hydrateMessageRows(
 async function hydrateMessagesForChats(
   trx: DbOrTrx,
   chatIds: readonly string[],
-  messageRows: readonly JsonObject[],
+  messageRows: readonly BranchMessageRow[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   const ids = messageRows.map((row) => String(row.id));
@@ -264,7 +273,7 @@ async function hydrateMessagesForChats(
 async function hydrateMessages(
   trx: DbOrTrx,
   chatId: string,
-  messageRows: readonly JsonObject[],
+  messageRows: readonly BranchMessageRow[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   return hydrateMessagesForChats(trx, [chatId], messageRows, mode);
@@ -295,13 +304,13 @@ export async function loadActiveBranchMessagesMany(
 
   await ensureChatBranchGraphs(trx, uniqueIds);
 
-  const rows: JsonObject[] = [];
+  const rows: BranchMessageRow[] = [];
   for (const chunk of chunkIds(uniqueIds, "sqlite")) {
     const idList = sql.join(
       chunk.map((id) => sql`${id}`),
       sql`, `,
     );
-    const messagesResult = await sql<JsonObject>`
+    const messagesResult = await sql<BranchMessageRow>`
       WITH RECURSIVE branch_path(chat_id, message_id, depth) AS (
         SELECT active.chat_id, branches.head_message_id, 0
         FROM chat__active_branches active
@@ -393,7 +402,7 @@ export async function loadBranchPage(
     return { messages: [], offset, total, hasMore: offset > 0 };
   }
 
-  const messagesResult = await sql<JsonObject>`
+  const messagesResult = await sql<BranchMessageRow>`
     WITH RECURSIVE branch_path(message_id, depth) AS (
       SELECT head_message_id, 0 FROM chat__branches WHERE chat_id = ${chatId} AND id = ${branchId}
       UNION ALL
@@ -473,7 +482,7 @@ async function loadBranchRowsWithActive(trx: DbOrTrx, chatId: string) {
 }
 
 /** Link summaries for branch-linked message rows. 브랜치 연결 메시지 행의 링크 요약. */
-function mapBranchLinks(rows: readonly JsonObject[]) {
+function mapBranchLinks(rows: readonly BranchGraphMessageRow[]) {
   return rows.map((row) => ({
     messageId: String(row.id),
     position: Number(row.position) || 0,
@@ -526,7 +535,7 @@ export async function loadChatBranchGraph(
 
     const branchRows = await loadBranchRowsWithActive(trx, chatId);
 
-    const graphResult = await sql<JsonObject>`
+    const graphResult = await sql<BranchGraphMessageRow>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat__message_branch_links links
       JOIN chat__messages messages
@@ -572,7 +581,7 @@ export async function loadChatBranchGraphPage(
       .executeTakeFirstOrThrow();
     const total = Number(countRow.total);
 
-    const rowsResult = await sql<JsonObject>`
+    const rowsResult = await sql<BranchGraphMessageRow>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat__message_branch_links links
       JOIN chat__messages messages

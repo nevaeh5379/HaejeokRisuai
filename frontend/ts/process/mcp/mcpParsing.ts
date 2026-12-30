@@ -1,101 +1,66 @@
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { z } from "zod";
-import type {
-  JsonRPC,
-  MCPPrompt,
-  MCPServerInfo,
-  MCPTool,
-  RPCToolCallContent,
-} from "./mcplib";
+import type { JsonRPC } from "./mcplib";
+import {
+  mcpPromptSchema,
+  mcpServerInfoSchema,
+  mcpToolSchema,
+  rpcToolCallContentSchema,
+  type MCPPrompt,
+  type MCPServerInfo,
+  type MCPTool,
+  type RPCToolCallContent,
+} from "./mcpSchemas.ts";
 
-const rpcErrorSchema = z.object({
+const rpcErrorSchema = z.strictObject({
   code: z.number(),
   message: z.string(),
-  data: z.json().optional().catch(undefined),
+  data: z.unknown().optional(),
 });
 
-const rpcMessageSchema = z.object({
+const rpcMessageSchema = z.strictObject({
   jsonrpc: z.literal("2.0"),
-  id: z.union([z.string(), z.number()]).optional().catch(undefined),
-  method: z.string().optional().catch(undefined),
-  params: z.json().optional().catch(undefined),
-  result: z.json().optional().catch(undefined),
-  error: rpcErrorSchema.optional().catch(undefined),
+  id: z.union([z.string(), z.number()]).nullish(),
+  method: z.string().nullish(),
+  params: z.unknown().optional(),
+  result: z.unknown().optional(),
+  error: rpcErrorSchema.nullish(),
 });
 
-const toolSchema = z.object({
-  name: z.string(),
-  description: z.string().optional().catch(undefined),
-  inputSchema: z.unknown().optional(),
-  annotations: z.json().optional().catch(undefined),
+const stdioStringValueSchema = z
+  .union([z.string(), z.number(), z.boolean()])
+  .transform((value) => String(value));
+
+const stdioMcpConfigSchema = z.strictObject({
+  url: z.string().optional(),
+  command: z.string().optional(),
+  args: z
+    .union([z.array(stdioStringValueSchema), stdioStringValueSchema])
+    .optional(),
+  env: z.record(z.string(), stdioStringValueSchema).optional(),
 });
 
-const promptArgumentSchema = z.object({
-  name: z.string(),
-  description: z.string().optional().catch(undefined),
-  required: z.boolean().optional().catch(undefined),
-});
+type StdioMcpConfig = z.infer<typeof stdioMcpConfigSchema>;
 
-const promptSchema = z.object({
-  name: z.string(),
-  description: z.string().optional().catch(undefined),
-  url: z.string().optional().catch(undefined),
-  arguments: z.array(z.json()).optional().catch(undefined),
-});
-
-const serverInfoSchema = z.object({
-  protocolVersion: z.string().optional().catch(undefined),
-  capabilities: z.unknown().optional(),
-  serverInfo: z.object({
-    name: z.string(),
-    version: z.string(),
-  }),
-  instructions: z.string().optional().catch(undefined),
-});
-
-const textContentSchema = z.object({
-  type: z.literal("text"),
-  text: z.string(),
-});
-
-const imageAudioContentSchema = z.object({
-  type: z.enum(["image", "audio"]),
-  data: z.string(),
-  mimeType: z.string(),
-});
-
-const resourceContentSchema = z.object({
-  type: z.literal("resource"),
-  resource: z.object({
-    uri: z.string(),
-    mimeType: z.string(),
-    text: z.string(),
-  }),
-});
-
-const toolCallContentSchema = z.discriminatedUnion("type", [
-  textContentSchema,
-  imageAudioContentSchema,
-  resourceContentSchema,
-]);
-
-export function parseJsonTextValue(text: string): JsonValue | null {
+export function parseJsonTextObject(text: string): StdioMcpConfig | null {
   try {
     const raw: unknown = JSON.parse(text);
-    return parseJsonValue(raw);
+    const parsed = stdioMcpConfigSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
-export function parseJsonTextObject(text: string): JsonObject | null {
-  try {
-    const raw: unknown = JSON.parse(text);
-    return parseJsonObject(raw);
-  } catch {
-    return null;
-  }
+function buildRpcError(
+  value: z.infer<typeof rpcErrorSchema> | null | undefined,
+): JsonRPC["error"] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const error: NonNullable<JsonRPC["error"]> = {
+    code: value.code,
+    message: value.message,
+  };
+  if (value.data !== undefined) error.data = value.data;
+  return error;
 }
 
 export function parseRpcMessage(value: unknown): JsonRPC | null {
@@ -103,18 +68,14 @@ export function parseRpcMessage(value: unknown): JsonRPC | null {
   if (!parsed.success) return null;
   const data = parsed.data;
   const rpc: JsonRPC = { jsonrpc: "2.0" };
-  if (data.id !== undefined) rpc.id = data.id;
-  if (data.method !== undefined) rpc.method = data.method;
+  const id = data.id ?? undefined;
+  if (id !== undefined) rpc.id = id;
+  const method = data.method ?? undefined;
+  if (method !== undefined) rpc.method = method;
   if (data.params !== undefined) rpc.params = data.params;
   if (data.result !== undefined) rpc.result = data.result;
-  if (data.error) {
-    const error: NonNullable<JsonRPC["error"]> = {
-      code: data.error.code,
-      message: data.error.message,
-    };
-    if (data.error.data !== undefined) error.data = data.error.data;
-    rpc.error = error;
-  }
+  const error = buildRpcError(data.error);
+  if (error !== undefined) rpc.error = error;
   return rpc;
 }
 
@@ -128,18 +89,8 @@ export function parseRpcFromText(text: string): JsonRPC | null {
 }
 
 export function parseTool(value: unknown): MCPTool | null {
-  const parsed = toolSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const data = parsed.data;
-  const tool: MCPTool = {
-    name: data.name,
-    description: data.description ?? "",
-    inputSchema: parseJsonObject(data.inputSchema) ?? {},
-  };
-  if (data.annotations !== undefined) {
-    tool.annotations = data.annotations;
-  }
-  return tool;
+  const parsed = mcpToolSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export function parseTools(value: unknown): MCPTool[] | null {
@@ -152,42 +103,9 @@ export function parseTools(value: unknown): MCPTool[] | null {
   return tools;
 }
 
-function parsePromptArgument(
-  value: unknown,
-): { name: string; description?: string; required?: boolean } | null {
-  const parsed = promptArgumentSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const data = parsed.data;
-  const arg: { name: string; description?: string; required?: boolean } = {
-    name: data.name,
-  };
-  if (data.description !== undefined) arg.description = data.description;
-  if (data.required !== undefined) arg.required = data.required;
-  return arg;
-}
-
-function parsePromptArguments(
-  value: JsonValue[] | undefined,
-): { name: string; description?: string; required?: boolean }[] | undefined {
-  if (!value) return undefined;
-  const args: { name: string; description?: string; required?: boolean }[] = [];
-  for (const argValue of value) {
-    const arg = parsePromptArgument(argValue);
-    if (arg) args.push(arg);
-  }
-  return args;
-}
-
 function parsePrompt(value: unknown): MCPPrompt | null {
-  const parsed = promptSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const data = parsed.data;
-  const prompt: MCPPrompt = { name: data.name };
-  if (data.description !== undefined) prompt.description = data.description;
-  if (data.url !== undefined) prompt.url = data.url;
-  const args = parsePromptArguments(data.arguments);
-  if (args) prompt.arguments = args;
-  return prompt;
+  const parsed = mcpPromptSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export function parsePrompts(value: unknown): MCPPrompt[] | null {
@@ -201,22 +119,14 @@ export function parsePrompts(value: unknown): MCPPrompt[] | null {
 }
 
 export function parseServerInfo(value: unknown): MCPServerInfo | null {
-  const parsed = serverInfoSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const data = parsed.data;
-  const info: MCPServerInfo = {
-    protocolVersion: data.protocolVersion ?? "",
-    capabilities: parseJsonObject(data.capabilities) ?? {},
-    serverInfo: data.serverInfo,
-  };
-  if (data.instructions !== undefined) info.instructions = data.instructions;
-  return info;
+  const parsed = mcpServerInfoSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function parseToolCallContent(
   item: unknown,
 ): RPCToolCallContent | null {
-  const parsed = toolCallContentSchema.safeParse(item);
+  const parsed = rpcToolCallContentSchema.safeParse(item);
   return parsed.success ? parsed.data : null;
 }
 

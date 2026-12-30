@@ -4,13 +4,13 @@ import type {
   LoreMatchResult,
 } from "../../../../shared/protocol/compute.ts";
 
-const loreScanMessageSchema = z.object({
+const loreScanMessageSchema = z.strictObject({
   role: z.unknown().optional(),
   displayName: z.unknown().optional(),
   data: z.unknown().optional(),
 });
 
-const loreScanRequestSchema = z.object({
+const loreScanRequestSchema = z.strictObject({
   keys: z.unknown().optional(),
   searchDepth: z.unknown().optional(),
   regex: z.unknown().optional(),
@@ -19,7 +19,7 @@ const loreScanRequestSchema = z.object({
   dontSearchWhenRecursive: z.unknown().optional(),
 });
 
-const loreRecursiveEntrySchema = z.object({
+const loreRecursiveEntrySchema = z.strictObject({
   source: z.unknown().optional(),
   prompt: z.unknown().optional(),
   data: z.unknown().optional(),

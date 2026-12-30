@@ -8,9 +8,8 @@ import type {
   NodePostgresRevisionDiff,
   NodePostgresTableSummary,
 } from "../../../shared/protocol/databaseApi.ts";
+import type { AuditRowSnapshot } from "../../../shared/protocol/tables/system.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 
 //TODO 이를 까먹지 않게 누락될 경우 컴파일 오류 뜨도록 하기 (100% 까먹을듯)
@@ -90,8 +89,17 @@ function quoteQualifiedIdentifier(name: string): string {
   return parts.map((p) => `"${p}"`).join(".");
 }
 
-function parsePlainRecord(value: unknown): JsonObject | null {
-  return parseJsonObject(value);
+/**
+ * Reads a column value from an audited row snapshot.
+ * 감사 행 스냅샷에서 컬럼 값을 읽는다.
+ *
+ * @param row - Row snapshot, or `null` when absent. 행 스냅샷(없으면 `null`).
+ * @param column - Column name to read. 읽을 컬럼 이름.
+ * @returns Column value, or `undefined` when missing. 컬럼 값(없으면 `undefined`).
+ */
+function readRowColumn(row: AuditRowSnapshot | null, column: string): unknown {
+  if (row === null) return undefined;
+  return Object.getOwnPropertyDescriptor(row, column)?.value;
 }
 
 function toIsoString(value: Date | string): string {
@@ -242,8 +250,8 @@ interface RawAuditRow {
   revision_id?: string | number;
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: unknown;
-  after_row: unknown;
+  before_row: AuditRowSnapshot | null;
+  after_row: AuditRowSnapshot | null;
   recorded_at?: Date | string;
 }
 
@@ -267,8 +275,8 @@ function mapAuditItem(row: RawAuditRow): NodePostgresAuditLogItem {
       : {}),
     tableName: row.table_name,
     operation: row.operation,
-    beforeRow: parsePlainRecord(row.before_row),
-    afterRow: parsePlainRecord(row.after_row),
+    beforeRow: row.before_row,
+    afterRow: row.after_row,
     recordedAt: row.recorded_at ? toIsoString(row.recorded_at) : "",
   };
 }
@@ -319,7 +327,7 @@ export async function getRevisionDetails(
       "restored_from_revision",
       "created_at",
     ])
-    .where("id", "=", String(id))
+    .where("id", "=", id)
     .executeTakeFirst();
 
   if (!revision) return null;
@@ -335,7 +343,7 @@ export async function getRevisionDetails(
       "after_row",
       "recorded_at",
     ])
-    .where("revision_id", "=", String(id))
+    .where("revision_id", "=", id)
     .orderBy("sequence", "asc")
     .execute();
 
@@ -408,7 +416,7 @@ export async function getRevisionDiff(
   const existing = await db
     .selectFrom("system.revisions")
     .select("id")
-    .where("id", "in", [String(parsedBase), String(parsedTarget)])
+    .where("id", "in", [parsedBase, parsedTarget])
     .execute();
   const existingIds = new Set(existing.map((row) => Number(row.id)));
   if (!existingIds.has(parsedBase) || !existingIds.has(parsedTarget)) {
@@ -429,8 +437,8 @@ export async function getRevisionDiff(
       "after_row",
       "recorded_at",
     ])
-    .where("revision_id", ">", String(minId))
-    .where("revision_id", "<=", String(maxId))
+    .where("revision_id", ">", minId)
+    .where("revision_id", "<=", maxId)
     .orderBy("sequence", "asc")
     .execute();
 
@@ -520,7 +528,7 @@ export async function previewRestoreRevision(
   const target = await db
     .selectFrom("system.revisions")
     .select("id")
-    .where("id", "=", String(targetRevisionId))
+    .where("id", "=", targetRevisionId)
     .executeTakeFirst();
   if (!target) return null;
 
@@ -535,7 +543,7 @@ export async function previewRestoreRevision(
   const auditRows = await db
     .selectFrom("system.audit_log")
     .select(["sequence", "table_name", "operation"])
-    .where("revision_id", ">", String(targetRevisionId))
+    .where("revision_id", ">", targetRevisionId)
     .orderBy("sequence", "desc")
     .execute();
 
@@ -634,7 +642,7 @@ async function loadRestoreContext(
   const initializedRow = await trx
     .selectFrom("system.revisions")
     .select("database_initialized")
-    .where("id", "<=", String(targetRevisionId))
+    .where("id", "<=", targetRevisionId)
     .where("database_initialized", "is not", null)
     .orderBy("id", "desc")
     .limit(1)
@@ -658,8 +666,8 @@ async function loadRestoreContext(
 type RestoreAuditEvent = {
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: unknown;
-  after_row: unknown;
+  before_row: AuditRowSnapshot | null;
+  after_row: AuditRowSnapshot | null;
 };
 
 /** Deletes the row an INSERT audit event added after the target revision. */
@@ -669,12 +677,11 @@ async function deleteRestoredInsert(
   event: RestoreAuditEvent,
   table: RestoreTableMeta,
 ): Promise<void> {
-  const source = parsePlainRecord(event.after_row) ?? {};
   const conditions = table.primary.map((col) => {
     const colRef = sql.raw(quoteQualifiedIdentifier(col));
     const colMeta = table.columns.find((c) => c.name === col);
     const castType = colMeta ? sql.raw(colMeta.type) : sql.raw("text");
-    return sql`${colRef} = ${source[col]}::${castType}`;
+    return sql`${colRef} = ${readRowColumn(event.after_row, col)}::${castType}`;
   });
   const quotedTable = sql.raw(quoteQualifiedIdentifier(tableName));
   await sql`DELETE FROM ${quotedTable} WHERE ${sql.join(conditions, sql` AND `)}`.execute(
@@ -689,12 +696,11 @@ async function upsertRestoredRow(
   event: RestoreAuditEvent,
   table: RestoreTableMeta,
 ): Promise<void> {
-  const source = parsePlainRecord(event.before_row) ?? {};
   const colRefs = table.columns.map((c) =>
     sql.raw(quoteQualifiedIdentifier(c.name)),
   );
   const valExprs = table.columns.map((col) => {
-    let value = source[col.name];
+    let value = readRowColumn(event.before_row, col.name);
     if (col.type === "jsonb") {
       value =
         value === null && !col.notNull ? null : JSON.stringify(value);
@@ -766,7 +772,7 @@ export async function restoreRevision(
     const target = await trx
       .selectFrom("system.revisions")
       .select("id")
-      .where("id", "=", String(targetRevisionId))
+      .where("id", "=", targetRevisionId)
       .forShare()
       .executeTakeFirst();
     if (!target) {
@@ -784,8 +790,8 @@ export async function restoreRevision(
         "before_row",
         "after_row",
       ])
-      .where("revision_id", ">", String(targetRevisionId))
-      .where("revision_id", "<", String(context.restoreRevisionId))
+      .where("revision_id", ">", targetRevisionId)
+      .where("revision_id", "<", context.restoreRevisionId)
       .orderBy("sequence", "desc")
       .execute();
 

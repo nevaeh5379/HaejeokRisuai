@@ -10,24 +10,23 @@ import {
   PROMPT_SETTING_KEYS,
 } from "../kysely/commonHelpers.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { canUseText } from "../codecs/jsonCodec.ts";
+import { canUseText } from "../../postgres/jsonCodec.ts";
 import {
   projectSettings,
   SETTING_RELATION_DEFINITIONS,
 } from "../codecs/settingRelations.ts";
-import { jsonValueSchema } from "../../common/domainSchemas.ts";
-import {
-  emptyTypedObject,
-  withProperty,
-} from "../../common/fieldProjection.ts";
 import { promptFieldsBase } from "../../common/projectionBases.ts";
 import { parseKnownSettingKeys } from "../../common/settingKeys.ts";
+import type {
+  RelationDefinition,
+  RelationRows,
+  SettingRelationTableName,
+} from "../../common/settingRelationTables.ts";
 import {
   rebuildSettings,
   splitSetting,
   type SettingValueRowLike,
 } from "../codecs/settingsCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import {
   chunkIds,
@@ -73,9 +72,40 @@ export function assertValidIndex(
   }
 }
 
+/** Concrete value accepted by a persisted root setting. 저장된 루트 설정이 허용하는 구체 값. */
+type SettingValue = SettingFields[keyof SettingFields];
+
+/** Object-shaped persisted setting value. 객체 형태의 저장된 설정 값. */
+type SettingObjectValue = Extract<SettingValue, object>;
+
+/** Partial root settings map that still permits legacy unknown root keys. 레거시 미지정 루트 키도 허용하는 부분 루트 설정 맵. */
+type SettingRecord = Partial<SettingFields> & {
+  [key: string]: SettingValue | undefined;
+};
+
+/**
+ * Validates one decoded root setting value.
+ * 디코딩된 루트 설정 값 하나를 검증한다.
+ *
+ * @param value - Decoded value from a settings column. 설정 컬럼에서 디코딩한 값.
+ * @returns The validated setting value. 검증된 설정 값.
+ */
+function toSettingValue(value: unknown): SettingValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "object"
+  ) {
+    return value;
+  }
+  throw new PostgresPayloadError("Setting value has an unsupported type");
+}
+
 /** Reads a string field of a runtime object, or `undefined` when absent. 런타임 객체의 문자열 필드를 읽는다(없으면 `undefined`). */
 export function entryText(
-  source: object,
+  source: SettingObjectValue,
   key: string,
 ): string | undefined {
   for (const [entryKey, value] of Object.entries(source)) {
@@ -93,9 +123,6 @@ const {
   encodeBool: (value) => value,
   decodeBool: (value) => Boolean(value),
 });
-
-/** Relation table declaration of the settings codec. 설정 코덱의 관계 테이블 선언. */
-type RelationDef = (typeof SETTING_RELATION_DEFINITIONS)[number];
 
 /**
  * Reads a single root setting value inside a database or transaction handle.
@@ -119,29 +146,30 @@ type ScalarSettingRow = {
 
 /** Writes scalar rows into `result`, collecting complex keys for later. 스칼라 행을 `result`에 기록하고 복합 키를 모은다. */
 function collectScalarSettings(
-  result: JsonObject,
   settingsRows: readonly ScalarSettingRow[],
   complexKeys: string[],
-): void {
+): SettingRecord {
+  const result: SettingRecord = {};
   for (const row of settingsRows) {
     if (
       row.text_val !== null ||
       row.num_val !== null ||
       row.bool_val !== null
     ) {
-      result[row.key] = jsonValueSchema.parse(scalarSettingValue(row));
+      result[row.key] = toSettingValue(scalarSettingValue(row));
     } else {
       complexKeys.push(row.key);
     }
   }
+  return result;
 }
 
 /** Loads value trees of collected complex keys into `result`. 수집된 복합 키의 값 트리를 `result`에 로드한다. */
 async function loadComplexSettings(
   db: DbOrTrx,
   complexKeys: readonly string[],
-  result: JsonObject,
-): Promise<void> {
+  initial: SettingRecord,
+): Promise<SettingRecord> {
   const valueRows: SettingValueRowLike[] = [];
   for (const chunk of chunkIds(complexKeys, "sqlite")) {
     const part = await db
@@ -154,6 +182,7 @@ async function loadComplexSettings(
     appendAll(valueRows, part);
   }
 
+  const result = initial;
   const valueKeys = new Set(valueRows.map((r) => r.setting_key));
   const keysWithValues = complexKeys.filter((k) => valueKeys.has(k));
   if (keysWithValues.length > 0) {
@@ -162,29 +191,13 @@ async function loadComplexSettings(
       valueRows,
     );
     for (const k of keysWithValues) {
-      result[String(k)] = rebuilt[k];
+      result[k] = rebuilt[k];
     }
   }
   for (const k of complexKeys) {
-    if (!(String(k) in result)) {
-      result[String(k)] = null;
+    if (!Object.hasOwn(result, k)) {
+      result[k] = null;
     }
-  }
-}
-
-/**
- * Copies found settings into a partial result object.
- * 조회된 설정을 부분 결과 객체로 복사한다.
- *
- * @param values - Decoded settings keyed by name. 이름별로 디코딩된 설정.
- * @returns Partial settings object with found keys only. 조회된 키만 담은 부분 설정 객체.
- */
-function toPartialSettings<K extends keyof SettingFields>(
-  values: JsonObject,
-): Partial<Pick<SettingFields, K>> {
-  let result: Partial<Pick<SettingFields, K>> = {};
-  for (const [key, value] of Object.entries(values)) {
-    result = withProperty(result, key, value);
   }
   return result;
 }
@@ -197,10 +210,9 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
   keys: readonly K[],
 ): Promise<Partial<Pick<SettingFields, K>>> {
-  const result: JsonObject = {};
   const uniqueKeys = [...new Set(keys)];
   if (uniqueKeys.length === 0) {
-    return toPartialSettings<K>(result);
+    return {};
   }
 
   const settingsRows: ScalarSettingRow[] = [];
@@ -215,17 +227,17 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   }
 
   if (settingsRows.length === 0) {
-    return toPartialSettings<K>(result);
+    return {};
   }
 
   const complexKeys: string[] = [];
-  collectScalarSettings(result, settingsRows, complexKeys);
+  const result = collectScalarSettings(settingsRows, complexKeys);
 
   if (complexKeys.length > 0) {
-    await loadComplexSettings(db, complexKeys, result);
+    return loadComplexSettings(db, complexKeys, result);
   }
 
-  return toPartialSettings<K>(result);
+  return result;
 }
 
 /** Writes the non-scalar value tree of a setting key in batches. 설정 키의 비스칼라 값 트리를 배치로 기록한다. */
@@ -259,10 +271,10 @@ function toSqliteRelationBindValue(
 }
 
 /** Inserts projected rows of a relation table in bounded batches. 관계 테이블의 투영 행을 배치로 삽입한다. */
-async function insertProjectedRelationRows(
+async function insertProjectedRelationRows<T extends SettingRelationTableName>(
   trx: Transaction<PostgresDatabase>,
-  def: RelationDef,
-  rows: JsonObject[],
+  def: RelationDefinition<T>,
+  rows: readonly RelationRows[T][number][],
 ): Promise<void> {
   if (rows.length === 0) return;
   const tableRef = sql.raw(`"${toSqliteTableName(def.table)}"`);
@@ -273,9 +285,10 @@ async function insertProjectedRelationRows(
     const valueTuples = batch.map(
       (row) =>
         sql`(${sql.join(
-          def.columns.map(
-            (col) => sql`${toSqliteRelationBindValue(row[col])}`,
-          ),
+          def.columns.map((col) => {
+            const value = row[col];
+            return sql`${toSqliteRelationBindValue(value)}`;
+          }),
           sql`, `,
         )})`,
     );
@@ -304,7 +317,7 @@ async function writeSettingRelations(
     await sql`DELETE FROM ${tableRef} WHERE setting_key = ${key}`.execute(trx);
   }
   for (const def of matchingDefs) {
-    await insertProjectedRelationRows(trx, def, projected[def.table] ?? []);
+    await insertProjectedRelationRows(trx, def, projected[def.table]);
   }
 }
 
@@ -431,13 +444,11 @@ export async function readPromptSettings(
   db: DbOrTrx,
 ): Promise<PromptFields> {
   const values = await readSettingsManyInTrx(db, PROMPT_SETTING_KEYS);
-  let result = emptyTypedObject(promptFieldsBase());
-  for (const key of PROMPT_SETTING_KEYS) {
-    if (values[key] !== undefined) {
-      result = withProperty(result, key, values[key]);
-    }
+  const empty = promptFieldsBase();
+  for (const key of Object.keys(empty)) {
+    Reflect.deleteProperty(empty, key);
   }
-  return result;
+  return { ...empty, ...values };
 }
 
 /**

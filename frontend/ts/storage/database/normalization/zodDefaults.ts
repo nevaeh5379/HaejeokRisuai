@@ -1,28 +1,28 @@
 import { z } from "zod";
 
 export function defaultString(value = "") {
-  return z.string().catch(value);
+  return z.string().default(value);
 }
 
 export function defaultNumber(value: number) {
-  return z.number().catch(value);
+  return z.number().default(value);
 }
 
 export function defaultBoolean(value: boolean) {
-  return z.boolean().catch(value);
+  return z.boolean().default(value);
 }
 
 export function optionalString() {
-  return z.string().optional().catch(undefined);
+  return z.string().optional();
 }
 
 export function optionalBoolean() {
-  return z.boolean().optional().catch(undefined);
+  return z.boolean().optional();
 }
 
 export function defaultLooseObject<T extends z.ZodRawShape>(entries: T) {
-  const schema = z.looseObject(entries);
-  return schema.catch(() => schema.parse({}));
+  const schema = z.strictObject(entries);
+  return schema.default(() => schema.parse({}));
 }
 
 export function defaultPicklist<
@@ -31,11 +31,11 @@ export function defaultPicklist<
     ...(string | number | bigint)[],
   ],
 >(options: TOptions, value: TOptions[number]) {
-  return z.literal(options).catch(value);
+  return z.literal(options).default(value);
 }
 
 export function defaultArray<T extends z.ZodType>(item: T) {
-  return z.array(item).catch(() => []);
+  return z.array(item).default(() => []);
 }
 
 export function defaultStringArray() {
@@ -50,20 +50,13 @@ export function parseDefaults<const TEntries extends z.ZodRawShape>(
   entries: TEntries,
   input: unknown,
 ): ParsedDefaults<TEntries> {
-  return z.object(entries).parse(input);
+  return z.strictObject(entries).parse(input);
 }
 
 export function mergeDefaults<const TEntries extends z.ZodRawShape>(
   entries: TEntries,
   input: unknown,
 ): ParsedDefaults<TEntries> {
-  const source =
-    input !== null && typeof input === "object" && !Array.isArray(input)
-      ? input
-      : {};
-  const result: ParsedDefaults<TEntries> = {
-    ...source,
-    ...parseDefaults(entries, source),
-  };
-  return result;
+  const schema = z.strictObject(entries);
+  return schema.default(() => schema.parse({})).parse(input);
 }

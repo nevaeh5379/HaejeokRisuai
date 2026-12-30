@@ -4,9 +4,8 @@ import {
   type PresetFields,
   type PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { asPlainObject } from "../../common/valueGuards.ts";
 import { randomUuid } from "../kysely/binaryEncoding.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import * as presetUtils from "../utils/preset.ts";
@@ -30,20 +29,22 @@ interface RawPresetRow {
 }
 
 /**
- * Parses a stored `system.bot_presets.data` JSON value (text or object) into a `JsonObject`.
- * 저장된 `system.bot_presets.data` JSON 값(문자열 또는 객체)을 `JsonObject`로 파싱한다.
+ * Parses a raw `system.bot_presets.data` column into a plain object when valid.
+ * 원시 `system.bot_presets.data` 컬럼이 유효하면 일반 객체로 파싱한다.
  *
- * @param value - Raw JSON column value from SQLite. SQLite에서 읽은 원시 JSON 컬럼 값.
- * @returns Parsed JSON object, or an empty object when invalid or absent. 파싱된 JSON 객체, 유효하지 않거나 없으면 빈 객체.
+ * @param raw - Raw column value (JSON string or object). 원시 컬럼 값(JSON 문자열 또는 객체).
+ * @returns Parsed plain object, or `null` when invalid. 파싱된 일반 객체, 유효하지 않으면 `null`.
  */
-function parsePresetDataObject(value: unknown): JsonObject {
-  if (typeof value === "string") {
-    const parsed: unknown = JSON.parse(value);
-    return parseJsonObject(parsed) ?? {};
+function parsePresetDataObject(raw: unknown): object | null {
+  if (typeof raw === "string") {
+    try {
+      return asPlainObject(JSON.parse(raw));
+    } catch {
+      return null;
+    }
   }
-  return parseJsonObject(value) ?? {};
+  return asPlainObject(raw);
 }
-
 /**
  * Determines whether `row.data` must be parsed for the given preset read plan.
  * 주어진 프리셋 읽기 계획에서 `row.data` 파싱이 필요한지 판별한다.
@@ -73,17 +74,18 @@ function needsPresetDataParsing(
  * @param assign - Callback storing the fallback value on the projected row. 투영된 행에 폴백 값을 저장하는 콜백.
  */
 function assignFallbackFromData(
-  parsedData: JsonObject | undefined,
+  parsedData: object | null | undefined,
   columnValue: string | undefined,
   jsonKey: string,
-  assign: (value: JsonValue) => void,
+  assign: (value: unknown) => void,
 ): void {
   if (
     columnValue === "" &&
     parsedData !== undefined &&
+    parsedData !== null &&
     Object.hasOwn(parsedData, jsonKey)
   ) {
-    assign(parsedData[jsonKey]);
+    assign(Object.getOwnPropertyDescriptor(parsedData, jsonKey)?.value);
   }
 }
 
@@ -96,17 +98,20 @@ function assignFallbackFromData(
  * @returns Subset object containing present requested keys. 존재하는 요청 키만 담은 부분 객체.
  */
 function pickPresetJsonKeys(
-  parsedData: JsonObject | undefined,
+  parsedData: object | null | undefined,
   jsonKeys: readonly string[],
-): JsonObject {
-  const subset: JsonObject = {};
-  if (parsedData === undefined) return subset;
+): object {
+  if (parsedData === undefined || parsedData === null) return {};
+  const entries: Array<[string, unknown]> = [];
   for (const key of jsonKeys) {
     if (Object.hasOwn(parsedData, key)) {
-      subset[key] = parsedData[key];
+      entries.push([
+        key,
+        Object.getOwnPropertyDescriptor(parsedData, key)?.value,
+      ]);
     }
   }
-  return subset;
+  return Object.fromEntries(entries);
 }
 
 /**

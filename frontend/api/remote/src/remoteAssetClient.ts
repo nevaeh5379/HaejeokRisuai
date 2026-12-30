@@ -1,8 +1,25 @@
-import { type JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
 import type { AssetStorageTarget } from "@risuai/protocol/storageConfig.ts";
-import { parseJsonText, readJsonBody, readRequiredJsonBody } from "./jsonBody";
+import {
+  parseErrorBody,
+  parseJsonText,
+  parseSchema,
+  readJsonBody,
+  readRequiredJsonBody,
+} from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
+
+const storageErrorBodySchema = z.strictObject({
+  error: z.string().optional(),
+  code: z.string().optional(),
+  message: z.string().optional(),
+  details: z.string().optional(),
+});
+
+const assetListResponseSchema = z.strictObject({
+  error: z.string().optional(),
+  content: z.array(z.string()).optional(),
+});
 
 export interface RemoteAssetReadOptions {
   thumbnail?: boolean;
@@ -107,16 +124,19 @@ async function getStorageResponseErrorDetail(response: Response) {
 
   if (!responseText.trim()) return "";
 
-  const body = parseJsonObject(parseJsonText(responseText));
-  if (body) {
-    const details = [body.error, body.code, body.message, body.details]
-      .filter(
-        (value, index, values) =>
-          value != null && value !== "" && values.indexOf(value) === index,
-      )
-      .map((value) => formatUnknownError(value));
-    if (details.length > 0) {
-      return normalizeStorageErrorDetail(details.join(" | "));
+  const parsedBody = storageErrorBodySchema.safeParse(
+    parseJsonText(responseText),
+  );
+  if (parsedBody.success) {
+    const { error, code, message, details } = parsedBody.data;
+    const candidates = [error, code, message, details];
+    const uniqueValues = candidates.filter(
+      (value, index, all) =>
+        value !== undefined && value !== "" && all.indexOf(value) === index,
+    );
+    if (uniqueValues.length > 0) {
+      const formatted = uniqueValues.map((value) => formatUnknownError(value));
+      return normalizeStorageErrorDetail(formatted.join(" | "));
     }
   }
 
@@ -192,16 +212,20 @@ export class RemoteAssetClient {
           (detail ? `\nServer: ${detail}` : ""),
       );
     }
-    let body: JsonObject | null;
+    let body: z.infer<typeof storageErrorBodySchema>;
     try {
-      body = parseJsonObject(await readRequiredJsonBody(response));
+      body = parseSchema(
+        storageErrorBodySchema,
+        await readRequiredJsonBody(response),
+        "The server returned an invalid write response.",
+      );
     } catch (error) {
       throw new Error(
         `Node storage setItem received an invalid response.\n${context}\nCause: ${formatUnknownError(error)}`,
         { cause: error },
       );
     }
-    const error = body?.error;
+    const error = body.error;
     if (error) {
       throw new Error(
         `Node storage setItem failed.\n${context}\nServer: ${formatUnknownError(error)}`,
@@ -260,14 +284,13 @@ export class RemoteAssetClient {
       headers: { "risu-auth": await this.getAuth() },
     });
     if (!response.ok) throw new Error(`listItem Error: ${response.status}`);
-    const body = parseJsonObject(await readJsonBody(response));
-    const error = body?.error;
-    if (typeof error === "string" && error) throw new Error(error);
-    const content = body?.content;
-    if (!Array.isArray(content)) return [];
-    return content.flatMap((entry) =>
-      typeof entry === "string" ? [entry] : [],
+    const body = parseSchema(
+      assetListResponseSchema,
+      await readJsonBody(response),
+      "The storage server returned an invalid asset list.",
     );
+    if (body.error) throw new Error(body.error);
+    return body.content ?? [];
   }
 
   async removeItem(key: string | string[]): Promise<void> {
@@ -280,8 +303,8 @@ export class RemoteAssetClient {
       },
     });
     if (!response.ok) throw new Error(`removeItem Error: ${response.status}`);
-    const body = parseJsonObject(await readJsonBody(response));
+    const body = parseErrorBody(await readJsonBody(response));
     const error = body?.error;
-    if (typeof error === "string" && error) throw new Error(error);
+    if (error) throw new Error(error);
   }
 }

@@ -1,7 +1,11 @@
+import type {
+  StorageRpcEncodedArgs,
+  StorageRpcResult,
+} from "../../../shared/protocol/src/storageRpc.ts";
 import {
   StorageRpcWebSocketDisconnectedError,
   type StorageRpcSocketTransport,
-  type StorageRpcWireArg,
+  type StorageRpcArgs,
 } from "../storageRpcWebSocket.ts";
 import { HttpRpcSender } from "./httpRpcSender.ts";
 import { ReadCoalescer } from "./readCoalescer.ts";
@@ -15,7 +19,7 @@ import {
 
 /** Outcome of attempting a WebSocket call before falling back to HTTP. */
 type SocketCallOutcome =
-  | { readonly handled: true; readonly value: unknown }
+  | { readonly handled: true; readonly value: StorageRpcResult }
   | { readonly handled: false };
 
 /** Collaborators injected into the RPC executor. */
@@ -60,8 +64,8 @@ export class RpcExecutor {
   async call(
     domain: string,
     method: string,
-    args: StorageRpcWireArg[] = [],
-  ): Promise<unknown> {
+    args: StorageRpcArgs = [],
+  ): Promise<StorageRpcResult> {
     if (READ_RPC_METHODS.has(method)) {
       return this.read(domain, method, args);
     }
@@ -71,8 +75,8 @@ export class RpcExecutor {
   private async read(
     domain: string,
     method: string,
-    args: StorageRpcWireArg[],
-  ): Promise<unknown> {
+    args: StorageRpcArgs,
+  ): Promise<StorageRpcResult> {
     const normalizedArgs = normalizeReadArgs(domain, method, args);
     const encodedArgs = encodeWireArgs(normalizedArgs);
     const cacheKey = `${domain}:${method}:${JSON.stringify(encodedArgs)}`;
@@ -88,8 +92,8 @@ export class RpcExecutor {
   private async mutate(
     domain: string,
     method: string,
-    args: StorageRpcWireArg[],
-  ): Promise<unknown> {
+    args: StorageRpcArgs,
+  ): Promise<StorageRpcResult> {
     if (domain === "root" && (method === "commit" || method === "replace")) {
       this.options.coalescer.clear();
     } else {
@@ -101,9 +105,9 @@ export class RpcExecutor {
   private async execute(
     domain: string,
     method: string,
-    args: StorageRpcWireArg[],
-    preEncodedArgs?: StorageRpcWireArg[],
-  ): Promise<unknown> {
+    args: StorageRpcArgs,
+    preEncodedArgs?: StorageRpcEncodedArgs,
+  ): Promise<StorageRpcResult> {
     const encodedArgs = preEncodedArgs ?? encodeWireArgs(args);
     const isUnbatchedRoot =
       domain === "root" && UNBATCHED_ROOT_METHODS.has(method);
@@ -117,7 +121,7 @@ export class RpcExecutor {
   private async attemptSocket(
     domain: string,
     method: string,
-    encodedArgs: StorageRpcWireArg[],
+    encodedArgs: StorageRpcEncodedArgs,
   ): Promise<SocketCallOutcome> {
     const wsTransport = this.options.wsTransport;
     if (!wsTransport) return { handled: false };
@@ -141,9 +145,9 @@ export class RpcExecutor {
   private executeOverHttp(
     domain: string,
     method: string,
-    encodedArgs: StorageRpcWireArg[],
+    encodedArgs: StorageRpcEncodedArgs,
     isUnbatchedRoot: boolean,
-  ): Promise<unknown> {
+  ): Promise<StorageRpcResult> {
     if (!this.options.http.supportsBatch() || isUnbatchedRoot) {
       return this.singleOverHttp(domain, method, encodedArgs);
     }
@@ -153,8 +157,8 @@ export class RpcExecutor {
   private async singleOverHttp(
     domain: string,
     method: string,
-    encodedArgs: StorageRpcWireArg[],
-  ): Promise<unknown> {
+    encodedArgs: StorageRpcEncodedArgs,
+  ): Promise<StorageRpcResult> {
     await this.options.http.flushIfPending();
     return this.options.http.sendSingle(domain, method, encodedArgs);
   }
@@ -162,9 +166,9 @@ export class RpcExecutor {
   private enqueueHttp(
     domain: string,
     method: string,
-    encodedArgs: StorageRpcWireArg[],
-  ): Promise<unknown> {
-    return new Promise<unknown>((resolve, reject) => {
+    encodedArgs: StorageRpcEncodedArgs,
+  ): Promise<StorageRpcResult> {
+    return new Promise<StorageRpcResult>((resolve, reject) => {
       this.options.http.enqueue({
         domain,
         method,

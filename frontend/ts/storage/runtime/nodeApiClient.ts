@@ -88,8 +88,8 @@ export function createCapacitorNodeApiFetch(
   };
 }
 
-const globalOriginSchema = z.object({
-  location: z.object({
+const globalOriginSchema = z.strictObject({
+  location: z.strictObject({
     origin: z.string(),
   }),
 });

@@ -1,5 +1,22 @@
 import { z } from "zod";
-import type { JsonObject } from "../json.ts";
+
+const illustrationSettingFields = {
+  enabled: z.boolean(),
+  displayWidth: z.number(),
+  generationCount: z.number(),
+  tagRequestMode: z.enum(["sequential", "parallel"]),
+  recentMessages: z.number(),
+  includeDescription: z.boolean(),
+  includePersona: z.boolean(),
+  includeLorebook: z.boolean(),
+  includeMemory: z.boolean(),
+  markerInstructions: z.string(),
+  tagInstructions: z.string(),
+  basePrompt: z.string(),
+  negativePrompt: z.string(),
+} as const;
+
+export const illustrationSettingsSchema = z.strictObject(illustrationSettingFields);
 
 /**
  * Configures marker instructions, tag generation and optional scene context.
@@ -10,21 +27,7 @@ import type { JsonObject } from "../json.ts";
  * Credentials and conversation snapshots must never be stored in these settings.
  * 한국어: 인증 정보와 전체 대화 사본을 저장하지 않는 설정 계약.
  */
-export interface IllustrationSettings {
-  enabled: boolean;
-  displayWidth: number;
-  generationCount: number;
-  tagRequestMode: "sequential" | "parallel";
-  recentMessages: number;
-  includeDescription: boolean;
-  includePersona: boolean;
-  includeLorebook: boolean;
-  includeMemory: boolean;
-  markerInstructions: string;
-  tagInstructions: string;
-  basePrompt: string;
-  negativePrompt: string;
-}
+export type IllustrationSettings = z.infer<typeof illustrationSettingsSchema>;
 
 /**
  * Provides opt-in defaults with six previous messages and character/persona context.
@@ -50,81 +53,71 @@ export const DEFAULT_ILLUSTRATION_SETTINGS: Readonly<IllustrationSettings> = {
 };
 
 export type IllustrationOverrides = Partial<IllustrationSettings>;
-export type IllustrationStatus =
-  | "queued"
-  | "tagging"
-  | "generating"
-  | "complete"
-  | "failed"
-  | "interrupted";
-export type IllustrationAction = "retry" | "regenerate" | "rewrite";
+const illustrationStatusSchema = z.enum([
+  "queued",
+  "tagging",
+  "generating",
+  "complete",
+  "failed",
+  "interrupted",
+]);
+export type IllustrationStatus = z.infer<typeof illustrationStatusSchema>;
+export const illustrationActionSchema = z.enum([
+  "retry",
+  "regenerate",
+  "rewrite",
+]);
+export type IllustrationAction = z.infer<typeof illustrationActionSchema>;
 
-export type IllustrationErrorStage =
-  | "prepare"
-  | "tags"
-  | "image"
-  | "save"
-  | "status";
-export type IllustrationErrorCode =
-  | "connection"
-  | "timeout"
-  | "auth"
-  | "rateLimit"
-  | "server"
-  | "http"
-  | "configuration"
-  | "contextLimit"
-  | "emptyTags"
-  | "noImage"
-  | "invalidResponse"
-  | "unknown";
+const illustrationErrorStageSchema = z.enum([
+  "prepare",
+  "tags",
+  "image",
+  "save",
+  "status",
+]);
+export type IllustrationErrorStage = z.infer<typeof illustrationErrorStageSchema>;
+const illustrationErrorCodeSchema = z.enum([
+  "connection",
+  "timeout",
+  "auth",
+  "rateLimit",
+  "server",
+  "http",
+  "configuration",
+  "contextLimit",
+  "emptyTags",
+  "noImage",
+  "invalidResponse",
+  "unknown",
+]);
+export type IllustrationErrorCode = z.infer<typeof illustrationErrorCodeSchema>;
 
-export type IllustrationErrorDetails = {
-  stage: IllustrationErrorStage;
-  code: IllustrationErrorCode;
-  status?: number;
-  /** Bounded ComfyUI validation codes and input names, without response bodies. */
-  providerDiagnostic?: string;
-};
-
-export const illustrationErrorDetailsSchema = z.object({
-  stage: z.enum(["prepare", "tags", "image", "save", "status"]),
-  code: z.enum([
-    "connection",
-    "timeout",
-    "auth",
-    "rateLimit",
-    "server",
-    "http",
-    "configuration",
-    "contextLimit",
-    "emptyTags",
-    "noImage",
-    "invalidResponse",
-    "unknown",
-  ]),
+export const illustrationErrorDetailsSchema = z.strictObject({
+  stage: illustrationErrorStageSchema,
+  code: illustrationErrorCodeSchema,
   status: z.number().optional(),
+  /** Bounded ComfyUI validation codes and input names, without response bodies. */
   providerDiagnostic: z.string().optional(),
 });
+export type IllustrationErrorDetails = z.infer<
+  typeof illustrationErrorDetailsSchema
+>;
 
-export const illustrationBatchEntrySchema = z.object({
+export const illustrationBatchEntrySchema = z.strictObject({
   tags: z.string().optional(),
   prompt: z.string().optional(),
   negativePrompt: z.string().optional(),
   imageId: z.string().optional(),
 });
+export type IllustrationBatchEntry = z.infer<
+  typeof illustrationBatchEntrySchema
+>;
 
-export const illustrationSchema = z.object({
+export const illustrationSchema = z.strictObject({
   id: z.string(),
   token: z.string(),
-  status: z.enum([
-    "queued",
-    "tagging",
-    "generating",
-    "complete",
-    "failed",
-    "interrupted",
-  ]),
+  status: illustrationStatusSchema,
   version: z.number(),
   sourceHash: z.string(),
   branchId: z.string().optional(),
@@ -138,7 +131,7 @@ export const illustrationSchema = z.object({
   imageIds: z.array(z.string()).optional(),
   imageTags: z.record(z.string(), z.string()).optional(),
   batch: z
-    .object({
+    .strictObject({
       version: z.number(),
       count: z.number(),
       entries: z.array(illustrationBatchEntrySchema),
@@ -148,26 +141,13 @@ export const illustrationSchema = z.object({
   errorDetails: illustrationErrorDetailsSchema.optional(),
 });
 
-export const illustrationJobResponseSchema = z.object({
+export const illustrationJobResponseSchema = z.strictObject({
   runId: z.string(),
   illustration: illustrationSchema,
 });
-
-const illustrationSettingsSchema = z.object({
-  enabled: z.boolean().optional().catch(undefined),
-  displayWidth: z.number().optional().catch(undefined),
-  generationCount: z.number().optional().catch(undefined),
-  tagRequestMode: z.enum(["sequential", "parallel"]).optional().catch(undefined),
-  recentMessages: z.number().optional().catch(undefined),
-  includeDescription: z.boolean().optional().catch(undefined),
-  includePersona: z.boolean().optional().catch(undefined),
-  includeLorebook: z.boolean().optional().catch(undefined),
-  includeMemory: z.boolean().optional().catch(undefined),
-  markerInstructions: z.string().optional().catch(undefined),
-  tagInstructions: z.string().optional().catch(undefined),
-  basePrompt: z.string().optional().catch(undefined),
-  negativePrompt: z.string().optional().catch(undefined),
-});
+export type IllustrationJobResponse = z.infer<
+  typeof illustrationJobResponseSchema
+>;
 
 const ILLUSTRATION_SETTING_KEYS: readonly (keyof IllustrationSettings)[] = [
   "enabled",
@@ -185,13 +165,22 @@ const ILLUSTRATION_SETTING_KEYS: readonly (keyof IllustrationSettings)[] = [
   "negativePrompt",
 ];
 
-function copyDefinedSetting<K extends keyof IllustrationSettings>(
-  target: Partial<IllustrationSettings>,
-  source: Partial<IllustrationSettings>,
+const illustrationSettingSchemas: {
+  [K in keyof IllustrationSettings]: z.ZodType<IllustrationSettings[K]>;
+} = illustrationSettingFields;
+
+/**
+ * Validates and copies one stored illustration setting field into the partial result.
+ *
+ * 한국어: 저장된 삽화 설정 필드 하나를 검증해 부분 결과로 복사하는 함수.
+ */
+function assignParsedSetting<K extends keyof IllustrationSettings>(
+  result: Partial<IllustrationSettings>,
   key: K,
+  rawValue: unknown,
 ): void {
-  const value = source[key];
-  if (value !== undefined) target[key] = value;
+  const parsed = illustrationSettingSchemas[key].safeParse(rawValue);
+  if (parsed.success) result[key] = parsed.data;
 }
 
 /**
@@ -205,11 +194,16 @@ function copyDefinedSetting<K extends keyof IllustrationSettings>(
 export function parseIllustrationSettings(
   value: unknown,
 ): Partial<IllustrationSettings> | undefined {
-  const parsed = illustrationSettingsSchema.safeParse(value);
-  if (!parsed.success) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
   const result: Partial<IllustrationSettings> = {};
   for (const key of ILLUSTRATION_SETTING_KEYS) {
-    copyDefinedSetting(result, parsed.data, key);
+    assignParsedSetting(
+      result,
+      key,
+      Object.getOwnPropertyDescriptor(value, key)?.value,
+    );
   }
   return result;
 }
@@ -235,14 +229,11 @@ export class IllustrationRequestError extends Error {
   }
 }
 
-const errorShapeSchema = z.object({
-  name: z.string().optional().catch(undefined),
-  message: z.string().optional().catch(undefined),
-  status: z.number().optional().catch(undefined),
-  cause: z
-    .object({ code: z.string().optional().catch(undefined) })
-    .optional()
-    .catch(undefined),
+const errorShapeSchema = z.strictObject({
+  name: z.string().optional(),
+  message: z.string().optional(),
+  status: z.number().optional(),
+  cause: z.strictObject({ code: z.string().optional() }).optional(),
 });
 
 const ERROR_CLASSIFIERS: readonly [RegExp, IllustrationErrorCode][] = [
@@ -352,41 +343,7 @@ export function summarizeIllustrationError(error: unknown): string {
  * Keep image bytes, credentials and full scene context outside this record.
  * 한국어: 이미지 바이트·인증 정보·전체 장면 문맥을 제외한 저장 정보.
  */
-export type Illustration = {
-  id: string;
-  token: string;
-  status: IllustrationStatus;
-  version: number;
-  sourceHash: string;
-  branchId?: string;
-  executor: "app" | "server";
-  runId: string;
-  /** Monotonic persisted progress counter, used to reject late status snapshots. */
-  progress?: number;
-  tags?: string;
-  prompt?: string;
-  negativePrompt?: string;
-  imageId?: string;
-  /** Generated inlay IDs in chronological order, without loading image bytes. */
-  imageIds?: string[];
-  /** Tags for retained images, without duplicating prompts or image bytes. */
-  imageTags?: Record<string, string>;
-  /** Bounded per-image prompts and progress for the current batch; no image bytes. */
-  batch?: {
-    version: number;
-    count: number;
-    entries: IllustrationBatchEntry[];
-  };
-  error?: string;
-  errorDetails?: IllustrationErrorDetails;
-};
-
-export type IllustrationBatchEntry = {
-  tags?: string;
-  prompt?: string;
-  negativePrompt?: string;
-  imageId?: string;
-};
+export type Illustration = z.infer<typeof illustrationSchema>;
 
 /**
  * Returns deduplicated inlay image IDs associated with a slot in chronological order.
@@ -624,12 +581,15 @@ export interface BuiltIllustrationPrompt {
  * Headers may contain credentials; never persist this object in message metadata or logs.
  * 한국어: 인증 정보가 포함될 수 있으므로 메시지 메타데이터·로그에 저장 금지.
  */
-export interface IllustrationTagRequest {
-  url: string;
-  headers: Record<string, string>;
+export const illustrationTagRequestSchema = z.strictObject({
+  url: z.string(),
+  headers: z.record(z.string(), z.string()),
   /** Submodel HTTP body, serialized as JSON on the wire. */
-  body: JsonObject;
-}
+  body: z.unknown(),
+});
+export type IllustrationTagRequest = z.infer<
+  typeof illustrationTagRequestSchema
+>;
 
 /**
  * Requests execution or a user action for a specific version of a persisted slot.
@@ -643,15 +603,6 @@ export interface IllustrationJobRequest extends IllustrationTarget {
   tagRequest?: IllustrationTagRequest;
 }
 
-/**
- * Returns the server process identity and the slot's latest persisted state.
- *
- * 한국어: 서버 실행 식별자와 삽화 자리의 최신 저장 상태를 전달하는 응답.
- */
-export interface IllustrationJobResponse {
-  runId: string;
-  illustration: Illustration;
-}
 
 /**
  * Joins nonempty instruction sections with a blank line.
@@ -1085,14 +1036,14 @@ export class IllustrationQueue {
   enqueue(key: string, work: () => Promise<void>): Promise<void> {
     const existing = this.pending.get(key);
     if (existing) return existing;
-    const task = this.tail
-      .catch(() => {})
-      .then(work)
-      .finally(() => {
-        this.pending.delete(key);
-      });
+    const task = this.tail.then(work, work).finally(() => {
+      this.pending.delete(key);
+    });
     this.pending.set(key, task);
-    this.tail = task.catch(() => {});
+    this.tail = task.then(
+      () => undefined,
+      () => undefined,
+    );
     return task;
   }
 }

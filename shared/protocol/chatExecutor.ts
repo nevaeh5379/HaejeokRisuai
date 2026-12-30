@@ -51,13 +51,13 @@ const VALID_ROLES = [
 ] as const;
 
 const roleSchema = z.enum(VALID_ROLES);
-const multiModalSchema = z.looseObject({
+const multiModalSchema = z.strictObject({
   type: z.enum(["image", "video", "audio", "signature"]),
   base64: z.string(),
   height: z.number().optional(),
   width: z.number().optional(),
 });
-const messageSchema = z.looseObject({
+const messageSchema = z.strictObject({
   role: roleSchema,
   content: z.string(),
   memo: z.string().optional(),
@@ -80,7 +80,7 @@ const messageArraySchema = z
 const integer = (min: number, max: number) =>
   z.number().int().min(min).max(max);
 const encodingSchema = z.enum(TOKENIZER_ENCODINGS);
-const planSchema = z.object({
+const planSchema = z.strictObject({
   formated: messageArraySchema,
   maxContextTokens: integer(1, 10_000_000),
   maxResponseTokens: integer(0, 10_000_000),
@@ -95,7 +95,7 @@ const planSchema = z.object({
     .transform((value) => value.slice(0, 512))
     .optional(),
 });
-const continuationSchema = z.object({
+const continuationSchema = z.strictObject({
   result: z.string(),
   encoding: encodingSchema,
   usedContinueTokens: integer(0, 10_000_000),

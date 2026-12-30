@@ -12,7 +12,7 @@
         V: string[],
     }
 
-    const supporterSchema = z.object({
+    const supporterSchema = z.strictObject({
         amount: z.number(),
         name: z.string(),
     });

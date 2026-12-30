@@ -1,25 +1,44 @@
 export type NodeId = string | number;
 export type SlotType = string | number;
+
+export type ComfyWidgetValue = string | number | boolean | null;
+export type NamedWidgetValues = Record<string, ComfyWidgetValue>;
+
 /**
- * ComfyUI workflows are dynamic JSON: node properties, widget values and
- * API prompt inputs may carry arbitrary JSON scalars, arrays and objects.
- * These local aliases keep the vendored package free of app-internal imports.
+ * Serialized API prompt input value, including widget wrappers and node links.
+ * 위젯 래퍼와 노드 링크를 포함하는 직렬화된 API 프롬프트 입력 값.
  */
-export type ComfyJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | ComfyJsonValue[]
-  | ComfyJsonObject;
-export type ComfyJsonObject = { [key: string]: ComfyJsonValue };
-/** Object that may carry `undefined` values (e.g. API prompt inputs). */
-export type ComfyJsonRecord = { [key: string]: ComfyJsonValue | undefined };
+export type ComfyPromptLink = readonly [string, number];
+export type ComfyPromptWidgetValue =
+  | ComfyWidgetValue
+  | undefined
+  | { readonly __value__: unknown }
+  | { readonly __type__: "CURVE"; readonly __value__: unknown };
+export type ComfyPromptInputValue =
+  | ComfyPromptWidgetValue
+  | ComfyPromptLink;
+export type ComfyPromptInputValues = Record<
+  string,
+  ComfyPromptInputValue
+>;
+
+/**
+ * Persisted node properties. Only fields read by this package are declared;
+ * arbitrary ComfyUI/plugin properties stay in the serialized JSON snapshot.
+ * 이 패키지에서 읽는 필드만 선언하며, 임의의 ComfyUI/플러그인 속성은 직렬화된 JSON 스냅샷에 그대로 유지됨.
+ */
+export interface SerializedNodeProperties {
+  proxyWidgets?: unknown;
+  cnr_id?: unknown;
+  aux_id?: unknown;
+  ver?: unknown;
+}
+
 export type InputSpec = [
   string | string[],
   {
     forceInput?: boolean;
-    default?: ComfyJsonValue;
+    default?: unknown;
     control_after_generate?: boolean | string;
   }?,
 ];
@@ -49,11 +68,11 @@ export interface SerializedNode {
   title?: string;
   mode?: number;
   order?: number;
-  properties?: ComfyJsonObject;
+  properties?: SerializedNodeProperties;
   inputs?: Slot[];
   outputs?: Slot[];
-  widgets_values?: ComfyJsonValue[] | ComfyJsonObject;
-  widgets_values_named?: ComfyJsonObject;
+  widgets_values?: unknown;
+  widgets_values_named?: NamedWidgetValues;
 }
 export interface SerializedGraph {
   id?: string;
@@ -68,7 +87,7 @@ export interface SerializedGraph {
   outputNode?: { id: NodeId };
   // Subgraph definitions carry object-form links (see {@link ExportedSubgraph}).
   definitions?: { subgraphs?: ExportedSubgraph[] };
-  extra?: ComfyJsonObject;
+  extra?: unknown;
 }
 export interface SerializedLink {
   id: NodeId;
@@ -81,12 +100,12 @@ export interface SerializedLink {
 export interface Widget {
   name: string;
   type: string;
-  value: ComfyJsonValue | undefined;
+  value: unknown;
   options: { serialize?: boolean };
   serializeValue?: (
     node: unknown,
     index: number,
-  ) => ComfyJsonValue | Promise<ComfyJsonValue>;
+  ) => unknown | Promise<unknown>;
 }
 
 export type ExportedSubgraph = Omit<
@@ -108,7 +127,7 @@ export type ComfyApiWorkflow = Record<
   string,
   {
     class_type: string;
-    inputs: ComfyJsonRecord;
+    inputs: ComfyPromptInputValues;
     _meta?: Record<string, string>;
   }
 >;

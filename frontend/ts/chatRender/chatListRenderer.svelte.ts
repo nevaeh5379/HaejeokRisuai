@@ -39,7 +39,7 @@ function memoizedProjectCharacterParseFields(
 }
 import { z } from "zod";
 
-const chatInstanceHostSchema = z.object({
+const chatInstanceHostSchema = z.strictObject({
   updateStreamingDisplay: z.function(),
 });
 import { chatFoldedStateMessageIndex } from "src/ts/core/globalApi.svelte";

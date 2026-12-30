@@ -37,7 +37,7 @@ import {
   getModuleRegexScripts,
   getModules,
 } from "../modules/modules";
-import { parseCustomScriptArray } from "../modules/moduleParsing";
+import { legacyCustomScriptSchema } from "../../storage/database/legacyEntitySchemas";
 import { runLuaEditTrigger } from "../lua";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { displayAllowList } from "./triggerAllowLists";
@@ -253,9 +253,9 @@ function appendScripts(target: customscript[], scripts: customscript[]) {
   for (const script of scripts) target.push(script);
 }
 
-const importedRegexSchema = z.object({
+const importedRegexSchema = z.strictObject({
   type: z.literal("regex"),
-  data: z.unknown(),
+  data: z.array(legacyCustomScriptSchema),
 });
 
 export async function importRegex(
@@ -268,12 +268,8 @@ export async function importRegex(
   try {
     const raw: unknown = JSON.parse(Buffer.from(filedata).toString("utf-8"));
     const imported = importedRegexSchema.safeParse(raw);
-    const parsed =
-      imported.success && imported.data.data
-        ? parseCustomScriptArray(imported.data.data)
-        : null;
-    if (parsed !== null) {
-      appendScripts(target, parsed);
+    if (imported.success) {
+      appendScripts(target, imported.data.data);
       return target;
     }
     void alertError("File invaid or corrupted");
@@ -401,9 +397,9 @@ async function loadModuleSelections(
   return { character: moduleCharacter, chat: moduleChat };
 }
 
-const displayTriggerCandidateSchema = z.looseObject({
+const displayTriggerCandidateSchema = z.strictObject({
   type: z.string().optional(),
-  effect: z.array(z.looseObject({ type: z.string().optional() })).optional(),
+  effect: z.array(z.strictObject({ type: z.string().optional() })).optional(),
 });
 
 const displayTriggerObjectCache = new WeakMap<object, boolean>();

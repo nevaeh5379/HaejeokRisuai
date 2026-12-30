@@ -1,22 +1,26 @@
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonValue } from "../../../../../shared/protocol/json.ts";
+import { z } from "zod";
 import type {
   HypaAction,
   HypaCharacter,
   HypaChatMessage,
   HypaConfig,
   HypaExecutionContext,
-  HypaMemoryRecord,
   HypaRunResult,
   HypaStartRequest,
 } from "./types.ts";
-import { toDisplayString } from "./parsing.ts";
 import { rankDocuments } from "./vectorRanking.ts";
 import { summarizeLegacy } from "./summarize.ts";
 import { tokenize, tokenizeTexts } from "./tokenize.ts";
+
+const legacyMemoryRecordSchema = z.strictObject({
+  id: z.string(),
+  supa: z.string(),
+  hypa: z.array(z.string()),
+});
+
+const legacyMemoryDataSchema = z.array(legacyMemoryRecordSchema);
+
+type HypaMemoryRecord = z.infer<typeof legacyMemoryRecordSchema>;
 
 /** Signature of the plain token-count helper used inside the runs. 실행 내부에서 쓰는 평문 토큰 계산 도우미 시그니처. */
 type PlainCountFn = (
@@ -49,7 +53,7 @@ interface LegacySummarizeState {
   currentTokens: number;
   supaMemory: string;
   hypaChunks: string[];
-  lastId: JsonValue;
+  lastId: string;
 }
 
 /** Parameters for the hypa chunk retrieval step. hypa 청크 검색 단계의 매개변수. */
@@ -66,7 +70,7 @@ interface LegacyRetrievalParams {
 interface StoredLegacyMemory {
   supaMemory: string;
   hypaChunks: string[];
-  lastId: JsonValue;
+  lastId: string;
   hypaData: HypaMemoryRecord[];
   error: string | null;
 }
@@ -322,19 +326,20 @@ function loadStoredLegacyMemory(
   // When legacy SupaMemory data is opened with Hypa enabled, the browser
   // implementation deliberately starts a fresh Hypa memory instead of
   // treating the old Supa blob as a Hypa record.
-  let json: JsonValue | null;
+  let json: unknown;
   try {
-    json = parseJsonValue(JSON.parse(storedData.trim()));
+    json = JSON.parse(storedData.trim());
   } catch {
     return { ...result, error: "hypaMemory: hypaMemory is not valid JSON" };
   }
   if (!Array.isArray(json)) {
     return { ...result, error: "hypaMemory: hypaMemory isn't Array" };
   }
-  const records = json.flatMap((item): HypaMemoryRecord[] => {
-    const record = parseJsonObject(item);
-    return record === null ? [{}] : [record];
-  });
+  const parsedRecords = legacyMemoryDataSchema.safeParse(json);
+  if (!parsedRecords.success) {
+    return { ...result, error: "hypaMemory: hypaMemory has invalid records" };
+  }
+  const records = parsedRecords.data;
   let selected = -1;
   for (const [index, record] of records.entries()) {
     const chatIndex = chats.findIndex((chat) => chat.memo === record.id);
@@ -348,12 +353,10 @@ function loadStoredLegacyMemory(
     return { ...result, error: "hypaMemory: chat ID not found" };
   }
   const selectedRecord = records[selected];
-  result.supaMemory = toDisplayString(selectedRecord.supa);
-  result.hypaChunks = Array.isArray(selectedRecord.hypa)
-    ? selectedRecord.hypa.flatMap((value): string[] =>
-        typeof value === "string" && value.length > 1 ? [value] : [],
-      )
-    : [];
+  result.supaMemory = selectedRecord.supa;
+  result.hypaChunks = selectedRecord.hypa.filter(
+    (value) => value.length > 1,
+  );
   result.hypaData = records;
   return result;
 }

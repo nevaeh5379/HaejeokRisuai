@@ -5,20 +5,19 @@ import type { CharxExportService } from "../../backup/charxExportService.ts";
 import { toServerError } from "../../http/serverError.ts";
 import type {
   CharxExportBody,
-  CharxExportEntry,
   CharxExportJob,
 } from "../../serverTypes.ts";
 
-const charxExportEntrySchema = z.object({
-  name: z.string().optional().catch(undefined),
-  source: z.string().optional().catch(undefined),
-  dataBase64: z.string().optional().catch(undefined),
+const charxExportEntrySchema = z.strictObject({
+  name: z.string().optional(),
+  source: z.string().optional(),
+  dataBase64: z.string().optional(),
 });
 
-const charxExportBodySchema = z.object({
-  entries: z.array(z.unknown()).optional().catch(undefined),
-  filename: z.string().optional().catch(undefined),
-  previewSource: z.string().optional().catch(undefined),
+const charxExportBodySchema = z.strictObject({
+  entries: z.array(charxExportEntrySchema).optional(),
+  filename: z.string().optional(),
+  previewSource: z.string().optional(),
 });
 
 /** Dependencies for CharX export routes. CharX 내보내기 라우트의 의존성. */
@@ -31,25 +30,13 @@ export interface CharxExportRouteDependencies {
   service: CharxExportService;
 }
 
-function toEntry(value: unknown): CharxExportEntry {
-  const parsed = charxExportEntrySchema.safeParse(value);
-  if (!parsed.success) {
-    return { name: undefined, source: undefined, dataBase64: undefined };
-  }
-  return {
-    name: parsed.data.name,
-    source: parsed.data.source,
-    dataBase64: parsed.data.dataBase64,
-  };
-}
-
 function toBody(value: unknown): CharxExportBody {
   const parsed = charxExportBodySchema.safeParse(value);
   if (!parsed.success) {
     return { entries: [], filename: undefined, previewSource: undefined };
   }
   return {
-    entries: (parsed.data.entries ?? []).map(toEntry),
+    entries: parsed.data.entries ?? [],
     filename: parsed.data.filename,
     previewSource: parsed.data.previewSource,
   };

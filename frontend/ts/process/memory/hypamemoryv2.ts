@@ -11,7 +11,7 @@ import { TaskRateLimiter, TaskCanceledError } from "./taskRateLimiter";
 import { forageStorage, globalFetch } from "src/ts/core/globalApi.svelte";
 import type { GlobalFetchResult } from "src/ts/core/globalApi/network/shared.ts";
 import { parseEmbeddingItem } from "./apiResponse";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import { z } from "zod";
 
 import { appendLastPath } from "src/ts/util/util";
 import { isNodeServer } from "src/ts/core/platform";
@@ -710,14 +710,15 @@ export class HypaProcessorV2<TMetadata> {
       throw new Error(JSON.stringify(response.data));
     }
 
-    const root = parseJsonObject(response.data);
-    const items = root ? root["data"] : undefined;
-    if (!Array.isArray(items)) {
+    const parsed = z
+      .strictObject({ data: z.array(z.strictObject({ embedding: z.array(z.number()) })) })
+      .safeParse(response.data);
+    if (!parsed.success) {
       throw new Error(JSON.stringify(response.data));
     }
 
     const embeddings: EmbeddingVector[] = [];
-    for (const item of items) {
+    for (const item of parsed.data.data) {
       const embedding = parseEmbeddingItem(item);
       if (!embedding) {
         throw new Error("No embeddings found in the response.");

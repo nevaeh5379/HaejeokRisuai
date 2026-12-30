@@ -1,20 +1,30 @@
 "use strict";
 
+import { z } from "zod";
 import type { NormalizedSqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
-import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
+import type { Message } from "../../shared/protocol/domain/database.ts";
+import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
+import { requirePlainObject } from "./valueGuards.ts";
+import { withProperty } from "./fieldProjection.ts";
 import type {
   ExternalSyncTransaction,
-  MessageAttributeRow,
+  ChatCoreRow,
+  ChatShellRow,
   MessageGenerationRow,
   MessagePromptInfoRow,
-  MessagePromptItemRow,
-  MessagePromptToggleRow,
   PluginRecordRow,
-  SyncOptions,
   SyncProgressCallback,
 } from "./relationalRows.ts";
+import {
+  rebuildDatabaseGraph,
+  type CharacterRelationRows,
+  type CharacterRowGroups,
+  type ChatRelationRows,
+  type ChatRowGroups,
+  type MessageRelationRows,
+  type MessageRowGroups,
+} from "./sqlStorageGraph.ts";
 import { buildPluginMetadata } from "./domainSchemas.ts";
 import {
   createSqlStorageHelpers,
@@ -39,30 +49,29 @@ const SETTINGS_STORE_EXCLUDED_KEYS: readonly string[] = [
   ...new Set([...NON_SETTINGS_ROOT_KEYS, ...DOMAIN_STORE_SETTING_KEYS]),
 ];
 
-/** A single row as returned by any of the supported SQL drivers. */
-type SqlRow = JsonObject;
-/** Rows of one related table, grouped by their owner key. */
-type SqlRowGroups = Map<unknown, SqlRow[]>;
-/** Related rows handed to a domain rebuild callback, keyed by relation name. */
-type RelatedRows = JsonObject;
-/** Legacy module object still stored inside the old `modules` root setting. */
-type LegacyModuleRecord = SqlRow & { id: string };
-
-function toLegacyModule(value: unknown): LegacyModuleRecord | null {
-  const record = parseJsonObject(value);
-  if (!record || typeof record.id !== "string") return null;
-  return { ...record, id: record.id };
+/**
+ * Reads one own property from an opaque SQL row.
+ * 불투명한 SQL 행에서 자체 속성 하나를 읽는다.
+ *
+ * @param value - Row object to inspect. 검사할 행 객체.
+ * @param key - Property name to read. 읽을 속성 이름.
+ * @returns The property value, or `undefined` when absent. 속성 값 또는 없으면 `undefined`.
+ */
+function readRowProperty(value: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
 }
+
+const legacyModuleSchema = z.strictObject({ id: z.string() });
+const legacyModuleListSchema = z.array(legacyModuleSchema);
 
 function mergeLegacyModulesIntoPayload(
   payload: NormalizedSqlCommit,
   legacyModules: unknown,
 ): void {
-  if (!payload.modules || !Array.isArray(legacyModules)) return;
-  const modules = legacyModules.flatMap((value: unknown) => {
-    const module = toLegacyModule(value);
-    return module ? [module] : [];
-  });
+  if (!payload.modules || legacyModules === undefined || legacyModules === null) {
+    return;
+  }
+  const modules = legacyModuleListSchema.parse(legacyModules);
   const deleted = new Set<string>(payload.modules.deletes);
   const changed = new Set<string>(
     payload.modules.upserts.map((entry) => entry.id),
@@ -91,17 +100,22 @@ function mergeLegacyModulesIntoPayload(
 }
 
 /** Settings snapshot plus its content hash, as each vendor returns it. */
-type SettingSnapshot = { settings: SqlRow; hash: string };
+type SettingSnapshot = { settings: Partial<Database>; hash: string };
 /** Chat row as loaded by a vendor, with its message rows attached. */
-type ChatGraph = SqlRow & { message: JsonValue[] };
+type ChatGraph = ChatCoreRow & { message: Message[] };
 type PluginsSnapshot = { plugins: PluginMetadata[]; hash: string };
 type PluginCustomStorageSnapshot = {
-  pluginCustomStorage: SqlRow;
+  pluginCustomStorage: Database["pluginCustomStorage"];
   hash: string;
 };
-type ModuleSnapshot = { modules: SqlRow[]; hash: string };
-type BootstrapSnapshot = { database: SqlRow; hash: string };
-type SettingCollectionResult = SqlRow & { hash: string };
+type ModuleSnapshot = { modules: Database["modules"]; hash: string };
+type BootstrapSnapshot = { database: Partial<Database>; hash: string };
+type SettingCollectionResult = Partial<Database> & { hash: string };
+type PromptCollectionResult = { prompts: Partial<Database>; hash: string };
+type ScriptCollectionResult = {
+  globalscript: Database["globalscript"];
+  hash: string;
+};
 type SettingKeyResult = {
   key: string;
   value: unknown;
@@ -160,7 +174,7 @@ class SqlStorageBase {
     this.bootstrapCachePromise = null;
   }
 
-  async loadChatMessages(chatId?: string): Promise<JsonValue[]> {
+  async loadChatMessages(chatId?: string): Promise<Message[]> {
     const chat = await this.loadChat(chatId);
     return chat ? chat.message : [];
   }
@@ -229,33 +243,35 @@ class SqlStorageBase {
     resultKey: string,
   ): Promise<SettingCollectionResult> {
     const { settings, hash } = await this.loadSettingKeys([settingKey]);
-    return { [resultKey]: settings[settingKey] || [], hash };
+    const value = readRowProperty(settings, settingKey) ?? [];
+    const result: SettingCollectionResult = { hash };
+    return withProperty(result, resultKey, value);
   }
 
-  async loadPrompts(): Promise<SettingCollectionResult> {
+  async loadPrompts(): Promise<PromptCollectionResult> {
     const { settings, hash } = await this.loadSettingKeys(PROMPT_SETTING_KEYS);
     return { prompts: settings, hash };
   }
 
-  async loadScripts(): Promise<SettingCollectionResult> {
+  async loadScripts(): Promise<ScriptCollectionResult> {
     const { settings, hash } = await this.loadSettingKeys(["globalscript"]);
-    return { globalscript: settings.globalscript || [], hash };
+    return { globalscript: settings.globalscript ?? [], hash };
   }
 
   async loadSettingKey(key: string): Promise<SettingKeyResult> {
     const { settings, hash } = await this.loadSettingKeys([key]);
     const exists = Object.hasOwn(settings, key);
-    return { key, value: exists ? settings[key] : null, exists, hash };
+    return { key, value: exists ? readRowProperty(settings, key) : null, exists, hash };
   }
 }
 
-function groupRows<TRow extends SqlRow>(
+function groupRows<TRow extends object>(
   rows: readonly TRow[],
   key: string,
 ): Map<unknown, TRow[]> {
   const grouped = new Map<unknown, TRow[]>();
   for (const row of rows) {
-    const id = row[key];
+    const id = readRowProperty(row, key);
     const items = grouped.get(id) || [];
     items.push(row);
     grouped.set(id, items);
@@ -277,14 +293,19 @@ function groupMessageRows<
 }
 
 /** Chat entry carrying only the columns of the chat shell query. */
-type ChatShell = SqlRow & {
-  message: SqlRow[];
+type ChatShell = {
+  id: string;
+  name: string;
+  note: string;
+  folderId: string | null;
+  lastDate: number | string | null;
+  message: Message[];
   messagesLoaded: boolean;
   messagesFullyLoaded: boolean;
   detailsLoaded: boolean;
 };
 
-function buildChatShell(row: SqlRow): ChatShell {
+function buildChatShell(row: ChatShellRow): ChatShell {
   return {
     id: row.id,
     name: row.name || "",
@@ -297,22 +318,6 @@ function buildChatShell(row: SqlRow): ChatShell {
     detailsLoaded: false,
   };
 }
-
-type CharacterRelationRows = {
-  attributes: readonly SqlRow[];
-  tags: readonly SqlRow[];
-  greetings: readonly SqlRow[];
-  biases: readonly SqlRow[];
-  emotions: readonly SqlRow[];
-  modules: readonly SqlRow[];
-  groupMembers: readonly SqlRow[];
-  chatFolders: readonly SqlRow[];
-  scripts: readonly SqlRow[];
-  sdData: readonly SqlRow[];
-  assets: readonly SqlRow[];
-  lore: readonly SqlRow[];
-};
-type CharacterRowGroups = Record<keyof CharacterRelationRows, SqlRowGroups>;
 
 function createCharacterRelations({
   attributes,
@@ -344,17 +349,6 @@ function createCharacterRelations({
   };
 }
 
-type ChatRelationRows = {
-  attributes: readonly SqlRow[];
-  suggestions: readonly SqlRow[];
-  modules: readonly SqlRow[];
-  scriptState: readonly SqlRow[];
-  bookmarks: readonly SqlRow[];
-  memory: readonly SqlRow[];
-  lore: readonly SqlRow[];
-};
-type ChatRowGroups = Record<keyof ChatRelationRows, SqlRowGroups>;
-
 function createChatRelations({
   attributes,
   suggestions,
@@ -374,29 +368,6 @@ function createChatRelations({
     lore: groupRows(lore, "chat_id"),
   };
 }
-
-type MessageRelationRows = {
-  attributes: readonly MessageAttributeRow[];
-  generations: readonly MessageGenerationRow[];
-  promptInfos: readonly MessagePromptInfoRow[];
-  promptToggles: readonly MessagePromptToggleRow[];
-  promptItems: readonly MessagePromptItemRow[];
-};
-type MessageRowGroups = {
-  attributes: Map<string, MessageAttributeRow[]>;
-  generation: Map<string, MessageGenerationRow>;
-  promptInfo: Map<string, MessagePromptInfoRow>;
-  promptToggles: Map<string, MessagePromptToggleRow[]>;
-  promptItems: Map<string, MessagePromptItemRow[]>;
-};
-
-type MessageRelatedRows = {
-  attributes: MessageAttributeRow[];
-  generation: MessageGenerationRow | null;
-  promptInfo: MessagePromptInfoRow | null;
-  promptToggles: MessagePromptToggleRow[];
-  promptItems: MessagePromptItemRow[];
-};
 
 function createMessageRelations({
   attributes,
@@ -426,164 +397,22 @@ function createMessageRelations({
   };
 }
 
-/** Rebuilds one message, chat, or character row from its related rows. */
-type RebuildRow = (
-  row: SqlRow,
-  related: RelatedRows,
-  options?: { shallow: boolean },
-) => SqlRow;
-
-type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => SqlRow;
-
-interface RebuildDatabaseGraphOptions {
-  database: SqlRow;
-  characters: readonly SqlRow[];
-  chats: readonly SqlRow[];
-  messages?: readonly SqlRow[];
-  characterRelations: Record<string, SqlRowGroups>;
-  chatRelations: Record<string, SqlRowGroups>;
-  messageRelations?: MessageRowGroups | null;
-  rebuildCharacter: RebuildRow;
-  rebuildChat: RebuildRow;
-  rebuildMessage: RebuildMessageRow;
-  shallow?: boolean;
-}
-
-/** Reassembles normalized relational rows into the application database graph. */
-function buildMessagesByChat(
-  messages: readonly SqlRow[],
-  messageRelations: MessageRowGroups | null,
-  shallow: boolean,
-  rebuildMessage: RebuildMessageRow,
-): Map<string, SqlRow[]> {
-  const result = new Map<string, SqlRow[]>();
-  if (shallow || !messageRelations) return result;
-  for (const row of messages) {
-    const key = `${row.chat_id}\0${row.id}`;
-    const related: MessageRelatedRows = {
-      attributes: messageRelations.attributes.get(key) || [],
-      generation: messageRelations.generation.get(key) || null,
-      promptInfo: messageRelations.promptInfo.get(key) || null,
-      promptToggles: messageRelations.promptToggles.get(key) || [],
-      promptItems: messageRelations.promptItems.get(key) || [],
-    };
-    const chatId = String(row.chat_id);
-    const items = result.get(chatId) || [];
-    items.push(rebuildMessage(row, related));
-    result.set(chatId, items);
-  }
-  return result;
-}
-
-function relatedWithGroups(
-  row: SqlRow,
-  groups: Record<string, SqlRowGroups>,
-  base: RelatedRows,
-): RelatedRows {
-  const result: RelatedRows = { ...base };
-  for (const [name, grouped] of Object.entries(groups)) {
-    result[name] = grouped.get(row.id) || [];
-  }
-  return result;
-}
-
-interface ChatGraphBuild {
-  chats: readonly SqlRow[];
-  messagesByChat: Map<string, SqlRow[]>;
-  relations: Record<string, SqlRowGroups>;
-  rebuild: RebuildRow;
-  shallow: boolean;
-}
-
-interface CharacterGraphBuild {
-  characters: readonly SqlRow[];
-  chatsByCharacter: Map<string, SqlRow[]>;
-  relations: Record<string, SqlRowGroups>;
-  rebuild: RebuildRow;
-  shallow: boolean;
-}
-
-function buildChatsByCharacter(build: ChatGraphBuild): Map<string, SqlRow[]> {
-  const result = new Map<string, SqlRow[]>();
-  for (const row of build.chats) {
-    const related = relatedWithGroups(
-      row,
-      build.relations,
-      { messages: build.messagesByChat.get(String(row.id)) || [] },
-    );
-    const rebuilt = build.rebuild(row, related);
-    rebuilt.messagesLoaded = !build.shallow;
-    rebuilt.detailsLoaded = !build.shallow;
-    const characterId = String(row.character_id);
-    const items = result.get(characterId) || [];
-    items.push(rebuilt);
-    result.set(characterId, items);
-  }
-  return result;
-}
-
-function buildCharacterRows(build: CharacterGraphBuild): SqlRow[] {
-  return build.characters.map((row) => {
-    const related = relatedWithGroups(
-      row,
-      build.relations,
-      { chats: build.chatsByCharacter.get(String(row.id)) || [] },
-    );
-    const rebuilt = build.rebuild(row, related, { shallow: build.shallow });
-    rebuilt.detailsLoaded = !build.shallow;
-    return rebuilt;
-  });
-}
-
-function rebuildDatabaseGraph(options: RebuildDatabaseGraphOptions): SqlRow {
-  const {
-    database,
-    characters,
-    chats,
-    messages = [],
-    characterRelations,
-    chatRelations,
-    messageRelations = null,
-    rebuildCharacter,
-    rebuildChat,
-    rebuildMessage,
-    shallow = false,
-  } = options;
-  const messagesByChat = buildMessagesByChat(
-    messages,
-    messageRelations,
-    shallow,
-    rebuildMessage,
-  );
-  const chatsByCharacter = buildChatsByCharacter({
-    chats,
-    messagesByChat,
-    relations: chatRelations,
-    rebuild: rebuildChat,
-    shallow,
-  });
-  database.characters = buildCharacterRows({
-    characters,
-    chatsByCharacter,
-    relations: characterRelations,
-    rebuild: rebuildCharacter,
-    shallow,
-  });
-  return database;
-}
-
 // Vendor-neutral row mappers shared across SQL drivers.
 // SQL 드라이버 간에 공유하는 벤더 중립 행 매퍼.
 
+type PluginExtensionData = Pick<
+  PluginMetadata,
+  "arguments" | "realArg" | "customLink" | "argMeta"
+> & { allowedIPC: string[] };
+
 /** Extension columns of one `system.plugin_values`-backed plugin record. */
-function pluginExtensionData(data: unknown): SqlRow {
-  const source = parseJsonObject(data) ?? {};
+function pluginExtensionData(data: PluginMetadata): PluginExtensionData {
   return {
-    arguments: source.arguments || {},
-    realArg: source.realArg || {},
-    customLink: source.customLink || [],
-    argMeta: source.argMeta || {},
-    allowedIPC: source.allowedIPC || [],
+    arguments: data.arguments,
+    realArg: data.realArg,
+    customLink: data.customLink,
+    argMeta: data.argMeta,
+    allowedIPC: data.allowedIPC ?? [],
   };
 }
 
@@ -592,12 +421,18 @@ function rebuildPluginRecords(
   records: readonly PluginRecordRow[],
   valueRows: readonly SettingValueRowLike[],
 ): PluginMetadata[] {
-  const extension: SqlRow = rebuildSettings(
-    records.map((row) => ({ key: row.plugin_id })),
-    valueRows,
+  const extension = requirePlainObject(
+    rebuildSettings(
+      records.map((row) => ({ key: row.plugin_id })),
+      valueRows,
+    ),
+    "plugin extension",
   );
   return records.map((row) =>
-    buildPluginMetadata(row, extension[row.plugin_id]),
+    buildPluginMetadata(
+      row,
+      Object.getOwnPropertyDescriptor(extension, row.plugin_id)?.value,
+    ),
   );
 }
 
@@ -709,7 +544,7 @@ function createSettingColumnMappers<TBoolean>(options: {
 // SQL 드라이버 간에 공유하는 벤더 중립 sync 헬퍼.
 
 /** Progress sink of `sync`, accepting both the legacy and current option form. */
-type SyncProgressOptions = SyncOptions & {
+type SyncProgressOptions = {
   onProgress?: SyncProgressCallback;
 };
 
@@ -721,7 +556,7 @@ function readSyncProgress(
 }
 
 /** Reused transaction context supplied by the storage-sync importer. */
-type TransactionSyncOptions<TClient> = SyncOptions & {
+type TransactionSyncOptions<TClient> = {
   externalTransaction?: ExternalSyncTransaction<TClient>;
 };
 
@@ -821,15 +656,15 @@ function buildSyncResult<
   TNote extends { id: string; contentHash: string; updatedAt: unknown },
 >(options: {
   payload: {
-    rootUpserts: readonly JsonValue[];
-    rootDeletes: readonly JsonValue[];
-    characters?: readonly JsonValue[];
-    chats?: readonly JsonValue[];
-    messages?: readonly JsonValue[];
+    rootUpserts: readonly { key: string }[];
+    rootDeletes: readonly string[];
+    characters?: readonly { id: string }[];
+    chats?: readonly { id: string }[];
+    messages?: readonly { id: string }[];
   };
   revision: number;
   authorNotes: readonly TNote[];
-  extra?: JsonObject;
+  extra?: object;
 }): SyncResult<TNote> {
   const { payload } = options;
   return {
@@ -854,7 +689,7 @@ function buildRevisionResult<
 >(options: {
   revision: number;
   authorNotes: readonly TNote[];
-  extra?: JsonObject;
+  extra?: object;
 }): { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } {
   return {
     revision: options.revision,

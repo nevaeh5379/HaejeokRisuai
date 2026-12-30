@@ -5,7 +5,7 @@ import { z } from "zod";
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorker;
 
 /** Validates one pdf.js text-content item at the parser boundary. */
-const textItemSchema = z.object({ str: z.string() });
+const textItemSchema = z.strictObject({ str: z.string() });
 
 function readCanvasContext(canvas: HTMLCanvasElement) {
   const context = canvas.getContext("2d");

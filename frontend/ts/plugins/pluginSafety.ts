@@ -82,7 +82,7 @@ const IDENTIFIER_RENAMES: Record<string, string> = {
   constructor: "safeConstructor",
 };
 
-const safetyErrorSchema = z.object({
+const safetyErrorSchema = z.strictObject({
   message: z.string(),
   userAlertKey: z.enum([
     "eval",
@@ -93,7 +93,7 @@ const safetyErrorSchema = z.object({
   ]),
 });
 
-const checkResultSchema = z.object({
+const checkResultSchema = z.strictObject({
   isSafe: z.boolean(),
   errors: z.array(safetyErrorSchema),
   checkerVersion: z.number(),

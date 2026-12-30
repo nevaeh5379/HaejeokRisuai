@@ -22,7 +22,6 @@ import {
   decodeStorageSyncValue,
   encodeStorageSyncValue,
 } from "../../../../shared/protocol/storageSyncValueCodec.ts";
-import { z } from "zod";
 import type {
   LocalBackupDatabaseStreamSession,
   LocalBackupExportJobCompletion,
@@ -34,7 +33,7 @@ import type {
   LocalBackupImportUploadState,
 } from "../../../../shared/backup/src/protocol/api.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
-import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
+import { z } from "zod";
 import type {
   ServerSqlStorage,
   SqlValidationState,
@@ -46,6 +45,7 @@ import type { StorageSyncFinalizeGate } from "../sync/storageSyncFinalize.ts";
 import { StoragePayloadError } from "../storage/storageDriver.ts";
 import {
   readStorageSyncSqlRecords,
+  storageSyncSqlRecordSchema,
   validateStorageSyncSqlRecord,
   type StorageSyncSqlRecord,
 } from "../sync/storageSyncSqlRecords.ts";
@@ -73,17 +73,17 @@ export interface LocalBackupDbStreamFinalizeResponse {
   recordCount: number;
 }
 
-const dbStreamFinalizeResponseSchema = z.object({
+const dbStreamFinalizeResponseSchema = z.strictObject({
   status: z.literal("completed"),
   revision: z.number(),
   sourceRevision: z.number(),
   recordCount: z.number(),
 });
 
-const dbStreamRecordsInputSchema = z.object({
-  fragmentIndex: z.unknown().optional(),
-  records: z.unknown().optional(),
-  fragmentComplete: z.unknown().optional(),
+const dbStreamRecordsInputSchema = z.strictObject({
+  fragmentIndex: z.number().int().min(0).optional(),
+  records: z.array(storageSyncSqlRecordSchema).optional(),
+  fragmentComplete: z.boolean().optional(),
 });
 
 /** Facade used by local-backup route modules. 로컬 백업 라우트 모듈이 사용하는 파사드. */
@@ -162,23 +162,19 @@ interface PendingLocalBackupProgress {
 }
 
 /**
- * Decodes and validates a stored sync record.
- * 저장된 동기화 레코드 디코딩·검증.
+ * Parses a decoded sync record through the concrete discriminated union schema.
+ * 디코딩된 동기화 레코드를 구체적인 판별 유니온 스키마로 파싱한다.
  *
- * @param value - Raw encoded sync record payload. 인코딩된 원본 동기화 레코드 페이로드.
- * @returns Decoded sync record object with a string `type`. 문자열 `type`을 가진 디코딩 동기화 레코드 객체.
- * @throws {@link StoragePayloadError} When the decoded payload is not an object or lacks a string `type`. 비객체이거나 문자열 `type` 누락 시.
+ * @param value - Decoded sync record payload. 디코딩된 동기화 레코드 페이로드.
+ * @returns Validated concrete sync record. 검증된 구체 동기화 레코드.
+ * @throws {@link StoragePayloadError} When the decoded payload does not match any sync record schema. 동기화 레코드 스키마와 일치하지 않을 시.
  */
-function decodedSqlRecord(value: unknown): StorageSyncSqlRecord {
-  const parsed = parseJsonValue(value);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new StoragePayloadError("Decoded sync record is not an object");
+function parseDecodedSqlRecord(value: unknown): StorageSyncSqlRecord {
+  const parsed = storageSyncSqlRecordSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new StoragePayloadError("Decoded sync record is invalid");
   }
-  const type = parsed.type;
-  if (typeof type !== "string") {
-    throw new StoragePayloadError("Decoded sync record has no type");
-  }
-  return { ...parsed, type };
+  return parsed.data;
 }
 
 /** Finalize gate interface returning a release handle. 해제 핸들을 반환하는 finalize 게이트 인터페이스. */
@@ -234,7 +230,8 @@ function createDatabaseStreamStore(savePath: string) {
         entityPhase: false,
       }),
       cloneValidationState: (state: SqlValidationState) => ({ ...state }),
-      decodeRecord: (value: unknown) => decodedSqlRecord(decodeStorageSyncValue(value)),
+      decodeRecord: (value: unknown) =>
+        parseDecodedSqlRecord(decodeStorageSyncValue(value)),
       encodeRecord: encodeStorageSyncValue,
       validateRecord: validateStorageSyncSqlRecord,
       getSourceRevision: (state: SqlValidationState) => state.sourceRevision,
@@ -260,7 +257,7 @@ function createLocalBackupSqlStaging(
     validate: async (
       _syncSession: unknown,
       options: {
-        onRecord?: (record: unknown, index: number) => Promise<void>;
+        onRecord?: (record: StorageSyncSqlRecord, index: number) => Promise<void>;
       } = {},
     ) =>
       await readStorageSyncSqlRecords(filePath, {

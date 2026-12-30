@@ -6,9 +6,9 @@ import type {
   NodePostgresRevisionDetails,
   NodePostgresRevisionDiff,
   NodePostgresTableInfo,
+  NodePostgresTableRow,
   NodePostgresTableSummary,
-} from "src/ts/storage/sql/nodeStorageTypes";
-import type { JsonObject } from "@risuai/protocol/json.ts";
+} from "@risuai/protocol/databaseApi.ts";
 
 export type {
   NodePostgresAuditLogItem,
@@ -16,6 +16,7 @@ export type {
   NodePostgresRevision,
   NodePostgresRevisionDetails,
   NodePostgresRevisionDiff,
+  NodePostgresTableRow,
   NodePostgresTableSummary,
 };
 
@@ -70,7 +71,7 @@ export interface TableContextMenuData {
   columnName?: string;
   columnInfo?: NodePostgresColumnInfo;
   cellValue?: unknown;
-  row?: JsonObject;
+  row?: NodePostgresTableRow;
   tableName?: string;
 }
 

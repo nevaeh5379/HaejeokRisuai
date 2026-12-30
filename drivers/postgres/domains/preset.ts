@@ -5,7 +5,7 @@ import {
   type PresetFields,
   type PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { botPreset } from "../../../shared/protocol/domain/database.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import * as presetUtils from "../utils/preset.ts";
 import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
@@ -57,7 +57,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     if (plan.jsonKeys.length > 0) {
       query = query
         .select(
-          sql<JsonObject>`(
+          sql<unknown>`(
             SELECT coalesce(jsonb_object_agg(k, bp.data -> k), '{}'::jsonb)
             FROM unnest(${plan.jsonKeys}::text[]) AS k
             WHERE bp.data ? k
@@ -173,7 +173,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .updateTable("system.bot_presets")
         .set({
           ...next.columnUpdates,
-          data: next.serializedData,
+          data: sql<botPreset>`${next.serializedData}::jsonb`,
           content_hash: next.contentHash,
           updated_at: sql`now()`,
         })
@@ -218,7 +218,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
           image: record.imageColumn,
           api_type: record.apiTypeColumn,
           ai_model: record.aiModelColumn,
-          data: record.serializedData,
+          data: sql<botPreset>`${record.serializedData}::jsonb`,
           content_hash: record.contentHash,
           updated_at: sql`now()`,
         })

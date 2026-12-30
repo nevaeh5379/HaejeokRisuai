@@ -2,11 +2,11 @@
 
 import { z } from "zod";
 
-const mmdLoaderModuleSchema = z.object({
+const mmdLoaderModuleSchema = z.strictObject({
   MMDLoader: z.unknown(),
 });
 
-const mmdAnimationModuleSchema = z.object({
+const mmdAnimationModuleSchema = z.strictObject({
   MMDAnimationHelper: z.unknown(),
 });
 

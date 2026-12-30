@@ -11,9 +11,9 @@ const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 const nonNegativeCount = z.number().int().min(0);
 const optionalBoolean = z.boolean().optional();
 
-export const nodeClientCapabilitiesSchema = z.object({
+export const nodeClientCapabilitiesSchema = z.strictObject({
   apiVersion: z.number(),
-  features: z.object({
+  features: z.strictObject({
     sqlStorage: z.literal(true),
     assetStorage: z.literal(true),
     dataChangeEvents: z.literal(true),
@@ -23,19 +23,19 @@ export const nodeClientCapabilitiesSchema = z.object({
   }),
 });
 
-export const storageSyncSummarySchema = z.object({
+export const storageSyncSummarySchema = z.strictObject({
   protocolVersion: z.literal(1),
   supportsPluginRecords: optionalBoolean,
   revision: nonNegativeCount,
   initialized: z.boolean(),
-  records: z.object({
+  records: z.strictObject({
     settings: nonNegativeCount,
     characters: nonNegativeCount,
     chats: nonNegativeCount,
     messages: nonNegativeCount,
     total: nonNegativeCount,
   }),
-  assets: z.object({ count: nonNegativeCount, sizeBytes: nonNegativeCount }),
+  assets: z.strictObject({ count: nonNegativeCount, sizeBytes: nonNegativeCount }),
 });
 
 const sessionStatuses = [
@@ -50,7 +50,7 @@ const sessionStatuses = [
 
 const assetStates = ["skipped", "pending", "receiving", "ready"] as const;
 
-export const storageSyncFinalizeResultSchema = z.object({
+export const storageSyncFinalizeResultSchema = z.strictObject({
   status: z.literal("completed"),
   revision: nonNegativeCount,
   revisionId: z.union([z.string(), nonNegativeCount]),
@@ -64,7 +64,7 @@ export const storageSyncFinalizeResultSchema = z.object({
   cleanupWarning: z.union([z.string(), z.null()]).optional(),
 });
 
-export const storageSyncSessionSchema = z.object({
+export const storageSyncSessionSchema = z.strictObject({
   id: z.string().min(1),
   direction: z.enum(["local-to-remote", "remote-to-local"]),
   role: z.enum(["source", "target"]),
@@ -80,10 +80,10 @@ export const storageSyncSessionSchema = z.object({
 });
 
 export const storageSyncAssetPlanSchema = z
-  .object({
+  .strictObject({
     status: z.enum(["receiving-assets", "assets-ready"]),
     assets: z.array(
-      z.object({
+      z.strictObject({
         key: z.string().min(1),
         size: nonNegativeCount,
         sha256: sha256Hex,
@@ -99,14 +99,14 @@ export const storageSyncAssetPlanSchema = z
   })
   .refine((plan) => plan.assets.every((asset) => asset.offset <= asset.size));
 
-export const storageSyncAssetChunkResultSchema = z.object({
+export const storageSyncAssetChunkResultSchema = z.strictObject({
   id: sha256Hex,
   offset: nonNegativeCount,
   state: z.enum(assetStates),
   status: z.enum(["receiving-assets", "assets-ready"]),
 });
 
-export const storageSyncSqlPlanSchema = z.object({
+export const storageSyncSqlPlanSchema = z.strictObject({
   formatVersion: z.literal(1),
   size: nonNegativeCount,
   recordCount: nonNegativeCount,
@@ -116,13 +116,13 @@ export const storageSyncSqlPlanSchema = z.object({
   status: z.enum(["receiving-sql", "sql-ready"]),
 });
 
-export const storageSyncSqlValidationSchema = z.object({
+export const storageSyncSqlValidationSchema = z.strictObject({
   recordCount: nonNegativeCount,
   sourceRevision: nonNegativeCount,
   counts: z.record(z.string(), z.number().int().min(0)),
 });
 
-export const storageSyncFinalizePreflightSchema = z.object({
+export const storageSyncFinalizePreflightSchema = z.strictObject({
   status: z.literal("ready"),
   targetRevision: nonNegativeCount,
   sourceRevision: nonNegativeCount,

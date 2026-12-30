@@ -7,7 +7,6 @@ import type {
 } from "../../../shared/protocol/domain/lorebook.ts";
 import { loreBookSchema } from "../../common/domainSchemas.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
@@ -20,7 +19,7 @@ import {
 
 const LOREBOOK_SETTING_KEY = "loreBook";
 
-const rawGlobalLorebookSchema = z.looseObject({
+const rawGlobalLorebookSchema = z.strictObject({
   name: z.unknown().optional(),
   data: z.unknown().optional(),
 });
@@ -32,16 +31,17 @@ interface StoredGlobalLorebook {
 }
 
 function normalizeGlobalLorebooks(raw: unknown): StoredGlobalLorebook[] {
-  const list = asUnknownArray(raw);
-  if (list === null) return [];
+  if (!Array.isArray(raw)) return [];
   const books: StoredGlobalLorebook[] = [];
-  for (const entry of list) {
+  for (let index = 0; index < raw.length; index++) {
+    const entry: unknown = raw[index];
     const parsed = rawGlobalLorebookSchema.safeParse(entry);
     if (!parsed.success) continue;
-    const data = asUnknownArray(parsed.data.data);
+    const rawData: unknown = parsed.data.data;
+    const data = Array.isArray(rawData) ? rawData : [];
     books.push({
       name: typeof parsed.data.name === "string" ? parsed.data.name : "",
-      data: data === null ? [] : loreBookSchema.array().parse(data),
+      data: loreBookSchema.array().parse(data),
     });
   }
   return books;

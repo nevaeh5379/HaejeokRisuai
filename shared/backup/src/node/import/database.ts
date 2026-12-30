@@ -20,7 +20,6 @@ import { LEGACY_DATABASE_ENTRY_NAME } from "../../container/entryPolicy.ts";
 import { Fragment, Manifest } from "../../stream/databaseBackup.ts";
 import type { BackupImportPlan } from "./plan.ts";
 import type { StagedBackupEntry } from "./stagingStore.ts";
-import type { JsonObject } from "../../../../protocol/json.ts";
 
 export interface PreparedLocalBackupDatabase {
   sourceRevision: number;
@@ -46,7 +45,7 @@ function isJsonObject(value: unknown): boolean {
 
 /** Decoded legacy database shape; only the cold-storage slot needs a record view. */
 interface LegacyDatabaseWithColdStorage {
-  pluginCustomStorage?: JsonObject;
+  pluginCustomStorage?: object;
 }
 
 function parseLegacyDatabase(

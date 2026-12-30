@@ -94,7 +94,7 @@ function parseAssetChunk(value: unknown): Uint8Array {
   return value;
 }
 
-const syncAssetBackendSchema = z.object({
+const syncAssetBackendSchema = z.strictObject({
   listSyncAssetKeys: z.function(),
   getSyncAssetSize: z.function(),
   readSyncAssetChunk: z.function(),

@@ -1,67 +1,24 @@
 
 
-import type { loreBook } from "../../shared/protocol/domain/database.ts";
-import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
+import type { OpenAIChat } from "../../shared/chat/types.ts";
 import type {
-  JsonObject,
-  JsonValue,
-} from "../../shared/protocol/json.ts";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../shared/protocol/jsonValue.ts";
-import type { z } from "zod";
-import { SETTING_RELATION_DEFINITIONS as RAW_SETTING_RELATION_DEFINITIONS } from "../postgres/settingRelations.ts";
+  ChatMemoryPayload,
+  LoreCachePayload,
+  SqlResultRow,
+  StoredBotPresetData,
+  TriggerScriptPayload,
+} from "./domainSchemas.ts";
+import { SETTING_RELATION_DEFINITIONS as RAW_SETTING_RELATION_DEFINITIONS } from "./settingRelations.ts";
 
 /** A single row as returned by any of the supported SQL drivers. */
-export type SqlStorageRow = JsonObject;
+export type SqlStorageRow = SqlResultRow;
 
 /** One projected setting relation table declared by the settings codec. */
-export type SettingRelationDefinition = {
-  table: string;
-  columns: string[];
-  types: string[];
-  settingKeys: string[];
-};
-/**
- * Typed view of the setting relation definitions. The codec exports them
- * untyped because it builds each table from the setting projection, so every
- * driver narrows them once here instead of restating the shape.
- */
-function stringArray(value: JsonValue | undefined): string[] | null {
-  if (!Array.isArray(value)) return null;
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") return null;
-    result.push(item);
-  }
-  return result;
-}
-
-function settingRelationDefinition(
-  value: JsonValue,
-): SettingRelationDefinition {
-  const record = parseJsonObject(value);
-  const table = record?.table;
-  const columns = stringArray(record?.columns);
-  const types = stringArray(record?.types);
-  const settingKeys = stringArray(record?.settingKeys);
-  if (
-    typeof table !== "string" ||
-    columns === null ||
-    types === null ||
-    settingKeys === null
-  ) {
-    throw new TypeError("Invalid setting relation definition");
-  }
-  return { table, columns, types, settingKeys };
-}
+export type SettingRelationDefinition =
+  (typeof RAW_SETTING_RELATION_DEFINITIONS)[number];
 
 export const SETTING_RELATION_DEFINITIONS: readonly SettingRelationDefinition[] =
-  (() => {
-    const parsed = parseJsonValue(RAW_SETTING_RELATION_DEFINITIONS);
-    return Array.isArray(parsed) ? parsed.map(settingRelationDefinition) : [];
-  })();
+  RAW_SETTING_RELATION_DEFINITIONS;
 /** Table names of the projected setting relations, in codec order. */
 export const SETTING_RELATION_TABLES: readonly string[] =
   SETTING_RELATION_DEFINITIONS.map((definition) => definition.table);
@@ -97,7 +54,7 @@ export type BotPresetDataRow = {
   image: string | null;
   api_type: string | null;
   ai_model: string | null;
-  data: unknown;
+  data: StoredBotPresetData;
   content_hash: string | null;
 };
 
@@ -176,7 +133,7 @@ export type SettingValueRow = {
  * Attribute row of a character, chat, archive or message. The owner id column
  * is attached by the writer, so it is absent from the split output.
  */
-export type AttributeRow = { key: string; value: JsonValue };
+export type AttributeRow = { key: string; value: unknown };
 
 /** Row of `character.characters`; absent scalars stay unset for the writer. */
 export type CharacterCoreRow = {
@@ -219,7 +176,7 @@ export type CharacterCoreRow = {
 export type CharacterAttributeRow = {
   character_id: string;
   key: string;
-  value: JsonValue;
+  value: unknown;
 };
 
 /** Row of `character.tags`. */
@@ -290,7 +247,7 @@ export type CharacterScriptRow = {
   script_type: string | null;
   flag: string | null;
   able_flag: boolean | null;
-  trigger_payload: JsonValue;
+  trigger_payload: TriggerScriptPayload | null;
 };
 
 /** Row of `character.sd_data`. */
@@ -331,7 +288,7 @@ export type LoreEntryColumns = {
   book_version: number | null;
   folder: string | null;
   // TODO 컬럼 분리할 것
-  cache_payload: NonNullable<loreBook["loreCache"]> | null;
+  cache_payload: LoreCachePayload | null;
 };
 
 /** Row of `character.lore_entries`. */
@@ -371,7 +328,7 @@ export type ChatCoreRow = {
 export type ChatAttributeRow = {
   chat_id: string;
   key: string;
-  value: JsonValue;
+  value: unknown;
 };
 
 /** Row of `chat.suggestions`. */
@@ -410,7 +367,7 @@ export type ChatBookmarkRow = {
 export type ChatMemoryRow = {
   chat_id: string;
   memory_type: string;
-  payload: JsonValue;
+  payload: ChatMemoryPayload;
 };
 
 /** Row of `chat.messages`; exactly one content column is populated. */
@@ -434,7 +391,7 @@ export type MessageAttributeRow = {
   chat_id: string;
   message_id: string;
   key: string;
-  value: JsonValue;
+  value: unknown;
 };
 
 /** Row of `chat.message_generation`. */
@@ -473,7 +430,7 @@ export type MessagePromptItemRow = {
   chat_id: string;
   message_id: string;
   position: number;
-  payload: JsonValue;
+  payload: OpenAIChat;
 };
 
 /** Rows produced by `splitCharacter`, one entry per character relation. */
@@ -792,7 +749,10 @@ export type SyncProgressEvent = {
 export type SyncProgressCallback = (event: SyncProgressEvent) => void;
 
 /** Options of `sync`; the legacy form passes the progress callback directly. */
-export type SyncOptions = JsonObject;
+export type SyncOptions<TClient = unknown> = {
+  onProgress?: SyncProgressCallback;
+  externalTransaction?: ExternalSyncTransaction<TClient>;
+};
 
 /**
  * Transaction context reused when the storage-sync importer already owns the
@@ -977,59 +937,9 @@ export type ColdStorageSummaryRow = {
   updated_at: string | Date;
 };
 
-/**
- * Parses raw `SELECT *` rows with the given Zod row schema.
- * 원시 `SELECT *` 행 목록을 지정된 Zod 행 스키마로 파싱한다.
- */
-export function asRows<TRow>(
-  rows: readonly JsonValue[],
-  schema: z.ZodType<TRow>,
-): TRow[] {
-  return rows.map((row) => schema.parse(row));
-}
 
-/** Narrow an unknown value to a plain JSON array. */
-export function asUnknownArray(value: unknown): JsonValue[] | null {
-  if (!Array.isArray(value)) return null;
-  const parsed = parseJsonValue(value);
-  return Array.isArray(parsed) ? parsed : null;
-}
 
-/** Parse an arbitrarily shaped value as a row before reading properties. */
-export function toSqlRow(value: unknown): SqlStorageRow | null {
-  return parseJsonObject(value);
-}
-
-/** Bot preset payload, decoded from JSONB or the legacy JSON string form. */
-export function decodePresetData(data: unknown): SqlStorageRow {
-  if (typeof data === "string") {
-    try {
-      return parseJsonObject(JSON.parse(data)) ?? {};
-    } catch {
-      return {};
-    }
-  }
-  return parseJsonObject(data) ?? {};
-}
-
-/** Stored API version strings are restricted to the plugin metadata union. */
-export function pluginApiVersion(
-  raw: string | null,
-): PluginMetadata["version"] {
-  if (raw === "1") return 1;
-  if (raw === "2") return 2;
-  if (raw === "2.1") return "2.1";
-  if (raw === "3.0") return "3.0";
-  return undefined;
-}
-
-/** Legacy module id, preserved verbatim when it is a plain string. */
-export function legacyModuleId(data: unknown): string {
-  const row = parseJsonObject(data);
-  if (!row) return "";
-  const id = row.id;
-  return typeof id === "string" ? id : "";
-}
+export { pluginApiVersion } from "./domainSchemas.ts";
 
 /** Client shape of a chat branch. */
 export function mapBranchRow(row: BranchRow): ChatBranchSummary {

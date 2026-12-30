@@ -62,14 +62,14 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "activeBtwSessionId",
 ];
 
-const triggerMultiModalSchema = z.object({
+const triggerMultiModalSchema = z.strictObject({
   type: z.enum(["image", "video", "audio", "signature"]),
   base64: z.string(),
   height: z.number().optional(),
   width: z.number().optional(),
 });
 
-const triggerChatSchema = z.object({
+const triggerChatSchema = z.strictObject({
   role: z.enum(["system", "user", "assistant", "function"]),
   content: z.string(),
   memo: z.string().optional(),

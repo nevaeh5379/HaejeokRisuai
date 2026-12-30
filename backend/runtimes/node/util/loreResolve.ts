@@ -7,19 +7,19 @@ import type {
   LoreResolveResponse,
 } from "../../../../shared/protocol/compute.ts";
 
-const loreMessageSchema = z.object({
+const loreMessageSchema = z.strictObject({
   role: z.unknown().optional(),
   data: z.unknown().optional(),
   displayName: z.unknown().optional(),
 });
 
-const loreQuerySchema = z.object({
+const loreQuerySchema = z.strictObject({
   keys: z.unknown().optional(),
   negative: z.unknown().optional(),
   all: z.unknown().optional(),
 });
 
-const loreEntrySchema = z.object({
+const loreEntrySchema = z.strictObject({
   index: z.unknown().optional(),
   activated: z.unknown().optional(),
   forceState: z.unknown().optional(),

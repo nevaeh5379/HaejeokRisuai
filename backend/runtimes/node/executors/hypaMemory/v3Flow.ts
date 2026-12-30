@@ -1,38 +1,60 @@
-import type { JsonValue } from "../../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import type {
-  HypaAction,
-  HypaChatMessage,
-  HypaConfig,
-  HypaExecutionContext,
-  HypaRunResult,
-  HypaStartRequest,
-  HypaV3Settings,
-} from "./types.ts";
+import { z } from "zod";
 import {
-  parseMemoList,
-  readJsonList,
-  readProperty,
-  toText,
-} from "./parsing.ts";
+  hypaMemoListSchema,
+  type HypaAction,
+  type HypaChatMessage,
+  type HypaConfig,
+  type HypaExecutionContext,
+  type HypaRunResult,
+  type HypaStartRequest,
+  type HypaTokenizerMessage,
+  type HypaV3Settings,
+} from "./types.ts";
 import { summarizeV3 } from "./summarize.ts";
 import { tokenize } from "./tokenize.ts";
 import { isSubset } from "./legacyFlow.ts";
 import { selectV3Memory } from "./v3Selection.ts";
 import type { V3SelectionResult } from "./v3Selection.ts";
 
+const v3SummarySchema = z.strictObject({
+  text: z.string().default(""),
+  chatMemos: hypaMemoListSchema,
+  isImportant: z.boolean().default(false),
+  categoryId: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+});
+
 /** One v3 summary record. v3 요약 레코드 하나. */
-export interface V3Summary {
-  [key: string]: JsonValue;
-  text: string;
-  chatMemos: string[];
-}
+export type V3Summary = z.infer<typeof v3SummarySchema>;
+
+const v3MetricsSchema = z.strictObject({
+  lastImportantSummaries: z.array(z.number()),
+  lastRecentSummaries: z.array(z.number()),
+  lastSimilarSummaries: z.array(z.number()),
+  lastRandomSummaries: z.array(z.number()),
+});
+
+const v3ModalSettingsSchema = z.strictObject({
+  displayMode: z.enum(["All", "Range", "Recent"]),
+  displayRangeFrom: z.number().finite(),
+  displayRangeTo: z.number().finite(),
+  displayRecentCount: z.number().finite(),
+  displayImportant: z.boolean(),
+  displaySelected: z.boolean(),
+});
+
+const v3DataSchema = z.strictObject({
+  summaries: z.array(v3SummarySchema).default([]),
+  categories: z
+    .array(z.strictObject({ id: z.string(), name: z.string() }))
+    .optional(),
+  lastSelectedSummaries: z.array(z.number()).optional(),
+  metrics: v3MetricsSchema.optional(),
+  modalSettings: v3ModalSettingsSchema.optional(),
+});
 
 /** Normalized v3 memory payload. 정규화된 v3 메모리 페이로드. */
-export interface V3Data {
-  [key: string]: JsonValue;
-  summaries: V3Summary[];
-}
+export type V3Data = z.infer<typeof v3DataSchema>;
 
 /** Reservation strategy applied before summarization. 요약 전에 적용되는 예약 전략. */
 type ReserveKind = "full" | "empty" | "none";
@@ -91,14 +113,12 @@ interface V3BatchScan {
 
 /** Normalizes the untrusted v3 room payload. 신뢰할 수 없는 v3 방 페이로드를 정규화하는 함수. */
 export function normalizeV3Data(raw: unknown): V3Data {
-  const summaries = readJsonList(raw, "summaries").map(
-    (item): V3Summary => ({
-      ...(parseJsonObject(item) ?? {}),
-      text: toText(readProperty(item, "text")),
-      chatMemos: parseMemoList(readProperty(item, "chatMemos")),
-    }),
-  );
-  return { ...(parseJsonObject(raw) ?? {}), summaries };
+  if (raw === undefined || raw === null) return { summaries: [] };
+  const parsed = v3DataSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new TypeError("hypaV3Data is invalid");
+  }
+  return parsed.data;
 }
 
 /** Checks whether one chat is eligible for summarization. 한 채팅이 요약 대상인지 확인하는 함수. */
@@ -530,10 +550,12 @@ export async function* runV3(
     };
   }
   const summaryCounts = yield* tokenize(
-    data.summaries.map((summary) => ({
-      role: "system",
-      content: `${summary.text}\n\n`,
-    })),
+    data.summaries.map(
+      (summary): HypaTokenizerMessage => ({
+        role: "system",
+        content: `${summary.text}\n\n`,
+      }),
+    ),
   );
   const selection = yield* selectV3Memory(state, summaryCounts);
   if (selection.error !== null) {

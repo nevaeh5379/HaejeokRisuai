@@ -26,7 +26,6 @@ import {
   Fragment,
   Manifest,
 } from "../../shared/backup/src/stream/databaseBackup.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
 import { LocalFsStorage } from "../../backend/runtimes/node/storage/assets/assetLocalFsStorage.ts";
 import { openDirectRestoreAsset } from "../../backend/runtimes/node/storage/localBackupAssetRestore.ts";
@@ -352,7 +351,7 @@ async function applyLegacyReplacement(
   const prepared = preparePortableDatabaseForBranchRestore(
     normalizePortableBackupSnapshot(decodedDb),
   );
-  const pluginStorage = parseJsonObject(prepared.database.pluginCustomStorage);
+  const pluginStorage = prepared.database.pluginCustomStorage;
   if (pluginStorage) {
     prepared.database.pluginCustomStorage = await restoreUpstreamPluginStorage(
       pluginStorage,

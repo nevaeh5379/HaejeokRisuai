@@ -1,7 +1,15 @@
 import { z } from "zod";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+  moduleDataSchema,
+  pluginDataSchema,
+  presetDataSchema,
+} from "../../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 
-const authorNoteDataSchema = z.object({
+const authorNoteDataSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   content: z.string(),
@@ -9,84 +17,92 @@ const authorNoteDataSchema = z.object({
   updatedAt: z.number(),
 });
 
-const opaqueValueSchema = z.unknown().optional().default(undefined);
+const restoreBranchDataSchema = z.strictObject({
+  id: z.string(),
+  chatId: z.string().optional(),
+  parentBranchId: z.string().nullish(),
+  forkMessageId: z.string().nullish(),
+  headMessageId: z.string().nullish(),
+  reason: z.enum(["root", "manual", "reroll"]),
+  createdAt: z.number().optional(),
+});
 
 const restoreRecordSchema = z.discriminatedUnion("type", [
-  z.object({
+  z.strictObject({
     type: z.literal("author-note"),
     data: authorNoteDataSchema,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("author-note-settings"),
     allowScriptWrite: z.boolean(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("meta"),
     formatVersion: z.literal(1),
     revision: z.number(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("setting"),
     key: z.string(),
-    value: opaqueValueSchema,
+    value: z.unknown(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("plugin-storage"),
     key: z.string(),
-    value: opaqueValueSchema,
+    value: z.unknown(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("plugin"),
     position: z.number(),
     id: z.string(),
-    data: opaqueValueSchema,
+    data: pluginDataSchema,
     script: z.string(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("module"),
     position: z.number(),
     id: z.string(),
-    data: opaqueValueSchema,
+    data: moduleDataSchema,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("preset"),
     position: z.number(),
     id: z.string(),
-    data: opaqueValueSchema,
+    data: presetDataSchema,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("character"),
     position: z.number(),
     id: z.string(),
-    data: opaqueValueSchema,
+    data: characterDataSchema,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("chat"),
     characterId: z.string(),
     position: z.number(),
     id: z.string(),
-    data: opaqueValueSchema,
+    data: chatDataSchema,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("branch"),
     chatId: z.string(),
-    data: opaqueValueSchema,
+    data: restoreBranchDataSchema,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("active-branch"),
     chatId: z.string(),
     branchId: z.string(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("message"),
     chatId: z.string(),
     id: z.string(),
     position: z.number(),
-    parentMessageId: z.string().optional().catch(undefined),
+    parentMessageId: z.string().optional(),
     originBranchId: z.string(),
-    data: opaqueValueSchema,
+    data: messageDataSchema,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("cold-storage"),
     key: z.string(),
     value: z.string(),

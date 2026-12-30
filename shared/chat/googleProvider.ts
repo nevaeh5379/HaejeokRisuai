@@ -1,4 +1,3 @@
-import type { JsonValue } from "../protocol/json.ts";
 import type { MultiModal, OpenAIChat } from "./types.ts";
 
 export type GoogleGenerationParameter =
@@ -19,13 +18,13 @@ export interface GoogleResponseTextPart {
 export interface GeminiFunctionCall {
   id?: string;
   name: string;
-  args: JsonValue;
+  args: object | null;
 }
 
 export interface GeminiFunctionResponse {
   id?: string;
   name: string;
-  response: JsonValue;
+  response: string | object;
 }
 
 export interface GeminiPart {

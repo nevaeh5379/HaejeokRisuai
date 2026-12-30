@@ -1,4 +1,6 @@
 import type { Kysely, Transaction } from "kysely";
+import type { z } from "zod";
+import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import type { SqlDatabaseSnapshotResult } from "../../../shared/storage/src/sqlStorage.ts";
 import {
   createCharacterRelations,
@@ -7,24 +9,48 @@ import {
   rebuildDatabaseGraph,
   rebuildPluginRecords,
 } from "../../common/sqlStorageCommon.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { jsonValueSchema } from "../../common/domainSchemas.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
+import { asPlainObject } from "../../common/valueGuards.ts";
 import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
-import { sqlResultRowSchema } from "../../common/domainSchemas.ts";
+import { withProperty } from "../../common/fieldProjection.ts";
+import {
+  characterAssetRowSchema,
+  characterAttributeRowSchema,
+  characterBiasRowSchema,
+  characterChatFolderRowSchema,
+  characterEmotionRowSchema,
+  characterGreetingRowSchema,
+  characterGroupMemberRowSchema,
+  characterLoreRowSchema,
+  characterModuleRowSchema,
+  characterScriptRowSchema,
+  characterSdRowSchema,
+  characterTagRowSchema,
+  chatAttributeRowSchema,
+  chatBookmarkRowSchema,
+  chatLoreRowSchema,
+  chatMemoryRowSchema,
+  chatModuleRowSchema,
+  chatScriptStateRowSchema,
+  chatSuggestionRowSchema,
+  messageAttributeRowSchema,
+  messageGenerationRowSchema,
+  messagePromptInfoRowSchema,
+  messagePromptItemRowSchema,
+  messagePromptToggleRowSchema,
+} from "../../common/rowSchemas.ts";
 import { decodeJsonValue, decodeScript } from "../jsonCodec.ts";
 import { rebuildCharacter, rebuildMessage } from "../relationalCodec.ts";
 import { rebuildSettings } from "../settingsCodec.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { rebuildChatSnapshot } from "./chat.ts";
+import { storedModulePayloadSchema } from "./module.ts";
 
 /** Scalar fallback of one `system.settings` row. */
 function scalarSettingValue(row: {
   text_val: string | null;
   num_val: number | null;
   bool_val: boolean | null;
-}): JsonValue {
+}): string | number | boolean | null {
   if (row.bool_val !== null) return row.bool_val;
   if (row.num_val !== null) return row.num_val;
   if (row.text_val === null) return null;
@@ -326,52 +352,64 @@ type SnapshotSystemRows = Awaited<ReturnType<typeof loadSnapshotCore>> &
   Awaited<ReturnType<typeof loadSnapshotModules>> &
   Awaited<ReturnType<typeof loadSnapshotPlugins>>;
 
-/** Merges scalar settings into the rebuilt settings document. */
-function mergeScalarSettings(
-  database: JsonObject,
+/**
+ * Reads one own property from an opaque object.
+ * 불투명한 객체에서 자체 속성 하나를 읽는다.
+ *
+ * @param value - Object to inspect. 검사할 객체.
+ * @param key - Property name to read. 읽을 속성 이름.
+ * @returns The property value, or `undefined` when absent. 속성 값 또는 없으면 `undefined`.
+ */
+function readProperty(value: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
+/** Collects scalar settings entries of the snapshot database. */
+function collectScalarSettingEntries(
   settingsRows: SnapshotSystemRows["settingsRows"],
   settingValueRows: SnapshotSystemRows["settingValueRows"],
-): void {
+): Array<[string, unknown]> {
+  const entries: Array<[string, unknown]> = [];
   const complexKeys = new Set(settingValueRows.map((r) => r.setting_key));
   const complexSettings = settingsRows.filter((r) => complexKeys.has(r.key));
   const rebuilt = rebuildSettings(
     complexSettings.map((r) => ({ key: r.key })),
     settingValueRows,
   );
-  for (const [key, value] of Object.entries(rebuilt)) {
-    database[key] = value;
+  for (const key of Object.keys(rebuilt)) {
+    entries.push([key, readProperty(rebuilt, key)]);
   }
   for (const row of settingsRows) {
     if (!complexKeys.has(row.key)) {
-      database[row.key] = scalarSettingValue(row);
+      entries.push([row.key, scalarSettingValue(row)]);
     }
   }
+  return entries;
 }
 
-/** Writes the plugin-related sections of the snapshot database. */
-function writeSnapshotPlugins(
-  database: JsonObject,
+/** Collects the plugin-related sections of the snapshot database. */
+function collectSnapshotPluginEntries(
   rows: Pick<
     SnapshotSystemRows,
     "pluginCustomStorageRows" | "moduleRecords" | "moduleValues" |
     "pluginRecords" | "pluginValues" | "pluginScripts" | "botPresetRows"
   >,
-): void {
+): Array<[string, unknown]> {
+  const entries: Array<[string, unknown]> = [];
   if (rows.pluginCustomStorageRows.length > 0) {
-    const storage: JsonObject = {};
-    for (const r of rows.pluginCustomStorageRows) {
-      storage[r.key] = jsonValueSchema.parse(decodeJsonValue(r.value));
-    }
-    database.pluginCustomStorage = storage;
+    const storageEntries: Array<[string, unknown]> =
+      rows.pluginCustomStorageRows.map((r) => [r.key, decodeJsonValue(r.value)]);
+    entries.push(["pluginCustomStorage", Object.fromEntries(storageEntries)]);
   }
 
   if (rows.botPresetRows.length > 0) {
-    database.botPresets = rows.botPresetRows.map((row): JsonObject => {
-      const data = parseJsonObject(decodeJsonValue(row.data));
-      return data === null
-        ? { id: row.preset_id, name: row.name }
-        : { ...data, id: row.preset_id };
-    });
+    entries.push([
+      "botPresets",
+      rows.botPresetRows.map((row) => {
+        const data = asPlainObject(decodeJsonValue(row.data));
+        return data ? { ...data, id: row.preset_id } : { id: row.preset_id, name: row.name };
+      }),
+    ]);
   }
 
   if (rows.moduleRecords.length > 0) {
@@ -379,10 +417,15 @@ function writeSnapshotPlugins(
       rows.moduleRecords.map((r) => ({ key: r.module_id })),
       rows.moduleValues,
     );
-    database.modules = rows.moduleRecords.map((r) => {
-      const stored = parseJsonObject(rebuiltModules[r.module_id]) ?? {};
-      return { ...stored, id: r.module_id };
-    });
+    entries.push([
+      "modules",
+      rows.moduleRecords.map((r) => {
+        const stored = storedModulePayloadSchema.parse(
+          readProperty(rebuiltModules, r.module_id),
+        );
+        return { ...stored, id: r.module_id };
+      }),
+    ]);
   }
 
   if (rows.pluginRecords.length > 0) {
@@ -393,11 +436,15 @@ function writeSnapshotPlugins(
       [...rows.pluginRecords],
       rows.pluginValues,
     );
-    database.plugins = rebuiltPlugins.map((p) => ({
-      ...p,
-      script: scriptMap.get(String(p.id)) ?? "",
-    }));
+    entries.push([
+      "plugins",
+      rebuiltPlugins.map((p) => ({
+        ...p,
+        script: scriptMap.get(String(p.id)) ?? "",
+      })),
+    ]);
   }
+  return entries;
 }
 
 /** Relational snapshot rows grouped by domain. */
@@ -409,58 +456,103 @@ type SnapshotGraphRows = {
   messageRows: Awaited<ReturnType<typeof loadSnapshotMessages>>;
 };
 
-/** Rebuilds the relational graph sections of the snapshot database. */
-/** Bridges raw SQL rows into the JSON row shape the graph rebuild consumes. */
-function sqlRows<T extends object>(rows: readonly T[]): JsonObject[] {
-  return sqlResultRowSchema.parse(rows).map((row) => {
-    let result: JsonObject = {};
-    for (const [key, value] of Object.entries(row)) {
-      result = withProperty(result, key, value);
-    }
-    return result;
+/** Parses raw SQL rows with a concrete row schema. 구체 행 스키마로 원시 SQL 행을 파싱한다. */
+function parseRows<TRow>(
+  rows: readonly object[],
+  schema: z.ZodType<TRow>,
+): TRow[] {
+  return rows.map((row) => schema.parse(row));
+}
+
+/** Snapshot database assembled before the relational graph is attached. */
+type SnapshotDatabase = Omit<Partial<Database>, "characters">;
+
+/** Builds the character relation row groups from snapshot rows. */
+function buildCharacterRelations(
+  core: SnapshotGraphRows["charCore"],
+  relations: SnapshotGraphRows["charRelations"],
+): ReturnType<typeof createCharacterRelations> {
+  return createCharacterRelations({
+    attributes: parseRows(
+      core.charAttributes,
+      characterAttributeRowSchema,
+    ),
+    tags: parseRows(core.charTags, characterTagRowSchema),
+    greetings: parseRows(core.charGreetings, characterGreetingRowSchema),
+    biases: parseRows(core.charBiases, characterBiasRowSchema),
+    emotions: parseRows(core.charEmotions, characterEmotionRowSchema),
+    modules: parseRows(
+      relations.charModules,
+      characterModuleRowSchema,
+    ),
+    groupMembers: parseRows(
+      relations.charGroupMembers,
+      characterGroupMemberRowSchema,
+    ),
+    chatFolders: parseRows(
+      relations.charChatFolders,
+      characterChatFolderRowSchema,
+    ),
+    scripts: parseRows(relations.charScripts, characterScriptRowSchema),
+    sdData: parseRows(relations.charSdData, characterSdRowSchema),
+    assets: parseRows(relations.charAssets, characterAssetRowSchema),
+    lore: parseRows(relations.charLore, characterLoreRowSchema),
   });
 }
 
+/** Builds the chat relation row groups from snapshot rows. */
+function buildChatRelations(
+  core: SnapshotGraphRows["chatCore"],
+  relations: SnapshotGraphRows["chatRelations"],
+): ReturnType<typeof createChatRelations> {
+  return createChatRelations({
+    attributes: parseRows(core.chatAttributes, chatAttributeRowSchema),
+    suggestions: parseRows(core.chatSuggestions, chatSuggestionRowSchema),
+    modules: parseRows(core.chatModules, chatModuleRowSchema),
+    scriptState: parseRows(
+      core.chatScriptState,
+      chatScriptStateRowSchema,
+    ),
+    bookmarks: parseRows(core.chatBookmarks, chatBookmarkRowSchema),
+    memory: parseRows(relations.chatMemory, chatMemoryRowSchema),
+    lore: parseRows(relations.chatLore, chatLoreRowSchema),
+  });
+}
+
+/** Builds the message relation row groups from snapshot rows. */
+function buildMessageRelations(
+  rows: SnapshotGraphRows["messageRows"],
+): ReturnType<typeof createMessageRelations> {
+  return createMessageRelations({
+    attributes: parseRows(rows.msgAttributes, messageAttributeRowSchema),
+    generations: parseRows(rows.msgGeneration, messageGenerationRowSchema),
+    promptInfos: parseRows(rows.msgPromptInfo, messagePromptInfoRowSchema),
+    promptToggles: parseRows(
+      rows.msgPromptToggles,
+      messagePromptToggleRowSchema,
+    ),
+    promptItems: parseRows(rows.msgPromptItems, messagePromptItemRowSchema),
+  });
+}
+
+/** Rebuilds the relational graph sections of the snapshot database. */
 function rebuildSnapshotGraph(
-  database: JsonObject,
+  database: SnapshotDatabase,
   rows: SnapshotGraphRows,
-): void {
+): SnapshotDatabase {
   const { charCore, charRelations, chatCore, chatRelations, messageRows } = rows;
-  rebuildDatabaseGraph({
+  return rebuildDatabaseGraph({
     database,
-    characters: sqlRows(charCore.characters),
-    chats: sqlRows(chatCore.chats),
-    messages: sqlRows(messageRows.messages),
-    characterRelations: createCharacterRelations({
-      attributes: [...charCore.charAttributes],
-      tags: [...charCore.charTags],
-      greetings: [...charCore.charGreetings],
-      biases: [...charCore.charBiases],
-      emotions: [...charCore.charEmotions],
-      modules: [...charRelations.charModules],
-      groupMembers: [...charRelations.charGroupMembers],
-      chatFolders: [...charRelations.charChatFolders],
-      scripts: [...charRelations.charScripts],
-      sdData: [...charRelations.charSdData],
-      assets: [...charRelations.charAssets],
-      lore: [...charRelations.charLore],
-    }),
-    chatRelations: createChatRelations({
-      attributes: [...chatCore.chatAttributes],
-      suggestions: [...chatCore.chatSuggestions],
-      modules: [...chatCore.chatModules],
-      scriptState: [...chatCore.chatScriptState],
-      bookmarks: [...chatCore.chatBookmarks],
-      memory: [...chatRelations.chatMemory],
-      lore: [...chatRelations.chatLore],
-    }),
-    messageRelations: createMessageRelations({
-      attributes: [...messageRows.msgAttributes],
-      generations: [...messageRows.msgGeneration],
-      promptInfos: [...messageRows.msgPromptInfo],
-      promptToggles: [...messageRows.msgPromptToggles],
-      promptItems: [...messageRows.msgPromptItems],
-    }),
+    characters: [...charCore.characters],
+    chats: [...chatCore.chats],
+    messages: messageRows.messages.map((row) => ({
+      ...row,
+      content_binary:
+        row.content_binary === null ? null : Buffer.from(row.content_binary),
+    })),
+    characterRelations: buildCharacterRelations(charCore, charRelations),
+    chatRelations: buildChatRelations(chatCore, chatRelations),
+    messageRelations: buildMessageRelations(messageRows),
     rebuildCharacter,
     rebuildChat: rebuildChatSnapshot,
     rebuildMessage,
@@ -501,14 +593,19 @@ export async function exportDatabaseSnapshot(
         loadSnapshotMessages(trx),
       ]);
 
-    const database: JsonObject = {};
-    mergeScalarSettings(database, core.settingsRows, core.settingValueRows);
-    writeSnapshotPlugins(database, {
-      ...core,
-      ...modules,
-      ...plugins,
-    });
-    rebuildSnapshotGraph(database, {
+    const snapshotEntries: Array<[string, unknown]> = [
+      ...collectScalarSettingEntries(core.settingsRows, core.settingValueRows),
+      ...collectSnapshotPluginEntries({
+        ...core,
+        ...modules,
+        ...plugins,
+      }),
+    ];
+    let database: SnapshotDatabase = {};
+    for (const [key, value] of snapshotEntries) {
+      database = withProperty(database, key, value);
+    }
+    const completeDatabase = rebuildSnapshotGraph(database, {
       charCore,
       charRelations,
       chatCore,
@@ -518,7 +615,7 @@ export async function exportDatabaseSnapshot(
 
     return {
       revision,
-      database: decodeDatabaseSnapshot(database),
+      database: decodeDatabaseSnapshot(completeDatabase),
     };
   });
 }

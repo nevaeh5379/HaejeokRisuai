@@ -6,7 +6,7 @@ import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
 
-const upsertLoreBookOptionsSchema = z.object({
+const upsertLoreBookOptionsSchema = z.strictObject({
   alwaysActive: z.boolean().default(false),
   insertOrder: z.number().default(100),
   key: z.string().default(""),

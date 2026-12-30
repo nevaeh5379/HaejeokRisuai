@@ -88,9 +88,9 @@ export type ContentValidatedDefaults = Required<
   >
 >;
 
-type ContentDatabaseTarget = {
-  [K in keyof typeof contentScalarDefaults]?: unknown;
-} & {
+type ContentDatabaseTarget = Partial<
+  Pick<Database, keyof typeof contentScalarDefaults>
+> & {
   bias?: unknown;
   sdConfig?: unknown;
   NAIImgConfig?: unknown;
@@ -172,7 +172,7 @@ function applyContentScalarDefaults(
   }
 }
 
-const naiImgConfigSchema = z.looseObject({
+const naiImgConfigSchema = z.strictObject({
   v4_prompt: z.unknown().optional(),
 });
 

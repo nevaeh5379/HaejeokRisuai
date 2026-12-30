@@ -2,7 +2,7 @@ import type { Insertable } from "kysely";
 import type { ChatUpdate } from "../../../../shared/protocol/domain/chat.ts";
 import type { ChatTables } from "../../../../shared/protocol/tables/chat.ts";
 import { CHAT_FIELD_STORAGE } from "../../codecs/relationalCodec.ts";
-import { encodeJsonValue } from "../../codecs/jsonCodec.ts";
+import { encodeJsonValue } from "../../../postgres/jsonCodec.ts";
 import { typedKeys } from "../../utils/keys.ts";
 
 export type Rows = Insertable<ChatTables["chat.attributes"]>[];

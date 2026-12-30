@@ -8,8 +8,6 @@ import {
   alertWait,
 } from "../../gui/alert";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 import {
@@ -35,7 +33,6 @@ import {
   parseCustomScriptArray,
   parseLoreBookArray,
   parseRisuModule,
-  readJsonString,
 } from "./moduleParsing";
 import { installModule, loadModuleById } from "./moduleStorage";
 
@@ -43,21 +40,21 @@ const MAX_CONCURRENT_ASSET_SAVES = 10;
 const RETRY_DELAY_MS = 5000;
 const MAX_RETRIES = 3;
 
-const moduleFileMainSchema = z.object({
+const moduleFileMainSchema = z.strictObject({
   type: z.literal("risuModule"),
   module: z.unknown(),
 });
 
-/**
- * Reads an own property value from a parsed JSON object.
- * 파싱된 JSON 객체에서 자체 속성 값을 읽습니다.
- */
-function readOwnJsonValue(
-  obj: JsonObject,
-  key: string,
-): JsonValue | undefined {
-  return Object.hasOwn(obj, key) ? obj[key] : undefined;
-}
+const importedModuleJsonSchema = z.strictObject({
+  type: z.string().optional(),
+  name: z.string().optional(),
+  description: z.string().optional(),
+  id: z.string().optional(),
+  lowLevelAccess: z.boolean().optional(),
+  data: z.unknown().optional(),
+  entries: z.unknown().optional(),
+});
+type ImportedModuleJson = z.infer<typeof importedModuleJsonSchema>;
 
 type AssetTask = {
   index: number;
@@ -384,28 +381,26 @@ async function importRisumModule(fileData: Uint8Array): Promise<void> {
 }
 
 function createImportedLorebookModule(
-  data: JsonObject,
+  data: ImportedModuleJson,
   lorebook: loreBook[],
   fallbackDescription: string,
 ): RisuModule {
   return {
-    name: readJsonString(data, "name") || "Imported Lorebook",
-    description: readJsonString(data, "description") || fallbackDescription,
+    name: data.name || "Imported Lorebook",
+    description: data.description || fallbackDescription,
     lorebook: lorebook,
     id: v4(),
   };
 }
 
 async function importRisuModuleData(
-  data: JsonObject,
+  data: ImportedModuleJson,
 ): Promise<"handled" | false> {
-  const name = readJsonString(data, "name");
-  const id = readJsonString(data, "id");
-  if (!name || !id) {
+  if (!data.name || !data.id) {
     void alertError(m.errors_noData());
     return "handled";
   }
-  if (readOwnJsonValue(data, "lowLevelAccess")) {
+  if (data.lowLevelAccess) {
     const conf = await alertConfirm(m.lowLevelAccessConfirm());
     if (!conf) return false;
   }
@@ -419,7 +414,7 @@ async function importRisuModuleData(
 }
 
 async function importLorebookData(
-  data: JsonObject,
+  data: ImportedModuleJson,
   lorebook: loreBook[],
   fallbackDescription: string,
 ): Promise<"handled"> {
@@ -432,12 +427,11 @@ async function importLorebookData(
   return "handled";
 }
 
-async function importRegexData(data: JsonObject): Promise<"handled"> {
-  const regex = parseCustomScriptArray(readOwnJsonValue(data, "data")) ?? [];
+async function importRegexData(data: ImportedModuleJson): Promise<"handled"> {
+  const regex = parseCustomScriptArray(data.data) ?? [];
   const module: RisuModule = {
-    name: readJsonString(data, "name") || "Imported Regex",
-    description:
-      readJsonString(data, "description") || "Converted from risu regex",
+    name: data.name || "Imported Regex",
+    description: data.description || "Converted from risu regex",
     regex: regex,
     id: v4(),
   };
@@ -446,41 +440,43 @@ async function importRegexData(data: JsonObject): Promise<"handled"> {
 }
 
 async function handleJsonImportedModule(
-  importData: JsonObject,
+  importData: ImportedModuleJson,
 ): Promise<"handled" | "unhandled" | false> {
-  const type = readJsonString(importData, "type");
-  if (type === "risuModule") return await importRisuModuleData(importData);
+  if (importData.type === "risuModule") {
+    return await importRisuModuleData(importData);
+  }
   // importData.type === 'risu' in conflict with HypaV3 preset exports
   // difference: record vs. array
-  const dataValue = readOwnJsonValue(importData, "data");
-  if (type === "risu" && dataValue && Array.isArray(dataValue)) {
-    const lores = parseLoreBookArray(dataValue) ?? [];
+  if (importData.type === "risu" && Array.isArray(importData.data)) {
+    const lores = parseLoreBookArray(importData.data) ?? [];
     return await importLorebookData(
       importData,
       lores,
       "Converted from risu lorebook",
     );
   }
-  const entriesValue = readOwnJsonValue(importData, "entries");
-  if (entriesValue) {
-    const lores = convertExternalLorebookValue(entriesValue) ?? [];
+  if (importData.entries) {
+    const lores = convertExternalLorebookValue(importData.entries) ?? [];
     return await importLorebookData(
       importData,
       lores,
       "Converted from external lorebook",
     );
   }
-  if (type === "regex" && dataValue) return await importRegexData(importData);
+  if (importData.type === "regex" && importData.data) {
+    return await importRegexData(importData);
+  }
   return "unhandled";
 }
 
 async function importJsonModuleFile(
   fileData: Uint8Array,
 ): Promise<false | undefined> {
-  let importData: JsonObject | null = null;
+  let importData: ImportedModuleJson | null = null;
   try {
     const raw: unknown = JSON.parse(Buffer.from(fileData).toString());
-    importData = parseJsonObject(raw);
+    const parsed = importedModuleJsonSchema.safeParse(raw);
+    if (parsed.success) importData = parsed.data;
   } catch (error) {
     console.error(error);
   }

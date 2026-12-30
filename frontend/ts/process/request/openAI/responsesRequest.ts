@@ -1,8 +1,6 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { LLMFlags } from "src/ts/model/modellist";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { DEFAULT_OPENAI_RESPONSES_URL } from "@risuai/chat-core/openAIProvider.ts";
 import { simplifySchema } from "src/ts/util/util";
 import { resolveNanoGPTTransportUrl } from "@risuai/chat-core/nanoGPTProvider.ts";
@@ -23,7 +21,12 @@ import type {
   ResponseItem,
   ResponseOutputItem,
 } from "./types";
-import { parseOpenAIChatExtras } from "./schemas";
+import {
+  parseOpenAIChatExtras,
+  toolParameterSchema,
+  type ResponsesOutputItem,
+  type ToolParameters,
+} from "./schemas";
 import { readPresetFields } from "./shared";
 
 export {
@@ -35,16 +38,36 @@ export {
   toExternalResponsesBody,
 } from "./responsesContent";
 
+type ResponsesTextFormat =
+  | { type: "text" }
+  | { type: "json_object" }
+  | {
+      type: "json_schema";
+      name?: string;
+      description?: string;
+      schema?: ToolParameters;
+      strict?: boolean;
+    };
+
+export type ResponsesToolDefinition =
+  | {
+      type: "function";
+      name: string;
+      description: string;
+      parameters: ToolParameters;
+    }
+  | { type: "web_search_preview" };
+
 export type ResponsesRequestBody = {
   model?: string;
-  input?: JsonValue[];
+  input?: ResponseItem[];
   max_output_tokens?: number;
-  tools?: JsonValue[];
+  tools?: ResponsesToolDefinition[];
   store?: boolean;
   stream?: boolean;
-  text?: { format?: JsonValue; verbosity?: string };
+  text?: { format?: ResponsesTextFormat; verbosity?: string };
   reasoning?: { effort?: string; summary?: string };
-  __lastOutput?: JsonValue[];
+  __lastOutput?: ResponsesOutputItem[];
 };
 
 export type ResponsesRequestOptions = {
@@ -517,22 +540,17 @@ export async function getResponsesRequestModel(
   return arg.modelInfo.internalID || arg.aiModel || "gpt-4.1";
 }
 
-type ResponsesToolDraft = {
-  type: "function";
-  name: string;
-  description: string;
-  parameters: JsonValue;
-};
-
-function buildResponsesTools(arg: RequestDataArgumentExtended): JsonValue[] {
-  const tools: JsonValue[] = [];
+function buildResponsesTools(
+  arg: RequestDataArgumentExtended,
+): ResponsesToolDefinition[] {
+  const tools: ResponsesToolDefinition[] = [];
   if (arg.tools && arg.tools.length > 0) {
     for (const tool of arg.tools) {
-      const draft: ResponsesToolDraft = {
+      const draft: ResponsesToolDefinition = {
         type: "function",
         name: tool.name,
         description: tool.description,
-        parameters: z.json().parse(simplifySchema(tool.inputSchema)),
+        parameters: toolParameterSchema.parse(simplifySchema(tool.inputSchema)),
       };
       tools.push(draft);
     }

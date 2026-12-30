@@ -5,7 +5,7 @@ import type { ScriptingApiDefinition } from "../../types";
 const logger = getLogger(["haejeok", "lua", "chat"]);
 
 const fullChatSchema = z.array(
-  z.object({
+  z.strictObject({
     role: z.enum(["user", "char"]),
     data: z.string(),
   }),

@@ -2,9 +2,14 @@
 
 import * as fs from "node:fs";
 import { z } from "zod";
-import { STORAGE_SYNC_CHUNK_SIZE_BYTES } from "./storageSync.ts";
+import {
+  STORAGE_SYNC_CHUNK_SIZE_BYTES,
+  type StorageSyncDirection,
+  type StorageSyncRole,
+  type StorageSyncSummary,
+} from "./storageSync.ts";
 
-const assetPlanEntrySchema = z.object({
+const assetPlanEntrySchema = z.strictObject({
   id: z.string(),
   key: z.string(),
   state: z.string(),
@@ -12,43 +17,34 @@ const assetPlanEntrySchema = z.object({
   sha256: z.string(),
 });
 
-const assetPlanSchema = z.object({
+const assetPlanSchema = z.strictObject({
   remainingBytes: z.number(),
   assets: z.array(assetPlanEntrySchema),
 });
 
-const errorCodeSchema = z.object({
+const errorCodeSchema = z.strictObject({
   code: z.string(),
 });
 
 /** Runtime view of a storage-sync session carried into finalize/recovery. */
 export interface FinalizeSessionView {
-  id?: unknown;
-  role?: unknown;
-  direction?: unknown;
-  status?: unknown;
-  serverRevision?: unknown;
-  peerRevision?: unknown;
-  summary?: unknown;
+  id: string;
+  role: StorageSyncRole;
+  direction: StorageSyncDirection;
+  status: string;
+  serverRevision: number;
+  peerRevision: number | null;
+  summary: StorageSyncSummary;
 }
 
 /** One staged asset entry as produced by the staging plan serializer. */
-export interface AssetPlanEntry {
-  id: string;
-  key: string;
-  state: string;
-  size: number;
-  sha256: string;
-}
+export type AssetPlanEntry = z.infer<typeof assetPlanEntrySchema>;
 
 /** Validated view of the staged asset plan. */
-export interface AssetPlan {
-  remainingBytes: number;
-  assets: AssetPlanEntry[];
-}
+export type AssetPlan = z.infer<typeof assetPlanSchema>;
 
 /** Validates a staging plan into an `AssetPlan`. 스테이징 플랜을 `AssetPlan`으로 검증한다. */
-export function parseAssetPlan(value: unknown): AssetPlan | null {
+export function parseAssetPlan(value: AssetPlan): AssetPlan | null {
   const parsed = assetPlanSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
@@ -58,7 +54,7 @@ export type ChunkErrorFactory = (message: string, code: string) => Error;
 
 /** Validates a chunk payload size and converts it into a Node buffer. 청크 페이로드 크기를 검증하고 Node 버퍼로 변환한다. */
 export function requireChunkBuffer(
-  data: unknown,
+  data: Uint8Array,
   label: string,
   makeError: ChunkErrorFactory,
 ): Buffer {
@@ -77,12 +73,11 @@ export function requireChunkBuffer(
 /** Validates that a chunk offset continues the staged entry exactly. 청크 오프셋이 스테이징 엔트리를 정확히 이어가는지 검증한다. */
 export function requireChunkOffset(
   entryOffset: number,
-  offset: unknown,
+  offset: number,
   label: string,
   makeError: ChunkErrorFactory,
 ): number {
   if (
-    typeof offset !== "number" ||
     !Number.isSafeInteger(offset) ||
     offset < 0 ||
     offset !== entryOffset
@@ -139,7 +134,7 @@ export async function statFileIfExists(
 }
 
 /** Reads the validated session id from a session view. 세션 뷰에서 검증된 세션 id를 읽는다. */
-export function requireSessionId(session: { id?: unknown }): string {
+export function requireSessionId(session: { id?: string }): string {
   const id = session.id;
   if (typeof id !== "string") {
     throw new Error("Storage sync session id is missing");

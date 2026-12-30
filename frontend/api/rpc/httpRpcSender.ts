@@ -1,5 +1,8 @@
+import type {
+  StorageRpcEncodedArgs,
+  StorageRpcResult,
+} from "../../../shared/protocol/src/storageRpc.ts";
 import type { FetchTransport } from "../transport.ts";
-import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
 import {
   decodeWirePayload,
   readBatchResults,
@@ -13,6 +16,14 @@ import {
   type BatchRpcWireItem,
   type PendingHttpBatchItem,
 } from "./wireProtocol.ts";
+
+/**
+ * Normalizes a caught failure value into an Error instance.
+ * 포착된 실패 값을 Error 인스턴스로 정규화함.
+ */
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
 
 /**
  * Sends storage RPCs over HTTP: a single `POST /api/v1/storage/rpc` call, or
@@ -103,8 +114,8 @@ export class HttpRpcSender {
   async sendSingle(
     domain: string,
     method: string,
-    encodedArgs: StorageRpcWireArg[],
-  ): Promise<unknown> {
+    encodedArgs: StorageRpcEncodedArgs,
+  ): Promise<StorageRpcResult> {
     // Relative path so every transport resolves it: the worker ignores the host
     // and the HTTP transport prefixes its base, which keeps the call same-origin
     // and therefore free of CORS preflighting.
@@ -119,7 +130,11 @@ export class HttpRpcSender {
     const parsed: unknown = await res.json();
     const body = toWirePayload(parsed);
     if (!res.ok) {
-      const detail = body.error ?? `status ${res.status}`;
+      let detail = `status ${res.status}`;
+      if (body.error !== undefined) {
+        detail = body.error;
+        if (body.code !== undefined) detail = `${detail} (${body.code})`;
+      }
       throw new Error(`Storage RPC failed (${domain}.${method}): ${detail}`);
     }
     return decodeWirePayload(body);
@@ -136,7 +151,7 @@ export class HttpRpcSender {
         );
         item.resolve(value);
       } catch (error) {
-        item.reject(error);
+        item.reject(toError(error));
       }
     }
   }
@@ -180,7 +195,7 @@ export class HttpRpcSender {
       }
       this.settleResults(batch, results);
     } catch (error) {
-      this.rejectAll(batch, error);
+      this.rejectAll(batch, toError(error));
     }
   }
 
@@ -218,7 +233,7 @@ export class HttpRpcSender {
   }
 
   /** Rejects every queued item with the same error. */
-  private rejectAll(batch: PendingHttpBatchItem[], error: unknown): void {
+  private rejectAll(batch: PendingHttpBatchItem[], error: Error): void {
     for (const item of batch) {
       item.reject(error);
     }

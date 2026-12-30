@@ -1,6 +1,5 @@
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../protocol/json.ts";
-import { parseJsonValue } from "../protocol/jsonValue.ts";
+import type { OobaChatCompletionRequestParams } from "../protocol/domain/ooba.ts";
 import type { MultiModal } from "./types.ts";
 import { resolveNanoGPTTransportUrl } from "./nanoGPTProvider.ts";
 
@@ -18,8 +17,8 @@ export type OpenAIToolDefinition = {
   function: {
     name: string;
     description?: string;
-    /** JSON Schema for the tool parameters (arbitrary provider JSON). */
-    parameters?: JsonValue;
+    /** JSON Schema for the tool parameters. */
+    parameters?: object;
   };
 };
 
@@ -35,50 +34,48 @@ const DEFAULT_OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_OPENAI_COMPLETIONS_URL =
   "https://api.openai.com/v1/completions";
 
-const openAIToolCallFnSchema = z.object({
-  name: z.string().optional().catch(undefined),
-  arguments: z.string().optional().catch(undefined),
+const openAIToolCallFnSchema = z.strictObject({
+  name: z.string().optional(),
+  arguments: z.string().optional(),
 });
 
-const openAIToolCallLikeSchema = z.object({
-  id: z.string().optional().catch(undefined),
-  type: z.string().optional().catch(undefined),
-  function: openAIToolCallFnSchema.optional().catch(undefined),
+const openAIToolCallSchema = z.strictObject({
+  id: z.string().optional(),
+  type: z.string().optional(),
+  function: openAIToolCallFnSchema.optional(),
 });
 
-const openAIToolCallsResponseSchema = z.object({
+const openAIToolCallLikeSchema = openAIToolCallSchema;
+
+const openAIToolCallsResponseSchema = z.strictObject({
   choices: z.array(
-    z.object({
+    z.strictObject({
       message: z
-        .object({
-          tool_calls: z.array(z.unknown()).optional().catch(undefined),
+        .strictObject({
+          tool_calls: z.array(openAIToolCallSchema).optional(),
         })
-        .optional()
-        .catch(undefined),
+        .optional(),
     }),
   ),
 });
 
-const openAIReasoningResponseSchema = z.object({
+const openAIReasoningResponseSchema = z.strictObject({
   choices: z
     .array(
       z
-        .object({
+        .strictObject({
           reasoning_content: z.unknown().optional(),
           message: z
-            .object({
+            .strictObject({
               content: z.unknown().optional(),
               reasoning_content: z.unknown().optional(),
               reasoning: z.unknown().optional(),
             })
-            .optional()
-            .catch(undefined),
+            .optional(),
         })
-        .optional()
-        .catch(undefined),
+        .optional(),
     )
-    .optional()
-    .catch(undefined),
+    .optional(),
 });
 
 function readToolCallLike(value: unknown): OpenAIToolCallLike | null {
@@ -500,32 +497,90 @@ function buildOpenAIRequestHeaders(
   return headers;
 }
 
-export type OpenAIRequestBody = {
-  [key: string]: JsonValue | undefined;
-};
+export interface OpenRouterProviderRouting {
+  order?: string[];
+  only?: string[];
+  ignore?: string[];
+}
+
+export interface OpenAIResponseJsonSchema {
+  name: string;
+  strict: boolean;
+  schema: object;
+}
+
+export interface OpenAIJsonSchemaResponseFormat {
+  type: "json_schema";
+  json_schema: OpenAIResponseJsonSchema | null;
+}
+
+export interface OpenAIPrediction {
+  type: "content";
+  content: string;
+}
+
+export type OpenAIThinkingConfig =
+  | { type: "enabled"; reasoning_effort: string }
+  | { type: "disabled" };
+
+export type OpenAILogitBias = Record<number, number>;
+
+export type OpenAIRequestBodyValue =
+  | string
+  | number
+  | boolean
+  | string[]
+  | OpenAILogitBias
+  | OpenAIProviderMessage[]
+  | OpenAIToolDefinition[]
+  | OpenRouterProviderRouting
+  | OpenAIJsonSchemaResponseFormat
+  | OpenAIPrediction
+  | OpenAIThinkingConfig;
+
+export interface OpenAIRequestBody {
+  [key: string]: OpenAIRequestBodyValue | undefined;
+  model?: string;
+  messages?: OpenAIProviderMessage[];
+  max_tokens?: number;
+  max_completion_tokens?: number;
+  logit_bias?: OpenAILogitBias;
+  stream?: boolean;
+  service_tier?: string;
+  tools?: OpenAIToolDefinition[];
+  thinking?: OpenAIThinkingConfig;
+  response_format?: OpenAIJsonSchemaResponseFormat;
+  route?: "fallback";
+  transforms?: string[];
+  provider?: OpenRouterProviderRouting;
+  prompt?: string;
+  seed?: number;
+  prediction?: OpenAIPrediction;
+  temperature?: number;
+  top_p?: number;
+  frequency_penalty?: number;
+  presence_penalty?: number;
+  n?: number;
+}
 
 interface OpenAIPrePolicyOptions {
   useCompletionTokens?: boolean;
   generationSeed?: number;
-  responseJsonSchema?: unknown;
+  responseJsonSchema?: OpenAIResponseJsonSchema | null;
   prediction?: string;
   aiModel?: string;
   openRouterFallback?: boolean;
   openRouterMiddleOut?: boolean;
-  openRouterProvider?: {
-    order?: string[];
-    only?: string[];
-    ignore?: string[];
-  };
+  openRouterProvider?: OpenRouterProviderRouting;
   instructPrompt?: string;
 }
 
 function buildOpenRouterProvider(
-  configured: OpenAIPrePolicyOptions["openRouterProvider"],
-): JsonObject | null {
+  configured: OpenRouterProviderRouting | undefined,
+): OpenRouterProviderRouting | null {
   if (!configured) return null;
 
-  const provider: JsonObject = {};
+  const provider: OpenRouterProviderRouting = {};
   if (configured.order?.length) provider.order = configured.order;
   if (configured.only?.length) provider.only = configured.only;
   if (configured.ignore?.length) provider.ignore = configured.ignore;
@@ -550,11 +605,7 @@ function applyOpenRouterBodyPolicies(
 
 function deleteEmptyLogitBias(body: OpenAIRequestBody): void {
   const logitBias = body.logit_bias;
-  if (
-    logitBias &&
-    typeof logitBias === "object" &&
-    Object.keys(logitBias).length === 0
-  ) {
+  if (logitBias && Object.keys(logitBias).length === 0) {
     delete body.logit_bias;
   }
 }
@@ -573,7 +624,7 @@ function applyOpenAIPreParameterBodyPolicies(
   if (options.responseJsonSchema !== undefined) {
     body.response_format = {
       type: "json_schema",
-      json_schema: parseJsonValue(options.responseJsonSchema) ?? null,
+      json_schema: options.responseJsonSchema,
     };
   }
   if (options.prediction) {
@@ -591,7 +642,7 @@ interface OpenAIPostPolicyOptions {
   deepSeekReasoningEffort?: string;
   toolDefinitions?: OpenAIToolDefinition[];
   reverseProxyOobaMode?: boolean;
-  reverseProxyOobaArgs?: { [key: string]: JsonValue | undefined };
+  reverseProxyOobaArgs?: OobaChatCompletionRequestParams;
   removeLogitBiasForInlay?: boolean;
   multiGen?: boolean;
   hasTools?: boolean;
@@ -616,12 +667,16 @@ function applyDeepSeekThinkingPolicy(
   body.thinking = { type: "disabled" };
 }
 
+type OobaArgValue =
+  OobaChatCompletionRequestParams[keyof OobaChatCompletionRequestParams];
+
 function applyOobaBodyArgs(
   body: OpenAIRequestBody,
-  args: { [key: string]: JsonValue | undefined },
+  args: OobaChatCompletionRequestParams,
 ): void {
-  for (const [key, value] of Object.entries(args)) {
-    if (value !== undefined && value !== null) body[key] = value;
+  const argsRecord: { [key: string]: OobaArgValue } = { ...args };
+  for (const [key, value] of Object.entries(argsRecord)) {
+    if (value !== undefined) body[key] = value;
   }
 }
 

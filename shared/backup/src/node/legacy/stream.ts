@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { createUnzip } from "node:zlib";
 import { Unpackr } from "msgpackr";
 import settings from "../../../../protocol/settings.ts";
-import type { JsonPrimitive } from "../../../../protocol/json.ts";
 import type { LegacyBackupSqlRecord } from "../../format/legacyRecords.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
@@ -34,42 +33,34 @@ const LEGACY_PERSONA_MIRROR_KEYS = new Set<string>(
 );
 const unpackr = new Unpackr({ int64AsType: "number", useRecords: false });
 
-/** Object-shaped MessagePack value decoded from a legacy backup stream. */
-type LegacyStreamObject = { [key: string]: LegacyStreamValue };
+const INVALID_LEGACY_STREAM_VALUE = Symbol("invalidLegacyStreamValue");
 
-/** Decoded MessagePack value from a legacy backup stream. */
-type LegacyStreamValue =
-  | JsonPrimitive
-  | Uint8Array
-  | LegacyStreamValue[]
-  | LegacyStreamObject;
-
-function parseLegacyStreamArray(
-  value: readonly LegacyStreamValue[],
-): LegacyStreamValue[] | null {
-  const items: LegacyStreamValue[] = [];
-  for (const item of value) {
-    const parsed = parseLegacyStreamValue(item);
-    if (parsed === null) return null;
-    items.push(parsed);
+function parseLegacyStreamArray(value: ArrayLike<unknown>): unknown {
+  const items: Array<{ readonly value: unknown }> = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const parsed = parseLegacyStreamValue(value[index]);
+    if (parsed === INVALID_LEGACY_STREAM_VALUE) {
+      return INVALID_LEGACY_STREAM_VALUE;
+    }
+    items.push({ value: parsed });
   }
-  return items;
+  return items.map((entry) => entry.value);
 }
 
-function parseLegacyStreamRecordShape(
-  value: object,
-): LegacyStreamObject | null {
-  const record: LegacyStreamObject = {};
+function parseLegacyStreamRecordShape(value: object): unknown {
+  const entries: Array<[string, unknown]> = [];
   for (const [key, item] of Object.entries(value)) {
     const parsed = parseLegacyStreamValue(item);
-    if (parsed === null) return null;
-    record[key] = parsed;
+    if (parsed === INVALID_LEGACY_STREAM_VALUE) {
+      return INVALID_LEGACY_STREAM_VALUE;
+    }
+    entries.push([key, parsed]);
   }
-  return record;
+  return Object.fromEntries(entries);
 }
 
 /** Deep runtime shape parser for decoded MessagePack values. */
-function parseLegacyStreamValue(value: unknown): LegacyStreamValue | null {
+function parseLegacyStreamValue(value: unknown): unknown {
   if (
     value === null ||
     typeof value === "string" ||
@@ -81,15 +72,19 @@ function parseLegacyStreamValue(value: unknown): LegacyStreamValue | null {
   }
   if (Array.isArray(value)) return parseLegacyStreamArray(value);
   if (typeof value === "object") return parseLegacyStreamRecordShape(value);
-  return null;
+  return INVALID_LEGACY_STREAM_VALUE;
 }
 
 /** Object-shaped view of a decoded MessagePack value, or null. */
-function parseLegacyStreamRecord(
-  value: LegacyStreamValue,
-): LegacyStreamObject | null {
-  if (typeof value !== "object" || value === null) return null;
-  if (value instanceof Uint8Array || Array.isArray(value)) return null;
+function parseLegacyStreamRecord(value: unknown): object | null {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    value instanceof Uint8Array
+  ) {
+    return null;
+  }
   return value;
 }
 
@@ -144,10 +139,10 @@ async function readValueBytes(reader: AsyncByteReader): Promise<Uint8Array> {
 
 async function decodeValue(
   reader: AsyncByteReader,
-): Promise<LegacyStreamValue> {
+): Promise<unknown> {
   const decoded: unknown = unpackr.decode(await readValueBytes(reader));
   const value = parseLegacyStreamValue(decoded);
-  if (value === null) {
+  if (value === INVALID_LEGACY_STREAM_VALUE) {
     throw new Error(
       "Legacy backup database contains an unsupported MessagePack value",
     );
@@ -240,9 +235,9 @@ async function copyValueToFile(
   }
 }
 
-function messageData(message: LegacyStreamObject): LegacyStreamObject {
-  const data = { ...message };
-  delete data.chatId;
+function messageData(message: object): object {
+  const data: object = { ...message };
+  Reflect.deleteProperty(data, "chatId");
   return data;
 }
 
@@ -414,7 +409,7 @@ async function parseMessagesFile(
 }
 
 interface ChatFieldsResult {
-  data: LegacyStreamObject;
+  data: object;
   chatId: string | null;
   messagesPath: string | null;
 }
@@ -432,7 +427,7 @@ async function readChatFields(
   context: ParseContext,
 ): Promise<ChatFieldsResult> {
   const fields = await readContainerCount(reader, "map");
-  const data: LegacyStreamObject = {};
+  const data: object = {};
   let chatId: string | null = null;
   let messagesPath: string | null = null;
 
@@ -537,7 +532,7 @@ async function parseCharacter(
   context: ParseContext,
 ): Promise<void> {
   const fields = await readContainerCount(reader, "map");
-  const data: LegacyStreamObject = {};
+  const data: object = {};
   let characterId: string | null = null;
   let chatsPath: string | null = null;
   const characterIndex = context.characterCount++;
@@ -638,7 +633,7 @@ function activePresetIndex(value: unknown, count: number): number {
 }
 
 interface RootParseState {
-  presets: LegacyStreamValue[];
+  presets: Array<{ readonly value: unknown }>;
   botPresetsId: unknown;
   existingActivePresetId: unknown;
   moduleIntegration: unknown;
@@ -660,7 +655,7 @@ async function collectPresets(
 ): Promise<void> {
   const count = await readContainerCount(reader, "array");
   for (let position = 0; position < count; position++) {
-    state.presets.push(await decodeValue(reader));
+    state.presets.push({ value: await decodeValue(reader) });
   }
 }
 
@@ -725,10 +720,10 @@ async function parseRootSettingField(
 }
 
 function presetRecordData(
-  original: LegacyStreamValue,
+  original: unknown,
   moduleIntegration: unknown,
   isActive: boolean,
-): LegacyStreamValue {
+): unknown {
   if (isActive && typeof moduleIntegration === "string") {
     const record = parseLegacyStreamRecord(original);
     if (record) return { ...record, moduleIntergration: moduleIntegration };
@@ -764,7 +759,7 @@ async function writePresetTail(
       position,
       id: ids[position],
       data: presetRecordData(
-        state.presets[position],
+        state.presets[position].value,
         state.moduleIntegration,
         position === active,
       ),

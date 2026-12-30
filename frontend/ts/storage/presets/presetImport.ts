@@ -21,25 +21,25 @@ export interface ImportedPresetFile {
 
 type ImportedPresetPayload = Partial<botPreset> & { name?: string };
 
-const archiveContainerSchema = z.object({
+const archiveContainerSchema = z.strictObject({
   presetVersion: z.unknown().optional(),
   type: z.unknown().optional(),
   preset: z.unknown().optional(),
   pres: z.unknown().optional(),
 });
 
-const importedMetaSchema = z.object({
+const importedMetaSchema = z.strictObject({
   name: z.unknown().optional(),
   image: z.unknown().optional(),
   id: z.unknown().optional(),
   presetVersion: z.unknown().optional(),
 });
 
-const naiPresetSchema = z.object({
+const naiPresetSchema = z.strictObject({
   parameters: z.unknown().optional(),
 });
 
-const naiParametersSchema = z.object({
+const naiParametersSchema = z.strictObject({
   repetition_penalty_presence: z.unknown().optional(),
   temperature: z.unknown().optional(),
   max_length: z.unknown().optional(),
@@ -57,7 +57,7 @@ const naiParametersSchema = z.object({
   mirostat_tau: z.unknown().optional(),
 });
 
-const stPresetSchema = z.object({
+const stPresetSchema = z.strictObject({
   prompt_order: z.unknown().optional(),
   prompts: z.unknown().optional(),
   assistant_prefill: z.unknown().optional(),
@@ -67,16 +67,16 @@ const stPresetSchema = z.object({
   top_p: z.unknown().optional(),
 });
 
-const stPromptOrderGroupSchema = z.object({
+const stPromptOrderGroupSchema = z.strictObject({
   order: z.unknown().optional(),
 });
 
-const stPromptOrderEntrySchema = z.object({
+const stPromptOrderEntrySchema = z.strictObject({
   enabled: z.unknown().optional(),
   identifier: z.unknown().optional(),
 });
 
-const stPromptSchema = z.looseObject({
+const stPromptSchema = z.strictObject({
   identifier: z.unknown().optional(),
   content: z.unknown().optional(),
   role: z.unknown().optional(),

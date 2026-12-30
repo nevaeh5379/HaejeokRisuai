@@ -1,7 +1,10 @@
 import { z } from "zod";
-import { jsonValueSchema } from "./domainSchemas.ts";
+import { openAIChatSchema } from "./domainSchemas.ts";
 
-const storedGenerationSchema = z.looseObject({
+const storedGenerationSchema = z.strictObject({
+  chat_id: z.string().optional(),
+  message_id: z.string().optional(),
+  archive_id: z.string().optional(),
   model: z.string().nullable().optional(),
   generation_id: z.string().nullable().optional(),
   input_tokens: z.number().nullable().optional(),
@@ -15,35 +18,49 @@ const storedGenerationSchema = z.looseObject({
 
 export type StoredGenerationRow = z.infer<typeof storedGenerationSchema>;
 
-const storedPromptInfoSchema = z.looseObject({
+const storedPromptInfoSchema = z.strictObject({
+  chat_id: z.string().optional(),
+  message_id: z.string().optional(),
+  archive_id: z.string().optional(),
   prompt_name: z.string().nullable().optional(),
 });
 
 export type StoredPromptInfoRow = z.infer<typeof storedPromptInfoSchema>;
 
-const storedPromptToggleSchema = z.looseObject({
+const storedPromptToggleSchema = z.strictObject({
+  chat_id: z.string().optional(),
+  message_id: z.string().optional(),
+  archive_id: z.string().optional(),
+  position: z.number().optional(),
   toggle_key: z.string(),
   toggle_value: z.string().nullable().optional(),
 });
 
 export type StoredPromptToggleRow = z.infer<typeof storedPromptToggleSchema>;
 
-const storedPromptItemSchema = z.looseObject({
-  payload: jsonValueSchema,
+const storedPromptItemSchema = z.strictObject({
+  chat_id: z.string().optional(),
+  message_id: z.string().optional(),
+  archive_id: z.string().optional(),
+  position: z.number().optional(),
+  payload: openAIChatSchema,
 });
 
 export type StoredPromptItemRow = z.infer<typeof storedPromptItemSchema>;
 
-const storedMessageAttributeSchema = z.looseObject({
+const storedMessageAttributeSchema = z.strictObject({
+  chat_id: z.string().optional(),
+  message_id: z.string().optional(),
+  archive_id: z.string().optional(),
   key: z.string(),
-  value: jsonValueSchema,
+  value: z.unknown(),
 });
 
 /**
  * Zod schema validating related rows passed to `rebuildMessage`.
  * `rebuildMessage`에 전달되는 관계 행 묶음을 검증하는 Zod 스키마.
  */
-export const storedMessageRelatedSchema = z.looseObject({
+export const storedMessageRelatedSchema = z.strictObject({
   attributes: z.array(storedMessageAttributeSchema).optional(),
   generation: storedGenerationSchema.nullable().optional(),
   promptInfo: storedPromptInfoSchema.nullable().optional(),

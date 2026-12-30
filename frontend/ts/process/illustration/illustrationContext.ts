@@ -37,7 +37,7 @@ interface MemoryCandidate {
 
 /** Validates legacy cumulative supa-memory summaries at the cache boundary. */
 const legacySummarySchema = z.array(
-  z.looseObject({ id: z.string(), supa: z.string() }),
+  z.strictObject({ id: z.string(), supa: z.string() }),
 );
 
 function toIllustrationContextMessage(m: {

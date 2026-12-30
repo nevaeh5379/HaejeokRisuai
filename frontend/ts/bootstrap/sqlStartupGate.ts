@@ -12,7 +12,7 @@ import {
 import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
 
 /** Runtime check for a storage backend exposing `getLastInitError`. */
-const errorReaderHostSchema = z.object({
+const errorReaderHostSchema = z.strictObject({
   getLastInitError: z.function(),
 });
 

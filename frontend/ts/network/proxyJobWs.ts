@@ -13,20 +13,20 @@ export type ProxyJobWsEvent =
   | { type: "ping"; ts: number };
 
 const proxyJobWsEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("job_accepted"), jobId: z.string() }),
-  z.object({
+  z.strictObject({ type: z.literal("job_accepted"), jobId: z.string() }),
+  z.strictObject({
     type: z.literal("upstream_headers"),
     status: z.number(),
     headers: z.record(z.string(), z.string()),
   }),
-  z.object({ type: z.literal("chunk"), dataBase64: z.string() }),
-  z.object({
+  z.strictObject({ type: z.literal("chunk"), dataBase64: z.string() }),
+  z.strictObject({
     type: z.literal("error"),
     status: z.optional(z.number()),
     message: z.string(),
   }),
-  z.object({ type: z.literal("done") }),
-  z.object({ type: z.literal("ping"), ts: z.number() }),
+  z.strictObject({ type: z.literal("done") }),
+  z.strictObject({ type: z.literal("ping"), ts: z.number() }),
 ]);
 
 export function parseProxyJobWsEvent(raw: string): ProxyJobWsEvent | null {

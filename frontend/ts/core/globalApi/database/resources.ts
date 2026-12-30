@@ -5,7 +5,6 @@ import type {
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { z } from "zod";
 import { getBasename } from "../utils/misc";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import {
   legacyCharacterSchema,
   legacyGroupChatSchema,
@@ -49,14 +48,12 @@ async function resolveColdCharacter(
     "../../../process/coldstorage/coldstorage.svelte"
   );
   const coldData: unknown = await getColdStorageItem(coldKey);
-  const cold = parseJsonObject(coldData);
-  const coldCharacter = cold?.character;
-  if (coldCharacter === undefined) return cha;
-
-  const parsedChar = coldCharacterSchema.safeParse(coldCharacter);
-  if (!parsedChar.success) return cha;
-  if (parsedChar.data.chaId !== cha.chaId) return cha;
-  return parsedChar.data;
+  const parsedWrapper = z
+    .strictObject({ character: coldCharacterSchema })
+    .safeParse(coldData);
+  if (!parsedWrapper.success) return cha;
+  if (parsedWrapper.data.character.chaId !== cha.chaId) return cha;
+  return parsedWrapper.data.character;
 }
 
 /**

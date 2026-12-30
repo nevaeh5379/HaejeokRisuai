@@ -8,7 +8,7 @@ import type {
   ProxyStreamJob,
 } from "../../serverTypes.ts";
 
-const proxyStreamBodySchema = z.object({
+const proxyStreamBodySchema = z.strictObject({
   url: z.unknown().optional(),
   method: z.unknown().optional(),
   bodyBase64: z.unknown().optional(),

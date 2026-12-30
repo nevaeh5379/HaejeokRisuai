@@ -1,6 +1,11 @@
 // Legacy chat splitter: flattens a chat document into `chat.*` rows.
 
 import { z } from "zod";
+import {
+  rawBookmarkSchema,
+  rawChatSourceSchema,
+  type RawChatSource,
+} from "../../common/relationalCodecSchemas.ts";
 import type { ChatBookmark } from "../../../shared/protocol/domain/chat.ts";
 import type { StreamingDisplayOptimizationMode } from "../../../shared/protocol/domain/database.ts";
 import type {
@@ -11,16 +16,15 @@ import type {
   ChatScriptStateRow,
   ChatSuggestionRow,
 } from "../../common/relationalRows.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
-import type { JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import {
+  hypaV2DataSchema,
+  hypaV3DataSchema,
+} from "../../common/domainSchemas.ts";
 import { splitLore, type LoreRowFields } from "./relationalCodecLore.ts";
 import { CHAT_SCALARS, type ChatSplitInput } from "./relationalCodecFields.ts";
 import {
   containsNul,
   coreText,
-  jsonColumn,
   nullableBoolean,
   nullableNumber,
   nullableText,
@@ -77,36 +81,7 @@ const CONSUMED_KEYS = [
   "hypaV3Data",
 ];
 
-const MEMORY_PROPERTIES = [
-  ["hypaV2Data", "hypa-v2"],
-  ["hypaV3Data", "hypa-v3"],
-] as const;
-
-const rawChatSourceSchema = z.looseObject({
-  name: z.unknown().optional(),
-  note: z.unknown().optional(),
-  sdData: z.unknown().optional(),
-  supaMemoryData: z.unknown().optional(),
-  lastMemory: z.unknown().optional(),
-  isStreaming: z.unknown().optional(),
-  activeStreamingDisplayOptimizationMode: z.unknown().optional(),
-  bindedPersona: z.unknown().optional(),
-  fmIndex: z.unknown().optional(),
-  folderId: z.unknown().optional(),
-  lastDate: z.unknown().optional(),
-  scriptstate: z.unknown().optional(),
-  bookmarks: z.unknown().optional(),
-  bookmarkNames: z.unknown().optional(),
-  hypaV2Data: z.unknown().optional(),
-  hypaV3Data: z.unknown().optional(),
-});
-
-type RawChatSource = z.infer<typeof rawChatSourceSchema>;
-
-const rawBookmarkSchema = z.looseObject({
-  messageId: z.string(),
-  name: z.unknown().optional(),
-});
+const bookmarkLabelsSchema = z.record(z.string(), z.string());
 
 function streamingMode(
   value: unknown,
@@ -141,17 +116,12 @@ function chatCoreRow(row: object, parsed: RawChatSource): ChatCoreSplitRow {
   };
 }
 
-function bookmarkLabel(labels: JsonObject, id: string): string | undefined {
-  const label = labels[id];
-  return typeof label === "string" ? label : undefined;
-}
-
 function normalizedBookmark(
-  bookmark: JsonValue,
-  labels: JsonObject,
+  bookmark: unknown,
+  labels: ReadonlyMap<string, string>,
 ): ChatBookmark[] {
   if (typeof bookmark === "string") {
-    return [{ messageId: bookmark, name: bookmarkLabel(labels, bookmark) }];
+    return [{ messageId: bookmark, name: labels.get(bookmark) }];
   }
   const parsed = rawBookmarkSchema.safeParse(bookmark);
   if (!parsed.success) return [];
@@ -161,10 +131,15 @@ function normalizedBookmark(
 
 /** Chat bookmarks were a message id list plus a name map before ChatBookmark. */
 function legacyChatBookmarks(bookmarks: unknown, names: unknown): ChatBookmark[] {
-  const list = asUnknownArray(bookmarks);
-  if (!list) return [];
-  const labels: JsonObject = parseJsonObject(names) ?? {};
-  return list.flatMap((bookmark) => normalizedBookmark(bookmark, labels));
+  if (!Array.isArray(bookmarks)) return [];
+  const parsedLabels = bookmarkLabelsSchema.safeParse(names ?? {});
+  if (!parsedLabels.success) {
+    throw new Error("Invalid chat bookmark labels");
+  }
+  const labels = new Map(Object.entries(parsedLabels.data));
+  return bookmarks.flatMap((bookmark: unknown) =>
+    normalizedBookmark(bookmark, labels),
+  );
 }
 
 function scriptStateRow(
@@ -191,7 +166,7 @@ function scriptStateRow(
 }
 
 function scriptStateRows(chatId: string, raw: unknown): ChatScriptStateRow[] {
-  if (!raw || typeof raw !== "object") return [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
   if (containsNul(raw)) throw new Error("includes \\0.");
   const rows: ChatScriptStateRow[] = [];
   for (const [key, value] of Object.entries(raw)) {
@@ -207,24 +182,39 @@ function memoryRows(
   parsed: RawChatSource,
 ): ChatMemoryRow[] {
   const rows: ChatMemoryRow[] = [];
-  for (const [property, memoryType] of MEMORY_PROPERTIES) {
-    if (Object.hasOwn(source, property)) {
-      const payload =
-        property === "hypaV2Data" ? parsed.hypaV2Data : parsed.hypaV3Data;
-      rows.push({
-        chat_id: chatId,
-        memory_type: memoryType,
-        payload: jsonColumn(payload),
-      });
-    }
+  if (Object.hasOwn(source, "hypaV2Data")) {
+    rows.push({
+      chat_id: chatId,
+      memory_type: "hypa-v2",
+      payload: hypaV2DataSchema.parse(parsed.hypaV2Data),
+    });
+  }
+  if (Object.hasOwn(source, "hypaV3Data")) {
+    rows.push({
+      chat_id: chatId,
+      memory_type: "hypa-v3",
+      payload: hypaV3DataSchema.parse(parsed.hypaV3Data),
+    });
   }
   return rows;
 }
 
 /** Splits one chat document into its relational rows. */
+const RAW_CHAT_KEYS: ReadonlySet<string> = new Set(
+  Object.keys(rawChatSourceSchema.shape),
+);
+
+function pickChatFields(source: object): object {
+  const entries: Array<[string, unknown]> = [];
+  for (const [key, value] of Object.entries(source)) {
+    if (RAW_CHAT_KEYS.has(key)) entries.push([key, value]);
+  }
+  return Object.fromEntries(entries);
+}
+
 export function splitChat(row: ChatSplitInput): ChatSplitResult {
   const source = splitSource(row.data);
-  const parsed = rawChatSourceSchema.parse(source);
+  const parsed = rawChatSourceSchema.parse(pickChatFields(source));
   const consumed = new Set<string>(CONSUMED_KEYS);
   const bookmarks = legacyChatBookmarks(parsed.bookmarks, parsed.bookmarkNames);
   const bookmarkRows = bookmarks.map((bookmark, position): ChatBookmarkRow => ({
@@ -249,6 +239,6 @@ export function splitChat(row: ChatSplitInput): ChatSplitResult {
     scriptState: scriptStateRows(row.id, parsed.scriptstate),
     bookmarks: bookmarkRows,
     memory: memoryRows(row.id, source, parsed),
-    lore: splitLore({ chat_id: row.id }, relationalList(source, "localLore")),
+    lore: splitLore({ chat_id: row.id }, parsed.localLore ?? []),
   };
 }

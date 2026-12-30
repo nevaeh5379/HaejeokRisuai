@@ -7,7 +7,7 @@ import { loadS3 } from "../../util/runtimeModules.ts";
 import { MIGRATE_CONCURRENCY } from "./assetMigration.ts";
 
 /** Schema for Node socket errors carrying a string error code. 문자열 오류 코드를 포함하는 Node 소켓 오류 스키마. */
-const errorCodeSchema = z.object({
+const errorCodeSchema = z.strictObject({
   code: z.string(),
 });
 

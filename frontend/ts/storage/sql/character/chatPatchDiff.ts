@@ -1,5 +1,4 @@
 import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import isEqual from "lodash/isEqual";
 
 const MUTABLE_CHAT_UPDATE_KEYS: readonly (keyof ChatFields)[] = [
@@ -28,7 +27,7 @@ const MUTABLE_CHAT_UPDATE_KEYS: readonly (keyof ChatFields)[] = [
   "activeBtwSessionId",
 ];
 
-function clonePlainValue(value: unknown): JsonValue {
+function clonePlainValue(value: unknown): unknown {
   if (
     value === null ||
     typeof value === "string" ||
@@ -38,17 +37,15 @@ function clonePlainValue(value: unknown): JsonValue {
     return value;
   }
   if (Array.isArray(value)) {
-    const result: JsonValue[] = [];
-    for (const item of value) result.push(clonePlainValue(item));
-    return result;
+    return Array.from(value, (item: unknown): unknown => clonePlainValue(item));
   }
   if (typeof value === "object") {
-    const copy: JsonObject = {};
+    const entries: Array<[string, unknown]> = [];
     for (const [k, v] of Object.entries(value)) {
       if (v === undefined) continue;
-      copy[k] = clonePlainValue(v);
+      entries.push([k, clonePlainValue(v)]);
     }
-    return copy;
+    return Object.fromEntries(entries);
   }
   return null;
 }
@@ -69,15 +66,15 @@ export function snapshotChatFields(
   chat: Partial<ChatFields> | null | undefined,
 ): unknown {
   if (!chat) return {};
-  const snapshot: JsonObject = {};
+  const entries: Array<[string, unknown]> = [];
   for (const key of MUTABLE_CHAT_UPDATE_KEYS) {
     if (!Object.hasOwn(chat, key)) continue;
     const value = chat[key];
     if (value !== undefined) {
-      snapshot[key] = clonePlainValue(value);
+      entries.push([key, clonePlainValue(value)]);
     }
   }
-  return snapshot;
+  return Object.fromEntries(entries);
 }
 
 /**
@@ -102,8 +99,7 @@ export function diffChatUpdate(
   after: Partial<ChatFields> | null | undefined,
 ): unknown {
   if (!after) return null;
-  const patch: JsonObject = {};
-  let hasChange = false;
+  const entries: Array<[string, unknown]> = [];
 
   for (const key of MUTABLE_CHAT_UPDATE_KEYS) {
     if (!Object.hasOwn(after, key)) continue;
@@ -111,9 +107,8 @@ export function diffChatUpdate(
     if (nextValue === undefined) continue;
     const prevValue = before?.[key];
     if (isEqual(prevValue, nextValue)) continue;
-    patch[key] = clonePlainValue(nextValue);
-    hasChange = true;
+    entries.push([key, clonePlainValue(nextValue)]);
   }
 
-  return hasChange ? patch : null;
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
 }

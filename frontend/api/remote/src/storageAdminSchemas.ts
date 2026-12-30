@@ -5,12 +5,32 @@ import {
   SQL_RUNTIME_STATUSES,
 } from "@risuai/protocol/storageConfig.ts";
 
+type PostgresRowValue =
+  | string
+  | number
+  | boolean
+  | null
+  | PostgresRowValue[]
+  | { [key: string]: PostgresRowValue };
+
+const postgresRowValueSchema: z.ZodType<PostgresRowValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(postgresRowValueSchema),
+    z.record(z.string(), postgresRowValueSchema),
+  ]),
+);
+const postgresTableRowSchema = z.record(z.string(), postgresRowValueSchema);
+
 const storageType = z.enum(ASSET_STORAGE_TYPES);
 const dbVendor = z.enum(SQL_DATABASE_VENDORS);
 const nullable = <T extends z.ZodTypeAny>(schema: T) =>
   z.union([schema, z.null()]);
 
-export const nodeS3ServerConfigSchema = z.object({
+export const nodeS3ServerConfigSchema = z.strictObject({
   enabled: z.boolean(),
   storageType,
   endpoint: z.string(),
@@ -31,17 +51,17 @@ export const nodeS3ServerConfigSchema = z.object({
   s3ManagedByEnvironment: z.boolean(),
 });
 
-export const nodeS3ConfigResponseSchema = z.object({
+export const nodeS3ConfigResponseSchema = z.strictObject({
   config: nodeS3ServerConfigSchema,
 });
 
-export const nodeS3TestResultSchema = z.object({
+export const nodeS3TestResultSchema = z.strictObject({
   success: z.boolean(),
   bucketExists: z.boolean(),
   message: z.string(),
 });
 
-export const nodeS3StatsSchema = z.object({
+export const nodeS3StatsSchema = z.strictObject({
   storageType,
   bucketName: z.string().optional(),
   endpoint: z.string().optional(),
@@ -55,24 +75,24 @@ const errorListResult = {
   errors: z.array(z.string()),
 };
 
-export const nodeS3MigrationResultSchema = z.object({
+export const nodeS3MigrationResultSchema = z.strictObject({
   ...errorListResult,
   migrated: z.number(),
   skipped: z.number(),
 });
 
-export const nodeS3RollbackResultSchema = z.object({
+export const nodeS3RollbackResultSchema = z.strictObject({
   ...errorListResult,
   downloaded: z.number(),
 });
 
-export const nodeS3ThumbnailsResultSchema = z.object({
+export const nodeS3ThumbnailsResultSchema = z.strictObject({
   ...errorListResult,
   created: z.number(),
   skipped: z.number(),
 });
 
-export const nodeS3ProgressEventSchema = z.object({
+export const nodeS3ProgressEventSchema = z.strictObject({
   type: z.literal("progress"),
   current: z.number(),
   total: z.number(),
@@ -84,7 +104,7 @@ export const nodeS3ProgressEventSchema = z.object({
   currentKey: z.string().optional(),
 });
 
-export const nodeStorageSummarySchema = z.object({
+export const nodeStorageSummarySchema = z.strictObject({
   activeType: storageType,
   localFs: nodeS3StatsSchema,
   s3: nullable(nodeS3StatsSchema),
@@ -92,14 +112,14 @@ export const nodeStorageSummarySchema = z.object({
   config: nodeS3ServerConfigSchema,
 });
 
-export const nodeStorageAssetDetailsSchema = z.object({
+export const nodeStorageAssetDetailsSchema = z.strictObject({
   storageType,
   bucketName: z.string().optional(),
   endpoint: z.string().optional(),
   totalObjects: z.number(),
   totalSizeBytes: z.number(),
   assets: z.array(
-    z.object({ key: z.string(), size: z.number(), mtime: z.number() }),
+    z.strictObject({ key: z.string(), size: z.number(), mtime: z.number() }),
   ),
   listSource: z
     .enum(["catalog", "storage", "storage-sync"])
@@ -107,20 +127,20 @@ export const nodeStorageAssetDetailsSchema = z.object({
   catalogEmpty: z.boolean().optional(),
 });
 
-export const deletedKeysResultSchema = z.object({ deleted: z.number() });
+export const deletedKeysResultSchema = z.strictObject({ deleted: z.number() });
 
-export const cleanLocalFsResultSchema = z.object({
+export const cleanLocalFsResultSchema = z.strictObject({
   deleted: z.number(),
   freedBytes: z.number(),
 });
 
-export const resyncAssetCatalogResultSchema = z.object({
+export const resyncAssetCatalogResultSchema = z.strictObject({
   success: z.boolean(),
   count: z.number(),
   source: z.string(),
 });
 
-export const sqlVendorConnectionParamsSchema = z.object({
+export const sqlVendorConnectionParamsSchema = z.strictObject({
   connectionString: z.string().optional(),
   server: z.string().optional(),
   database: z.string().optional(),
@@ -133,7 +153,7 @@ export const sqlVendorConnectionParamsSchema = z.object({
   poolMax: z.union([z.number(), z.string()]).optional(),
 });
 
-const sqlStorageRuntimeErrorSchema = z.object({
+const sqlStorageRuntimeErrorSchema = z.strictObject({
   code: z.string(),
   message: z.string(),
   hint: nullable(z.string()).transform((value) => value ?? ""),
@@ -141,7 +161,7 @@ const sqlStorageRuntimeErrorSchema = z.object({
   failedAt: z.string(),
 });
 
-export const nodePostgresServerConfigSchema = z.object({
+export const nodePostgresServerConfigSchema = z.strictObject({
   enabled: z.boolean(),
   configured: z.boolean(),
   managedByEnvironment: z.boolean(),
@@ -151,7 +171,7 @@ export const nodePostgresServerConfigSchema = z.object({
   revision: nullable(z.number()),
   initialized: z.boolean(),
   runtime: z
-    .object({
+    .strictObject({
       status: z.enum(SQL_RUNTIME_STATUSES),
       vendor: dbVendor,
       error: nullable(sqlStorageRuntimeErrorSchema),
@@ -168,23 +188,23 @@ export const remoteDatabaseConfigSchema = nodePostgresServerConfigSchema.extend(
   storedVendor: nullable(dbVendor),
 });
 
-export const dbConnectionTestResultSchema = z.object({
+export const dbConnectionTestResultSchema = z.strictObject({
   success: z.boolean(),
   error: z.string().optional(),
 });
 
-export const legacyMigrationResultSchema = z.object({
+export const legacyMigrationResultSchema = z.strictObject({
   success: z.boolean(),
   migrated: z.number(),
   skipped: z.number(),
 });
 
-export const restoreRevisionResultSchema = z.object({
+export const restoreRevisionResultSchema = z.strictObject({
   revision: z.number(),
   revisionId: z.number(),
 });
 
-const postgresRevisionSchema = z.object({
+const postgresRevisionSchema = z.strictObject({
   id: z.number(),
   storage_revision: nullable(z.number()),
   database_initialized: nullable(z.boolean()),
@@ -195,7 +215,7 @@ const postgresRevisionSchema = z.object({
   change_count: z.number(),
 });
 
-const postgresTableSummarySchema = z.object({
+const postgresTableSummarySchema = z.strictObject({
   tableName: z.string(),
   insertCount: z.number(),
   updateCount: z.number(),
@@ -203,29 +223,29 @@ const postgresTableSummarySchema = z.object({
   totalCount: z.number(),
 });
 
-const postgresAuditLogItemSchema = z.object({
+const postgresAuditLogItemSchema = z.strictObject({
   sequence: z.number(),
   revisionId: z.number().optional(),
   tableName: z.string(),
   operation: z.enum(["INSERT", "UPDATE", "DELETE"]),
-  beforeRow: nullable(z.record(z.string(), z.json())),
-  afterRow: nullable(z.record(z.string(), z.json())),
+  beforeRow: nullable(postgresTableRowSchema),
+  afterRow: nullable(postgresTableRowSchema),
   recordedAt: z.string(),
 });
 
-export const revisionsResponseSchema = z.object({
+export const revisionsResponseSchema = z.strictObject({
   revisions: z.array(postgresRevisionSchema),
 });
 
-export const revisionDetailsResponseSchema = z.object({
+export const revisionDetailsResponseSchema = z.strictObject({
   details: postgresRevisionSchema.extend({
     tableSummaries: z.array(postgresTableSummarySchema),
     auditLogs: z.array(postgresAuditLogItemSchema),
   }),
 });
 
-export const revisionDiffResponseSchema = z.object({
-  diff: z.object({
+export const revisionDiffResponseSchema = z.strictObject({
+  diff: z.strictObject({
     baseRevisionId: z.number(),
     targetRevisionId: z.number(),
     totalChanges: z.number(),
@@ -237,8 +257,8 @@ export const revisionDiffResponseSchema = z.object({
   }),
 });
 
-export const restorePreviewResponseSchema = z.object({
-  preview: z.object({
+export const restorePreviewResponseSchema = z.strictObject({
+  preview: z.strictObject({
     targetRevisionId: z.number(),
     currentRevisionId: z.number(),
     revisionsToRevert: z.number(),
@@ -247,7 +267,7 @@ export const restorePreviewResponseSchema = z.object({
     restoreDeleteCount: z.number(),
     restoreUpdateCount: z.number(),
     affectedTables: z.array(
-      z.object({
+      z.strictObject({
         tableName: z.string(),
         revertedInserts: z.number(),
         revertedUpdates: z.number(),
@@ -258,9 +278,9 @@ export const restorePreviewResponseSchema = z.object({
   }),
 });
 
-export const messageSearchResponseSchema = z.object({
+export const messageSearchResponseSchema = z.strictObject({
   results: z.array(
-    z.object({
+    z.strictObject({
       storageState: z.enum(["active", "cold"]),
       archiveId: nullable(z.string()),
       characterId: nullable(z.string()),
@@ -277,9 +297,9 @@ export const messageSearchResponseSchema = z.object({
   ),
 });
 
-export const tokenUsageResponseSchema = z.object({
+export const tokenUsageResponseSchema = z.strictObject({
   usage: z.array(
-    z.object({
+    z.strictObject({
       model: z.string(),
       messageCount: z.number(),
       totalInputTokens: z.number(),
@@ -288,9 +308,9 @@ export const tokenUsageResponseSchema = z.object({
   ),
 });
 
-export const botChatStatsResponseSchema = z.object({
+export const botChatStatsResponseSchema = z.strictObject({
   stats: z.array(
-    z.object({
+    z.strictObject({
       id: z.string(),
       name: z.string(),
       avatarKey: z.string().optional(),
@@ -309,9 +329,9 @@ export const botChatStatsResponseSchema = z.object({
   ),
 });
 
-export const characterSearchResponseSchema = z.object({
+export const characterSearchResponseSchema = z.strictObject({
   results: z.array(
-    z.object({
+    z.strictObject({
       id: z.string(),
       name: z.string(),
       image: nullable(z.string()),
@@ -320,15 +340,15 @@ export const characterSearchResponseSchema = z.object({
   ),
 });
 
-export const tablesResponseSchema = z.object({
-  tables: z.array(z.object({ name: z.string(), rowCount: z.number() })),
+export const tablesResponseSchema = z.strictObject({
+  tables: z.array(z.strictObject({ name: z.string(), rowCount: z.number() })),
 });
 
-export const tableDataResponseSchema = z.object({
-  data: z.object({
+export const tableDataResponseSchema = z.strictObject({
+  data: z.strictObject({
     table: z.string(),
     columns: z.array(
-      z.object({
+      z.strictObject({
         name: z.string(),
         dataType: z.string(),
         nullable: z.boolean(),
@@ -337,7 +357,7 @@ export const tableDataResponseSchema = z.object({
     ),
     allColumns: z
       .array(
-        z.object({
+        z.strictObject({
           name: z.string(),
           dataType: z.string(),
           nullable: z.boolean(),
@@ -345,14 +365,14 @@ export const tableDataResponseSchema = z.object({
         }),
       )
       .optional(),
-    rows: z.array(z.record(z.string(), z.json())),
+    rows: z.array(postgresTableRowSchema),
     offset: z.number(),
     limit: z.number(),
     total: z.number(),
   }),
 });
 
-export const nodeBackupFullSyncResultSchema = z.object({
+export const nodeBackupFullSyncResultSchema = z.strictObject({
   success: z.boolean().optional(),
   lastFullSyncAt: z.string().optional(),
   settingsCount: z.number().optional(),
@@ -361,7 +381,7 @@ export const nodeBackupFullSyncResultSchema = z.object({
   messagesCount: z.number().optional(),
   revision: z.number().optional(),
   changed: z
-    .object({
+    .strictObject({
       root: z.number().optional(),
       characters: z.number().optional(),
       chats: z.number().optional(),
@@ -370,14 +390,14 @@ export const nodeBackupFullSyncResultSchema = z.object({
     .optional(),
 });
 
-export const nodeBackupConfigSchema = z.object({
+export const nodeBackupConfigSchema = z.strictObject({
   configured: z.boolean(),
   enabled: z.boolean(),
   vendor: nullable(dbVendor),
   managedByEnvironment: z.boolean(),
-  mirroring: z.object({ enabled: z.boolean() }),
-  snapshot: z.object({ enabled: z.boolean(), intervalMinutes: z.number() }),
-  params: z.record(z.string(), z.json()),
+  mirroring: z.strictObject({ enabled: z.boolean() }),
+  snapshot: z.strictObject({ enabled: z.boolean(), intervalMinutes: z.number() }),
+  params: sqlVendorConnectionParamsSchema,
   primaryRevision: nullable(z.number()),
   backupRevision: nullable(z.number()),
   lag: nullable(z.number()),

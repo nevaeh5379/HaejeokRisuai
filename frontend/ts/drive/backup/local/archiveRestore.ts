@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { legacyDatabaseSchema } from "../../../storage/database/legacyDatabaseSchema";
 import { forageStorage } from "../../../core/globalApi.svelte";
 import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
@@ -62,7 +61,7 @@ import {
   type LocalBackupSqlStorage,
 } from "./shared";
 
-const promptTemplateSchema = z.object({
+const promptTemplateSchema = z.strictObject({
   promptTemplate: z.unknown(),
 });
 
@@ -662,7 +661,7 @@ export class LocalRestoreSession {
     });
     normalizeDatabaseDefaults(dbData);
     dbData.pluginCustomStorage = await restoreUpstreamPluginStorage(
-      parseJsonObject(dbData.pluginCustomStorage) ?? undefined,
+      dbData.pluginCustomStorage,
       async (key) => {
         const value: unknown = await getColdStorageItem(key);
         return value === null && !restoredColdKeys.has(key)

@@ -5,7 +5,6 @@ import {
   textifyReadableStream,
 } from "src/ts/core/globalApi.svelte";
 import { LLMFormat } from "src/ts/model/modellist";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { DEFAULT_ANTHROPIC_MESSAGES_URL } from "@risuai/chat-core/anthropicProvider.ts";
 import { sleep } from "src/ts/util/util";
 
@@ -20,7 +19,12 @@ import { resolveRequestToolContext } from "../requestContext";
 import { resolveRequestParserContext } from "../requestContext";
 import { tryExecuteNodeProviderTransport } from "../nodeProviderExecutor";
 import { matchesNodeOllamaCloudEndpoint } from "../ollamaTransport";
-import { anthropicMessageResponseSchema, anthropicStreamEventSchema, type AnthropicStreamEvent } from "./schemas";
+import {
+  anthropicMessageResponseSchema,
+  anthropicStreamEventSchema,
+  type AnthropicResponseContent,
+  type AnthropicStreamEvent,
+} from "./schemas";
 import {
   formatAnthropicContentText,
   mapAnthropicToolResponseContent,
@@ -327,7 +331,7 @@ async function requestClaudeStreamingHttp(
 
 type AnthropicNodeTransport = {
   format: LLMFormat;
-  payload: JsonObject;
+  payload: { api?: "anthropic" };
 };
 
 function resolveAnthropicNodeTransport(
@@ -351,13 +355,6 @@ function resolveAnthropicNodeTransport(
   }
   return null;
 }
-
-type ClaudeResponseContentLike = {
-  type: string;
-  id?: string;
-  name?: string;
-  input?: JsonValue;
-};
 
 function ensureClaudeAssistantMessage(
   messages: AnthropicMessage[],
@@ -383,7 +380,7 @@ function ensureClaudeContentArray(
 }
 
 async function processClaudeToolUseContent(
-  content: ClaudeResponseContentLike,
+  content: AnthropicResponseContent,
   arg: RequestDataArgumentExtended,
   responseContent: AnthropicContentBlock[],
 ): Promise<void> {
@@ -417,7 +414,7 @@ async function processClaudeToolUseContent(
 async function appendClaudeToolUseMessages(
   body: AnthropicRequestBody,
   arg: RequestDataArgumentExtended,
-  contents: ClaudeResponseContentLike[],
+  contents: AnthropicResponseContent[],
 ): Promise<void> {
   const messages = body.messages;
   const responseContent: AnthropicContentBlock[] = [];

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { globalFetch } from "../../core/globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
@@ -81,7 +80,7 @@ export async function requestCohere(
     !arg.customURL && arg.modelInfo.format === LLMFormat.Cohere
       ? await tryExecuteNodeProviderTransport(
           LLMFormat.Cohere,
-          { body: z.json().parse(body), headers },
+          { body, headers },
           arg.abortSignal,
         )
       : null;

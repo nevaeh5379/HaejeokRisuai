@@ -1,4 +1,4 @@
-import * as fs from "fs/promises";
+import { z } from "zod";
 import {
   createSqlCommitValidator,
   deriveSqlCommitImpact,
@@ -8,12 +8,15 @@ import type {
   NormalizedSqlCommit,
   SqlSettingUpsert,
 } from "../../shared/protocol/src/sqlCommit.ts";
-import type { JsonValue } from "../../shared/protocol/json.ts";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../shared/protocol/jsonValue.ts";
 import protocolSettings from "../../shared/protocol/settings.ts";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+  type SqlCharacterData,
+  type SqlChatData,
+  type SqlMessageData,
+} from "../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 
 const DEFAULT_MAX_COLD_STORAGE_KEYS = 250000;
 const MAX_COLD_STORAGE_CHATS_PER_CHARACTER = 100000;
@@ -26,8 +29,33 @@ const LEGACY_PERSONA_MIRROR_KEY_SET: ReadonlySet<string> = new Set(
   protocolSettings.LEGACY_PERSONA_MIRROR_KEYS,
 );
 
-/** A single row as returned by any of the supported SQL drivers. */
-type SqlRow = { [key: string]: JsonValue };
+/** One cold-storage message row validated at the persistence boundary. 저장 경계에서 검증된 콜드 스토리지 메시지 행. */
+const coldStorageMessageListSchema = z.array(messageDataSchema);
+
+/** One chat row nested inside a cold-storage character record. */
+const coldStorageChatSchema = z.strictObject({
+  ...chatDataSchema.shape,
+  message: coldStorageMessageListSchema.optional(),
+});
+
+/** One character row nested inside a cold-storage record. */
+const coldStorageCharacterSchema = z.strictObject({
+  ...characterDataSchema.shape,
+  chats: z.array(coldStorageChatSchema).optional(),
+});
+
+/** Record form of a cold-storage value; exactly one member is populated. */
+const coldStorageRecordSchema = z.strictObject({
+  ...chatDataSchema.shape,
+  character: coldStorageCharacterSchema.optional(),
+  message: coldStorageMessageListSchema.optional(),
+});
+
+/** Validated object form of a cold-storage value. 콜드 스토리지 값의 검증된 객체 형태. */
+type ColdStorageRecordValue = z.infer<typeof coldStorageRecordSchema>;
+type ColdStorageValue = SqlMessageData[] | ColdStorageRecordValue;
+
+
 /** Error constructor used to reject invalid payloads in the vendor dialect. */
 type PayloadErrorConstructor = new (message: string) => Error;
 
@@ -39,28 +67,17 @@ export interface SqlStorageHelperOptions {
   suppressLegacyReadErrors?: boolean;
 }
 
-/** A cold-storage chat object kept inside a character archive. */
-type ColdStorageChat = SqlRow & { message?: SqlRow[] };
-/** A cold-storage character object kept inside a character archive. */
-type ColdStorageCharacter = SqlRow & { chats?: ColdStorageChat[] };
-/** Record form of a cold-storage value; exactly one member is populated. */
-type ColdStorageRecordValue = SqlRow & {
-  character?: ColdStorageCharacter;
-  message?: SqlRow[];
-};
-type ColdStorageValue = SqlRow[] | ColdStorageRecordValue;
-
 /** One chat row derived from a cold-storage archive. */
 type SplitColdStorageChat = {
   position: number;
-  data: SqlRow;
+  data: SqlChatData;
   fields: string[];
 };
 /** One message row derived from a cold-storage archive. */
 type SplitColdStorageMessage = {
   chatPosition: number;
   position: number;
-  data: SqlRow;
+  data: SqlMessageData;
   fields: string[];
 };
 type SplitColdStorageArchive = {
@@ -70,19 +87,17 @@ type SplitColdStorageArchive = {
 };
 type SplitColdStorageValue = SplitColdStorageArchive &
   (
-    | { kind: "legacy"; data: SqlRow[] }
-    | { kind: "character"; data: SqlRow & { character: SqlRow } }
-    | { kind: "chat"; data: SqlRow }
+    | { kind: "legacy"; data: SqlMessageData[] }
+    | { kind: "character"; data: { character: SqlCharacterData } }
+    | { kind: "chat"; data: SqlChatData }
   );
 
 /** File left behind by the pre-relational cold-storage layout. */
 type LegacyColdStorageFile = { filename: string; key: string };
 
 export interface SqlStorageHelpers {
-  asArray(value: unknown, field?: string): JsonValue[];
   normalizeId(value: unknown, field?: string): string;
   normalizePosition(value: unknown, field?: string): number;
-  normalizeData(value: unknown, field?: string): SqlRow & { data: SqlRow };
   normalizeColdStorageKey(value: unknown, field?: string): string;
   validateColdStorageValue(value: unknown): ColdStorageValue;
   splitColdStorageValue(value: unknown): SplitColdStorageValue;
@@ -97,95 +112,58 @@ export interface SqlStorageHelpers {
   ): TPayload;
 }
 
-function parseJsonRecordArray(value: JsonValue[]): SqlRow[] | null {
-  const result: SqlRow[] = [];
-  for (const item of value) {
-    const parsed = parseJsonObject(item);
-    if (!parsed) return null;
-    result.push(parsed);
-  }
-  return result;
-}
-
-function validateColdMessages(
+/**
+ * Validates a cold-storage message row array with the configured limit.
+ * 설정된 한도로 콜드 스토리지 메시지 행 배열을 검증한다.
+ *
+ * @param value - Raw message row array. 원시 메시지 행 배열.
+ * @param PayloadError - Payload error constructor. 페이로드 오류 생성자.
+ * @returns Validated message rows. 검증된 메시지 행.
+ */
+function parseColdMessageRows(
   value: unknown,
   PayloadError: PayloadErrorConstructor,
-): SqlRow[] {
-  if (value === undefined) return [];
-  const parsed = parseJsonValue(value);
-  if (!Array.isArray(parsed)) {
+): SqlMessageData[] {
+  if (!Array.isArray(value)) {
     throw new PayloadError("Cold storage message data is invalid");
   }
-  if (parsed.length > MAX_COLD_STORAGE_MESSAGES_PER_CHAT) {
+  if (value.length > MAX_COLD_STORAGE_MESSAGES_PER_CHAT) {
     throw new PayloadError("Cold storage chat has too many messages");
   }
-  const records = parseJsonRecordArray(parsed);
-  if (!records) {
-    throw new PayloadError("Cold storage message data is invalid");
-  }
-  return records;
+  return coldStorageMessageListSchema.parse(value);
 }
 
-function validateColdChat(
-  value: JsonValue,
-  PayloadError: PayloadErrorConstructor,
-): SqlRow {
-  const chat = parseJsonObject(value);
-  if (!chat) throw new PayloadError("Cold storage character chat data is invalid");
-  validateColdMessages(chat.message, PayloadError);
-  return chat;
-}
-
-function validateColdCharacter(
-  record: SqlRow,
+/**
+ * Validates the object form of a cold-storage value.
+ * 콜드 스토리지 값의 객체 형태를 검증한다.
+ *
+ * @param value - Raw record candidate. 원시 레코드 후보.
+ * @param PayloadError - Payload error constructor. 페이로드 오류 생성자.
+ * @returns Validated cold-storage record. 검증된 콜드 스토리지 레코드.
+ */
+function validateColdRecord(
   value: unknown,
   PayloadError: PayloadErrorConstructor,
-): ColdStorageRecordValue {
-  const character = parseJsonObject(value);
-  if (!character) {
-    throw new PayloadError("Cold storage character data is invalid");
-  }
-  const chats = Object.hasOwn(character, "chats") ? character.chats : [];
-  if (!Array.isArray(chats)) {
-    throw new PayloadError("Cold storage character data is invalid");
-  }
-  if (chats.length > MAX_COLD_STORAGE_CHATS_PER_CHARACTER) {
-    throw new PayloadError("Cold storage character has too many chats");
-  }
-  const normalizedChats = chats.map((chat: JsonValue) =>
-    validateColdChat(chat, PayloadError),
-  );
-  return {
-    ...record,
-    character: { ...character, chats: normalizedChats },
-  };
-}
-
-function validateColdRecord(
-  value: JsonValue,
-  PayloadError: PayloadErrorConstructor,
 ): ColdStorageValue {
-  const record = parseJsonObject(value);
-  if (!record) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new PayloadError(
       "Cold storage data must be an array or an object containing character or message data",
     );
   }
-  if (Object.hasOwn(record, "character")) {
-    return validateColdCharacter(
-      record,
-      record.character ?? null,
-      PayloadError,
-    );
+  const record = coldStorageRecordSchema.parse(value);
+  if (record.character !== undefined) {
+    return record;
   }
-  const message = record.message;
-  const messages = validateColdMessages(message, PayloadError);
-  return { ...record, message: messages };
+  const message = record.message ?? [];
+  if (message.length > MAX_COLD_STORAGE_MESSAGES_PER_CHAT) {
+    throw new PayloadError("Cold storage chat has too many messages");
+  }
+  return { ...record, message };
 }
 
 type SplitColdStorageLegacy = Extract<SplitColdStorageValue, { kind: "legacy" }>;
 
-function splitLegacyColdStorage(value: SqlRow[]): SplitColdStorageLegacy {
+function splitLegacyColdStorage(value: SqlMessageData[]): SplitColdStorageLegacy {
   return {
     kind: "legacy",
     data: value,
@@ -283,18 +261,18 @@ function createColdStorageKeyHelpers(
 
   function validateColdStorageKeys(value: unknown, field = "keys"): string[] {
     if (value === undefined) return [];
-    const parsed = parseJsonValue(value);
-    if (!Array.isArray(parsed)) {
+    const parsed = z.array(z.string()).safeParse(value);
+    if (!parsed.success) {
       throw new PayloadError(`${field} must be an array`);
     }
-    if (parsed.length > maxColdStorageKeys) {
+    if (parsed.data.length > maxColdStorageKeys) {
       throw new PayloadError(
         `${field} exceeds the ${maxColdStorageKeys} key limit`,
       );
     }
     return Array.from(
       new Set(
-        parsed.map((key: JsonValue) =>
+        parsed.data.map((key) =>
           normalizeColdStorageKey(key, `${field}[]`),
         ),
       ),
@@ -308,22 +286,13 @@ function validateColdStorageValue(
   value: unknown,
   PayloadError: PayloadErrorConstructor,
 ): ColdStorageValue {
-  const parsed = parseJsonValue(value);
-  if (parsed === null) {
+  if (Array.isArray(value)) return parseColdMessageRows(value, PayloadError);
+  if (value === null) {
     throw new PayloadError(
       "Cold storage data must be an array or an object containing character or message data",
     );
   }
-  if (Array.isArray(parsed)) {
-    const records = parseJsonRecordArray(parsed);
-    if (!records) {
-      throw new PayloadError(
-        "Cold storage data must be an array or an object containing character or message data",
-      );
-    }
-    return records;
-  }
-  return validateColdRecord(parsed, PayloadError);
+  return validateColdRecord(value, PayloadError);
 }
 
 function splitColdStorageValue(
@@ -341,6 +310,7 @@ async function findLegacyColdStorageFiles(
   suppressLegacyReadErrors: boolean,
 ): Promise<LegacyColdStorageFile[]> {
   try {
+    const fs = await import("node:fs/promises");
     const entries = await fs.readdir(savePath, { withFileTypes: true });
     const candidates: LegacyColdStorageFile[] = [];
     for (const entry of entries) {
@@ -402,19 +372,6 @@ function createColdStorageHelpers(options: {
   };
 }
 
-function normalizeArray(
-  value: unknown,
-  field: string | undefined,
-  PayloadError: PayloadErrorConstructor,
-): JsonValue[] {
-  if (value === undefined) return [];
-  const parsed = parseJsonValue(value);
-  if (!Array.isArray(parsed)) {
-    throw new PayloadError(`${field ?? "value"} must be an array`);
-  }
-  return parsed;
-}
-
 function normalizeId(
   value: unknown,
   field: string | undefined,
@@ -449,19 +406,6 @@ function normalizePosition(
     );
   }
   return value;
-}
-
-function normalizeData(
-  value: unknown,
-  field: string | undefined,
-  PayloadError: PayloadErrorConstructor,
-) {
-  const row = parseJsonObject(value);
-  const data = row ? parseJsonObject(row.data) : null;
-  if (!row || !data) {
-    throw new PayloadError(`${field ?? "data"} must be a JSON object`);
-  }
-  return { ...row, data };
 }
 
 function createSyncHelpers(
@@ -527,14 +471,10 @@ export function createSqlStorageHelpers({
   const sync = createSyncHelpers(PayloadError, maxIdLength);
 
   return {
-    asArray: (value: unknown, field?: string) =>
-      normalizeArray(value, field, PayloadError),
     normalizeId: (value: unknown, field?: string) =>
       normalizeId(value, field, PayloadError, maxIdLength),
     normalizePosition: (value: unknown, field?: string) =>
       normalizePosition(value, field, PayloadError),
-    normalizeData: (value: unknown, field?: string) =>
-      normalizeData(value, field, PayloadError),
     normalizeColdStorageKey: cold.normalizeColdStorageKey,
     validateColdStorageValue: cold.validateColdStorageValue,
     splitColdStorageValue: cold.splitColdStorageValue,

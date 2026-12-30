@@ -119,7 +119,7 @@ function prepareCohereConversation(
   return { ok: true, body };
 }
 
-const cohereResponseSchema = z.object({
+const cohereResponseSchema = z.strictObject({
   text: z.string(),
 });
 

@@ -1,30 +1,25 @@
 export type { ObjectInfo } from "../../../../shared/comfyui-workflow";
 import type { ObjectInfo } from "../../../../shared/comfyui-workflow";
 import { z } from "zod";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 
-const jsonValueSchema = z.json();
+const topLevelWorkflowEnvelopeSchema = z.strictObject({
+  nodes: z.unknown().optional(),
+  prompt: z.unknown().optional(),
+});
 
-/** Accepts any non-array JSON object at the import boundary. */
-const jsonObjectSchema = z.record(z.string(), jsonValueSchema);
-
-const workflowTitleMetaSchema = z.looseObject({
+const workflowTitleMetaSchema = z.strictObject({
   title: z.string().optional(),
 });
 
-const workflowNodeSchema = z.looseObject({
+const workflowNodeSchema = z.strictObject({
   class_type: z.string(),
-  inputs: z.record(z.string(), jsonValueSchema),
+  inputs: z.unknown(),
   _meta: workflowTitleMetaSchema.optional(),
 });
 
 const apiWorkflowSchema = z.record(z.string(), workflowNodeSchema);
 
-type WorkflowNode = {
-  class_type: string;
-  inputs: { [key: string]: JsonValue | undefined };
-  _meta?: { title?: string };
-};
+type WorkflowNode = z.infer<typeof workflowNodeSchema>;
 
 function keepNodeTitle(api: Record<string, WorkflowNode>): ApiWorkflow {
   let result: Record<string, WorkflowNode> | null = null;
@@ -45,21 +40,16 @@ function keepNodeTitle(api: Record<string, WorkflowNode>): ApiWorkflow {
   return result ?? api;
 }
 
-export type ApiWorkflow = Record<
-  string,
-  {
-    class_type: string;
-    inputs: { [key: string]: JsonValue | undefined };
-    _meta?: { title?: string };
-  }
->;
+export type ApiWorkflow = z.infer<typeof apiWorkflowSchema>;
 
 /** Accept API exports and the prompt envelope returned by ComfyUI. */
 export function readApiWorkflow(value: unknown): ApiWorkflow | undefined {
-  const topLevel = jsonObjectSchema.safeParse(value);
+  const topLevel = topLevelWorkflowEnvelopeSchema.safeParse(value);
   if (!topLevel.success) throw new Error("Workflow JSON must be an object.");
   if (Array.isArray(topLevel.data.nodes)) return undefined;
-  const promptSource = jsonObjectSchema.safeParse(topLevel.data.prompt);
+  const promptSource = topLevelWorkflowEnvelopeSchema.safeParse(
+    topLevel.data.prompt,
+  );
   const prompt = promptSource.success ? promptSource.data : topLevel.data;
   const workflow = apiWorkflowSchema.safeParse(prompt);
   if (
