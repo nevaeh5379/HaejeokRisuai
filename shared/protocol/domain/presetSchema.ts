@@ -248,22 +248,33 @@ const oobaRequestParamsSchema: z.ZodType<OobaChatCompletionRequestParams> =
     skip_special_tokens: z.boolean().optional(),
     grammar_string: z.string().optional(),
   });
+const optionalNullishString = z
+  .string()
+  .nullish()
+  .transform((value) => (value === null ? undefined : value));
+const optionalNullishBoolean = z
+  .boolean()
+  .nullish()
+  .transform((value) => (value === null ? undefined : value));
 const customScriptSchema: z.ZodType<customscript> = z.object({
   comment: z.string(),
   in: z.string(),
   out: z.string(),
   type: z.string(),
-  flag: z.string().optional(),
-  ableFlag: z.boolean().optional(),
+  flag: optionalNullishString,
+  ableFlag: optionalNullishBoolean,
 });
 const promptRoleSchema = z.enum(["user", "bot", "system"]);
+const optionalNullishPromptRole = promptRoleSchema
+  .nullish()
+  .transform((value) => (value === null ? undefined : value));
 const promptItemSchema: z.ZodType<PromptItem> = z.union([
   z.object({
     type: z.enum(["plain", "jailbreak", "cot"]),
     type2: z.enum(["normal", "globalNote", "main"]),
     text: z.string(),
     role: promptRoleSchema,
-    name: z.string().optional(),
+    name: optionalNullishString,
   }),
   z.object({
     type: z.enum([
@@ -273,28 +284,28 @@ const promptItemSchema: z.ZodType<PromptItem> = z.union([
       "postEverything",
       "memory",
     ]),
-    innerFormat: z.string().optional(),
-    role2: promptRoleSchema.optional(),
-    name: z.string().optional(),
+    innerFormat: optionalNullishString,
+    role2: optionalNullishPromptRole,
+    name: optionalNullishString,
   }),
   z.object({
     type: z.literal("authornote"),
-    innerFormat: z.string().optional(),
-    defaultText: z.string().optional(),
-    role2: promptRoleSchema.optional(),
-    name: z.string().optional(),
+    innerFormat: optionalNullishString,
+    defaultText: optionalNullishString,
+    role2: optionalNullishPromptRole,
+    name: optionalNullishString,
   }),
   z.object({
     type: z.literal("chat"),
     rangeStart: z.number(),
     rangeEnd: z.union([z.number(), z.literal("end")]),
-    chatAsOriginalOnSystem: z.boolean().optional(),
-    name: z.string().optional(),
+    chatAsOriginalOnSystem: optionalNullishBoolean,
+    name: optionalNullishString,
   }),
   z.object({
     type: z.literal("chatML"),
     text: z.string(),
-    name: z.string().optional(),
+    name: optionalNullishString,
   }),
   z.object({
     type: z.literal("cache"),
