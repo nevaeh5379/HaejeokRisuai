@@ -22,13 +22,6 @@ import {
 import { defaultAIN, defaultOoba, defaultNAI } from "./providerDefaults.ts";
 
 const clone = rfdc();
-// Legacy transition hints, read only by applyPresetSettings. Zod parsing
-// always uses the declared defaults, independent of the active preset.
-const retainedFields = new WeakSet<object>();
-function retain<T extends z.ZodType>(schema: T): T {
-  retainedFields.add(schema);
-  return schema;
-}
 
 const promptSettingsSchema = z.strictObject({
   assistantPrefill: z.string().default(""),
@@ -298,47 +291,45 @@ const fallbackModelsSchema = z.strictObject({
 });
 
 export const presetSchema = z.strictObject({
-  apiType: retain(z.string().default("gemini-3-flash-preview")),
-  localNetworkMode: retain(z.boolean().default(false)),
-  localNetworkTimeoutSec: retain(z.number().default(600)),
-  mainPrompt: retain(z.string().default(defaultMainPrompt)),
-  jailbreak: retain(z.string().default(defaultJailbreak)),
-  globalNote: retain(z.string().default("")),
-  temperature: retain(z.number().default(80)),
-  maxContext: retain(z.number().default(4000)),
-  maxResponse: retain(z.number().default(300)),
-  frequencyPenalty: retain(z.number().default(70)),
-  PresensePenalty: retain(z.number().default(70)),
-  formatingOrder: retain(
-    z
-      .array(formattingOrderItemSchema)
-      .default(() => [...FormatingOrderItemKeys]),
-  ),
-  aiModel: retain(z.string().default("gemini-3-flash-preview")),
-  subModel: retain(z.string().default("gemini-3-flash-preview")),
+  apiType: z.string().default("gemini-3-flash-preview"),
+  localNetworkMode: z.boolean().default(false),
+  localNetworkTimeoutSec: z.number().default(600),
+  mainPrompt: z.string().default(defaultMainPrompt),
+  jailbreak: z.string().default(defaultJailbreak),
+  globalNote: z.string().default(""),
+  temperature: z.number().default(80),
+  maxContext: z.number().default(4000),
+  maxResponse: z.number().default(300),
+  frequencyPenalty: z.number().default(70),
+  PresensePenalty: z.number().default(70),
+  formatingOrder: z
+    .array(formattingOrderItemSchema)
+    .default(() => [...FormatingOrderItemKeys]),
+  aiModel: z.string().default("gemini-3-flash-preview"),
+  subModel: z.string().default("gemini-3-flash-preview"),
   googleSafetySettings: z
     .partialRecord(
       z.enum(GOOGLE_SAFETY_CATEGORIES),
       z.enum(GOOGLE_SAFETY_THRESHOLDS),
     )
     .default(() => ({})),
-  currentPluginProvider: retain(z.string().default("")),
-  textgenWebUIStreamURL: retain(z.string().default("")),
-  textgenWebUIBlockingURL: retain(z.string().default("")),
-  forceReplaceUrl: retain(z.string().default("")),
-  promptPreprocess: retain(z.boolean().default(false)),
-  bias: retain(z.array(z.tuple([z.string(), z.number()])).default(() => [])),
-  koboldURL: retain(z.string().default("")),
-  proxyKey: retain(z.string().default("")),
-  ooba: retain(oobaSettingsSchema.prefault({})),
-  ainconfig: retain(ainSettingsSchema.prefault({})),
-  openrouterRequestModel: retain(z.string().default("openai/gpt-3.5-turbo")),
-  openrouterSubRequestModel: retain(z.string().default("openai/gpt-3.5-turbo")),
-  proxyRequestModel: retain(z.string().default("")),
-  NAISettings: retain(naiSettingsSchema.prefault({})),
-  autoSuggestPrompt: retain(z.string().default(defaultAutoSuggestPrompt)),
-  autoSuggestPrefix: retain(z.string().default("")),
-  autoSuggestClean: retain(z.boolean().default(true)),
+  currentPluginProvider: z.string().default(""),
+  textgenWebUIStreamURL: z.string().default(""),
+  textgenWebUIBlockingURL: z.string().default(""),
+  forceReplaceUrl: z.string().default(""),
+  promptPreprocess: z.boolean().default(false),
+  bias: z.array(z.tuple([z.string(), z.number()])).default(() => []),
+  koboldURL: z.string().default(""),
+  proxyKey: z.string().default(""),
+  ooba: oobaSettingsSchema.prefault({}),
+  ainconfig: ainSettingsSchema.prefault({}),
+  openrouterRequestModel: z.string().default("openai/gpt-3.5-turbo"),
+  openrouterSubRequestModel: z.string().default("openai/gpt-3.5-turbo"),
+  proxyRequestModel: z.string().default(""),
+  NAISettings: naiSettingsSchema.prefault({}),
+  autoSuggestPrompt: z.string().default(defaultAutoSuggestPrompt),
+  autoSuggestPrefix: z.string().default(""),
+  autoSuggestClean: z.boolean().default(true),
   promptTemplate: z.array(promptItemSchema).nullable().default(null),
   NAIadventure: z.boolean().default(false),
   NAIappendName: z.boolean().default(false),
@@ -362,9 +353,9 @@ export const presetSchema = z.strictObject({
   customPromptTemplateToggle: z.string().default(""),
   templateDefaultVariables: z.string().default(""),
   moduleIntergration: z.string().default(""),
-  top_k: retain(z.number().default(0)),
-  instructChatTemplate: retain(z.string().default("chatml")),
-  JinjaTemplate: retain(z.string().default("")),
+  top_k: z.number().default(0),
+  instructChatTemplate: z.string().default("chatml"),
+  JinjaTemplate: z.string().default(""),
   jsonSchemaEnabled: z.boolean().default(false),
   jsonSchema: z.string().default(""),
   strictJsonSchema: z.boolean().default(true),
@@ -404,8 +395,46 @@ const PRESET_SETTING_KEY_SCHEMA = presetSchema.keyof();
 export const PRESET_SETTING_KEYS: readonly PresetSettingKey[] = Object.freeze(
   PRESET_SETTING_KEY_SCHEMA.options,
 );
+// Legacy transition hints, read only by applyPresetSettings.
+const RETAINED_PRESET_SETTING_KEYS: ReadonlySet<PresetSettingKey> = new Set([
+  "apiType",
+  "localNetworkMode",
+  "localNetworkTimeoutSec",
+  "mainPrompt",
+  "jailbreak",
+  "globalNote",
+  "temperature",
+  "maxContext",
+  "maxResponse",
+  "frequencyPenalty",
+  "PresensePenalty",
+  "formatingOrder",
+  "aiModel",
+  "subModel",
+  "currentPluginProvider",
+  "textgenWebUIStreamURL",
+  "textgenWebUIBlockingURL",
+  "forceReplaceUrl",
+  "promptPreprocess",
+  "bias",
+  "koboldURL",
+  "proxyKey",
+  "ooba",
+  "ainconfig",
+  "openrouterRequestModel",
+  "openrouterSubRequestModel",
+  "proxyRequestModel",
+  "NAISettings",
+  "autoSuggestPrompt",
+  "autoSuggestPrefix",
+  "autoSuggestClean",
+  "top_k",
+  "instructChatTemplate",
+  "JinjaTemplate",
+]);
+
 export function retainsMissingPresetField(key: PresetSettingKey): boolean {
-  return retainedFields.has(presetSchema.shape[key]);
+  return RETAINED_PRESET_SETTING_KEYS.has(key);
 }
 export function createPresetSettings(input: unknown = {}): PresetSettings {
   return clone(presetSchema.parse(input));
