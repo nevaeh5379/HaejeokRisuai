@@ -1,28 +1,17 @@
 import { z } from "zod";
-import {
-  triggerscriptSchema,
-} from "../../character/cards/importTriggerSchema";
-import {
-  defaultArray,
-  defaultBoolean,
-  defaultNumber,
-  defaultPicklist,
-  defaultString,
-  defaultStringArray,
-} from "./schemaDefaults";
+import { triggerscriptSchema } from "../../character/cards/importTriggerSchema";
 
 export const legacyLoreBookSchema = z.strictObject({
-  key: defaultString(),
-  secondkey: defaultString(),
-  insertorder: defaultNumber(0),
-  comment: defaultString(),
-  content: defaultString(),
-  mode: defaultPicklist(
-    ["multiple", "constant", "normal", "child", "folder"],
-    "normal",
-  ),
-  alwaysActive: defaultBoolean(false),
-  selective: defaultBoolean(false),
+  key: z.string().default(""),
+  secondkey: z.string().default(""),
+  insertorder: z.number().default(0),
+  comment: z.string().default(""),
+  content: z.string().default(""),
+  mode: z
+    .enum(["multiple", "constant", "normal", "child", "folder"])
+    .default("normal"),
+  alwaysActive: z.boolean().default(false),
+  selective: z.boolean().default(false),
   extentions: z
     .strictObject({ risu_case_sensitive: z.boolean() })
     .optional(),
@@ -37,26 +26,26 @@ export const legacyLoreBookSchema = z.strictObject({
 });
 
 export const legacyCustomScriptSchema = z.strictObject({
-  comment: defaultString(),
-  in: defaultString(),
-  out: defaultString(),
-  type: defaultString("editdisplay"),
+  comment: z.string().default(""),
+  in: z.string().default(""),
+  out: z.string().default(""),
+  type: z.string().default("editdisplay"),
   flag: z.string().optional(),
   ableFlag: z.boolean().optional(),
 });
 
 export const legacyMessageSchema = z.strictObject({
-  role: defaultPicklist(["user", "char"], "user"),
-  data: defaultString(),
+  role: z.enum(["user", "char"]).default("user"),
+  data: z.string().default(""),
   chatId: z.string().optional(),
 });
 
 export const legacyChatSchema = z.strictObject({
   id: z.string().optional(),
-  message: defaultArray(legacyMessageSchema),
-  note: defaultString(),
-  name: defaultString("New Chat"),
-  localLore: defaultArray(legacyLoreBookSchema),
+  message: z.array(legacyMessageSchema).default(() => []),
+  note: z.string().default(""),
+  name: z.string().default("New Chat"),
+  localLore: z.array(legacyLoreBookSchema).default(() => []),
   sdData: z.string().optional(),
   supaMemoryData: z.string().optional(),
   lastMemory: z.string().optional(),
@@ -80,68 +69,65 @@ export const legacyChatSchema = z.strictObject({
 });
 
 export const legacyChatFolderSchema = z.strictObject({
-  id: defaultString(),
+  id: z.string().default(""),
   name: z.string().optional(),
   color: z.string().optional(),
-  folded: defaultBoolean(false),
+  folded: z.boolean().default(false),
 });
 
 const stringPairSchema = z.tuple([z.string(), z.string()]);
 
 export const legacyCharacterSchema = z.strictObject({
   type: z.literal("character").optional(),
-  name: defaultString("New Character"),
+  name: z.string().default("New Character"),
   image: z.string().optional(),
-  firstMessage: defaultString(),
-  desc: defaultString(),
-  notes: defaultString(),
-  chats: defaultArray(legacyChatSchema),
-  chatFolders: defaultArray(legacyChatFolderSchema),
-  chatPage: defaultNumber(0),
-  viewScreen: defaultPicklist(["emotion", "none", "imggen"], "emotion"),
-  bias: defaultArray(z.tuple([z.string(), z.number()])),
-  emotionImages: defaultArray(stringPairSchema),
-  globalLore: defaultArray(legacyLoreBookSchema),
-  chaId: defaultString(),
-  sdData: defaultArray(stringPairSchema),
-  customscript: defaultArray(legacyCustomScriptSchema),
-  triggerscript: defaultArray(triggerscriptSchema),
-  utilityBot: defaultBoolean(false),
-  exampleMessage: defaultString(),
-  creatorNotes: defaultString(),
-  systemPrompt: defaultString(),
-  postHistoryInstructions: defaultString(),
-  alternateGreetings: defaultStringArray(),
-  tags: defaultStringArray(),
-  creator: defaultString(),
-  characterVersion: defaultString(),
-  personality: defaultString(),
-  scenario: defaultString(),
-  firstMsgIndex: defaultNumber(0),
-  replaceGlobalNote: defaultString(),
-  additionalText: defaultString(),
+  firstMessage: z.string().default(""),
+  desc: z.string().default(""),
+  notes: z.string().default(""),
+  chats: z.array(legacyChatSchema).default(() => []),
+  chatFolders: z.array(legacyChatFolderSchema).default(() => []),
+  chatPage: z.number().default(0),
+  viewScreen: z.enum(["emotion", "none", "imggen"]).default("emotion"),
+  bias: z.array(z.tuple([z.string(), z.number()])).default(() => []),
+  emotionImages: z.array(stringPairSchema).default(() => []),
+  globalLore: z.array(legacyLoreBookSchema).default(() => []),
+  chaId: z.string().default(""),
+  sdData: z.array(stringPairSchema).default(() => []),
+  customscript: z.array(legacyCustomScriptSchema).default(() => []),
+  triggerscript: z.array(triggerscriptSchema).default(() => []),
+  utilityBot: z.boolean().default(false),
+  exampleMessage: z.string().default(""),
+  creatorNotes: z.string().default(""),
+  systemPrompt: z.string().default(""),
+  postHistoryInstructions: z.string().default(""),
+  alternateGreetings: z.array(z.string()).default(() => []),
+  tags: z.array(z.string()).default(() => []),
+  creator: z.string().default(""),
+  characterVersion: z.string().default(""),
+  personality: z.string().default(""),
+  scenario: z.string().default(""),
+  firstMsgIndex: z.number().default(0),
+  replaceGlobalNote: z.string().default(""),
+  additionalText: z.string().default(""),
   detailsLoaded: z.boolean().optional(),
 });
 
 export const legacyGroupChatSchema = z.strictObject({
   type: z.literal("group"),
   image: z.string().optional(),
-  firstMessage: defaultString(),
-  chats: defaultArray(legacyChatSchema),
-  chatFolders: defaultArray(legacyChatFolderSchema),
-  chatPage: defaultNumber(0),
-  name: defaultString("New Group"),
-  viewScreen: defaultPicklist(
-    ["single", "multiple", "none", "emp"],
-    "single",
-  ),
-  characters: defaultStringArray(),
-  characterTalks: defaultArray(z.number()),
-  characterActive: defaultArray(z.boolean()),
-  globalLore: defaultArray(legacyLoreBookSchema),
-  autoMode: defaultBoolean(false),
-  useCharacterLore: defaultBoolean(false),
-  emotionImages: defaultArray(stringPairSchema),
-  customscript: defaultArray(legacyCustomScriptSchema),
-  chaId: defaultString(),
+  firstMessage: z.string().default(""),
+  chats: z.array(legacyChatSchema).default(() => []),
+  chatFolders: z.array(legacyChatFolderSchema).default(() => []),
+  chatPage: z.number().default(0),
+  name: z.string().default("New Group"),
+  viewScreen: z.enum(["single", "multiple", "none", "emp"]).default("single"),
+  characters: z.array(z.string()).default(() => []),
+  characterTalks: z.array(z.number()).default(() => []),
+  characterActive: z.array(z.boolean()).default(() => []),
+  globalLore: z.array(legacyLoreBookSchema).default(() => []),
+  autoMode: z.boolean().default(false),
+  useCharacterLore: z.boolean().default(false),
+  emotionImages: z.array(stringPairSchema).default(() => []),
+  customscript: z.array(legacyCustomScriptSchema).default(() => []),
+  chaId: z.string().default(""),
 });

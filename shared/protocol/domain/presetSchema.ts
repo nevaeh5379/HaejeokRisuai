@@ -8,7 +8,8 @@ import {
   type customscript,
   type SeparateParameters,
   type ProviderModelOverride,
-  type DynamicOutput, FormatingOrderItemKeys,
+  type DynamicOutput,
+  FormatingOrderItemKeys,
 } from "./database.ts";
 import type { OobaChatCompletionRequestParams } from "./ooba.ts";
 import type { PromptItem } from "./promptTypes.ts";
@@ -28,132 +29,90 @@ function retain<T extends z.ZodType>(schema: T): T {
   retainedFields.add(schema);
   return schema;
 }
-function defaultString(value = "") {
-  return z.string().default(value);
-}
-function defaultNumber(value: number) {
-  return z.number().default(value);
-}
-function defaultBoolean(value: boolean) {
-  return z.boolean().default(value);
-}
-function defaultArray<T extends z.ZodType>(item: T) {
-  return z.array(item).default([]);
-}
-function defaultStringArray() {
-  return defaultArray(z.string());
-}
-function defaultLooseObject<T extends z.ZodRawShape>(entries: T) {
-  const schema = z.strictObject(entries);
-  return defaultObject(schema, () => schema.parse({}));
-}
-function defaultObject<T extends object>(
-  schema: z.ZodType<T>,
-  fallback: () => T,
-) {
-  return schema.default(fallback);
-}
-export const promptSettingsDefaults = {
-  assistantPrefill: defaultString(),
-  postEndInnerFormat: defaultString(),
-  sendChatAsSystem: defaultBoolean(false),
-  sendName: defaultBoolean(false),
-  utilOverride: defaultBoolean(false),
-  customChainOfThought: defaultBoolean(false),
-  maxThoughtTagDepth: defaultNumber(-1),
-};
 
-export const oobaDefaults = {
-  max_new_tokens: defaultNumber(defaultOoba.max_new_tokens),
-  do_sample: defaultBoolean(defaultOoba.do_sample),
-  temperature: defaultNumber(defaultOoba.temperature),
-  top_p: defaultNumber(defaultOoba.top_p),
-  typical_p: defaultNumber(defaultOoba.typical_p),
-  repetition_penalty: defaultNumber(defaultOoba.repetition_penalty),
-  encoder_repetition_penalty: defaultNumber(
-    defaultOoba.encoder_repetition_penalty,
-  ),
-  top_k: defaultNumber(defaultOoba.top_k),
-  min_length: defaultNumber(defaultOoba.min_length),
-  no_repeat_ngram_size: defaultNumber(defaultOoba.no_repeat_ngram_size),
-  num_beams: defaultNumber(defaultOoba.num_beams),
-  penalty_alpha: defaultNumber(defaultOoba.penalty_alpha),
-  length_penalty: defaultNumber(defaultOoba.length_penalty),
-  early_stopping: defaultBoolean(defaultOoba.early_stopping),
-  seed: defaultNumber(defaultOoba.seed),
-  add_bos_token: defaultBoolean(defaultOoba.add_bos_token),
-  truncation_length: defaultNumber(defaultOoba.truncation_length),
-  ban_eos_token: defaultBoolean(defaultOoba.ban_eos_token),
-  skip_special_tokens: defaultBoolean(defaultOoba.skip_special_tokens),
-  top_a: defaultNumber(defaultOoba.top_a),
-  tfs: defaultNumber(defaultOoba.tfs),
-  epsilon_cutoff: defaultNumber(defaultOoba.epsilon_cutoff),
-  eta_cutoff: defaultNumber(defaultOoba.eta_cutoff),
-  formating: defaultLooseObject({
-    header: defaultString(defaultOoba.formating.header),
-    systemPrefix: defaultString(defaultOoba.formating.systemPrefix),
-    userPrefix: defaultString(defaultOoba.formating.userPrefix),
-    assistantPrefix: defaultString(defaultOoba.formating.assistantPrefix),
-    seperator: defaultString(defaultOoba.formating.seperator),
-    useName: defaultBoolean(defaultOoba.formating.useName),
-  }),
-};
+const promptSettingsSchema = z.strictObject({
+  assistantPrefill: z.string().default(""),
+  postEndInnerFormat: z.string().default(""),
+  sendChatAsSystem: z.boolean().default(false),
+  sendName: z.boolean().default(false),
+  utilOverride: z.boolean().default(false),
+  customChainOfThought: z.boolean().default(false),
+  maxThoughtTagDepth: z.number().default(-1),
+  trimStartNewChat: z.boolean().optional(),
+});
 
-export const ainDefaults = {
-  top_p: defaultNumber(defaultAIN.top_p),
-  rep_pen: defaultNumber(defaultAIN.rep_pen),
-  top_a: defaultNumber(defaultAIN.top_a),
-  rep_pen_slope: defaultNumber(defaultAIN.rep_pen_slope),
-  rep_pen_range: defaultNumber(defaultAIN.rep_pen_range),
-  typical_p: defaultNumber(defaultAIN.typical_p),
-  badwords: defaultString(defaultAIN.badwords),
-  stoptokens: defaultString(defaultAIN.stoptokens),
-  top_k: defaultNumber(defaultAIN.top_k),
-};
+const oobaFormattingSchema = z.strictObject({
+  header: z.string().default(defaultOoba.formating.header),
+  systemPrefix: z.string().default(defaultOoba.formating.systemPrefix),
+  userPrefix: z.string().default(defaultOoba.formating.userPrefix),
+  assistantPrefix: z.string().default(defaultOoba.formating.assistantPrefix),
+  seperator: z.string().default(defaultOoba.formating.seperator),
+  useName: z.boolean().default(defaultOoba.formating.useName),
+});
 
-export const naiDefaults = {
-  topK: defaultNumber(defaultNAI.topK),
-  topP: defaultNumber(defaultNAI.topP),
-  topA: defaultNumber(defaultNAI.topA),
-  tailFreeSampling: defaultNumber(defaultNAI.tailFreeSampling),
-  repetitionPenalty: defaultNumber(defaultNAI.repetitionPenalty),
-  repetitionPenaltyRange: defaultNumber(defaultNAI.repetitionPenaltyRange),
-  repetitionPenaltySlope: defaultNumber(defaultNAI.repetitionPenaltySlope),
-  repostitionPenaltyPresence: defaultNumber(
-    defaultNAI.repostitionPenaltyPresence,
-  ),
-  seperator: defaultString(defaultNAI.seperator),
-  frequencyPenalty: defaultNumber(defaultNAI.frequencyPenalty),
-  presencePenalty: defaultNumber(defaultNAI.presencePenalty),
-  typicalp: defaultNumber(defaultNAI.typicalp),
-  starter: defaultString(defaultNAI.starter),
-  cfg_scale: defaultNumber(1),
-  mirostat_tau: defaultNumber(0),
-  mirostat_lr: defaultNumber(1),
-};
+const oobaSettingsSchema = z.strictObject({
+  max_new_tokens: z.number().default(defaultOoba.max_new_tokens),
+  do_sample: z.boolean().default(defaultOoba.do_sample),
+  temperature: z.number().default(defaultOoba.temperature),
+  top_p: z.number().default(defaultOoba.top_p),
+  typical_p: z.number().default(defaultOoba.typical_p),
+  repetition_penalty: z.number().default(defaultOoba.repetition_penalty),
+  encoder_repetition_penalty: z
+    .number()
+    .default(defaultOoba.encoder_repetition_penalty),
+  top_k: z.number().default(defaultOoba.top_k),
+  min_length: z.number().default(defaultOoba.min_length),
+  no_repeat_ngram_size: z.number().default(defaultOoba.no_repeat_ngram_size),
+  num_beams: z.number().default(defaultOoba.num_beams),
+  penalty_alpha: z.number().default(defaultOoba.penalty_alpha),
+  length_penalty: z.number().default(defaultOoba.length_penalty),
+  early_stopping: z.boolean().default(defaultOoba.early_stopping),
+  seed: z.number().default(defaultOoba.seed),
+  add_bos_token: z.boolean().default(defaultOoba.add_bos_token),
+  truncation_length: z.number().default(defaultOoba.truncation_length),
+  ban_eos_token: z.boolean().default(defaultOoba.ban_eos_token),
+  skip_special_tokens: z.boolean().default(defaultOoba.skip_special_tokens),
+  top_a: z.number().default(defaultOoba.top_a),
+  tfs: z.number().default(defaultOoba.tfs),
+  epsilon_cutoff: z.number().default(defaultOoba.epsilon_cutoff),
+  eta_cutoff: z.number().default(defaultOoba.eta_cutoff),
+  formating: oobaFormattingSchema.prefault({}),
+});
 
-const axisModels = { memory: "", emotion: "", translate: "", otherAx: "" };
-const separateParameters: {
-  memory: SeparateParameters;
-  emotion: SeparateParameters;
-  translate: SeparateParameters;
-  otherAx: SeparateParameters;
-  overrides: Record<string, SeparateParameters>;
-} = {
-  memory: {},
-  emotion: {},
-  translate: {},
-  otherAx: {},
-  overrides: {},
-};
-const providerOverrides: Record<keyof typeof axisModels, ProviderModelOverride> = {
-  memory: {},
-  emotion: {},
-  translate: {},
-  otherAx: {},
-};
+const ainSettingsSchema = z.strictObject({
+  top_p: z.number().default(defaultAIN.top_p),
+  rep_pen: z.number().default(defaultAIN.rep_pen),
+  top_a: z.number().default(defaultAIN.top_a),
+  rep_pen_slope: z.number().default(defaultAIN.rep_pen_slope),
+  rep_pen_range: z.number().default(defaultAIN.rep_pen_range),
+  typical_p: z.number().default(defaultAIN.typical_p),
+  badwords: z.string().default(defaultAIN.badwords),
+  stoptokens: z.string().default(defaultAIN.stoptokens),
+  top_k: z.number().default(defaultAIN.top_k),
+});
 
-const separateParametersSchema: z.ZodType<SeparateParameters> = z.strictObject({
+const naiSettingsSchema = z.strictObject({
+  topK: z.number().default(defaultNAI.topK),
+  topP: z.number().default(defaultNAI.topP),
+  topA: z.number().default(defaultNAI.topA),
+  tailFreeSampling: z.number().default(defaultNAI.tailFreeSampling),
+  repetitionPenalty: z.number().default(defaultNAI.repetitionPenalty),
+  repetitionPenaltyRange: z.number().default(defaultNAI.repetitionPenaltyRange),
+  repetitionPenaltySlope: z.number().default(defaultNAI.repetitionPenaltySlope),
+  repostitionPenaltyPresence: z
+    .number()
+    .default(defaultNAI.repostitionPenaltyPresence),
+  seperator: z.string().default(defaultNAI.seperator),
+  frequencyPenalty: z.number().default(defaultNAI.frequencyPenalty),
+  presencePenalty: z.number().default(defaultNAI.presencePenalty),
+  typicalp: z.number().default(defaultNAI.typicalp),
+  starter: z.string().default(defaultNAI.starter),
+  cfg_scale: z.number().default(1),
+  mirostat_tau: z.number().default(0),
+  mirostat_lr: z.number().default(1),
+});
+
+const separateParametersSchema = z.strictObject({
   temperature: z.number().optional(),
   top_k: z.number().optional(),
   repetition_penalty: z.number().optional(),
@@ -172,8 +131,9 @@ const separateParametersSchema: z.ZodType<SeparateParameters> = z.strictObject({
   deepseek_reasoning_effort: z.enum(["high", "max"]).optional(),
   outputImageModal: z.boolean().optional(),
   verbosity: z.number().optional(),
-});
-const providerModelOverrideSchema: z.ZodType<ProviderModelOverride> = z.strictObject({
+}) satisfies z.ZodType<SeparateParameters>;
+
+const providerModelOverrideSchema = z.strictObject({
   ollamaModel: z.string().optional(),
   ollamaModelName: z.string().optional(),
   ollamaCloudModel: z.string().optional(),
@@ -184,80 +144,89 @@ const providerModelOverrideSchema: z.ZodType<ProviderModelOverride> = z.strictOb
   nanogptRequestModelName: z.string().optional(),
   nanogptProvider: z.string().optional(),
   nanogptUseSubscriptionEndpoint: z.boolean().optional(),
-});
-const emptySeparateParameters = () => ({});
+}) satisfies z.ZodType<ProviderModelOverride>;
+
 const separateParameterSetSchema = z.strictObject({
-  memory: separateParametersSchema.default(emptySeparateParameters),
-  emotion: separateParametersSchema.default(emptySeparateParameters),
-  translate: separateParametersSchema.default(emptySeparateParameters),
-  otherAx: separateParametersSchema.default(emptySeparateParameters),
+  memory: separateParametersSchema.prefault({}),
+  emotion: separateParametersSchema.prefault({}),
+  translate: separateParametersSchema.prefault({}),
+  otherAx: separateParametersSchema.prefault({}),
   overrides: z.record(z.string(), separateParametersSchema).default(() => ({})),
 });
-const emptyProviderOverride = () => ({});
+
 const providerOverridesSchema = z.strictObject({
-  memory: providerModelOverrideSchema.default(emptyProviderOverride),
-  emotion: providerModelOverrideSchema.default(emptyProviderOverride),
-  translate: providerModelOverrideSchema.default(emptyProviderOverride),
-  otherAx: providerModelOverrideSchema.default(emptyProviderOverride),
+  memory: providerModelOverrideSchema.prefault({}),
+  emotion: providerModelOverrideSchema.prefault({}),
+  translate: providerModelOverrideSchema.prefault({}),
+  otherAx: providerModelOverrideSchema.prefault({}),
 });
-const oobaRequestParamsSchema: z.ZodType<OobaChatCompletionRequestParams> =
-  z.strictObject({
-    mode: z.enum(["instruct", "chat", "chat-instruct"]).default("instruct"),
-    turn_template: z.string().optional(),
-    name1_instruct: z.string().optional(),
-    name2_instruct: z.string().optional(),
-    context_instruct: z.string().optional(),
-    system_message: z.string().optional(),
-    name1: z.string().optional(),
-    name2: z.string().optional(),
-    context: z.string().optional(),
-    greeting: z.string().optional(),
-    chat_instruct_command: z.string().optional(),
-    preset: z.string().optional(),
-    tokenizer: z.string().optional(),
-    min_p: z.number().optional(),
-    top_k: z.number().optional(),
-    repetition_penalty: z.number().optional(),
-    repetition_penalty_range: z.number().optional(),
-    typical_p: z.number().optional(),
-    tfs: z.number().optional(),
-    top_a: z.number().optional(),
-    epsilon_cutoff: z.number().optional(),
-    eta_cutoff: z.number().optional(),
-    guidance_scale: z.number().optional(),
-    negative_prompt: z.string().optional(),
-    penalty_alpha: z.number().optional(),
-    mirostat_mode: z.number().optional(),
-    mirostat_tau: z.number().optional(),
-    mirostat_eta: z.number().optional(),
-    temperature_last: z.boolean().optional(),
-    do_sample: z.boolean().optional(),
-    seed: z.number().optional(),
-    encoder_repetition_penalty: z.number().optional(),
-    no_repeat_ngram_size: z.number().optional(),
-    min_length: z.number().optional(),
-    num_beams: z.number().optional(),
-    length_penalty: z.number().optional(),
-    early_stopping: z.boolean().optional(),
-    truncation_length: z.number().optional(),
-    max_tokens_second: z.number().optional(),
-    custom_token_bans: z.string().optional(),
-    auto_max_new_tokens: z.boolean().optional(),
-    ban_eos_token: z.boolean().optional(),
-    add_bos_token: z.boolean().optional(),
-    skip_special_tokens: z.boolean().optional(),
-    grammar_string: z.string().optional(),
-  });
-const customScriptSchema: z.ZodType<customscript> = z.strictObject({
+
+const seperateModelsSchema = z.strictObject({
+  memory: z.string().default(""),
+  emotion: z.string().default(""),
+  translate: z.string().default(""),
+  otherAx: z.string().default(""),
+});
+
+const oobaRequestParamsSchema = z.strictObject({
+  mode: z.enum(["instruct", "chat", "chat-instruct"]).default("instruct"),
+  turn_template: z.string().optional(),
+  name1_instruct: z.string().optional(),
+  name2_instruct: z.string().optional(),
+  context_instruct: z.string().optional(),
+  system_message: z.string().optional(),
+  name1: z.string().optional(),
+  name2: z.string().optional(),
+  context: z.string().optional(),
+  greeting: z.string().optional(),
+  chat_instruct_command: z.string().optional(),
+  preset: z.string().optional(),
+  tokenizer: z.string().optional(),
+  min_p: z.number().optional(),
+  top_k: z.number().optional(),
+  repetition_penalty: z.number().optional(),
+  repetition_penalty_range: z.number().optional(),
+  typical_p: z.number().optional(),
+  tfs: z.number().optional(),
+  top_a: z.number().optional(),
+  epsilon_cutoff: z.number().optional(),
+  eta_cutoff: z.number().optional(),
+  guidance_scale: z.number().optional(),
+  negative_prompt: z.string().optional(),
+  penalty_alpha: z.number().optional(),
+  mirostat_mode: z.number().optional(),
+  mirostat_tau: z.number().optional(),
+  mirostat_eta: z.number().optional(),
+  temperature_last: z.boolean().optional(),
+  do_sample: z.boolean().optional(),
+  seed: z.number().optional(),
+  encoder_repetition_penalty: z.number().optional(),
+  no_repeat_ngram_size: z.number().optional(),
+  min_length: z.number().optional(),
+  num_beams: z.number().optional(),
+  length_penalty: z.number().optional(),
+  early_stopping: z.boolean().optional(),
+  truncation_length: z.number().optional(),
+  max_tokens_second: z.number().optional(),
+  custom_token_bans: z.string().optional(),
+  auto_max_new_tokens: z.boolean().optional(),
+  ban_eos_token: z.boolean().optional(),
+  add_bos_token: z.boolean().optional(),
+  skip_special_tokens: z.boolean().optional(),
+  grammar_string: z.string().optional(),
+}) satisfies z.ZodType<OobaChatCompletionRequestParams>;
+
+const customScriptSchema = z.strictObject({
   comment: z.string(),
   in: z.string(),
   out: z.string(),
   type: z.string(),
   flag: z.string().optional(),
   ableFlag: z.boolean().optional(),
-});
+}) satisfies z.ZodType<customscript>;
+
 const promptRoleSchema = z.enum(["user", "bot", "system"]);
-const promptItemSchema: z.ZodType<PromptItem> = z.union([
+const promptItemSchema = z.union([
   z.strictObject({
     type: z.enum(["plain", "jailbreak", "cot"]),
     type2: z.enum(["normal", "globalNote", "main"]),
@@ -302,8 +271,9 @@ const promptItemSchema: z.ZodType<PromptItem> = z.union([
     depth: z.number(),
     role: z.enum(["user", "assistant", "system", "all"]),
   }),
-]);
-const dynamicOutputSchema: z.ZodType<DynamicOutput> = z.strictObject({
+]) satisfies z.ZodType<PromptItem>;
+
+const dynamicOutputSchema = z.strictObject({
   autoAdjustSchema: z.boolean().default(false),
   dynamicMessages: z.boolean().default(false),
   dynamicMemory: z.boolean().default(false),
@@ -311,39 +281,14 @@ const dynamicOutputSchema: z.ZodType<DynamicOutput> = z.strictObject({
   dynamicOutputPrompt: z.boolean().default(false),
   showTypingEffect: z.boolean().default(false),
   dynamicRequest: z.boolean().default(false),
-});
+}) satisfies z.ZodType<DynamicOutput>;
+
 const formattingOrderItemSchema = z.enum(FormatingOrderItemKeys);
-const llmFlagSchema = z.union([
-  z.literal(0),
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
-  z.literal(4),
-  z.literal(5),
-  z.literal(6),
-  z.literal(7),
-  z.literal(8),
-  z.literal(9),
-  z.literal(10),
-  z.literal(11),
-  z.literal(12),
-  z.literal(13),
-  z.literal(14),
-  z.literal(15),
-  z.literal(16),
-  z.literal(17),
-  z.literal(18),
-  z.literal(19),
-  z.literal(20),
-  z.literal(21),
-  z.literal(22),
-  z.literal(23),
-  z.literal(24),
-  z.literal(25),
-  z.literal(26),
-  z.literal(27),
-  z.literal(28),
+const llmFlagSchema = z.literal([
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+  22, 23, 24, 25, 26, 27, 28,
 ]);
+
 const fallbackModelsSchema = z.strictObject({
   memory: z.array(z.string()).default(() => []),
   emotion: z.array(z.string()).default(() => []),
@@ -353,97 +298,87 @@ const fallbackModelsSchema = z.strictObject({
 });
 
 export const presetSchema = z.strictObject({
-  apiType: retain(defaultString("gemini-3-flash-preview")),
-  localNetworkMode: retain(defaultBoolean(false)),
-  localNetworkTimeoutSec: retain(defaultNumber(600)),
-  mainPrompt: retain(defaultString(defaultMainPrompt)),
-  jailbreak: retain(defaultString(defaultJailbreak)),
-  globalNote: retain(defaultString()),
-  temperature: retain(defaultNumber(80)),
-  maxContext: retain(defaultNumber(4000)),
-  maxResponse: retain(defaultNumber(300)),
-  frequencyPenalty: retain(defaultNumber(70)),
-  PresensePenalty: retain(defaultNumber(70)),
+  apiType: retain(z.string().default("gemini-3-flash-preview")),
+  localNetworkMode: retain(z.boolean().default(false)),
+  localNetworkTimeoutSec: retain(z.number().default(600)),
+  mainPrompt: retain(z.string().default(defaultMainPrompt)),
+  jailbreak: retain(z.string().default(defaultJailbreak)),
+  globalNote: retain(z.string().default("")),
+  temperature: retain(z.number().default(80)),
+  maxContext: retain(z.number().default(4000)),
+  maxResponse: retain(z.number().default(300)),
+  frequencyPenalty: retain(z.number().default(70)),
+  PresensePenalty: retain(z.number().default(70)),
   formatingOrder: retain(
     z
       .array(formattingOrderItemSchema)
       .default(() => [...FormatingOrderItemKeys]),
   ),
-  aiModel: retain(defaultString("gemini-3-flash-preview")),
-  subModel: retain(defaultString("gemini-3-flash-preview")),
+  aiModel: retain(z.string().default("gemini-3-flash-preview")),
+  subModel: retain(z.string().default("gemini-3-flash-preview")),
   googleSafetySettings: z
     .partialRecord(
       z.enum(GOOGLE_SAFETY_CATEGORIES),
       z.enum(GOOGLE_SAFETY_THRESHOLDS),
     )
     .default(() => ({})),
-  currentPluginProvider: retain(defaultString()),
-  textgenWebUIStreamURL: retain(defaultString()),
-  textgenWebUIBlockingURL: retain(defaultString()),
-  forceReplaceUrl: retain(defaultString()),
-  promptPreprocess: retain(defaultBoolean(false)),
-  bias: retain(defaultArray(z.tuple([z.string(), z.number()]))),
-  koboldURL: retain(defaultString()),
-  proxyKey: retain(defaultString()),
-  ooba: retain(defaultLooseObject(oobaDefaults)),
-  ainconfig: retain(defaultLooseObject(ainDefaults)),
-  openrouterRequestModel: retain(defaultString("openai/gpt-3.5-turbo")),
-  openrouterSubRequestModel: retain(defaultString("openai/gpt-3.5-turbo")),
-  proxyRequestModel: retain(defaultString()),
-  NAISettings: retain(defaultLooseObject(naiDefaults)),
-  autoSuggestPrompt: retain(defaultString(defaultAutoSuggestPrompt)),
-  autoSuggestPrefix: retain(defaultString()),
-  autoSuggestClean: retain(defaultBoolean(true)),
-  promptTemplate: z
-    .array(promptItemSchema)
-    .nullable()
-    .default(null),
-  NAIadventure: defaultBoolean(false),
-  NAIappendName: defaultBoolean(false),
+  currentPluginProvider: retain(z.string().default("")),
+  textgenWebUIStreamURL: retain(z.string().default("")),
+  textgenWebUIBlockingURL: retain(z.string().default("")),
+  forceReplaceUrl: retain(z.string().default("")),
+  promptPreprocess: retain(z.boolean().default(false)),
+  bias: retain(z.array(z.tuple([z.string(), z.number()])).default(() => [])),
+  koboldURL: retain(z.string().default("")),
+  proxyKey: retain(z.string().default("")),
+  ooba: retain(oobaSettingsSchema.prefault({})),
+  ainconfig: retain(ainSettingsSchema.prefault({})),
+  openrouterRequestModel: retain(z.string().default("openai/gpt-3.5-turbo")),
+  openrouterSubRequestModel: retain(z.string().default("openai/gpt-3.5-turbo")),
+  proxyRequestModel: retain(z.string().default("")),
+  NAISettings: retain(naiSettingsSchema.prefault({})),
+  autoSuggestPrompt: retain(z.string().default(defaultAutoSuggestPrompt)),
+  autoSuggestPrefix: retain(z.string().default("")),
+  autoSuggestClean: retain(z.boolean().default(true)),
+  promptTemplate: z.array(promptItemSchema).nullable().default(null),
+  NAIadventure: z.boolean().default(false),
+  NAIappendName: z.boolean().default(false),
   localStopStrings: z.array(z.string()).optional(),
-  customProxyRequestModel: defaultString(),
-  customProxySubRequestModel: defaultString(),
-  reverseProxyOobaArgs: defaultObject(oobaRequestParamsSchema, () =>
-    clone({ mode: "instruct" }),
-  ),
-  top_p: defaultNumber(1),
-  promptSettings: defaultLooseObject({
-    ...promptSettingsDefaults,
-    trimStartNewChat: z.boolean().optional(),
-  }),
+  customProxyRequestModel: z.string().default(""),
+  customProxySubRequestModel: z.string().default(""),
+  reverseProxyOobaArgs: oobaRequestParamsSchema.prefault({}),
+  top_p: z.number().default(1),
+  promptSettings: promptSettingsSchema.prefault({}),
   repetition_penalty: z.number().optional(),
   min_p: z.number().optional(),
   top_a: z.number().optional(),
   openrouterProvider: z
     .strictObject({
-      order: defaultStringArray(),
-      only: defaultStringArray(),
-      ignore: defaultStringArray(),
+      order: z.array(z.string()).default(() => []),
+      only: z.array(z.string()).default(() => []),
+      ignore: z.array(z.string()).default(() => []),
     })
     .optional(),
-  useInstructPrompt: defaultBoolean(false),
-  customPromptTemplateToggle: defaultString(),
-  templateDefaultVariables: defaultString(),
-  moduleIntergration: defaultString(),
-  top_k: retain(defaultNumber(0)),
-  instructChatTemplate: retain(defaultString("chatml")),
-  JinjaTemplate: retain(defaultString()),
-  jsonSchemaEnabled: defaultBoolean(false),
-  jsonSchema: defaultString(),
-  strictJsonSchema: defaultBoolean(true),
-  extractJson: defaultString(),
-  groupOtherBotRole: defaultString("user"),
-  groupTemplate: defaultString(),
-  seperateParametersEnabled: defaultBoolean(false),
-  customAPIFormat: z
-    .enum(LLMFormat)
-    .default(LLMFormat.OpenAICompatible),
-  systemContentReplacement: defaultString(),
+  useInstructPrompt: z.boolean().default(false),
+  customPromptTemplateToggle: z.string().default(""),
+  templateDefaultVariables: z.string().default(""),
+  moduleIntergration: z.string().default(""),
+  top_k: retain(z.number().default(0)),
+  instructChatTemplate: retain(z.string().default("chatml")),
+  JinjaTemplate: retain(z.string().default("")),
+  jsonSchemaEnabled: z.boolean().default(false),
+  jsonSchema: z.string().default(""),
+  strictJsonSchema: z.boolean().default(true),
+  extractJson: z.string().default(""),
+  groupOtherBotRole: z.string().default("user"),
+  groupTemplate: z.string().default(""),
+  seperateParametersEnabled: z.boolean().default(false),
+  customAPIFormat: z.enum(LLMFormat).default(LLMFormat.OpenAICompatible),
+  systemContentReplacement: z.string().default(""),
   systemRoleReplacement: z.enum(["user", "assistant"]).default("user"),
-  customFlags: defaultArray(llmFlagSchema),
-  enableCustomFlags: defaultBoolean(false),
-  regex: defaultArray(customScriptSchema),
-  reasonEffort: defaultNumber(0),
+  customFlags: z.array(llmFlagSchema).default(() => []),
+  enableCustomFlags: z.boolean().default(false),
+  regex: z.array(customScriptSchema).default(() => []),
+  reasonEffort: z.number().default(0),
   thinkingTokens: z.number().nullable().default(null),
   thinkingType: z.enum(["off", "budget", "adaptive"]).default("budget"),
   deepseekThinkingType: z.enum(["off", "enabled"]).default("off"),
@@ -451,33 +386,15 @@ export const presetSchema = z.strictObject({
     .enum(["low", "medium", "high", "xhigh", "max"])
     .default("high"),
   deepseekReasoningEffort: z.enum(["high", "max"]).default("high"),
-  outputImageModal: defaultBoolean(false),
-  seperateModelsForAxModels: defaultBoolean(false),
-  seperateModels: defaultObject(
-    z.strictObject({
-      memory: defaultString(),
-      emotion: defaultString(),
-      translate: defaultString(),
-      otherAx: defaultString(),
-    }),
-    () => clone(axisModels),
-  ),
-  providerModelOverrides: defaultObject(providerOverridesSchema, () =>
-    clone(providerOverrides),
-  ),
-  fallbackModels: defaultObject(fallbackModelsSchema, () => ({
-    memory: [],
-    emotion: [],
-    translate: [],
-    otherAx: [],
-    model: [],
-  })),
-  fallbackWhenBlankResponse: defaultBoolean(false),
-  seperateParameters: defaultObject(separateParameterSetSchema, () =>
-    clone(separateParameters),
-  ),
-  modelTools: defaultStringArray(),
-  verbosity: defaultNumber(1),
+  outputImageModal: z.boolean().default(false),
+  seperateModelsForAxModels: z.boolean().default(false),
+  seperateModels: seperateModelsSchema.prefault({}),
+  providerModelOverrides: providerOverridesSchema.prefault({}),
+  fallbackModels: fallbackModelsSchema.prefault({}),
+  fallbackWhenBlankResponse: z.boolean().default(false),
+  seperateParameters: separateParameterSetSchema.prefault({}),
+  modelTools: z.array(z.string()).default(() => []),
+  verbosity: z.number().default(1),
   dynamicOutput: dynamicOutputSchema.optional(),
 });
 
