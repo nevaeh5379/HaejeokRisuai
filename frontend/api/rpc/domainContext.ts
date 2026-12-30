@@ -3,7 +3,6 @@ import type {
   StorageRpcCallArgs,
   StorageRpcDomain,
   StorageRpcMethod,
-  StorageRpcResult,
 } from "../../../shared/protocol/src/storageRpc.ts";
 
 /**
@@ -41,7 +40,7 @@ export interface RpcDomainContext {
     domain: D,
     method: M,
     ...args: StorageRpcCallArgs<D, M>
-  ): Promise<StorageRpcResult>;
+  ): Promise<unknown>;
   /** Records a revision reported by a mutation result. 변이 결과가 보고한 리비전을 기록함. */
   noteRevision(revision: number): void;
 }

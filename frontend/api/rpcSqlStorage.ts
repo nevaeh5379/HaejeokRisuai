@@ -6,7 +6,6 @@ import type {
   StorageRpcCallArgs,
   StorageRpcDomain,
   StorageRpcMethod,
-  StorageRpcResult,
 } from "../../shared/protocol/src/storageRpc.ts";
 import type {
   IPluginStorage,
@@ -174,7 +173,7 @@ export class RpcSqlStorage implements ISqlStorage {
         domain: D,
         method: M,
         ...args: StorageRpcCallArgs<D, M>
-      ): Promise<StorageRpcResult> => this.rpcRaw(domain, method, ...args),
+      ): Promise<unknown> => this.rpcRaw(domain, method, ...args),
       noteRevision: (revision: number) => {
         this.currentRevision = revision;
       },
@@ -226,7 +225,7 @@ export class RpcSqlStorage implements ISqlStorage {
     domain: D,
     method: M,
     ...args: StorageRpcCallArgs<D, M>
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     return this.executor.call(domain, method, ...args);
   }
 

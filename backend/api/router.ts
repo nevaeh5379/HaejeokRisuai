@@ -6,12 +6,9 @@ import type {
 } from "../../shared/storage/src/driverSpi.ts";
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
 import {
-  storageRpcDomainSchema,
+  selectStorageRpcDomain,
   undefinedArgSentinelSchema,
-  type StorageRpcDomain,
-  type StorageRpcDomainMap,
   type StorageRpcDomainTarget,
-  type StorageRpcResult,
 } from "../../shared/protocol/src/storageRpc.ts";
 
 /** One storage call that went through the RPC surface. */
@@ -19,7 +16,7 @@ export interface StorageRpcInvocation {
   readonly domain: string;
   readonly method: string;
   readonly args: ArrayLike<unknown>;
-  readonly result: StorageRpcResult;
+  readonly result: unknown;
   readonly revision: number | null;
   readonly sourceClientId: string | null;
 }
@@ -96,47 +93,6 @@ const rpcBatchBodySchema = z.strictObject({
 });
 
 /**
- * Static accessor table mapping each validated RPC domain name to its typed
- * `ISqlStorage` target without allocating a map per call.
- * 검증된 각 RPC 도메인 이름을 호출당 맵 할당 없이 타입이 지정된 `ISqlStorage`
- * 대상으로 연결하는 정적 접근자 테이블.
- */
-const STORAGE_DOMAIN_ACCESSORS = {
-  root: (storage: ISqlStorage) => storage,
-  table: (storage: ISqlStorage) => storage.table,
-  stats: (storage: ISqlStorage) => storage.stats,
-  revision: (storage: ISqlStorage) => storage.revision,
-  chat: (storage: ISqlStorage) => storage.chat,
-  "chat.position": (storage: ISqlStorage) => storage.chat.position,
-  "chat.folder": (storage: ISqlStorage) => storage.chat.folder,
-  message: (storage: ISqlStorage) => storage.message,
-  branch: (storage: ISqlStorage) => storage.branch,
-  plugin: (storage: ISqlStorage) => storage.plugin,
-  "plugin.script": (storage: ISqlStorage) => storage.plugin.script,
-  character: (storage: ISqlStorage) => storage.character,
-  "character.position": (storage: ISqlStorage) => storage.character.position,
-  group: (storage: ISqlStorage) => storage.group,
-  authorNote: (storage: ISqlStorage) => storage.authorNote,
-  "authorNote.scriptWrite": (storage: ISqlStorage) =>
-    storage.authorNote.scriptWrite,
-  persona: (storage: ISqlStorage) => storage.persona,
-  "persona.active": (storage: ISqlStorage) => storage.persona.active,
-  preset: (storage: ISqlStorage) => storage.preset,
-  "preset.active": (storage: ISqlStorage) => storage.preset.active,
-  lorebook: (storage: ISqlStorage) => storage.lorebook,
-  module: (storage: ISqlStorage) => storage.module,
-  prompt: (storage: ISqlStorage) => storage.prompt,
-  script: (storage: ISqlStorage) => storage.script,
-  pluginCustomStorage: (storage: ISqlStorage) => storage.pluginCustomStorage,
-  setting: (storage: ISqlStorage) => storage.setting,
-  coldStorage: (storage: ISqlStorage) => storage.coldStorage,
-  restore: (storage: ISqlStorage) => storage.restore,
-  assetCatalog: (storage: ISqlStorage) => storage.assetCatalog,
-} satisfies {
-  [K in StorageRpcDomain]: (storage: ISqlStorage) => StorageRpcDomainMap[K];
-};
-
-/**
  * Reads a method property from an `ISqlStorage` domain instance without
  * traversing onto `Object.prototype`.
  * `Object.prototype`으로 올라가지 않고 `ISqlStorage` 도메인 인스턴스에서
@@ -157,10 +113,10 @@ function readTargetMethod(
 }
 
 /**
- * Validates and invokes a method on an RPC storage target while blocking prototype-pollution keys.
- * 프로토타입 오염 키를 차단하면서 RPC 저장소 대상의 메서드를 검증하고 호출함.
+ * Looks up and invokes an allowed method on an RPC storage domain target.
+ * RPC 저장소 도메인 대상에서 허용된 메서드를 조회해 호출함.
  */
-function invokeTypedMethod(
+function invokeStorageMethod(
   target: StorageRpcDomainTarget,
   method: string,
   label: string,
@@ -169,11 +125,11 @@ function invokeTypedMethod(
   if (BLOCKED_RPC_KEYS.has(method)) {
     throw new Error(`Unknown storage method: ${label}`);
   }
-  const parsed = z.function().safeParse(readTargetMethod(target, method));
-  if (!parsed.success) {
+  const fn = readTargetMethod(target, method);
+  if (typeof fn !== "function") {
     throw new Error(`Unknown storage method: ${label}`);
   }
-  return Reflect.apply(parsed.data, target, args);
+  return Reflect.apply(fn, target, args);
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -212,7 +168,7 @@ function readRevision(storage: ISqlStorage): number | null {
   }
 }
 
-function normalizeRpcResult(value: unknown): StorageRpcResult {
+function normalizeRpcResult(value: unknown): unknown {
   if (
     typeof value === "function" ||
     typeof value === "symbol" ||
@@ -228,16 +184,14 @@ async function handleStorageRpc(
   domain: string,
   method: string,
   args: ArrayLike<unknown>,
-): Promise<StorageRpcResult> {
-  const parsedDomain = storageRpcDomainSchema.safeParse(domain);
-  if (!parsedDomain.success) {
+): Promise<unknown> {
+  const target = selectStorageRpcDomain(storage, domain);
+  if (!target) {
     throw new Error(`Unknown storage domain: ${domain}`);
   }
-  const target = STORAGE_DOMAIN_ACCESSORS[parsedDomain.data](storage);
-  const label =
-    parsedDomain.data === "root" ? method : `${parsedDomain.data}.${method}`;
+  const label = domain === "root" ? method : `${domain}.${method}`;
   return normalizeRpcResult(
-    await Promise.resolve(invokeTypedMethod(target, method, label, args)),
+    await Promise.resolve(invokeStorageMethod(target, method, label, args)),
   );
 }
 
@@ -287,7 +241,7 @@ function observeRpc(
   }
 }
 
-function encodeRpcResult(result: StorageRpcResult): StorageRpcDispatchResult {
+function encodeRpcResult(result: unknown): StorageRpcDispatchResult {
   if (result === undefined) {
     return { ok: true, body: { __type: "undefined" } };
   }

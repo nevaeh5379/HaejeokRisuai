@@ -1,7 +1,4 @@
-import type {
-  StorageRpcDomain,
-  StorageRpcResult,
-} from "../../../shared/protocol/src/storageRpc.ts";
+import type { StorageRpcDomain } from "../../../shared/protocol/src/storageRpc.ts";
 import type { FetchTransport } from "../transport.ts";
 import {
   decodeWirePayload,
@@ -115,7 +112,7 @@ export class HttpRpcSender {
     domain: StorageRpcDomain,
     method: string,
     serializedArgs: string,
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     // Relative path so every transport resolves it: the worker ignores the host
     // and the HTTP transport prefixes its base, which keeps the call same-origin
     // and therefore free of CORS preflighting.

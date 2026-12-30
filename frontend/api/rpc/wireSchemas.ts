@@ -28,7 +28,6 @@ import type {
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import type { PromptFields } from "../../../shared/protocol/domain/prompt.ts";
 import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
-import type { StorageRpcResult } from "../../../shared/protocol/src/storageRpc.ts";
 import type {
   AssetCatalogPage,
   AssetCatalogState,
@@ -524,7 +523,7 @@ export function projectRowsWithIdAndPosition<
  * 중첩 프롬프트 템플릿을 재귀 검증하지 않고 원시 `prompt.read` 응답을
  * `PromptFields`에 투영함.
  */
-export function decodePromptFields(raw: StorageRpcResult): PromptFields {
+export function decodePromptFields(raw: unknown): PromptFields {
   const obj = asObject(raw);
   if (!obj) throw new TypeError("Invalid prompt.read RPC response");
   return { ...promptFieldsBase(), ...obj };
@@ -543,7 +542,7 @@ const snapshotEnvelopeSchema = z.strictObject({
  * 데이터베이스 속성만 복사해 `exportSnapshot` RPC 응답을 디코딩함.
  */
 export function decodeDatabaseSnapshotResult(
-  raw: StorageRpcResult,
+  raw: unknown,
 ): SqlDatabaseSnapshotResult | null {
   if (raw === null) return null;
   const envelope = snapshotEnvelopeSchema.parse(raw);
@@ -553,7 +552,7 @@ export function decodeDatabaseSnapshotResult(
   };
 }
 
-function decodeShallowDatabase(value: StorageRpcResult): Database | null {
+function decodeShallowDatabase(value: unknown): Database | null {
   if (value === null) return null;
   const obj = toShallowWireObject(value);
   return { ...databaseBase(), ...obj };
@@ -565,7 +564,7 @@ function decodeShallowDatabase(value: StorageRpcResult): Database | null {
  * 중첩 페이로드를 재귀 검증하지 않고 RPC 응답의 일반 객체 배열을
  * 얕게 검증함.
  */
-export function parseShallowObjectList(raw: StorageRpcResult): object[] {
+export function parseShallowObjectList(raw: unknown): object[] {
   if (Array.isArray(raw) === false) {
     throw new TypeError("Expected RPC response to be an array of objects");
   }
@@ -578,7 +577,7 @@ export function parseShallowObjectList(raw: StorageRpcResult): object[] {
  * 중첩 블롭을 재귀 순회하지 않고 컬럼 투영을 위해 RPC 행 객체를 얕게
  * 검증함.
  */
-export function toShallowWireObject(raw: StorageRpcResult): object {
+export function toShallowWireObject(raw: unknown): object {
   const obj = asObject(raw);
   if (!obj) {
     throw new TypeError("Expected RPC response to be an object");

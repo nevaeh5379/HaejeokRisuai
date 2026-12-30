@@ -4,7 +4,6 @@ import {
   storageRpcItemSchema,
   storageRpcPayloadSchema,
   type StorageRpcDomain,
-  type StorageRpcResult,
   type UndefinedArgSentinel,
 } from "../../../shared/protocol/src/storageRpc.ts";
 
@@ -70,7 +69,7 @@ export interface PendingHttpBatchItem {
   domain: StorageRpcDomain;
   method: string;
   serializedArgs: string;
-  resolve: (value: StorageRpcResult) => void;
+  resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
 }
 
@@ -105,7 +104,7 @@ export function serializeWireArgs(args: ArrayLike<unknown>): string {
  * @param body - Wire response payload. 와이어 응답 페이로드.
  * @returns Decoded result value. 복원된 결과 값.
  */
-export function decodeWirePayload(body: RpcWirePayload): StorageRpcResult {
+export function decodeWirePayload(body: RpcWirePayload): unknown {
   if (body.error !== undefined) {
     const detail =
       body.code === undefined ? body.error : `${body.error} (${body.code})`;

@@ -2,94 +2,61 @@ import { z } from "zod";
 import type { ISqlStorage } from "../../storage/src/sqlStorageContracts.ts";
 
 /**
- * Explicit map of every RPC-accessible domain on `ISqlStorage`.
- * `ISqlStorage`에서 RPC로 접근 가능한 모든 도메인의 명시적 매핑.
+ * Maps each RPC-accessible domain name to its `ISqlStorage` target accessor.
+ * RPC로 접근 가능한 도메인 이름을 `ISqlStorage` 대상 접근자에 매핑함.
  */
-export interface StorageRpcDomainMap {
-  root: ISqlStorage;
-  table: ISqlStorage["table"];
-  stats: ISqlStorage["stats"];
-  revision: ISqlStorage["revision"];
-  chat: ISqlStorage["chat"];
-  "chat.position": ISqlStorage["chat"]["position"];
-  "chat.folder": ISqlStorage["chat"]["folder"];
-  message: ISqlStorage["message"];
-  branch: ISqlStorage["branch"];
-  plugin: ISqlStorage["plugin"];
-  "plugin.script": ISqlStorage["plugin"]["script"];
-  character: ISqlStorage["character"];
-  "character.position": ISqlStorage["character"]["position"];
-  group: ISqlStorage["group"];
-  authorNote: ISqlStorage["authorNote"];
-  "authorNote.scriptWrite": ISqlStorage["authorNote"]["scriptWrite"];
-  persona: ISqlStorage["persona"];
-  "persona.active": ISqlStorage["persona"]["active"];
-  preset: ISqlStorage["preset"];
-  "preset.active": ISqlStorage["preset"]["active"];
-  lorebook: ISqlStorage["lorebook"];
-  module: ISqlStorage["module"];
-  prompt: ISqlStorage["prompt"];
-  script: ISqlStorage["script"];
-  pluginCustomStorage: ISqlStorage["pluginCustomStorage"];
-  setting: ISqlStorage["setting"];
-  coldStorage: ISqlStorage["coldStorage"];
-  restore: ISqlStorage["restore"];
-  assetCatalog: ISqlStorage["assetCatalog"];
-}
+export const STORAGE_RPC_DOMAIN_ACCESSORS = {
+  root: (storage: ISqlStorage) => storage,
+  table: (storage: ISqlStorage) => storage.table,
+  stats: (storage: ISqlStorage) => storage.stats,
+  revision: (storage: ISqlStorage) => storage.revision,
+  chat: (storage: ISqlStorage) => storage.chat,
+  "chat.position": (storage: ISqlStorage) => storage.chat.position,
+  "chat.folder": (storage: ISqlStorage) => storage.chat.folder,
+  message: (storage: ISqlStorage) => storage.message,
+  branch: (storage: ISqlStorage) => storage.branch,
+  plugin: (storage: ISqlStorage) => storage.plugin,
+  "plugin.script": (storage: ISqlStorage) => storage.plugin.script,
+  character: (storage: ISqlStorage) => storage.character,
+  "character.position": (storage: ISqlStorage) => storage.character.position,
+  group: (storage: ISqlStorage) => storage.group,
+  authorNote: (storage: ISqlStorage) => storage.authorNote,
+  "authorNote.scriptWrite": (storage: ISqlStorage) =>
+    storage.authorNote.scriptWrite,
+  persona: (storage: ISqlStorage) => storage.persona,
+  "persona.active": (storage: ISqlStorage) => storage.persona.active,
+  preset: (storage: ISqlStorage) => storage.preset,
+  "preset.active": (storage: ISqlStorage) => storage.preset.active,
+  lorebook: (storage: ISqlStorage) => storage.lorebook,
+  module: (storage: ISqlStorage) => storage.module,
+  prompt: (storage: ISqlStorage) => storage.prompt,
+  script: (storage: ISqlStorage) => storage.script,
+  pluginCustomStorage: (storage: ISqlStorage) => storage.pluginCustomStorage,
+  setting: (storage: ISqlStorage) => storage.setting,
+  coldStorage: (storage: ISqlStorage) => storage.coldStorage,
+  restore: (storage: ISqlStorage) => storage.restore,
+  assetCatalog: (storage: ISqlStorage) => storage.assetCatalog,
+} as const;
 
 /** Valid storage RPC domain name. 유효한 저장소 RPC 도메인 이름. */
-export type StorageRpcDomain = keyof StorageRpcDomainMap;
+export type StorageRpcDomain = keyof typeof STORAGE_RPC_DOMAIN_ACCESSORS;
 
 /**
- * Union of every domain target instance exposed over storage RPC.
- * 저장소 RPC로 노출되는 모든 도메인 대상 인스턴스의 유니언.
+ * Typed domain target instance exposed over storage RPC for domain `D`.
+ * 도메인 `D`에 대해 저장소 RPC로 노출되는 타입 지정 도메인 대상 인스턴스.
  */
-export type StorageRpcDomainTarget = StorageRpcDomainMap[StorageRpcDomain];
-
-/**
- * Zod schema validating an incoming wire RPC domain name.
- * 수신된 와이어 RPC 도메인 이름을 검증하는 Zod 스키마.
- */
-export const storageRpcDomainSchema = z.enum([
-  "root",
-  "table",
-  "stats",
-  "revision",
-  "chat",
-  "chat.position",
-  "chat.folder",
-  "message",
-  "branch",
-  "plugin",
-  "plugin.script",
-  "character",
-  "character.position",
-  "group",
-  "authorNote",
-  "authorNote.scriptWrite",
-  "persona",
-  "persona.active",
-  "preset",
-  "preset.active",
-  "lorebook",
-  "module",
-  "prompt",
-  "script",
-  "pluginCustomStorage",
-  "setting",
-  "coldStorage",
-  "restore",
-  "assetCatalog",
-] as const satisfies readonly StorageRpcDomain[]);
+export type StorageRpcDomainTarget<
+  D extends StorageRpcDomain = StorageRpcDomain,
+> = ReturnType<(typeof STORAGE_RPC_DOMAIN_ACCESSORS)[D]>;
 
 /** Valid RPC method name on domain `D`. 도메인 `D`의 유효한 RPC 메서드 이름. */
 export type StorageRpcMethod<D extends StorageRpcDomain> = {
-  [K in keyof StorageRpcDomainMap[D]]: StorageRpcDomainMap[D][K] extends (
+  [K in keyof StorageRpcDomainTarget<D>]: StorageRpcDomainTarget<D>[K] extends (
     ...args: never[]
   ) => unknown
     ? K
     : never;
-}[keyof StorageRpcDomainMap[D]] &
+}[keyof StorageRpcDomainTarget<D>] &
   string;
 
 /**
@@ -99,7 +66,7 @@ export type StorageRpcMethod<D extends StorageRpcDomain> = {
 export type StorageRpcMethodArgs<
   D extends StorageRpcDomain,
   M extends StorageRpcMethod<D>,
-> = StorageRpcDomainMap[D][M] extends (...args: infer Args) => unknown
+> = StorageRpcDomainTarget<D>[M] extends (...args: infer Args) => unknown
   ? Args
   : never;
 
@@ -115,6 +82,29 @@ export type StorageRpcCallArgs<
   ? [args?: StorageRpcMethodArgs<D, M>]
   : [args: StorageRpcMethodArgs<D, M>];
 
+const STORAGE_RPC_DOMAIN_LOOKUP = new Map<
+  string,
+  (storage: ISqlStorage) => StorageRpcDomainTarget
+>(Object.entries(STORAGE_RPC_DOMAIN_ACCESSORS));
+
+/**
+ * Selects the typed `ISqlStorage` target for an incoming RPC domain name,
+ * returning `null` when the domain is not in the allowlist.
+ * 수신된 RPC 도메인 이름에 해당하는 타입 지정 `ISqlStorage` 대상을 선택하며,
+ * 허용 목록에 없으면 `null`을 반환함.
+ *
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param domain - Incoming wire domain name. 수신된 와이어 도메인 이름.
+ * @returns The matching domain target, or `null`. 일치하는 도메인 대상 또는 `null`.
+ */
+export function selectStorageRpcDomain(
+  storage: ISqlStorage,
+  domain: string,
+): StorageRpcDomainTarget | null {
+  const accessor = STORAGE_RPC_DOMAIN_LOOKUP.get(domain);
+  return accessor ? accessor(storage) : null;
+}
+
 /**
  * Wire sentinel used to represent an explicit `undefined` argument across JSON.
  * JSON을 거쳐 명시적 `undefined` 인수를 표현하는 와이어 센티넬.
@@ -125,12 +115,6 @@ export const undefinedArgSentinelSchema = z.strictObject({
 
 /** Decoded `undefined` argument sentinel type. */
 export type UndefinedArgSentinel = z.infer<typeof undefinedArgSentinelSchema>;
-
-/**
- * Opaque transport result before the domain-specific Zod schema parses it.
- * 도메인별 Zod 스키마가 파싱하기 전의 불투명 전송 결과.
- */
-export type StorageRpcResult = unknown;
 
 /**
  * Base wire payload shape shared by single and batched storage RPC responses.

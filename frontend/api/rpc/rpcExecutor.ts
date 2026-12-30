@@ -2,7 +2,6 @@ import type {
   StorageRpcCallArgs,
   StorageRpcDomain,
   StorageRpcMethod,
-  StorageRpcResult,
 } from "../../../shared/protocol/src/storageRpc.ts";
 import {
   StorageRpcWebSocketDisconnectedError,
@@ -19,7 +18,7 @@ import {
 
 /** Outcome of attempting a WebSocket call before falling back to HTTP. */
 type SocketCallOutcome =
-  | { readonly handled: true; readonly value: StorageRpcResult }
+  | { readonly handled: true; readonly value: unknown }
   | { readonly handled: false };
 
 /** Collaborators injected into the RPC executor. */
@@ -68,7 +67,7 @@ export class RpcExecutor {
     domain: D,
     method: M,
     ...args: StorageRpcCallArgs<D, M>
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     const serializedArgs = serializeWireArgs(args[0] ?? []);
     if (READ_RPC_METHODS.has(method)) {
       return this.read(domain, method, serializedArgs);
@@ -80,7 +79,7 @@ export class RpcExecutor {
     domain: StorageRpcDomain,
     method: string,
     serializedArgs: string,
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     const cacheKey = `${domain}:${method}:${serializedArgs}`;
     const pending = this.options.coalescer.getInFlight(cacheKey);
     if (pending) return pending;
@@ -95,7 +94,7 @@ export class RpcExecutor {
     domain: StorageRpcDomain,
     method: string,
     serializedArgs: string,
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     if (domain === "root" && (method === "commit" || method === "replace")) {
       this.options.coalescer.clear();
     } else {
@@ -108,7 +107,7 @@ export class RpcExecutor {
     domain: StorageRpcDomain,
     method: string,
     serializedArgs: string,
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     const isUnbatchedRoot =
       domain === "root" && UNBATCHED_ROOT_METHODS.has(method);
     if (!isUnbatchedRoot) {
@@ -156,7 +155,7 @@ export class RpcExecutor {
     method: string,
     serializedArgs: string,
     isUnbatchedRoot: boolean,
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     if (!this.options.http.supportsBatch() || isUnbatchedRoot) {
       return this.singleOverHttp(domain, method, serializedArgs);
     }
@@ -167,7 +166,7 @@ export class RpcExecutor {
     domain: StorageRpcDomain,
     method: string,
     serializedArgs: string,
-  ): Promise<StorageRpcResult> {
+  ): Promise<unknown> {
     await this.options.http.flushIfPending();
     return this.options.http.sendSingle(domain, method, serializedArgs);
   }
@@ -176,8 +175,8 @@ export class RpcExecutor {
     domain: StorageRpcDomain,
     method: string,
     serializedArgs: string,
-  ): Promise<StorageRpcResult> {
-    return new Promise<StorageRpcResult>((resolve, reject) => {
+  ): Promise<unknown> {
+    return new Promise<unknown>((resolve, reject) => {
       this.options.http.enqueue({
         domain,
         method,
