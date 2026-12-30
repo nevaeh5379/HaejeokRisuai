@@ -10,6 +10,7 @@ import {
   RPC_BATCH_WINDOW_MS,
   RPC_SINGLE_PATH,
   READ_RPC_METHODS,
+  StorageRpcError,
   type BatchRpcWireItem,
   type PendingHttpBatchItem,
 } from "./wireProtocol.ts";
@@ -120,7 +121,14 @@ export class HttpRpcSender {
     const body = toWirePayload(parsed);
     if (!res.ok) {
       const detail = body.error ?? `status ${res.status}`;
-      throw new Error(`Storage RPC failed (${domain}.${method}): ${detail}`);
+      throw new StorageRpcError(
+        `Storage RPC failed (${domain}.${method}): ${detail}`,
+        {
+          code: body.code,
+          status: res.status,
+          currentRevision: body.currentRevision,
+        },
+      );
     }
     return decodeWirePayload(body);
   }
@@ -207,8 +215,13 @@ export class HttpRpcSender {
       if (entry.ok === false) {
         const detail = entry.error ?? "missing batch result";
         item.reject(
-          new Error(
+          new StorageRpcError(
             `Storage RPC failed (${item.domain}.${item.method}): ${detail}`,
+            {
+              code: entry.code,
+              status: entry.status,
+              currentRevision: entry.currentRevision,
+            },
           ),
         );
         continue;

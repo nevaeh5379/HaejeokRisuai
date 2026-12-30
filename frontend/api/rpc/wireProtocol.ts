@@ -58,6 +58,38 @@ export interface RpcWirePayload {
   result?: unknown;
   __type?: string;
   error?: string;
+  code?: string;
+  status?: number;
+  currentRevision?: number;
+}
+
+/**
+ * Error thrown by HTTP or WebSocket storage RPC transports, preserving
+ * structured server metadata such as `currentRevision` for conflict retries.
+ * HTTP 또는 WebSocket 저장소 RPC 전송 계층이 던지는 오류로, 충돌 재시도를
+ * 위해 `currentRevision` 등 서버 메타데이터를 보존함.
+ */
+export class StorageRpcError extends Error {
+  readonly code?: string;
+  readonly status?: number;
+  readonly currentRevision?: number;
+
+  constructor(
+    message: string,
+    meta?: {
+      code?: string;
+      status?: number;
+      currentRevision?: number;
+    },
+  ) {
+    super(message);
+    this.name = "StorageRpcError";
+    if (meta?.code !== undefined) this.code = meta.code;
+    if (meta?.status !== undefined) this.status = meta.status;
+    if (meta?.currentRevision !== undefined) {
+      this.currentRevision = meta.currentRevision;
+    }
+  }
 }
 
 /** Wire payload shape of one item inside an HTTP batch response. */
@@ -108,6 +140,9 @@ const wirePayloadSchema = z.object({
   result: z.unknown().optional(),
   __type: z.string().optional(),
   error: z.string().optional(),
+  code: z.string().optional(),
+  status: z.number().optional(),
+  currentRevision: z.number().optional(),
 });
 
 const batchWireItemSchema = wirePayloadSchema.extend({

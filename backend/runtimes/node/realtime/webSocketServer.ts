@@ -54,7 +54,13 @@ type BatchResult =
       StorageRpcDispatchResult,
       { ok: true }
     >["body"])
-  | { ok: false; error: string; code: string; status: number };
+  | {
+      ok: false;
+      error: string;
+      code: string;
+      status: number;
+      currentRevision?: number;
+    };
 
 function firstString(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? "";
@@ -258,6 +264,9 @@ async function dispatchBatch(
         error: outcome.error,
         code: outcome.code,
         status: outcome.status,
+        ...(outcome.currentRevision !== undefined
+          ? { currentRevision: outcome.currentRevision }
+          : {}),
       });
     }
   }
@@ -305,6 +314,9 @@ async function handleRpcFrame(
         error: outcome.error,
         code: outcome.code,
         status: outcome.status,
+        ...(outcome.currentRevision !== undefined
+          ? { currentRevision: outcome.currentRevision }
+          : {}),
       });
     }
     return;

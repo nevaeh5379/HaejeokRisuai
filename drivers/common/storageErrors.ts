@@ -1,9 +1,11 @@
 class PostgresRevisionConflictError extends Error {
   readonly revision: number;
+  readonly currentRevision: number;
   constructor(revision = 0) {
     super("PostgreSQL storage revision conflict");
     this.name = "PostgresRevisionConflictError";
     this.revision = revision;
+    this.currentRevision = revision;
   }
 }
 

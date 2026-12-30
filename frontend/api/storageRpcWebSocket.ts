@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { recordWsRpcSend } from "./rpc/wsRpcDebugTracer.ts";
+import { StorageRpcError } from "./rpc/wireProtocol.ts";
 
 /**
  * Wire payload shape returned by a storage RPC invocation over WebSocket.
@@ -12,6 +13,7 @@ export interface StorageRpcSocketWirePayload {
   ok?: boolean;
   code?: string;
   status?: number;
+  currentRevision?: number;
 }
 
 /**
@@ -405,8 +407,13 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
     if (frame.payload.ok === false) {
       const detail = frame.payload.error ?? `status ${frame.payload.status ?? 500}`;
       entry.reject(
-        new Error(
+        new StorageRpcError(
           `Storage RPC failed (${entry.domain}.${entry.method}): ${detail}`,
+          {
+            code: frame.payload.code,
+            status: frame.payload.status,
+            currentRevision: frame.payload.currentRevision,
+          },
         ),
       );
       return;
@@ -483,6 +490,7 @@ const socketRpcFrameSchema = z.object({
   ok: z.boolean().optional(),
   code: z.string().optional(),
   status: z.number().optional(),
+  currentRevision: z.number().optional(),
 });
 
 /**
@@ -514,6 +522,7 @@ function parseFrame(text: string): SocketRpcFrame | null {
       ok: frame.ok,
       code: frame.code,
       status: frame.status,
+      currentRevision: frame.currentRevision,
     },
   };
 }
