@@ -64,7 +64,6 @@ export interface SqlStorageHelperOptions {
   maxIdLength?: number;
   maxColdStorageKeys?: number;
   allowShortColdStorageKeys?: boolean;
-  suppressLegacyReadErrors?: boolean;
 }
 
 /** One chat row derived from a cold-storage archive. */
@@ -92,9 +91,6 @@ type SplitColdStorageValue = SplitColdStorageArchive &
     | { kind: "chat"; data: SqlChatData }
   );
 
-/** File left behind by the pre-relational cold-storage layout. */
-type LegacyColdStorageFile = { filename: string; key: string };
-
 export interface SqlStorageHelpers {
   normalizeId(value: unknown, field?: string): string;
   normalizePosition(value: unknown, field?: string): number;
@@ -102,9 +98,6 @@ export interface SqlStorageHelpers {
   validateColdStorageValue(value: unknown): ColdStorageValue;
   splitColdStorageValue(value: unknown): SplitColdStorageValue;
   validateColdStorageKeys(value: unknown, field?: string): string[];
-  findLegacyColdStorageFiles(
-    savePath: string,
-  ): Promise<LegacyColdStorageFile[]>;
   validateSyncPayload(rawPayload: unknown): NormalizedSqlCommit;
   captureSyncCommitImpact(options: unknown, payload: NormalizedSqlCommit): void;
   dedupeRootUpserts<TPayload extends { rootUpserts: SqlSettingUpsert[] }>(
@@ -304,58 +297,15 @@ function splitColdStorageValue(
   return value.character ? splitColdCharacter(value) : splitColdChat(value);
 }
 
-async function findLegacyColdStorageFiles(
-  savePath: string,
-  pattern: RegExp,
-  suppressLegacyReadErrors: boolean,
-): Promise<LegacyColdStorageFile[]> {
-  try {
-    const fs = await import("node:fs/promises");
-    const entries = await fs.readdir(savePath, { withFileTypes: true });
-    const candidates: LegacyColdStorageFile[] = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || !/^(?:[0-9a-f]{2})+$/i.test(entry.name)) {
-        continue;
-      }
-      const logicalPath = Buffer.from(entry.name, "hex").toString("utf8");
-      if (
-        Buffer.from(logicalPath, "utf8").toString("hex") !==
-        entry.name.toLowerCase()
-      ) {
-        continue;
-      }
-      const match = logicalPath.match(pattern);
-      if (match) {
-        candidates.push({
-          filename: entry.name,
-          key: match[1].toLowerCase(),
-        });
-      }
-    }
-    return candidates;
-  } catch (error: unknown) {
-    if (suppressLegacyReadErrors) return [];
-    throw error;
-  }
-}
-
 function createColdStorageHelpers(options: {
   PayloadError: PayloadErrorConstructor;
   maxColdStorageKeys: number;
   allowShortColdStorageKeys: boolean;
-  suppressLegacyReadErrors: boolean;
 }) {
   const keyHelpers = createColdStorageKeyHelpers(
     options.PayloadError,
     options.maxColdStorageKeys,
     options.allowShortColdStorageKeys,
-  );
-  const patternSource = options.allowShortColdStorageKeys
-    ? COMPAT_UUID_PATTERN
-    : UUID_PATTERN;
-  const pathPattern = new RegExp(
-    `^coldstorage/(${patternSource.source.slice(1, -1)})$`,
-    "i",
   );
   return {
     ...keyHelpers,
@@ -363,12 +313,6 @@ function createColdStorageHelpers(options: {
       validateColdStorageValue(value, options.PayloadError),
     splitColdStorageValue: (value: unknown) =>
       splitColdStorageValue(value, options.PayloadError),
-    findLegacyColdStorageFiles: (savePath: string) =>
-      findLegacyColdStorageFiles(
-        savePath,
-        pathPattern,
-        options.suppressLegacyReadErrors,
-      ),
   };
 }
 
@@ -457,7 +401,6 @@ export function createSqlStorageHelpers({
   maxIdLength = 4000,
   maxColdStorageKeys = DEFAULT_MAX_COLD_STORAGE_KEYS,
   allowShortColdStorageKeys = false,
-  suppressLegacyReadErrors = false,
 }: SqlStorageHelperOptions): SqlStorageHelpers {
   if (typeof PayloadError !== "function") {
     throw new TypeError("PayloadError must be an error constructor");
@@ -466,7 +409,6 @@ export function createSqlStorageHelpers({
     PayloadError,
     maxColdStorageKeys,
     allowShortColdStorageKeys,
-    suppressLegacyReadErrors,
   });
   const sync = createSyncHelpers(PayloadError, maxIdLength);
 
@@ -479,7 +421,6 @@ export function createSqlStorageHelpers({
     validateColdStorageValue: cold.validateColdStorageValue,
     splitColdStorageValue: cold.splitColdStorageValue,
     validateColdStorageKeys: cold.validateColdStorageKeys,
-    findLegacyColdStorageFiles: cold.findLegacyColdStorageFiles,
     validateSyncPayload: sync.validateSyncPayload,
     captureSyncCommitImpact: sync.captureSyncCommitImpact,
     dedupeRootUpserts,
