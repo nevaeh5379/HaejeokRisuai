@@ -25,7 +25,6 @@ import { applyStartupAppearance } from "./appAppearance";
 import { cleanChunks } from "./assetCleanup";
 import { checkNewFormat, assignIds } from "./formatChecks";
 import { migrateLegacyDataIfNeeded } from "./legacyMigration";
-import { initPresetDomain } from "./presetStartup";
 import { initRuntimeSettings } from "./runtimeSettings";
 import { createShellRevealer } from "./shellReveal";
 import { startServiceWorker } from "./serviceWorker";
@@ -385,11 +384,6 @@ interface BootstrapContext {
   initialState?: State;
 }
 
-interface DomainsContext {
-  startupSettings: StartupSettings;
-  presetReady: boolean;
-}
-
 interface ChatRuntimeContext {
   status: "continue" | "reload";
   revealShell: () => void;
@@ -444,14 +438,12 @@ async function bootstrapStorage(
 }
 
 /**
- * Phase 2-4: load startup domains, install them, apply language settings
- * and initialise the preset domain.
- * 단계 2-4: 시작 도메인을 로드하고 설치하며 언어 설정을 적용하고 프리셋
- * 도메인을 초기화함.
+ * Phase 2-4: load startup domains, install them, and apply language settings.
+ * 단계 2-4: 시작 도메인을 로드하고 설치하며 언어 설정을 적용함.
  */
 async function bootstrapDomains(
   context: BootstrapContext,
-): Promise<DomainsContext> {
+): Promise<StartupSettings> {
   // ── Step 2: Load startup domains ─────────────────────────────
   LoadingStatusState.text = "Loading Database...";
   const startup = await loadStartupDomains(
@@ -470,9 +462,6 @@ async function bootstrapDomains(
   ]);
   await applyLinuxWindowDecoration(startupSettings);
 
-  await androidDiagnosticCheckpoint("startup:presets");
-  const presetReady = await initPresetDomain(context.storage);
-
   // Non-English dictionaries are separate chunks. Resolve the one
   // selected by this database before mounting the application so
   // every component sees the final language on its first render.
@@ -482,7 +471,7 @@ async function bootstrapDomains(
   // ── Node server: update SQL config state ──────────────────────
   reportNodeSqlConfigured(context.storage);
 
-  return { startupSettings, presetReady };
+  return startupSettings;
 }
 
 /**
@@ -603,8 +592,7 @@ export async function loadData() {
     });
     if (!context) return;
     storageProfile = context.storageProfile;
-    const { startupSettings, presetReady } =
-      await bootstrapDomains(context);
+    const startupSettings = await bootstrapDomains(context);
 
     // ── Step 5: Drive sync check ──────────────────────────────────
     LoadingStatusState.text = "Checking Drive Sync...";
@@ -641,10 +629,8 @@ export async function loadData() {
 
     await androidDiagnosticCheckpoint("startup:ready");
     runtime.revealShell();
-    if (presetReady) {
-      startupPhase.set("chat-ready");
-      performance.mark("chat-ready");
-    }
+    startupPhase.set("chat-ready");
+    performance.mark("chat-ready");
     handleTosAfterReady();
   } catch (error) {
     await handleStartupFailure(error, storageProfile);

@@ -4,7 +4,6 @@ import { changeLanguage } from "../../../lang";
 import { notifyChatResponse } from "../../chat/chatNotifications";
 import { applyStartupAppearance } from "../../bootstrap/appAppearance";
 import { loadInitialData } from "../../bootstrap/loadInitialData";
-import { initPresetDomain } from "../../bootstrap/presetStartup";
 import { initRuntimeSettings } from "../../bootstrap/runtimeSettings";
 import { isCapacitor, isNodeServer, isTauri } from "../../core/platform";
 import {
@@ -133,7 +132,6 @@ async function applyFullResync(storage: ISqlStorage): Promise<void> {
 
   await installStartupData(startup, storage);
   await pruneInvalidChatTabs();
-  await initPresetDomain(storage);
   if (startup.settings.language) {
     await changeLanguage(startup.settings.language);
   }

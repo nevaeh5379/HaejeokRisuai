@@ -6,7 +6,6 @@ import { normalizeTranslatorPresetState } from "../../translator/presets";
 import { safeStructuredClone } from "../../util/polyfill";
 import { applyLocalBackupPerformanceDefaults } from "../backup/localBackupPerformance";
 import { presetTemplate } from "../presets/presetDefaults";
-import { normalizePromptTemplate } from "../presets/promptTemplateNormalization";
 import type { LegacyDatabaseSnapshot } from "./legacyDatabaseSchema";
 
 type NormalizedDatabaseTarget = Database | LegacyDatabaseSnapshot;
@@ -78,9 +77,6 @@ function normalizeFormattingAndLore(data: NormalizedDatabaseTarget): void {
     data.loreBook = [{ name: "My First LoreBook", data: [] }];
   } else if (data.loreBook.length < data.loreBookPage) {
     data.loreBookPage = 0;
-  }
-  if ("promptTemplate" in data && Array.isArray(data.promptTemplate)) {
-    data.promptTemplate = normalizePromptTemplate(data.promptTemplate) ?? [];
   }
 }
 
@@ -249,8 +245,8 @@ function normalizeSelectedPersona(data: NormalizedDatabaseTarget): void {
 }
 
 /**
- * Ensures legacy bot presets exist and have normalized prompt templates.
- * 레거시 봇 프리셋이 존재하고 프롬프트 템플릿이 정규화되도록 보장함.
+ * Ensures legacy bot presets have at least one default entry.
+ * 레거시 봇 프리셋에 최소 하나의 기본 항목이 존재하도록 보장함.
  */
 function normalizeBotPresets(data: NormalizedDatabaseTarget): void {
   if (data.botPresets.length === 0) {
@@ -260,12 +256,6 @@ function normalizeBotPresets(data: NormalizedDatabaseTarget): void {
         name: "Default",
       },
     ];
-  }
-  for (const preset of data.botPresets) {
-    if ("promptTemplate" in preset && Array.isArray(preset.promptTemplate)) {
-      preset.promptTemplate =
-        normalizePromptTemplate(preset.promptTemplate) ?? undefined;
-    }
   }
 }
 

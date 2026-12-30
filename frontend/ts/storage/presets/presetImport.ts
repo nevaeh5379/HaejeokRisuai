@@ -12,7 +12,6 @@ import { safeStructuredClone } from "../../util/polyfill";
 import { decodeRPack } from "../../rpack/rpack_js";
 import { prebuiltPresets } from "../../process/templates/templates";
 import { presetTemplate } from "./presetDefaults";
-import { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 export interface ImportedPresetFile {
   name: string;
@@ -208,6 +207,7 @@ export function buildDefaultImportedPreset(
     openAIKey,
     forceReplaceUrl2,
     presetVersion,
+    promptTemplate,
     ...settings
   } = importedPresetSchema.parse(raw);
   void openAIKey;
@@ -216,7 +216,7 @@ export function buildDefaultImportedPreset(
   const result: Partial<botPreset> & { id?: string; name?: string } = {
     ...settings,
     name: parsedName ?? resolveImportedPresetName(raw),
-    promptTemplate: normalizePromptTemplate(settings.promptTemplate),
+    promptTemplate: promptTemplate ?? undefined,
   };
   if (image !== undefined) {
     result.image = image;
@@ -467,12 +467,11 @@ export function buildStPreset(raw: object): ImportedPresetPayload {
   }
 
   const pr = safeStructuredClone(presetTemplate);
-  const template = buildStPromptTemplate(
+  pr.promptTemplate = buildStPromptTemplate(
     parsed.data.assistant_prefill,
     prompts,
     order,
   );
-  pr.promptTemplate = normalizePromptTemplate(template) ?? [];
   pr.temperature = numberOr(parsed.data.temperature, 0.8) * 100;
   pr.frequencyPenalty = numberOr(parsed.data.frequency_penalty, 0.7) * 100;
   pr.PresensePenalty = toNumber(parsed.data.presence_penalty) * 0.7 * 100;
