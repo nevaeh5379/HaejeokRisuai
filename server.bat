@@ -10,11 +10,11 @@ REM fork intended to contribute back upstream, or a fork whose Terms of Service,
 REM Privacy Policy, and Risuai service usage alerts have been configured correctly.
 REM Builds without this flag show a legal warning screen and should not use Risuai
 REM services that require the original legal notices.
-REM if not defined VITE_RISU_LEGAL_CONFIGURED set "VITE_RISU_LEGAL_CONFIGURED=TRUE"
+REM if not defined HAEJEOK_VITE_LEGAL_CONFIGURED set "HAEJEOK_VITE_LEGAL_CONFIGURED=TRUE"
 
 REM Lite mode:
 REM Enables the experimental lightweight/mobile-oriented UI mode at build time.
-REM if not defined VITE_RISU_LITE set "VITE_RISU_LITE=TRUE"
+REM if not defined HAEJEOK_VITE_LITE set "HAEJEOK_VITE_LITE=TRUE"
 
 REM Advertisement configuration:
 REM Optional Google AdSense client and slot IDs for desktop and mobile ad units.

@@ -287,7 +287,7 @@ function rateLimiter(options: HonoRateLimitOptions): MiddlewareHandler {
 
 /** Resolves the save directory from the environment. 환경에서 저장 디렉터리를 결정한다. */
 function resolveSavePath(): string {
-  const configured = process.env.RISU_SAVE_PATH;
+  const configured = process.env.HAEJEOK_SAVE_PATH;
   return configured ? path.resolve(configured) : path.join(process.cwd(), "save");
 }
 
@@ -454,14 +454,14 @@ function createStorageRpcRouting(
 function createBulkSettings() {
   const maxOpenFiles = Math.max(
     1,
-    Number.parseInt(process.env.RISUAI_RESTORE_MAX_OPEN_FILES || "64", 10) ||
+    Number.parseInt(process.env.HAEJEOK_RESTORE_MAX_OPEN_FILES || "64", 10) ||
       64,
   );
   return {
     writeContentType: "application/x-risu-bulk",
     readPrefetchConcurrency: asNumber(
       normalizePrefetchConcurrency(
-        process.env.RISUAI_BULK_READ_PREFETCH_CONCURRENCY,
+        process.env.HAEJEOK_BULK_READ_PREFETCH_CONCURRENCY,
       ),
     ),
     maxNameBytes: 64 * 1024,
@@ -473,7 +473,7 @@ function createBulkSettings() {
       Math.max(
         1,
         Number.parseInt(
-          process.env.RISUAI_S3_BULK_UPLOAD_CONCURRENCY || "12",
+          process.env.HAEJEOK_S3_BULK_UPLOAD_CONCURRENCY || "12",
           10,
         ) || 12,
       ),
@@ -569,7 +569,7 @@ function createLifecycleHooks(
  */
 export async function createNodeServices(): Promise<NodeServices> {
   const savePath = resolveSavePath();
-  if (!existsSync(savePath)) mkdirSync(savePath);
+  if (!existsSync(savePath)) mkdirSync(savePath, { recursive: true });
 
   const storage = await createStorageRuntime(savePath);
   const auth = createAuthService(savePath);

@@ -4,7 +4,7 @@ services:
     container_name: risuai-dynv6
     restart: unless-stopped
     labels:
-      io.risuai.installation-id: ${RISUAI_INSTALLATION_ID:?Set RISUAI_INSTALLATION_ID}
+      io.risuai.installation-id: ${HAEJEOK_INSTALLATION_ID:?Set HAEJEOK_INSTALLATION_ID}
     user: "0:0"
     entrypoint: ["/bin/sh", "/usr/local/bin/update-dynv6"]
     environment:
@@ -14,8 +14,8 @@ services:
     secrets:
       - dynv6_token
     volumes:
-      - ./deploy/rustfs/update-dynv6.sh:/usr/local/bin/update-dynv6:ro
+      - ../update-dynv6.sh:/usr/local/bin/update-dynv6:ro
 
 secrets:
   dynv6_token:
-    file: ${DYNV6_TOKEN_FILE:-./.risuai/dynv6-token}
+    file: ${DYNV6_TOKEN_FILE:-../../../.risuai/dynv6-token}

@@ -457,7 +457,7 @@ function resolveStorageBranch(
 /** Reads the default PostgreSQL pool size from the environment. 환경 변수에서 기본 PostgreSQL 풀 크기를 읽는다. */
 function readDefaultPoolMax(): number {
   const parsed = Number.parseInt(
-    process.env.RISU_POSTGRES_POOL_MAX || "10",
+    process.env.HAEJEOK_POSTGRES_POOL_MAX || "10",
     10,
   );
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 10;

@@ -127,11 +127,11 @@ set_lan_mode() {
   load_config
   case "${1:-}" in
     on)
-      update_config_value RISU_HOST 0.0.0.0
+      update_config_value HAEJEOK_HOST 0.0.0.0
       printf 'LAN access enabled on port %s.\n' "$PORT"
       ;;
     off)
-      update_config_value RISU_HOST 127.0.0.1
+      update_config_value HAEJEOK_HOST 127.0.0.1
       printf 'LAN access disabled; listening on localhost only.\n'
       ;;
     *) fail "Usage: haejeok lan on|off" ;;
@@ -163,7 +163,7 @@ run_doctor() {
   done
   printf 'App: %s\n' "$HAEJEOK_APP_DIR"
   printf 'Data: %s\n' "$HAEJEOK_SAVE_DIR"
-  printf 'Listen: %s:%s\n' "$RISU_HOST" "$PORT"
+  printf 'Listen: %s:%s\n' "$HAEJEOK_HOST" "$PORT"
   [ -d "$HAEJEOK_APP_DIR" ] || failed=1
   [ -d "$HAEJEOK_PGDATA" ] || failed=1
   return "$failed"

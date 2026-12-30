@@ -48,7 +48,7 @@ export function beautifyJSON(data: string): string {
  */
 export function isLegalConfigured(): boolean {
   return Boolean(
-    import.meta.env.VITE_RISU_LEGAL_CONFIGURED ||
+    import.meta.env.HAEJEOK_VITE_LEGAL_CONFIGURED ||
       globalThis.__RISU_LEGAL_CONFIGURED__,
   );
 }

@@ -10,11 +10,11 @@ const DEFAULT_HEARTBEAT_SEC = 15;
 const HEARTBEAT_MIN_SEC = 5;
 const HEARTBEAT_MAX_SEC = 60;
 const MAX_PENDING_EVENTS = Number.parseInt(
-  process.env.RISUAI_PROXY_PENDING_EVENTS || "128",
+  process.env.HAEJEOK_PROXY_PENDING_EVENTS || "128",
   10,
 ) || 128;
 const MAX_PENDING_BYTES = Number.parseInt(
-  process.env.RISUAI_PROXY_PENDING_BYTES || String(512 * 1024),
+  process.env.HAEJEOK_PROXY_PENDING_BYTES || String(512 * 1024),
   10,
 ) || 512 * 1024;
 const DONE_GRACE_MS = 10000;

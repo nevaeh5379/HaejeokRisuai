@@ -150,9 +150,9 @@ jobs:
       - name: Build shared frontend bundle
         env:
           HAEJEOK_BUILD_NUMBER: ${{ needs.prepare-release.outputs.build_number }}
-          VITE_HAEJEOK_STABLE_TAG: ${{ inputs.channel == 'stable' && needs.prepare-release.outputs.build_tag || '' }}
-          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
-          VITE_RISU_LITE: "FALSE"
+          HAEJEOK_VITE_STABLE_TAG: ${{ inputs.channel == 'stable' && needs.prepare-release.outputs.build_tag || '' }}
+          HAEJEOK_VITE_LEGAL_CONFIGURED: ${{ vars.HAEJEOK_VITE_LEGAL_CONFIGURED }}
+          HAEJEOK_VITE_LITE: "FALSE"
         run: pnpm run check:runtime-dependencies && node tooling/vite-build.mjs
 
       - name: Upload frontend dist artifact

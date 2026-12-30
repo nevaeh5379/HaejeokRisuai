@@ -207,7 +207,7 @@ function resolveInitialPostgresServerConfig(input: {
 }): PostgresServerConfig {
   if (input.managedByEnvironment) {
     return {
-      enabled: process.env.RISU_POSTGRES_ENABLED !== "false",
+      enabled: process.env.HAEJEOK_POSTGRES_ENABLED !== "false",
       connectionString: process.env.DATABASE_URL || "",
       poolMax: input.poolMax,
     };
@@ -755,10 +755,10 @@ export async function createStorageRuntime(
   const postgresConfigPath = path.join(savePath, "__postgres_config.json");
   const managedByEnvironment = Boolean(process.env.DATABASE_URL);
   const configExists = existsSync(postgresConfigPath);
-  const bootstrapUrl = process.env.RISU_POSTGRES_BOOTSTRAP_URL || "";
+  const bootstrapUrl = process.env.HAEJEOK_POSTGRES_BOOTSTRAP_URL || "";
   const storedConfig = readStoredPostgresConfig(postgresConfigPath);
   const envPoolMax = Number.parseInt(
-    process.env.RISU_POSTGRES_POOL_MAX || "10",
+    process.env.HAEJEOK_POSTGRES_POOL_MAX || "10",
     10,
   );
   const poolMax =
