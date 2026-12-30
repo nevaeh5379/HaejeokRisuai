@@ -853,7 +853,7 @@ async function throwCapabilitiesFailure(
   const record = parseJsonObject(await readJsonBody(response));
   if (response.status === 403 && record?.code === "cors_denied") {
     throw new Error(
-      `The storage server rejected this app origin (${pageOrigin()}). Add it to RISUAI_ALLOWED_ORIGINS on the Node server. For changing localhost dev ports, use http://localhost:*.`,
+      `The storage server rejected this app origin (${pageOrigin()}). Check the server CORS and reverse proxy configuration.`,
     );
   }
 

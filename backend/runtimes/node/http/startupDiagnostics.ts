@@ -56,7 +56,7 @@ function readStorageStartupSettings(
   env: NodeJS.ProcessEnv = process.env,
 ): StorageStartupSettings {
   const startupTimeoutMs = readBoundedInteger(
-    env.RISU_STORAGE_STARTUP_TIMEOUT_MS,
+    env.HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS,
     DEFAULT_STORAGE_STARTUP_TIMEOUT_MS,
     1000,
     3600000,
@@ -68,13 +68,13 @@ function readStorageStartupSettings(
   return {
     startupTimeoutMs,
     connectTimeoutMs: readBoundedInteger(
-      env.RISU_STORAGE_CONNECT_TIMEOUT_MS,
+      env.HAEJEOK_STORAGE_CONNECT_TIMEOUT_MS,
       defaultConnectTimeoutMs,
       1000,
       startupTimeoutMs,
     ),
     heartbeatMs: readBoundedInteger(
-      env.RISU_STORAGE_STARTUP_HEARTBEAT_MS,
+      env.HAEJEOK_STORAGE_STARTUP_HEARTBEAT_MS,
       DEFAULT_STORAGE_HEARTBEAT_MS,
       1000,
       60000,

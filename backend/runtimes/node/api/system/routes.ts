@@ -86,7 +86,7 @@ export function createSystemRootRoutes() {
       const root = htmlparser.parse(mainIndex.toString("utf8"));
       const head = root.querySelector("head");
       const legalConfigured =
-        process.env.VITE_RISU_LEGAL_CONFIGURED?.trim().toUpperCase() === "TRUE";
+        process.env.HAEJEOK_VITE_LEGAL_CONFIGURED?.trim().toUpperCase() === "TRUE";
       if (!head) throw new Error("dist/index.html has no <head> element");
       head.innerHTML =
         `<script>globalThis.__NODE__ = true;globalThis.__HAEJEOK_SAFE_MODE__ = ${process.env.HAEJEOK_SAFE_MODE === "1"};globalThis.__RISU_LEGAL_CONFIGURED__ = ${legalConfigured}</script>` +

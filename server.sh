@@ -10,11 +10,11 @@ set -eu
 # Privacy Policy, and Risuai service usage alerts have been configured correctly.
 # Builds without this flag show a legal warning screen and should not use Risuai
 # services that require the original legal notices.
-# export VITE_RISU_LEGAL_CONFIGURED="${VITE_RISU_LEGAL_CONFIGURED:-TRUE}"
+# export HAEJEOK_VITE_LEGAL_CONFIGURED="${HAEJEOK_VITE_LEGAL_CONFIGURED:-TRUE}"
 
 # Lite mode:
 # Enables the experimental lightweight/mobile-oriented UI mode at build time.
-# export VITE_RISU_LITE="${VITE_RISU_LITE:-TRUE}"
+# export HAEJEOK_VITE_LITE="${HAEJEOK_VITE_LITE:-TRUE}"
 
 # Advertisement configuration:
 # Optional Google AdSense client and slot IDs for desktop and mobile ad units.

@@ -33,7 +33,7 @@ export default defineConfig(({ command, mode }) => {
   // I don't think this is necessary.
   // if (command === "build") checkServerStorageMutations();
 
-  const viteEnv = loadEnv(mode, process.cwd(), "VITE_");
+  const viteEnv = loadEnv(mode, process.cwd(), ["VITE_", "HAEJEOK_VITE_"]);
   const legalConfigured = resolveLegalConfigured({ viteEnv });
   const buildVersion = resolveBuildVersion();
   console.log(
@@ -41,14 +41,15 @@ export default defineConfig(({ command, mode }) => {
   );
 
   return {
+    envPrefix: ["VITE_", "HAEJEOK_VITE_"],
     define: {
-      "import.meta.env.VITE_RISU_LEGAL_CONFIGURED": JSON.stringify(
+      "import.meta.env.HAEJEOK_VITE_LEGAL_CONFIGURED": JSON.stringify(
         legalConfigured ? "TRUE" : "",
       ),
-      "import.meta.env.VITE_HAEJEOK_BUILD_TAG": JSON.stringify(
+      "import.meta.env.HAEJEOK_VITE_BUILD_TAG": JSON.stringify(
         buildVersion.buildTag,
       ),
-      "import.meta.env.VITE_HAEJEOK_BUILD_NUMBER": JSON.stringify(
+      "import.meta.env.HAEJEOK_VITE_BUILD_NUMBER": JSON.stringify(
         buildVersion.buildNumber ?? 0,
       ),
     },

@@ -31,11 +31,12 @@ COPY . .
 
 # The build number changes every release, so keep it after dependency installation.
 ARG HAEJEOK_BUILD_NUMBER
-ARG VITE_HAEJEOK_STABLE_TAG
-ARG VITE_RISU_LEGAL_CONFIGURED
+ARG HAEJEOK_VITE_STABLE_TAG
+ARG HAEJEOK_VITE_LEGAL_CONFIGURED
 ENV HAEJEOK_BUILD_NUMBER=${HAEJEOK_BUILD_NUMBER}
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    VITE_RISU_LEGAL_CONFIGURED="${VITE_RISU_LEGAL_CONFIGURED}" pnpm build
+    HAEJEOK_VITE_STABLE_TAG="${HAEJEOK_VITE_STABLE_TAG}" \
+    HAEJEOK_VITE_LEGAL_CONFIGURED="${HAEJEOK_VITE_LEGAL_CONFIGURED}" pnpm build
 
 # ------------------------------------------------------------------------------------------
 

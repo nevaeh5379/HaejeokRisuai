@@ -25,8 +25,8 @@ PostgreSQL has no published host port.
 
 In the installation directory (default `~/haejeok-risuai`):
 
-1. If the `risuai` service in an older `docker-compose.yml` uses `image: ubfaole9/risuai:latest`, back up the file and change only that line to `image: ubfaole9/risuai:${RISUAI_IMAGE_TAG:-latest}`. Keep your other settings and volumes.
-2. Add or edit `RISUAI_IMAGE_TAG=develop` in the existing `.env`, preserving credentials. Use `latest` (default) for stable, `develop` for development, or pin a version such as `v26.12.1` or `b8502`.
+1. If the `risuai` service in an older `docker-compose.yml` uses `image: ubfaole9/risuai:latest`, back up the file and change only that line to `image: ubfaole9/risuai:${HAEJEOK_IMAGE_TAG:-latest}`. Keep your other settings and volumes.
+2. Add or edit `HAEJEOK_IMAGE_TAG=develop` in the existing `.env`, preserving credentials. Use `latest` (default) for stable, `develop` for development, or pin a version such as `v26.12.1` or `b8502`.
 3. Run `docker compose --env-file .env config --images`. Only continue with the commands below if the output includes the intended image, for example `ubfaole9/risuai:develop`.
 
 ```sh

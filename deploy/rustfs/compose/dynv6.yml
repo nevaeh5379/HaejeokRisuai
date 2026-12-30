@@ -4,7 +4,7 @@ services:
     container_name: risuai-dynv6
     restart: unless-stopped
     labels:
-      io.risuai.installation-id: ${RISUAI_INSTALLATION_ID:?Set RISUAI_INSTALLATION_ID}
+      io.risuai.installation-id: ${HAEJEOK_INSTALLATION_ID:?Set HAEJEOK_INSTALLATION_ID}
     user: "0:0"
     entrypoint: ["/bin/sh", "/usr/local/bin/update-dynv6"]
     environment:

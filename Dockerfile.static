@@ -5,18 +5,19 @@ ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY server/node/package.json server/node/package.json
+COPY backend/runtimes/node/package.json backend/runtimes/node/package.json
 RUN corepack enable \
     && corepack install --global pnpm@12.14.0
 RUN --mount=type=cache,id=pnpm-static,target=/pnpm/store pnpm install --frozen-lockfile
 
 COPY . .
 ARG HAEJEOK_BUILD_NUMBER
-ARG VITE_HAEJEOK_STABLE_TAG
-ARG VITE_RISU_LEGAL_CONFIGURED
+ARG HAEJEOK_VITE_STABLE_TAG
+ARG HAEJEOK_VITE_LEGAL_CONFIGURED
 ENV HAEJEOK_BUILD_NUMBER=${HAEJEOK_BUILD_NUMBER}
 RUN --mount=type=cache,id=pnpm-static,target=/pnpm/store \
-    VITE_RISU_LEGAL_CONFIGURED="${VITE_RISU_LEGAL_CONFIGURED}" pnpm buildsite
+    HAEJEOK_VITE_STABLE_TAG="${HAEJEOK_VITE_STABLE_TAG}" \
+    HAEJEOK_VITE_LEGAL_CONFIGURED="${HAEJEOK_VITE_LEGAL_CONFIGURED}" pnpm buildsite
 
 FROM caddy:2-alpine
 
