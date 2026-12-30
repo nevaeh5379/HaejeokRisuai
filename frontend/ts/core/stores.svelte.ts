@@ -64,7 +64,7 @@ type PluginSafetyError = {
 
 export function isMobileGUIActive(betaEnabled = false): boolean {
   return Boolean(
-    import.meta.env.VITE_RISU_LITE === "TRUE" ||
+    import.meta.env.HAEJEOK_VITE_LITE === "TRUE" ||
     (betaEnabled && window.innerWidth <= 800),
   );
 }

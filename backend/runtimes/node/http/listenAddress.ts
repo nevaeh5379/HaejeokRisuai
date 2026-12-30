@@ -2,7 +2,7 @@
 
 function resolveListenHost(env: NodeJS.ProcessEnv = process.env): string | null {
   const value: string =
-    typeof env.RISU_HOST === "string" ? env.RISU_HOST.trim() : "";
+    typeof env.HAEJEOK_HOST === "string" ? env.HAEJEOK_HOST.trim() : "";
   return value || null;
 }
 

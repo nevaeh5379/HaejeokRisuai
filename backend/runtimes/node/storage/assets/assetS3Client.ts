@@ -63,7 +63,7 @@ export function createHttpAgents(): {
   const maxSockets = Math.max(
     defaultMaxSockets,
     Number.parseInt(
-      process.env.RISUAI_S3_MAX_SOCKETS || String(defaultMaxSockets),
+      process.env.HAEJEOK_S3_MAX_SOCKETS || String(defaultMaxSockets),
       10,
     ) || defaultMaxSockets,
   );

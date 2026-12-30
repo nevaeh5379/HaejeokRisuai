@@ -37,7 +37,7 @@ import {
 const HUB_URL = "https://sv.risuai.xyz";
 const PROXY_STREAM_MAX_BODY_BASE64_BYTES = 8 * 1024 * 1024;
 const PROXY_STREAM_MAX_ACTIVE_JOBS = Number.parseInt(
-  process.env.RISUAI_PROXY_MAX_JOBS || "16",
+  process.env.HAEJEOK_PROXY_MAX_JOBS || "16",
   10,
 ) || 16;
 

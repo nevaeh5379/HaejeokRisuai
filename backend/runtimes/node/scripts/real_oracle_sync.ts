@@ -371,7 +371,7 @@ Environment Variables:
   ORACLE_PASSWORD      Oracle DB password
   ORACLE_TNS_ALIAS     TNS Alias (from tnsnames.ora)
   ORACLE_WALLET_PATH   Path to Oracle Wallet directory
-  RISUAI_BACKUP_PATH   Default backup file path to use if none specified
+  HAEJEOK_BACKUP_PATH   Default backup file path to use if none specified
 
 Examples:
   node server/node/real_oracle_sync.ts path/to/backup.bin
@@ -387,7 +387,7 @@ async function main() {
     process.exit(0);
   }
 
-  const targetFile = opts.filePath || process.env.RISUAI_BACKUP_PATH;
+  const targetFile = opts.filePath || process.env.HAEJEOK_BACKUP_PATH;
   if (!targetFile) {
     printUsage();
     console.error(

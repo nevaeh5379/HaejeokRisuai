@@ -32,7 +32,7 @@ function parseByteSize(value: string, fallback: number): number {
  */
 export function createRequestBodyLimitMiddleware(): MiddlewareHandler {
   const postgresLimitLabel =
-    process.env.RISU_POSTGRES_JSON_BODY_LIMIT || DEFAULT_POSTGRES_LIMIT;
+    process.env.HAEJEOK_POSTGRES_JSON_BODY_LIMIT || DEFAULT_POSTGRES_LIMIT;
   const storageLimit = parseByteSize(postgresLimitLabel, 1024 * 1024 * 1024);
 
   const normalLimit = bodyLimit({

@@ -141,7 +141,7 @@ class SqlStorageBase {
   declare loadModuleRecords?: () => Promise<ModuleSnapshot | null>;
 
   constructor() {
-    this.objectCacheEnabled = process.env.RISUAI_SQL_OBJECT_CACHE === "1";
+    this.objectCacheEnabled = process.env.HAEJEOK_SQL_OBJECT_CACHE === "1";
     this.pluginsCache = null;
     this.pluginCustomStorageCache = null;
     // Bootstrap is on every application's critical path, so keep this

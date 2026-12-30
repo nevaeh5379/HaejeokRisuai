@@ -6,5 +6,5 @@ services:
 
 networks:
   proxy:
-    name: ${RISUAI_PROXY_NETWORK:?Set RISUAI_PROXY_NETWORK}
+    name: ${HAEJEOK_PROXY_NETWORK:?Set HAEJEOK_PROXY_NETWORK}
     external: true

@@ -67,20 +67,29 @@ sudo apt update
 이 때 브라우저가 자동으로 열립니다.
 
 
-### 클론하여 설치 (git clone)
+### Docker로 실행하기
 
-현재 리눅스/macOS만 준비되어 있습니다. 윈도우 경우 아직 별도로 준비된 스크립트가 없습니다.
+자세한 설치 방법, `.env` 설정, 채널 변경, 백업 및 전체 `HAEJEOK_*` 환경변수 목록은 [Docker 실행 가이드](./docs/docker.ko.md)를 참고해주세요.
 
-**Docker** 혹은 **podman**이 필요합니다.
+가장 빠르게 실행하려면(저장소 클론 불필요):
 
-1. 클론하기
+```sh
+curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/install.sh | sh
+```
 
-`git clone https://github.com/nevaeh5379/HaejeokRisuai.git`
+저장소를 클론한 뒤 직접 실행하거나 도메인·HTTPS(Caddy)·DDNS까지 구성하려면:
 
-2. risuai.sh 이용하여 설치
-`./risuai.sh install`
+```sh
+git clone https://github.com/nevaeh5379/HaejeokRisuai.git
+cd HaejeokRisuai
 
-설치가 다 되면 자동으로 서버가 열립니다.
+# 방법 A: docker compose 직접 실행
+cp .env.example .env   # 비밀번호 설정 후 실행
+docker compose up -d
+
+# 방법 B: 안내형 설치기 (Linux/macOS, Docker 또는 Podman)
+./risuai.sh install
+```
 
 ### 기타 (WIP)
 

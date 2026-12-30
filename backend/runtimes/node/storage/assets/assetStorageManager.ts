@@ -248,10 +248,7 @@ export class AssetStorageManager {
     this.s3ConfigFile = path.join(savePath, "__s3_config.json");
     this.azureConfigFile = path.join(savePath, "__azure_asset_config.json");
     this.s3ManagedByEnvironment = Boolean(
-      process.env.RISU_S3_ENDPOINT ||
-      process.env.S3_ENDPOINT ||
-      process.env.RISU_S3_BUCKET ||
-      process.env.S3_BUCKET,
+      process.env.HAEJEOK_S3_ENDPOINT || process.env.HAEJEOK_S3_BUCKET,
     );
     this.azureManagedByEnvironment = Boolean(
       process.env.AZURE_ASSET_HOST || process.env.AZURE_ASSET_DATABASE,
@@ -294,15 +291,15 @@ export class AssetStorageManager {
 
   /** Applies the bootstrap environment config when no file exists. 파일이 없을 때 부트스트랩 환경 설정을 적용한다. */
   bootstrapS3Config(defaults: StoredS3Config): StoredS3Config {
-    const endpoint = process.env.RISU_S3_BOOTSTRAP_ENDPOINT;
+    const endpoint = process.env.HAEJEOK_S3_BOOTSTRAP_ENDPOINT;
     if (this.s3ManagedByEnvironment || !endpoint) return defaults;
     const stored: StoredS3Config = {
       enabled: true,
       endpoint,
-      bucket: process.env.RISU_S3_BOOTSTRAP_BUCKET || "risuai-assets",
-      accessKeyId: process.env.RISU_S3_BOOTSTRAP_KEY || "rustfsadmin",
+      bucket: process.env.HAEJEOK_S3_BOOTSTRAP_BUCKET || "risuai-assets",
+      accessKeyId: process.env.HAEJEOK_S3_BOOTSTRAP_KEY || "rustfsadmin",
       secretAccessKey:
-        process.env.RISU_S3_BOOTSTRAP_SECRET || "rustfsadmin",
+        process.env.HAEJEOK_S3_BOOTSTRAP_SECRET || "rustfsadmin",
       region: "us-east-1",
       forcePathStyle: true,
       autoCreateBucket: true,
@@ -329,33 +326,30 @@ export class AssetStorageManager {
 
   /** Builds the environment-managed S3 config. 환경 관리 S3 설정을 생성한다. */
   buildEnvManagedS3Config(): ManagedS3Config {
-    const envEndpoint = firstEnvValue("RISU_S3_ENDPOINT", "S3_ENDPOINT");
+    const envEndpoint = process.env.HAEJEOK_S3_ENDPOINT || "";
     const envEnabled =
-      process.env.RISU_STORAGE_TYPE === "s3" ||
-      process.env.RISU_S3_ENABLED === "true" ||
+      process.env.HAEJEOK_STORAGE_TYPE === "s3" ||
+      process.env.HAEJEOK_S3_ENABLED === "true" ||
       Boolean(envEndpoint);
     return {
       enabled: envEnabled,
       endpoint: envEndpoint,
-      bucket:
-        process.env.RISU_S3_BUCKET || process.env.S3_BUCKET || "risuai-assets",
+      bucket: process.env.HAEJEOK_S3_BUCKET || "risuai-assets",
       accessKeyId: firstEnvValue(
-        "RISU_S3_ACCESS_KEY_ID",
+        "HAEJEOK_S3_ACCESS_KEY_ID",
         "AWS_ACCESS_KEY_ID",
-        "S3_ACCESS_KEY_ID",
         "RUSTFS_ACCESS_KEY",
       ),
       secretAccessKey: firstEnvValue(
-        "RISU_S3_SECRET_ACCESS_KEY",
+        "HAEJEOK_S3_SECRET_ACCESS_KEY",
         "AWS_SECRET_ACCESS_KEY",
-        "S3_SECRET_ACCESS_KEY",
         "RUSTFS_SECRET_KEY",
       ),
       region:
-        firstEnvValue("RISU_S3_REGION", "AWS_REGION", "S3_REGION") ||
+        firstEnvValue("HAEJEOK_S3_REGION", "AWS_REGION") ||
         "us-east-1",
-      forcePathStyle: process.env.RISU_S3_FORCE_PATH_STYLE !== "false",
-      autoCreateBucket: process.env.RISU_S3_AUTO_CREATE_BUCKET !== "false",
+      forcePathStyle: process.env.HAEJEOK_S3_FORCE_PATH_STYLE !== "false",
+      autoCreateBucket: process.env.HAEJEOK_S3_AUTO_CREATE_BUCKET !== "false",
       managedByEnvironment: true,
     };
   }
@@ -385,7 +379,7 @@ export class AssetStorageManager {
   buildEnvManagedAzureConfig(): ManagedAzureConfig {
     const envServer = process.env.AZURE_ASSET_HOST || "";
     const envEnabled =
-      process.env.RISU_STORAGE_TYPE === "azuresql" ||
+      process.env.HAEJEOK_STORAGE_TYPE === "azuresql" ||
       process.env.AZURE_ASSET_ENABLED === "true" ||
       Boolean(envServer);
     return {

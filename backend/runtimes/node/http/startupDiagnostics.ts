@@ -56,7 +56,7 @@ function readStorageStartupSettings(
   env: NodeJS.ProcessEnv = process.env,
 ): StorageStartupSettings {
   const startupTimeoutMs = readBoundedInteger(
-    env.RISU_STORAGE_STARTUP_TIMEOUT_MS,
+    env.HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS,
     DEFAULT_STORAGE_STARTUP_TIMEOUT_MS,
     1000,
     3600000,
@@ -68,13 +68,13 @@ function readStorageStartupSettings(
   return {
     startupTimeoutMs,
     connectTimeoutMs: readBoundedInteger(
-      env.RISU_STORAGE_CONNECT_TIMEOUT_MS,
+      env.HAEJEOK_STORAGE_CONNECT_TIMEOUT_MS,
       defaultConnectTimeoutMs,
       1000,
       startupTimeoutMs,
     ),
     heartbeatMs: readBoundedInteger(
-      env.RISU_STORAGE_STARTUP_HEARTBEAT_MS,
+      env.HAEJEOK_STORAGE_STARTUP_HEARTBEAT_MS,
       DEFAULT_STORAGE_HEARTBEAT_MS,
       1000,
       60000,
@@ -280,7 +280,7 @@ function startupErrorHint(error: unknown): string {
   const code = typeof rawCode === "string" ? rawCode : "";
   const message = String(parsed?.message || "").toLowerCase();
   if (code === "RISUAI_STARTUP_TIMEOUT") {
-    return "The active operation is shown in the last progress line. Check database reachability, locks, and server load, or raise RISU_STORAGE_STARTUP_TIMEOUT_MS.";
+    return "The active operation is shown in the last progress line. Check database reachability, locks, and server load, or raise HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS.";
   }
   if (
     message.includes("connection timeout") ||

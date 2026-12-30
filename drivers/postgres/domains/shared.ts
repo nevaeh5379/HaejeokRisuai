@@ -31,7 +31,7 @@ export function namespaceLogger(namespace: string) {
 
 const BULK_INSERT_BATCH_ROWS = Math.max(
   1,
-  Number.parseInt(process.env.RISUAI_SQL_BATCH_ROWS || "1000", 10) || 1000,
+  Number.parseInt(process.env.HAEJEOK_SQL_BATCH_ROWS || "1000", 10) || 1000,
 );
 
 // PostgreSQL limits one query to 65,535 bind parameters.

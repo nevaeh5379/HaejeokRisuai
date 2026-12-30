@@ -45,7 +45,7 @@ export type PositionalPruneSpec = {
 /** Rows per statement batch; the value the drivers already used. */
 export const SQL_BATCH_ROWS = Math.max(
   1,
-  Number.parseInt(process.env.RISUAI_SQL_BATCH_ROWS || "1000", 10) || 1000,
+  Number.parseInt(process.env.HAEJEOK_SQL_BATCH_ROWS || "1000", 10) || 1000,
 );
 
 /** Chunks an array without copying the whole input. */

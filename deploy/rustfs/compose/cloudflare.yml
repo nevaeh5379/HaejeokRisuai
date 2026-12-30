@@ -4,19 +4,19 @@ services:
     container_name: risuai-cloudflare-ddns
     restart: unless-stopped
     labels:
-      io.risuai.installation-id: ${RISUAI_INSTALLATION_ID:?Set RISUAI_INSTALLATION_ID}
+      io.risuai.installation-id: ${HAEJEOK_INSTALLATION_ID:?Set HAEJEOK_INSTALLATION_ID}
     user: "0:0"
     entrypoint: ["node", "/usr/local/bin/update-cloudflare.mjs"]
     environment:
       CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:?Set CLOUDFLARE_ZONE_ID}
-      CLOUDFLARE_RECORD_NAME: ${RISUAI_DOMAIN:?Set RISUAI_DOMAIN}
+      CLOUDFLARE_RECORD_NAME: ${HAEJEOK_DOMAIN:?Set HAEJEOK_DOMAIN}
       CLOUDFLARE_IPV6: ${CLOUDFLARE_IPV6:-false}
       CLOUDFLARE_UPDATE_INTERVAL: ${CLOUDFLARE_UPDATE_INTERVAL:-300}
     secrets:
       - cloudflare_token
     volumes:
-      - ./deploy/rustfs/update-cloudflare.mjs:/usr/local/bin/update-cloudflare.mjs:ro
+      - ../update-cloudflare.mjs:/usr/local/bin/update-cloudflare.mjs:ro
 
 secrets:
   cloudflare_token:
-    file: ${CLOUDFLARE_TOKEN_FILE:-./.risuai/cloudflare-token}
+    file: ${CLOUDFLARE_TOKEN_FILE:-../../../.risuai/cloudflare-token}

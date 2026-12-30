@@ -34,7 +34,7 @@ export interface QueryCacheStats {
 
 const QUERY_CACHE_MAX_ENTRIES = Math.min(
   Math.max(
-    Number.parseInt(process.env.RISU_HYPA_QUERY_CACHE_ENTRIES || "1024", 10) ||
+    Number.parseInt(process.env.HAEJEOK_HYPA_QUERY_CACHE_ENTRIES || "1024", 10) ||
       1024,
     32,
   ),
@@ -43,7 +43,7 @@ const QUERY_CACHE_MAX_ENTRIES = Math.min(
 const QUERY_CACHE_MAX_BYTES =
   Math.min(
     Math.max(
-      Number.parseInt(process.env.RISU_HYPA_QUERY_CACHE_MB || "16", 10) || 16,
+      Number.parseInt(process.env.HAEJEOK_HYPA_QUERY_CACHE_MB || "16", 10) || 16,
       1,
     ),
     256,

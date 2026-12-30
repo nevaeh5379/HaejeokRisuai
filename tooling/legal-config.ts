@@ -44,7 +44,8 @@ export function resolveLegalConfigured({
   viteEnv = {},
 }: LegalConfigOptions = {}): boolean {
   const explicit =
-    env.VITE_RISU_LEGAL_CONFIGURED ?? viteEnv.VITE_RISU_LEGAL_CONFIGURED;
+    env.HAEJEOK_VITE_LEGAL_CONFIGURED ??
+    viteEnv.HAEJEOK_VITE_LEGAL_CONFIGURED;
 
   if (explicit !== undefined) return isTrue(explicit);
   return readGitLegalConfigured(cwd) === true;

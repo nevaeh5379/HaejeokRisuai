@@ -317,7 +317,7 @@
   {#if isTauriWindows}
     <NativeWindowResizeHandles />
   {/if}
-  {#if !(import.meta.env.VITE_RISU_LEGAL_CONFIGURED === "TRUE" || isLegalConfigured())}
+  {#if !(import.meta.env.HAEJEOK_VITE_LEGAL_CONFIGURED === "TRUE" || isLegalConfigured())}
     <LazyComponent loader={legalLoader} />
   {:else if aprilFools}
     <div

@@ -112,16 +112,16 @@ function parseInstallArgs(args, env = process.env) {
     fail(`Invalid native port: ${port}`);
   }
   const host =
-    explicit.host ?? fileEnv.RISU_HOST ?? env.RISU_HOST ?? "127.0.0.1";
+    explicit.host ?? fileEnv.HAEJEOK_HOST ?? env.HAEJEOK_HOST ?? "127.0.0.1";
   const savePath = path.resolve(
     explicit["save-path"] ??
-      fileEnv.RISU_SAVE_PATH ??
-      env.RISU_SAVE_PATH ??
+      fileEnv.HAEJEOK_SAVE_PATH ??
+      env.HAEJEOK_SAVE_PATH ??
       defaultSavePath,
   );
   const allowedOrigins = normalizeAllowedOrigins(
     value(
-      "RISUAI_ALLOWED_ORIGINS",
+      "HAEJEOK_ALLOWED_ORIGINS",
       "allowed-origins",
       defaultAllowedOrigins(host),
     ),
@@ -248,7 +248,7 @@ function databaseEnv(config) {
   const result = { DB_VENDOR: vendor };
   if (vendor === "postgres") {
     result.DATABASE_URL = params.connectionString;
-    result.RISU_POSTGRES_POOL_MAX = String(params.poolMax || 10);
+    result.HAEJEOK_POSTGRES_POOL_MAX = String(params.poolMax || 10);
   } else if (vendor === "oracle") {
     result.ORACLE_USER = params.user;
     result.ORACLE_USER_PASSWORD = params.password;
@@ -274,12 +274,10 @@ function runtimeEnv(config) {
     ...process.env,
     NODE_ENV: "production",
     PORT: String(config.port),
-    RISU_HOST: config.host,
-    RISU_SAVE_PATH: config.savePath,
-    RISU_STORAGE_TYPE: config.assetStorage?.type || "fs",
+    HAEJEOK_HOST: config.host,
+    HAEJEOK_SAVE_PATH: config.savePath,
+    HAEJEOK_STORAGE_TYPE: config.assetStorage?.type || "fs",
     TRUST_PROXY: "1",
-    RISUAI_ALLOWED_ORIGINS:
-      config.allowedOrigins ?? defaultAllowedOrigins(config.host),
     ...databaseEnv(config),
   };
 }

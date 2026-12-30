@@ -55,15 +55,15 @@ dynv6_token_file=$state_dir/dynv6-token
 cloudflare_token_file=$state_dir/cloudflare-token
 lock_dir=$state_dir/operation.lock
 
-compose_base=$script_dir/docker-compose.rustfs.yml
-compose_static=$script_dir/docker-compose.static.yml
-compose_local=$script_dir/docker-compose.rustfs.local.yml
-compose_postgres=$script_dir/docker-compose.rustfs.postgres.yml
-compose_lan=$script_dir/docker-compose.rustfs.lan.yml
-compose_caddy=$script_dir/docker-compose.rustfs.caddy.yml
-compose_dynv6=$script_dir/docker-compose.rustfs.dynv6.yml
-compose_cloudflare=$script_dir/docker-compose.rustfs.cloudflare.yml
-compose_proxy_docker=$script_dir/docker-compose.rustfs.proxy-docker.yml
+compose_base=$script_dir/deploy/rustfs/compose/base.yml
+compose_static=$script_dir/deploy/rustfs/compose/static.yml
+compose_local=$script_dir/deploy/rustfs/compose/local.yml
+compose_postgres=$script_dir/deploy/rustfs/compose/postgres-port.yml
+compose_lan=$script_dir/deploy/rustfs/compose/lan.yml
+compose_caddy=$script_dir/deploy/rustfs/compose/caddy.yml
+compose_dynv6=$script_dir/deploy/rustfs/compose/dynv6.yml
+compose_cloudflare=$script_dir/deploy/rustfs/compose/cloudflare.yml
+compose_proxy_docker=$script_dir/deploy/rustfs/compose/proxy-docker.yml
 compose_dev=$script_dir/docker-compose.dev.yml
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
@@ -88,8 +88,8 @@ die() { error "$*"; exit 1; }
 
 configure_legal_build_state() {
     # An explicit environment value always wins, including FALSE/empty.
-    if [ "${VITE_RISU_LEGAL_CONFIGURED+x}" = x ]; then
-        return
+    if [ "${HAEJEOK_VITE_LEGAL_CONFIGURED+x}" = x ]; then
+        return 0
     fi
 
     legal_git_available=false
@@ -101,19 +101,19 @@ configure_legal_build_state() {
 
     case "$legal_git_value" in
         true)
-            VITE_RISU_LEGAL_CONFIGURED=TRUE
-            export VITE_RISU_LEGAL_CONFIGURED
+            HAEJEOK_VITE_LEGAL_CONFIGURED=TRUE
+            export HAEJEOK_VITE_LEGAL_CONFIGURED
             return
             ;;
         false)
-            VITE_RISU_LEGAL_CONFIGURED=
-            export VITE_RISU_LEGAL_CONFIGURED
+            HAEJEOK_VITE_LEGAL_CONFIGURED=
+            export HAEJEOK_VITE_LEGAL_CONFIGURED
             return
             ;;
     esac
 
     # Non-interactive builds keep the legal gate enabled unless explicitly configured.
-    [ -t 0 ] && [ -t 1 ] || return
+    [ -t 0 ] && [ -t 1 ] || return 0
 
     cat <<'EOF'
 
@@ -126,8 +126,8 @@ EOF
     if ! IFS= read -r legal_answer; then legal_answer=; fi
     case "$legal_answer" in
         y|Y|yes|YES)
-            VITE_RISU_LEGAL_CONFIGURED=TRUE
-            export VITE_RISU_LEGAL_CONFIGURED
+            HAEJEOK_VITE_LEGAL_CONFIGURED=TRUE
+            export HAEJEOK_VITE_LEGAL_CONFIGURED
             if [ "$legal_git_available" = true ] && [ "$legal_dry_run" != true ]; then
                 git -C "$script_dir" config --local risu.legalConfigured true
                 ok "Saved legal configuration confirmation in local Git config"
@@ -138,8 +138,8 @@ EOF
             fi
             ;;
         *)
-            VITE_RISU_LEGAL_CONFIGURED=
-            export VITE_RISU_LEGAL_CONFIGURED
+            HAEJEOK_VITE_LEGAL_CONFIGURED=
+            export HAEJEOK_VITE_LEGAL_CONFIGURED
             if [ "$legal_git_available" = true ] && [ "$legal_dry_run" != true ]; then
                 git -C "$script_dir" config --local risu.legalConfigured false
                 info "Legal configuration remains disabled. Change it later with: git config --local risu.legalConfigured true"
@@ -227,16 +227,16 @@ Install options:
   -h, --help                      Show this help
 
 Environment inputs:
-  RISUAI_RUNTIME, RISUAI_CONTAINER_ENGINE, RISUAI_MODE, RISUAI_DOMAIN,
-  RISUAI_DNS_PROVIDER, RISUAI_PROXY_TYPE,
-  RISUAI_PROXY_NETWORK, RISUAI_PORT, POSTGRES_PORT, RUSTFS_API_PORT,
-  RUSTFS_CONSOLE_PORT, RISUAI_HTTP_PORT, RISUAI_HTTPS_PORT,
-  RISUAI_WAIT_TIMEOUT, DYNV6_TOKEN, CLOUDFLARE_TOKEN,
+  HAEJEOK_RUNTIME, HAEJEOK_CONTAINER_ENGINE, HAEJEOK_MODE, HAEJEOK_DOMAIN,
+  HAEJEOK_DNS_PROVIDER, HAEJEOK_PROXY_TYPE,
+  HAEJEOK_PROXY_NETWORK, HAEJEOK_PORT, POSTGRES_PORT, RUSTFS_API_PORT,
+  RUSTFS_CONSOLE_PORT, HAEJEOK_HTTP_PORT, HAEJEOK_HTTPS_PORT,
+  HAEJEOK_WAIT_TIMEOUT, DYNV6_TOKEN, CLOUDFLARE_TOKEN,
   CLOUDFLARE_ZONE_ID, POSTGRES_PASSWORD, RUSTFS_ACCESS_KEY,
-  RUSTFS_SECRET_KEY, VITE_RISU_LEGAL_CONFIGURED
+  RUSTFS_SECRET_KEY, HAEJEOK_VITE_LEGAL_CONFIGURED
 
 Legal configuration is remembered per clone with the local Git setting
-`risu.legalConfigured`. An explicit VITE_RISU_LEGAL_CONFIGURED value overrides
+`risu.legalConfigured`. An explicit HAEJEOK_VITE_LEGAL_CONFIGURED value overrides
 that setting. Forks and fresh clones default to the legal warning until they
 are explicitly configured.
 
@@ -339,34 +339,34 @@ short_usage() {
 # Capture user inputs, then remove deployment interpolation variables from the
 # inherited environment. compose_with_env supplies a complete validated
 # snapshot, so environment precedence cannot alter a saved deployment.
-input_mode=${RISUAI_MODE:-}
-input_runtime=${RISUAI_RUNTIME:-}
-input_container_engine=${RISUAI_CONTAINER_ENGINE:-}
-input_domain=${RISUAI_DOMAIN:-${DYNV6_ZONE:-}}
-input_dns_provider=${RISUAI_DNS_PROVIDER:-}
-input_proxy_type=${RISUAI_PROXY_TYPE:-}
-input_proxy_network=${RISUAI_PROXY_NETWORK:-}
+input_mode=${HAEJEOK_MODE:-}
+input_runtime=${HAEJEOK_RUNTIME:-}
+input_container_engine=${HAEJEOK_CONTAINER_ENGINE:-}
+input_domain=${HAEJEOK_DOMAIN:-${DYNV6_ZONE:-}}
+input_dns_provider=${HAEJEOK_DNS_PROVIDER:-}
+input_proxy_type=${HAEJEOK_PROXY_TYPE:-}
+input_proxy_network=${HAEJEOK_PROXY_NETWORK:-}
 input_cloudflare_zone_id=${CLOUDFLARE_ZONE_ID:-}
 input_cloudflare_token=${CLOUDFLARE_TOKEN:-}
 input_dynv6_token=${DYNV6_TOKEN:-}
-input_app_port=${RISUAI_PORT:-}
+input_app_port=${HAEJEOK_PORT:-}
 input_postgres_port=${POSTGRES_PORT:-}
 input_rustfs_api_port=${RUSTFS_API_PORT:-}
 input_rustfs_console_port=${RUSTFS_CONSOLE_PORT:-}
-input_http_port=${RISUAI_HTTP_PORT:-}
-input_https_port=${RISUAI_HTTPS_PORT:-}
-input_wait_timeout=${RISUAI_WAIT_TIMEOUT:-}
-input_ddns_interval=${RISUAI_DDNS_INTERVAL:-}
+input_http_port=${HAEJEOK_HTTP_PORT:-}
+input_https_port=${HAEJEOK_HTTPS_PORT:-}
+input_wait_timeout=${HAEJEOK_WAIT_TIMEOUT:-}
+input_ddns_interval=${HAEJEOK_DDNS_INTERVAL:-}
 [ -n "$input_ddns_interval" ] || input_ddns_interval=${DYNV6_UPDATE_INTERVAL:-${CLOUDFLARE_UPDATE_INTERVAL:-}}
-input_ipv6=${RISUAI_IPV6:-}
+input_ipv6=${HAEJEOK_IPV6:-}
 [ -n "$input_ipv6" ] || input_ipv6=${DYNV6_IPV6:-${CLOUDFLARE_IPV6:-}}
 input_postgres_password=${POSTGRES_PASSWORD:-}
 input_rustfs_access_key=${RUSTFS_ACCESS_KEY:-}
 input_rustfs_secret_key=${RUSTFS_SECRET_KEY:-}
 
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES
-unset RISUAI_RUNTIME RISUAI_CONTAINER_ENGINE RISUAI_MODE RISUAI_DOMAIN RISUAI_DNS_PROVIDER RISUAI_PROXY_TYPE RISUAI_PROXY_NETWORK
-unset RISUAI_PORT RISUAI_HTTP_PORT RISUAI_HTTPS_PORT RISUAI_INSTALLATION_ID RISUAI_MIGRATE_CONCURRENCY
+unset HAEJEOK_RUNTIME HAEJEOK_CONTAINER_ENGINE HAEJEOK_MODE HAEJEOK_DOMAIN HAEJEOK_DNS_PROVIDER HAEJEOK_PROXY_TYPE HAEJEOK_PROXY_NETWORK
+unset HAEJEOK_PORT HAEJEOK_HTTP_PORT HAEJEOK_HTTPS_PORT HAEJEOK_INSTALLATION_ID HAEJEOK_MIGRATE_CONCURRENCY
 unset POSTGRES_PORT
 unset RUSTFS_BIND_ADDRESS RUSTFS_API_PORT RUSTFS_CONSOLE_PORT
 unset POSTGRES_PASSWORD RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY
@@ -463,9 +463,9 @@ legal_build_state_changed() {
     # The legal gate is baked into the image at build time. True when the
     # decision made for this run differs from the value recorded at the last
     # successful build, meaning the image is stale for this input.
-    [ "${VITE_RISU_LEGAL_CONFIGURED+x}" = x ] || return 1
-    case "$VITE_RISU_LEGAL_CONFIGURED" in TRUE) legal_desired=TRUE ;; *) legal_desired= ;; esac
-    legal_recorded=$(read_env_value_from "$env_file" VITE_RISU_LEGAL_CONFIGURED)
+    [ "${HAEJEOK_VITE_LEGAL_CONFIGURED+x}" = x ] || return 1
+    case "$HAEJEOK_VITE_LEGAL_CONFIGURED" in TRUE) legal_desired=TRUE ;; *) legal_desired= ;; esac
+    legal_recorded=$(read_env_value_from "$env_file" HAEJEOK_VITE_LEGAL_CONFIGURED)
     case "$legal_recorded" in TRUE) ;; *) legal_recorded= ;; esac
     [ "$legal_desired" = "$legal_recorded" ] && return 1
     return 0
@@ -474,17 +474,17 @@ legal_build_state_changed() {
 persist_legal_build_state() {
     # Record the value baked into the image by the build that just ran so a
     # later start/restart can detect changes of this build input.
-    [ "${VITE_RISU_LEGAL_CONFIGURED+x}" = x ] || return 0
-    case "$VITE_RISU_LEGAL_CONFIGURED" in TRUE) persist_legal_value=TRUE ;; *) persist_legal_value= ;; esac
-    persist_recorded=$(read_env_value_from "$env_file" VITE_RISU_LEGAL_CONFIGURED)
+    [ "${HAEJEOK_VITE_LEGAL_CONFIGURED+x}" = x ] || return 0
+    case "$HAEJEOK_VITE_LEGAL_CONFIGURED" in TRUE) persist_legal_value=TRUE ;; *) persist_legal_value= ;; esac
+    persist_recorded=$(read_env_value_from "$env_file" HAEJEOK_VITE_LEGAL_CONFIGURED)
     case "$persist_recorded" in TRUE) ;; *) persist_recorded= ;; esac
     [ "$persist_legal_value" = "$persist_recorded" ] && return 0
-    replace_env_value "$env_file" VITE_RISU_LEGAL_CONFIGURED "$persist_legal_value"
+    replace_env_value "$env_file" HAEJEOK_VITE_LEGAL_CONFIGURED "$persist_legal_value"
 }
 
 stored_mode_from() {
     mode_file=$1
-    mode_value=$(read_env_value_from "$mode_file" RISUAI_MODE)
+    mode_value=$(read_env_value_from "$mode_file" HAEJEOK_MODE)
     if [ -n "$mode_value" ]; then
         printf '%s' "$mode_value"
         return
@@ -500,14 +500,14 @@ stored_mode_from() {
 
 stored_runtime_from() {
     runtime_file=$1
-    runtime_value=$(read_env_value_from "$runtime_file" RISUAI_RUNTIME)
+    runtime_value=$(read_env_value_from "$runtime_file" HAEJEOK_RUNTIME)
     [ -n "$runtime_value" ] || runtime_value=node
     printf '%s' "$runtime_value"
 }
 
 stored_container_engine_from() {
     engine_file=$1
-    engine_value=$(read_env_value_from "$engine_file" RISUAI_CONTAINER_ENGINE)
+    engine_value=$(read_env_value_from "$engine_file" HAEJEOK_CONTAINER_ENGINE)
     # Configurations created before container-engine selection were Docker-only.
     [ -n "$engine_value" ] || engine_value=docker
     printf '%s' "$engine_value"
@@ -541,7 +541,7 @@ compose_for_engine() (
     compose_engine=$1
     shift
     case "$compose_engine" in
-        docker) "$compose_engine" compose --project-directory "$script_dir" "$@" ;;
+        docker) "$compose_engine" compose "$@" ;;
         podman) cd "$script_dir" && PODMAN_COMPOSE_WARNING_LOGS=false "$compose_engine" compose "$@" ;;
         *) return 64 ;;
     esac
@@ -837,30 +837,30 @@ require_local_container_engine() {
 validate_saved_configuration() {
     validate_file=$1
     [ -f "$validate_file" ] || return 1
-    saved_version=$(read_env_value_from "$validate_file" RISUAI_CONFIG_VERSION)
-    case "$saved_version" in ''|1|2|3) ;; *) error "Unsupported or invalid RISUAI_CONFIG_VERSION in $validate_file"; return 1 ;; esac
+    saved_version=$(read_env_value_from "$validate_file" HAEJEOK_CONFIG_VERSION)
+    case "$saved_version" in ''|1|2|3) ;; *) error "Unsupported or invalid HAEJEOK_CONFIG_VERSION in $validate_file"; return 1 ;; esac
     saved_project=$(read_env_value_from "$validate_file" COMPOSE_PROJECT_NAME)
     case "$saved_project" in ''|risuai-rustfs) ;; *) error "Unexpected COMPOSE_PROJECT_NAME in $validate_file"; return 1 ;; esac
     saved_mode=$(stored_mode_from "$validate_file")
-    case "$saved_mode" in local|lan|domain|dynv6|proxy) ;; *) error "Missing or invalid RISUAI_MODE in $validate_file"; return 1 ;; esac
+    case "$saved_mode" in local|lan|domain|dynv6|proxy) ;; *) error "Missing or invalid HAEJEOK_MODE in $validate_file"; return 1 ;; esac
     saved_runtime=$(stored_runtime_from "$validate_file")
-    case "$saved_runtime" in node|static) ;; *) error "Missing or invalid RISUAI_RUNTIME in $validate_file"; return 1 ;; esac
+    case "$saved_runtime" in node|static) ;; *) error "Missing or invalid HAEJEOK_RUNTIME in $validate_file"; return 1 ;; esac
     saved_engine=$(stored_container_engine_from "$validate_file")
-    case "$saved_engine" in docker|podman) ;; *) error "Missing or invalid RISUAI_CONTAINER_ENGINE in $validate_file"; return 1 ;; esac
-    if [ "$saved_version" = 3 ] && [ -z "$(read_env_value_from "$validate_file" RISUAI_RUNTIME)" ]; then error "Schema 3 configuration is missing RISUAI_RUNTIME"; return 1; fi
-    saved_dns=$(env_value_or "$validate_file" RISUAI_DNS_PROVIDER none)
-    saved_proxy=$(env_value_or "$validate_file" RISUAI_PROXY_TYPE none)
+    case "$saved_engine" in docker|podman) ;; *) error "Missing or invalid HAEJEOK_CONTAINER_ENGINE in $validate_file"; return 1 ;; esac
+    if [ "$saved_version" = 3 ] && [ -z "$(read_env_value_from "$validate_file" HAEJEOK_RUNTIME)" ]; then error "Schema 3 configuration is missing HAEJEOK_RUNTIME"; return 1; fi
+    saved_dns=$(env_value_or "$validate_file" HAEJEOK_DNS_PROVIDER none)
+    saved_proxy=$(env_value_or "$validate_file" HAEJEOK_PROXY_TYPE none)
     case "$saved_mode:$saved_dns:$saved_proxy" in
         local:none:none|lan:none:none|domain:manual:none|domain:cloudflare:none|dynv6:none:none|proxy:none:host|proxy:none:docker) ;;
         *) error "Inconsistent mode/DNS/proxy settings in $validate_file"; return 1 ;;
     esac
-    for saved_port_key in RISUAI_PORT RUSTFS_API_PORT RUSTFS_CONSOLE_PORT RISUAI_HTTP_PORT RISUAI_HTTPS_PORT; do
+    for saved_port_key in HAEJEOK_PORT RUSTFS_API_PORT RUSTFS_CONSOLE_PORT HAEJEOK_HTTP_PORT HAEJEOK_HTTPS_PORT; do
         case "$saved_port_key" in
-            RISUAI_PORT) saved_port_default=6001 ;;
+            HAEJEOK_PORT) saved_port_default=6001 ;;
             RUSTFS_API_PORT) saved_port_default=9000 ;;
             RUSTFS_CONSOLE_PORT) saved_port_default=9001 ;;
-            RISUAI_HTTP_PORT) saved_port_default=80 ;;
-            RISUAI_HTTPS_PORT) saved_port_default=443 ;;
+            HAEJEOK_HTTP_PORT) saved_port_default=80 ;;
+            HAEJEOK_HTTPS_PORT) saved_port_default=443 ;;
         esac
         saved_port=$(env_value_or "$validate_file" "$saved_port_key" "$saved_port_default")
         is_valid_port "$saved_port" || { error "Invalid $saved_port_key in $validate_file"; return 1; }
@@ -878,23 +878,23 @@ validate_saved_configuration() {
         is_safe_credential "$saved_access" || { error "Missing or unsafe RUSTFS_ACCESS_KEY in $validate_file"; return 1; }
         is_safe_credential "$saved_secret" || { error "Missing or unsafe RUSTFS_SECRET_KEY in $validate_file"; return 1; }
     fi
-    saved_id=$(read_env_value_from "$validate_file" RISUAI_INSTALLATION_ID)
+    saved_id=$(read_env_value_from "$validate_file" HAEJEOK_INSTALLATION_ID)
     case "$saved_version" in
-        2|3) [ -n "$saved_id" ] || { error "Schema $saved_version configuration is missing RISUAI_INSTALLATION_ID"; return 1; } ;;
+        2|3) [ -n "$saved_id" ] || { error "Schema $saved_version configuration is missing HAEJEOK_INSTALLATION_ID"; return 1; } ;;
     esac
     if [ -n "$saved_id" ]; then
-        if ! is_safe_scalar "$saved_id" || ! printf '%s\n' "$saved_id" | grep -Eq '^[0-9a-f]{32}$'; then error "Invalid RISUAI_INSTALLATION_ID in $validate_file"; return 1; fi
+        if ! is_safe_scalar "$saved_id" || ! printf '%s\n' "$saved_id" | grep -Eq '^[0-9a-f]{32}$'; then error "Invalid HAEJEOK_INSTALLATION_ID in $validate_file"; return 1; fi
     fi
     saved_interval=$(env_value_or "$validate_file" DYNV6_UPDATE_INTERVAL 300)
     is_valid_integer_range "$saved_interval" 60 86400 || { error "Invalid DDNS interval in $validate_file"; return 1; }
-    saved_wait_timeout=$(env_value_or "$validate_file" RISUAI_WAIT_TIMEOUT 300)
+    saved_wait_timeout=$(env_value_or "$validate_file" HAEJEOK_WAIT_TIMEOUT 300)
     is_valid_integer_range "$saved_wait_timeout" 10 3600 || { error "Invalid readiness timeout in $validate_file"; return 1; }
     saved_ipv6=$(env_value_or "$validate_file" DYNV6_IPV6 false)
     normalize_bool "$saved_ipv6" >/dev/null 2>&1 || { error "Invalid IPv6 setting in $validate_file"; return 1; }
     case "$saved_mode" in
         domain|dynv6)
-            saved_domain=$(normalize_hostname "$(read_env_value_from "$validate_file" RISUAI_DOMAIN)")
-            is_valid_hostname "$saved_domain" || { error "Invalid RISUAI_DOMAIN in $validate_file"; return 1; }
+            saved_domain=$(normalize_hostname "$(read_env_value_from "$validate_file" HAEJEOK_DOMAIN)")
+            is_valid_hostname "$saved_domain" || { error "Invalid HAEJEOK_DOMAIN in $validate_file"; return 1; }
             ;;
     esac
     if [ "$saved_mode" = dynv6 ]; then
@@ -907,7 +907,7 @@ validate_saved_configuration() {
         [ -s "$cloudflare_token_file" ] || { error "The saved Cloudflare token is missing or empty"; return 1; }
     fi
     if [ "$saved_mode:$saved_proxy" = proxy:docker ]; then
-        saved_network=$(read_env_value_from "$validate_file" RISUAI_PROXY_NETWORK)
+        saved_network=$(read_env_value_from "$validate_file" HAEJEOK_PROXY_NETWORK)
         is_valid_proxy_network "$saved_network" || { error "Invalid saved container proxy network"; return 1; }
     fi
     return 0
@@ -922,37 +922,37 @@ compose_with_env() (
     selected_engine=$(stored_container_engine_from "$selected_env")
     selected_base=$(compose_base_for_runtime "$selected_runtime") || return 64
     selected_mode=$(stored_mode_from "$selected_env")
-    selected_dns=$(env_value_or "$selected_env" RISUAI_DNS_PROVIDER none)
-    selected_proxy=$(env_value_or "$selected_env" RISUAI_PROXY_TYPE none)
-    selected_proxy_network=$(read_env_value_from "$selected_env" RISUAI_PROXY_NETWORK)
+    selected_dns=$(env_value_or "$selected_env" HAEJEOK_DNS_PROVIDER none)
+    selected_proxy=$(env_value_or "$selected_env" HAEJEOK_PROXY_TYPE none)
+    selected_proxy_network=$(read_env_value_from "$selected_env" HAEJEOK_PROXY_NETWORK)
     selected_postgres=$(read_env_value_from "$selected_env" POSTGRES_PASSWORD)
     selected_postgres_port=$(read_env_value_from "$selected_env" POSTGRES_PORT)
     selected_access=$(read_env_value_from "$selected_env" RUSTFS_ACCESS_KEY)
     selected_secret=$(read_env_value_from "$selected_env" RUSTFS_SECRET_KEY)
-    selected_domain=$(read_env_value_from "$selected_env" RISUAI_DOMAIN)
+    selected_domain=$(read_env_value_from "$selected_env" HAEJEOK_DOMAIN)
     selected_zone=$(read_env_value_from "$selected_env" CLOUDFLARE_ZONE_ID)
     selected_ipv6=$(env_value_or "$selected_env" DYNV6_IPV6 false)
     selected_interval=$(env_value_or "$selected_env" DYNV6_UPDATE_INTERVAL 300)
-    selected_app_port=$(env_value_or "$selected_env" RISUAI_PORT 6001)
+    selected_app_port=$(env_value_or "$selected_env" HAEJEOK_PORT 6001)
     selected_api_port=$(env_value_or "$selected_env" RUSTFS_API_PORT 9000)
     selected_console_port=$(env_value_or "$selected_env" RUSTFS_CONSOLE_PORT 9001)
-    selected_http_port=$(env_value_or "$selected_env" RISUAI_HTTP_PORT 80)
-    selected_https_port=$(env_value_or "$selected_env" RISUAI_HTTPS_PORT 443)
-    selected_installation_id=$(env_value_or "$selected_env" RISUAI_INSTALLATION_ID legacy)
-    selected_allowed_origins=$(read_env_value_from "$selected_env" RISUAI_ALLOWED_ORIGINS)
+    selected_http_port=$(env_value_or "$selected_env" HAEJEOK_HTTP_PORT 80)
+    selected_https_port=$(env_value_or "$selected_env" HAEJEOK_HTTPS_PORT 443)
+    selected_installation_id=$(env_value_or "$selected_env" HAEJEOK_INSTALLATION_ID legacy)
+    selected_allowed_origins=$(read_env_value_from "$selected_env" HAEJEOK_ALLOWED_ORIGINS)
 
     unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
     COMPOSE_PROJECT_NAME=$project_name
-    RISUAI_RUNTIME=$selected_runtime
-    RISUAI_CONTAINER_ENGINE=$selected_engine
-    RISUAI_MODE=$selected_mode
-    RISUAI_DNS_PROVIDER=$selected_dns
-    RISUAI_PROXY_TYPE=$selected_proxy
-    RISUAI_PROXY_NETWORK=$selected_proxy_network
-    RISUAI_INSTALLATION_ID=$selected_installation_id
-    RISUAI_PORT=$selected_app_port
-    RISUAI_HTTP_PORT=$selected_http_port
-    RISUAI_HTTPS_PORT=$selected_https_port
+    HAEJEOK_RUNTIME=$selected_runtime
+    HAEJEOK_CONTAINER_ENGINE=$selected_engine
+    HAEJEOK_MODE=$selected_mode
+    HAEJEOK_DNS_PROVIDER=$selected_dns
+    HAEJEOK_PROXY_TYPE=$selected_proxy
+    HAEJEOK_PROXY_NETWORK=$selected_proxy_network
+    HAEJEOK_INSTALLATION_ID=$selected_installation_id
+    HAEJEOK_PORT=$selected_app_port
+    HAEJEOK_HTTP_PORT=$selected_http_port
+    HAEJEOK_HTTPS_PORT=$selected_https_port
     POSTGRES_PASSWORD=$selected_postgres
     POSTGRES_PORT=$selected_postgres_port
     RUSTFS_ACCESS_KEY=$selected_access
@@ -960,7 +960,7 @@ compose_with_env() (
     RUSTFS_BIND_ADDRESS=127.0.0.1
     RUSTFS_API_PORT=$selected_api_port
     RUSTFS_CONSOLE_PORT=$selected_console_port
-    RISUAI_DOMAIN=$selected_domain
+    HAEJEOK_DOMAIN=$selected_domain
     DYNV6_ZONE=$selected_domain
     DYNV6_IPV6=$selected_ipv6
     DYNV6_TOKEN_FILE=$selected_dynv6_path
@@ -969,13 +969,13 @@ compose_with_env() (
     CLOUDFLARE_IPV6=$selected_ipv6
     CLOUDFLARE_TOKEN_FILE=$selected_cloudflare_path
     CLOUDFLARE_UPDATE_INTERVAL=$selected_interval
-    RISUAI_MIGRATE_CONCURRENCY=4
-    RISUAI_ALLOWED_ORIGINS=$selected_allowed_origins
-    export COMPOSE_PROJECT_NAME RISUAI_RUNTIME RISUAI_CONTAINER_ENGINE RISUAI_MODE RISUAI_DNS_PROVIDER RISUAI_PROXY_TYPE RISUAI_PROXY_NETWORK
-    export RISUAI_INSTALLATION_ID RISUAI_PORT RISUAI_HTTP_PORT RISUAI_HTTPS_PORT RISUAI_MIGRATE_CONCURRENCY
-    export RISUAI_ALLOWED_ORIGINS
+    HAEJEOK_MIGRATE_CONCURRENCY=4
+    HAEJEOK_ALLOWED_ORIGINS=$selected_allowed_origins
+    export COMPOSE_PROJECT_NAME HAEJEOK_RUNTIME HAEJEOK_CONTAINER_ENGINE HAEJEOK_MODE HAEJEOK_DNS_PROVIDER HAEJEOK_PROXY_TYPE HAEJEOK_PROXY_NETWORK
+    export HAEJEOK_INSTALLATION_ID HAEJEOK_PORT HAEJEOK_HTTP_PORT HAEJEOK_HTTPS_PORT HAEJEOK_MIGRATE_CONCURRENCY
+    export HAEJEOK_ALLOWED_ORIGINS
     export POSTGRES_PASSWORD POSTGRES_PORT RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY RUSTFS_BIND_ADDRESS RUSTFS_API_PORT RUSTFS_CONSOLE_PORT
-    export RISUAI_DOMAIN DYNV6_ZONE DYNV6_IPV6 DYNV6_TOKEN_FILE DYNV6_UPDATE_INTERVAL
+    export HAEJEOK_DOMAIN DYNV6_ZONE DYNV6_IPV6 DYNV6_TOKEN_FILE DYNV6_UPDATE_INTERVAL
     export CLOUDFLARE_ZONE_ID CLOUDFLARE_IPV6 CLOUDFLARE_TOKEN_FILE CLOUDFLARE_UPDATE_INTERVAL
 
     if [ "$selected_runtime" = node ] && [ -n "$selected_postgres_port" ]; then
@@ -1000,7 +1000,7 @@ compose_with_env() (
 )
 
 compose() {
-    compose_with_env "$env_file" ./.risuai/dynv6-token ./.risuai/cloudflare-token "$@"
+    compose_with_env "$env_file" ../../../.risuai/dynv6-token ../../../.risuai/cloudflare-token "$@"
 }
 
 random_secret() {
@@ -1211,16 +1211,16 @@ load_saved_port_settings() {
     container_engine=$(stored_container_engine_from "$env_file")
     runtime=$(stored_runtime_from "$env_file")
     mode=$(stored_mode_from "$env_file")
-    dns_provider=$(env_value_or "$env_file" RISUAI_DNS_PROVIDER none)
-    proxy_type=$(env_value_or "$env_file" RISUAI_PROXY_TYPE none)
-    proxy_network=$(read_env_value_from "$env_file" RISUAI_PROXY_NETWORK)
-    app_port=$(normalize_port "$(env_value_or "$env_file" RISUAI_PORT 6001)")
+    dns_provider=$(env_value_or "$env_file" HAEJEOK_DNS_PROVIDER none)
+    proxy_type=$(env_value_or "$env_file" HAEJEOK_PROXY_TYPE none)
+    proxy_network=$(read_env_value_from "$env_file" HAEJEOK_PROXY_NETWORK)
+    app_port=$(normalize_port "$(env_value_or "$env_file" HAEJEOK_PORT 6001)")
     postgres_port=$(read_env_value_from "$env_file" POSTGRES_PORT)
     [ -z "$postgres_port" ] || postgres_port=$(normalize_port "$postgres_port")
     rustfs_api_port=$(normalize_port "$(env_value_or "$env_file" RUSTFS_API_PORT 9000)")
     rustfs_console_port=$(normalize_port "$(env_value_or "$env_file" RUSTFS_CONSOLE_PORT 9001)")
-    http_port=$(normalize_port "$(env_value_or "$env_file" RISUAI_HTTP_PORT 80)")
-    https_port=$(normalize_port "$(env_value_or "$env_file" RISUAI_HTTPS_PORT 443)")
+    http_port=$(normalize_port "$(env_value_or "$env_file" HAEJEOK_HTTP_PORT 80)")
+    https_port=$(normalize_port "$(env_value_or "$env_file" HAEJEOK_HTTPS_PORT 443)")
     skip_port_check=false
 }
 
@@ -1249,10 +1249,10 @@ find_lan_address() {
 deployment_url_from() {
     url_env=$1
     url_mode=$(stored_mode_from "$url_env")
-    url_domain=$(read_env_value_from "$url_env" RISUAI_DOMAIN)
-    url_proxy=$(env_value_or "$url_env" RISUAI_PROXY_TYPE none)
-    url_app_port=$(env_value_or "$url_env" RISUAI_PORT 6001)
-    url_https_port=$(env_value_or "$url_env" RISUAI_HTTPS_PORT 443)
+    url_domain=$(read_env_value_from "$url_env" HAEJEOK_DOMAIN)
+    url_proxy=$(env_value_or "$url_env" HAEJEOK_PROXY_TYPE none)
+    url_app_port=$(env_value_or "$url_env" HAEJEOK_PORT 6001)
+    url_https_port=$(env_value_or "$url_env" HAEJEOK_HTTPS_PORT 443)
     case "$url_mode:$url_proxy" in
         local:*) printf 'http://localhost:%s' "$url_app_port" ;;
         lan:*) printf 'http://%s:%s' "$(find_lan_address)" "$url_app_port" ;;
@@ -1268,16 +1268,16 @@ show_deployment_from() {
     current_mode=$(stored_mode_from "$show_env")
     current_runtime=$(stored_runtime_from "$show_env")
     current_engine=$(stored_container_engine_from "$show_env")
-    current_dns=$(env_value_or "$show_env" RISUAI_DNS_PROVIDER none)
-    current_proxy=$(env_value_or "$show_env" RISUAI_PROXY_TYPE none)
-    current_app_port=$(env_value_or "$show_env" RISUAI_PORT 6001)
+    current_dns=$(env_value_or "$show_env" HAEJEOK_DNS_PROVIDER none)
+    current_proxy=$(env_value_or "$show_env" HAEJEOK_PROXY_TYPE none)
+    current_app_port=$(env_value_or "$show_env" HAEJEOK_PORT 6001)
     current_postgres_port=$(read_env_value_from "$show_env" POSTGRES_PORT)
     current_api_port=$(env_value_or "$show_env" RUSTFS_API_PORT 9000)
     current_console_port=$(env_value_or "$show_env" RUSTFS_CONSOLE_PORT 9001)
-    current_http_port=$(env_value_or "$show_env" RISUAI_HTTP_PORT 80)
-    current_https_port=$(env_value_or "$show_env" RISUAI_HTTPS_PORT 443)
+    current_http_port=$(env_value_or "$show_env" HAEJEOK_HTTP_PORT 80)
+    current_https_port=$(env_value_or "$show_env" HAEJEOK_HTTPS_PORT 443)
     current_ipv6=$(env_value_or "$show_env" DYNV6_IPV6 false)
-    current_id=$(env_value_or "$show_env" RISUAI_INSTALLATION_ID legacy)
+    current_id=$(env_value_or "$show_env" HAEJEOK_INSTALLATION_ID legacy)
     printf '\n  Runtime:           %s\n' "$current_runtime"
     printf '  Container engine:  %s\n' "$current_engine"
     printf '  Mode:              %s\n' "$current_mode"
@@ -1292,11 +1292,11 @@ show_deployment_from() {
             printf '  Maintenance app:   127.0.0.1:%s/tcp\n' "$current_app_port"
             ;;
         proxy)
-            if [ "$current_proxy" = docker ]; then printf '  Proxy network:     %s\n' "$(read_env_value_from "$show_env" RISUAI_PROXY_NETWORK)"; else printf '  Published app:     127.0.0.1:%s/tcp\n' "$current_app_port"; fi
+            if [ "$current_proxy" = docker ]; then printf '  Proxy network:     %s\n' "$(read_env_value_from "$show_env" HAEJEOK_PROXY_NETWORK)"; else printf '  Published app:     127.0.0.1:%s/tcp\n' "$current_app_port"; fi
             ;;
     esac
     if [ "$current_runtime" = node ]; then
-        current_allowed_origins=$(read_env_value_from "$show_env" RISUAI_ALLOWED_ORIGINS)
+        current_allowed_origins=$(read_env_value_from "$show_env" HAEJEOK_ALLOWED_ORIGINS)
         printf '  Allowed origins:   %s\n' "${current_allowed_origins:-none}"
         if [ -n "$current_postgres_port" ]; then
             printf '  PostgreSQL:        127.0.0.1:%s/tcp\n' "$current_postgres_port"
@@ -1554,31 +1554,31 @@ require_installation() {
     saved_mode=$(stored_mode_from "$env_file")
     saved_runtime=$(stored_runtime_from "$env_file")
     container_engine=$(stored_container_engine_from "$env_file")
-    saved_dns=$(env_value_or "$env_file" RISUAI_DNS_PROVIDER none)
-    saved_proxy=$(env_value_or "$env_file" RISUAI_PROXY_TYPE none)
+    saved_dns=$(env_value_or "$env_file" HAEJEOK_DNS_PROVIDER none)
+    saved_proxy=$(env_value_or "$env_file" HAEJEOK_PROXY_TYPE none)
     require_files_for_configuration "$saved_mode" "$saved_dns" "$saved_proxy" "$saved_runtime"
 }
 
 upgrade_legacy_installation_identity() {
-    existing_id=$(read_env_value_from "$env_file" RISUAI_INSTALLATION_ID)
+    existing_id=$(read_env_value_from "$env_file" HAEJEOK_INSTALLATION_ID)
     [ -z "$existing_id" ] || { installation_id=$existing_id; return; }
     installation_id=$(random_secret | cut -c1-32)
     tmp_upgrade=$(mktemp "$state_dir/rustfs.env.upgrade.XXXXXX") || die "Cannot stage legacy configuration upgrade"
     awk '
-        index($0, "RISUAI_CONFIG_VERSION=") != 1 &&
-        index($0, "RISUAI_INSTALLATION_ID=") != 1 &&
-        index($0, "RISUAI_RUNTIME=") != 1 &&
-        index($0, "RISUAI_CONTAINER_ENGINE=") != 1 &&
+        index($0, "HAEJEOK_CONFIG_VERSION=") != 1 &&
+        index($0, "HAEJEOK_INSTALLATION_ID=") != 1 &&
+        index($0, "HAEJEOK_RUNTIME=") != 1 &&
+        index($0, "HAEJEOK_CONTAINER_ENGINE=") != 1 &&
         index($0, "DYNV6_TOKEN_FILE=") != 1 &&
         index($0, "CLOUDFLARE_TOKEN_FILE=") != 1 { print }
     ' "$env_file" >"$tmp_upgrade" || die "Cannot read legacy configuration"
     {
-        printf 'RISUAI_CONFIG_VERSION=%s\n' "$config_version"
-        printf 'RISUAI_INSTALLATION_ID=%s\n' "$installation_id"
-        printf 'RISUAI_RUNTIME=node\n'
-        printf 'RISUAI_CONTAINER_ENGINE=docker\n'
-        printf 'DYNV6_TOKEN_FILE=./.risuai/dynv6-token\n'
-        printf 'CLOUDFLARE_TOKEN_FILE=./.risuai/cloudflare-token\n'
+        printf 'HAEJEOK_CONFIG_VERSION=%s\n' "$config_version"
+        printf 'HAEJEOK_INSTALLATION_ID=%s\n' "$installation_id"
+        printf 'HAEJEOK_RUNTIME=node\n'
+        printf 'HAEJEOK_CONTAINER_ENGINE=docker\n'
+        printf 'DYNV6_TOKEN_FILE=../../../.risuai/dynv6-token\n'
+        printf 'CLOUDFLARE_TOKEN_FILE=../../../.risuai/cloudflare-token\n'
     } >>"$tmp_upgrade" || die "Cannot write upgraded configuration"
     chmod 600 "$tmp_upgrade" || die "Cannot protect upgraded configuration"
     mv -f "$tmp_upgrade" "$env_file" || die "Cannot activate upgraded configuration"
@@ -1655,10 +1655,10 @@ manage_database() {
     [ "$saved_runtime" = node ] || die "Database commands are unavailable for the static runtime because it has no PostgreSQL service"
     require_container_engine
     require_local_container_engine
-    installation_id=$(env_value_or "$env_file" RISUAI_INSTALLATION_ID legacy)
+    installation_id=$(env_value_or "$env_file" HAEJEOK_INSTALLATION_ID legacy)
     saved_present=true
     adopt_existing=false
-    [ -n "$input_wait_timeout" ] || wait_timeout=$(env_value_or "$env_file" RISUAI_WAIT_TIMEOUT 300)
+    [ -n "$input_wait_timeout" ] || wait_timeout=$(env_value_or "$env_file" HAEJEOK_WAIT_TIMEOUT 300)
     is_valid_integer_range "$wait_timeout" 10 3600 || die "Saved readiness timeout must be an integer from 10 to 3600"
     db_action=${1:-help}
     [ "$#" -eq 0 ] || shift
@@ -1850,13 +1850,13 @@ run_doctor() {
             ok "Saved configuration schema and required secrets are valid"
             doctor_mode=$(stored_mode_from "$env_file")
             doctor_runtime=$(stored_runtime_from "$env_file")
-            doctor_dns=$(env_value_or "$env_file" RISUAI_DNS_PROVIDER none)
-            doctor_proxy=$(env_value_or "$env_file" RISUAI_PROXY_TYPE none)
+            doctor_dns=$(env_value_or "$env_file" HAEJEOK_DNS_PROVIDER none)
+            doctor_proxy=$(env_value_or "$env_file" HAEJEOK_PROXY_TYPE none)
             if ( require_files_for_configuration "$doctor_mode" "$doctor_dns" "$doctor_proxy" "$doctor_runtime" ) 2>/dev/null; then ok "Runtime and mode-specific support files are present"; else error "Runtime or mode-specific support files are incomplete"; doctor_failures=$((doctor_failures + 1)); fi
             if container info >/dev/null 2>&1; then
                 if compose config --quiet; then ok "$container_engine Compose model is valid and isolated from ambient deployment variables"; else error "$container_engine Compose model is invalid"; doctor_failures=$((doctor_failures + 1)); fi
                 if [ "$doctor_mode:$doctor_proxy" = proxy:docker ]; then
-                    doctor_network=$(read_env_value_from "$env_file" RISUAI_PROXY_NETWORK)
+                    doctor_network=$(read_env_value_from "$env_file" HAEJEOK_PROXY_NETWORK)
                     if container network inspect "$doctor_network" >/dev/null 2>&1; then ok "External proxy network exists"; else error "External proxy network is missing: $doctor_network"; doctor_failures=$((doctor_failures + 1)); fi
                 fi
                 if services_are_running; then
@@ -1919,24 +1919,24 @@ dev_prepare_environment() {
     PORT=$(normalize_port "$PORT")
 
     DATABASE_URL=${DATABASE_URL:-$(dev_env_value DATABASE_URL "postgresql://risuai:$POSTGRES_PASSWORD@127.0.0.1:$POSTGRES_PORT/risuai")}
-    RISU_POSTGRES_POOL_MAX=${RISU_POSTGRES_POOL_MAX:-$(dev_env_value RISU_POSTGRES_POOL_MAX 10)}
-    RISU_STORAGE_TYPE=${RISU_STORAGE_TYPE:-$(dev_env_value RISU_STORAGE_TYPE s3)}
-    RISU_S3_ENDPOINT=${RISU_S3_ENDPOINT:-$(dev_env_value RISU_S3_ENDPOINT "http://127.0.0.1:$RUSTFS_API_PORT")}
-    RISU_S3_BUCKET=${RISU_S3_BUCKET:-$(dev_env_value RISU_S3_BUCKET risuai-assets)}
-    RISU_S3_ACCESS_KEY_ID=${RISU_S3_ACCESS_KEY_ID:-$(dev_env_value RISU_S3_ACCESS_KEY_ID "$RUSTFS_ACCESS_KEY")}
-    RISU_S3_SECRET_ACCESS_KEY=${RISU_S3_SECRET_ACCESS_KEY:-$(dev_env_value RISU_S3_SECRET_ACCESS_KEY "$RUSTFS_SECRET_KEY")}
-    RISU_S3_REGION=${RISU_S3_REGION:-$(dev_env_value RISU_S3_REGION us-east-1)}
-    RISU_S3_FORCE_PATH_STYLE=${RISU_S3_FORCE_PATH_STYLE:-$(dev_env_value RISU_S3_FORCE_PATH_STYLE true)}
-    RISU_S3_AUTO_CREATE_BUCKET=${RISU_S3_AUTO_CREATE_BUCKET:-$(dev_env_value RISU_S3_AUTO_CREATE_BUCKET true)}
-    RISU_SAVE_PATH=${RISU_SAVE_PATH:-$(dev_env_value RISU_SAVE_PATH "$script_dir/.risuai/dev-save")}
+    HAEJEOK_POSTGRES_POOL_MAX=${HAEJEOK_POSTGRES_POOL_MAX:-$(dev_env_value HAEJEOK_POSTGRES_POOL_MAX 10)}
+    HAEJEOK_STORAGE_TYPE=${HAEJEOK_STORAGE_TYPE:-$(dev_env_value HAEJEOK_STORAGE_TYPE s3)}
+    HAEJEOK_S3_ENDPOINT=${HAEJEOK_S3_ENDPOINT:-$(dev_env_value HAEJEOK_S3_ENDPOINT "http://127.0.0.1:$RUSTFS_API_PORT")}
+    HAEJEOK_S3_BUCKET=${HAEJEOK_S3_BUCKET:-$(dev_env_value HAEJEOK_S3_BUCKET risuai-assets)}
+    HAEJEOK_S3_ACCESS_KEY_ID=${HAEJEOK_S3_ACCESS_KEY_ID:-$(dev_env_value HAEJEOK_S3_ACCESS_KEY_ID "$RUSTFS_ACCESS_KEY")}
+    HAEJEOK_S3_SECRET_ACCESS_KEY=${HAEJEOK_S3_SECRET_ACCESS_KEY:-$(dev_env_value HAEJEOK_S3_SECRET_ACCESS_KEY "$RUSTFS_SECRET_KEY")}
+    HAEJEOK_S3_REGION=${HAEJEOK_S3_REGION:-$(dev_env_value HAEJEOK_S3_REGION us-east-1)}
+    HAEJEOK_S3_FORCE_PATH_STYLE=${HAEJEOK_S3_FORCE_PATH_STYLE:-$(dev_env_value HAEJEOK_S3_FORCE_PATH_STYLE true)}
+    HAEJEOK_S3_AUTO_CREATE_BUCKET=${HAEJEOK_S3_AUTO_CREATE_BUCKET:-$(dev_env_value HAEJEOK_S3_AUTO_CREATE_BUCKET true)}
+    HAEJEOK_SAVE_PATH=${HAEJEOK_SAVE_PATH:-$(dev_env_value HAEJEOK_SAVE_PATH "$script_dir/.risuai/dev-save")}
     TRUST_PROXY=${TRUST_PROXY:-$(dev_env_value TRUST_PROXY 1)}
     VITE_BACKEND_URL=${VITE_BACKEND_URL:-$(dev_env_value VITE_BACKEND_URL "http://127.0.0.1:$PORT")}
-    RISUAI_ALLOWED_ORIGINS=${RISUAI_ALLOWED_ORIGINS:-$(dev_env_value RISUAI_ALLOWED_ORIGINS "http://localhost:5174,http://127.0.0.1:5174")}
+    HAEJEOK_ALLOWED_ORIGINS=${HAEJEOK_ALLOWED_ORIGINS:-$(dev_env_value HAEJEOK_ALLOWED_ORIGINS "http://localhost:5174,http://127.0.0.1:5174")}
     export POSTGRES_PASSWORD POSTGRES_PORT RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY
-    export RUSTFS_API_PORT RUSTFS_CONSOLE_PORT PORT DATABASE_URL RISU_POSTGRES_POOL_MAX
-    export RISU_STORAGE_TYPE RISU_S3_ENDPOINT RISU_S3_BUCKET RISU_S3_ACCESS_KEY_ID
-    export RISU_S3_SECRET_ACCESS_KEY RISU_S3_REGION RISU_S3_FORCE_PATH_STYLE RISU_S3_AUTO_CREATE_BUCKET
-    export RISU_SAVE_PATH TRUST_PROXY VITE_BACKEND_URL RISUAI_ALLOWED_ORIGINS
+    export RUSTFS_API_PORT RUSTFS_CONSOLE_PORT PORT DATABASE_URL HAEJEOK_POSTGRES_POOL_MAX
+    export HAEJEOK_STORAGE_TYPE HAEJEOK_S3_ENDPOINT HAEJEOK_S3_BUCKET HAEJEOK_S3_ACCESS_KEY_ID
+    export HAEJEOK_S3_SECRET_ACCESS_KEY HAEJEOK_S3_REGION HAEJEOK_S3_FORCE_PATH_STYLE HAEJEOK_S3_AUTO_CREATE_BUCKET
+    export HAEJEOK_SAVE_PATH TRUST_PROXY VITE_BACKEND_URL HAEJEOK_ALLOWED_ORIGINS
 }
 
 dev_require_dependencies() {
@@ -1944,7 +1944,7 @@ dev_require_dependencies() {
 }
 
 dev_select_container_engine() {
-    dev_container_engine=${RISUAI_CONTAINER_ENGINE:-$input_container_engine}
+    dev_container_engine=${HAEJEOK_CONTAINER_ENGINE:-$input_container_engine}
     if [ -z "$dev_container_engine" ] || [ "$dev_container_engine" = auto ]; then
         dev_container_engine=$(detect_container_engine) || die "Neither Docker nor Podman is ready for development services"
     fi
@@ -2070,7 +2070,7 @@ EOF
             ;;
         node|server)
             dev_require_dependencies
-            mkdir -p "$RISU_SAVE_PATH" || die "Cannot create development save directory: $RISU_SAVE_PATH"
+            mkdir -p "$HAEJEOK_SAVE_PATH" || die "Cannot create development save directory: $HAEJEOK_SAVE_PATH"
             dev_start_services=true
             if [ "${1:-}" = --no-services ]; then dev_start_services=false; shift; fi
             if [ "${1:-}" = -- ]; then shift; fi
@@ -2079,10 +2079,10 @@ EOF
             cd "$script_dir"
             if [ "$dev_action" = server ]; then
                 info "Starting PostgreSQL-backed Node development server on port $PORT"
-                exec node server/node/server.ts
+                exec node backend/runtimes/node/server.ts
             fi
             info "Starting Node backend and Vite development server"
-            node server/node/server.ts &
+            node backend/runtimes/node/server.ts &
             dev_backend_pid=$!
             trap 'dev_cleanup_backend; exit 129' 1
             trap 'dev_cleanup_backend; exit 130' 2
@@ -2103,7 +2103,7 @@ manage_existing_installation() {
     require_installation
     case "$action" in
         start|restart|rebuild)
-            [ -n "$input_wait_timeout" ] || wait_timeout=$(env_value_or "$env_file" RISUAI_WAIT_TIMEOUT 300)
+            [ -n "$input_wait_timeout" ] || wait_timeout=$(env_value_or "$env_file" HAEJEOK_WAIT_TIMEOUT 300)
             is_valid_integer_range "$wait_timeout" 10 3600 || die "Saved readiness timeout must be an integer from 10 to 3600"
             ;;
     esac
@@ -2114,7 +2114,7 @@ manage_existing_installation() {
     fi
     require_container_engine
     require_local_container_engine
-    installation_id=$(env_value_or "$env_file" RISUAI_INSTALLATION_ID legacy)
+    installation_id=$(env_value_or "$env_file" HAEJEOK_INSTALLATION_ID legacy)
     saved_present=true
     adopt_existing=false
     case "$action" in
@@ -2219,7 +2219,7 @@ manage_existing_installation() {
 wait_timeout=${input_wait_timeout:-300}
 case "$action" in
     start|restart|rebuild)
-        is_valid_integer_range "$wait_timeout" 10 3600 || die "RISUAI_WAIT_TIMEOUT must be an integer from 10 to 3600"
+        is_valid_integer_range "$wait_timeout" 10 3600 || die "HAEJEOK_WAIT_TIMEOUT must be an integer from 10 to 3600"
         ;;
 esac
 
@@ -2417,7 +2417,7 @@ fi
 case "$mode" in local|lan|domain|dynv6|proxy) ;; *) die "Invalid --mode: $mode" ;; esac
 
 if [ "$mode" = domain ]; then
-    if [ -z "$dns_provider" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = domain ]; then dns_provider=$(env_value_or "$env_file" RISUAI_DNS_PROVIDER manual); fi
+    if [ -z "$dns_provider" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = domain ]; then dns_provider=$(env_value_or "$env_file" HAEJEOK_DNS_PROVIDER manual); fi
     if [ -z "$dns_provider" ] && [ "$interactive" = true ]; then dns_provider=$(prompt_line "DNS provider (manual or cloudflare)" manual); fi
     [ -n "$dns_provider" ] || dns_provider=manual
     case "$dns_provider" in manual|cloudflare) ;; *) die "Invalid --dns-provider: $dns_provider" ;; esac
@@ -2426,12 +2426,12 @@ else
 fi
 
 if [ "$mode" = proxy ]; then
-    if [ -z "$proxy_type" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = proxy ]; then proxy_type=$(env_value_or "$env_file" RISUAI_PROXY_TYPE host); fi
+    if [ -z "$proxy_type" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = proxy ]; then proxy_type=$(env_value_or "$env_file" HAEJEOK_PROXY_TYPE host); fi
     if [ -z "$proxy_type" ] && [ "$interactive" = true ]; then proxy_type=$(prompt_line "Proxy type (host or container)" host); fi
     [ -n "$proxy_type" ] || die "--mode proxy requires --proxy-type host|container in non-interactive mode"
     case "$proxy_type" in container) proxy_type=docker ;; host|docker) ;; *) die "Invalid --proxy-type: $proxy_type" ;; esac
     if [ "$proxy_type" = docker ]; then
-        if [ -z "$proxy_network" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = proxy ]; then proxy_network=$(read_env_value_from "$env_file" RISUAI_PROXY_NETWORK); fi
+        if [ -z "$proxy_network" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = proxy ]; then proxy_network=$(read_env_value_from "$env_file" HAEJEOK_PROXY_NETWORK); fi
         if [ -z "$proxy_network" ] && [ "$interactive" = true ]; then proxy_network=$(prompt_line "Existing container proxy network" ""); fi
         is_valid_proxy_network "$proxy_network" || die "Invalid or missing container proxy network name: $proxy_network"
     else
@@ -2444,7 +2444,7 @@ fi
 
 case "$mode" in
     domain|dynv6)
-        if [ -z "$domain" ] && [ "$saved_configuration_valid" = true ]; then case "$saved_mode" in domain|dynv6) domain=$(read_env_value_from "$env_file" RISUAI_DOMAIN) ;; esac; fi
+        if [ -z "$domain" ] && [ "$saved_configuration_valid" = true ]; then case "$saved_mode" in domain|dynv6) domain=$(read_env_value_from "$env_file" HAEJEOK_DOMAIN) ;; esac; fi
         if [ -z "$domain" ] && [ "$interactive" = true ]; then domain=$(prompt_line "Fully qualified hostname" ""); fi
         domain=$(normalize_hostname "$domain")
         is_valid_hostname "$domain" || die "Invalid fully qualified hostname: $domain (Unicode names must use punycode)"
@@ -2453,12 +2453,12 @@ case "$mode" in
 esac
 if [ "$mode" = dynv6 ]; then case "$domain" in *.dynv6.net) ;; *) die "dynv6 mode requires a hostname below dynv6.net" ;; esac; fi
 
-if [ -z "$app_port" ] && [ "$saved_configuration_valid" = true ]; then app_port=$(env_value_or "$env_file" RISUAI_PORT 6001); fi
+if [ -z "$app_port" ] && [ "$saved_configuration_valid" = true ]; then app_port=$(env_value_or "$env_file" HAEJEOK_PORT 6001); fi
 if [ "$runtime" = node ] && [ "$postgres_port_explicit" = false ] && [ "$saved_configuration_valid" = true ]; then postgres_port=$(read_env_value_from "$env_file" POSTGRES_PORT); fi
 if [ -z "$rustfs_api_port" ] && [ "$saved_configuration_valid" = true ]; then rustfs_api_port=$(env_value_or "$env_file" RUSTFS_API_PORT 9000); fi
 if [ -z "$rustfs_console_port" ] && [ "$saved_configuration_valid" = true ]; then rustfs_console_port=$(env_value_or "$env_file" RUSTFS_CONSOLE_PORT 9001); fi
-if [ -z "$http_port" ] && [ "$saved_configuration_valid" = true ]; then http_port=$(env_value_or "$env_file" RISUAI_HTTP_PORT 80); fi
-if [ -z "$https_port" ] && [ "$saved_configuration_valid" = true ]; then https_port=$(env_value_or "$env_file" RISUAI_HTTPS_PORT 443); fi
+if [ -z "$http_port" ] && [ "$saved_configuration_valid" = true ]; then http_port=$(env_value_or "$env_file" HAEJEOK_HTTP_PORT 80); fi
+if [ -z "$https_port" ] && [ "$saved_configuration_valid" = true ]; then https_port=$(env_value_or "$env_file" HAEJEOK_HTTPS_PORT 443); fi
 app_port=$(normalize_port "${app_port:-6001}")
 [ -z "$postgres_port" ] || postgres_port=$(normalize_port "$postgres_port")
 rustfs_api_port=$(normalize_port "${rustfs_api_port:-9000}")
@@ -2471,7 +2471,7 @@ if [ "$mode" != domain ] && [ "$mode" != dynv6 ] && { [ "$http_port_explicit" = 
 if [ -z "$ddns_interval" ] && [ "$saved_configuration_valid" = true ]; then ddns_interval=$(env_value_or "$env_file" DYNV6_UPDATE_INTERVAL 300); fi
 ddns_interval=${ddns_interval:-300}
 is_valid_integer_range "$ddns_interval" 60 86400 || die "--ddns-interval must be an integer from 60 to 86400"
-if [ "$wait_timeout_explicit" = false ] && [ "$saved_configuration_valid" = true ]; then wait_timeout=$(env_value_or "$env_file" RISUAI_WAIT_TIMEOUT 300); fi
+if [ "$wait_timeout_explicit" = false ] && [ "$saved_configuration_valid" = true ]; then wait_timeout=$(env_value_or "$env_file" HAEJEOK_WAIT_TIMEOUT 300); fi
 is_valid_integer_range "$wait_timeout" 10 3600 || die "--wait-timeout must be an integer from 10 to 3600"
 if [ -z "$ipv6_input" ] && [ "$saved_configuration_valid" = true ] && { [ "$mode" = dynv6 ] || [ "$mode:$dns_provider" = domain:cloudflare ]; }; then ipv6_input=$(env_value_or "$env_file" DYNV6_IPV6 false); fi
 enable_ipv6=$(normalize_bool "${ipv6_input:-false}") || die "Invalid IPv6 boolean: $ipv6_input"
@@ -2487,7 +2487,7 @@ else
     [ -z "$dynv6_token" ] || die "A dynv6 token is only valid in dynv6 mode"
 fi
 if [ "$mode:$dns_provider" = domain:cloudflare ]; then
-    if [ -z "$cloudflare_zone_id" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = domain ] && [ "$(env_value_or "$env_file" RISUAI_DNS_PROVIDER none)" = cloudflare ]; then cloudflare_zone_id=$(read_env_value_from "$env_file" CLOUDFLARE_ZONE_ID); fi
+    if [ -z "$cloudflare_zone_id" ] && [ "$saved_configuration_valid" = true ] && [ "$saved_mode" = domain ] && [ "$(env_value_or "$env_file" HAEJEOK_DNS_PROVIDER none)" = cloudflare ]; then cloudflare_zone_id=$(read_env_value_from "$env_file" CLOUDFLARE_ZONE_ID); fi
     if [ -z "$cloudflare_zone_id" ] && [ "$interactive" = true ]; then cloudflare_zone_id=$(prompt_line "Cloudflare Zone ID" ""); fi
     if ! is_safe_scalar "$cloudflare_zone_id" || ! printf '%s\n' "$cloudflare_zone_id" | grep -Eq '^[0-9A-Fa-f]{32}$'; then die "Invalid Cloudflare Zone ID (expected 32 hexadecimal characters)"; fi
     if [ -z "$cloudflare_token" ] && [ -s "$cloudflare_token_file" ]; then cloudflare_token=$(sed -n '1p' "$cloudflare_token_file"); cloudflare_token_source=saved; fi
@@ -2504,7 +2504,7 @@ require_container_engine
 require_local_container_engine
 if [ "$mode:$proxy_type" = proxy:docker ] && ! container network inspect "$proxy_network" >/dev/null 2>&1; then die "$container_engine network '$proxy_network' does not exist. Create it first or select --proxy-type host."; fi
 
-if [ "$saved_configuration_valid" = true ]; then saved_id=$(read_env_value_from "$env_file" RISUAI_INSTALLATION_ID); else saved_id=; fi
+if [ "$saved_configuration_valid" = true ]; then saved_id=$(read_env_value_from "$env_file" HAEJEOK_INSTALLATION_ID); else saved_id=; fi
 if [ -n "$saved_id" ]; then installation_id=$saved_id; else installation_id=$(random_secret | cut -c1-32); fi
 check_container_ownership
 
@@ -2581,27 +2581,27 @@ tmp_cloudflare=$(mktemp "$state_dir/cloudflare-token.new.XXXXXX") || die "Cannot
 printf '%s' "$dynv6_token" >"$tmp_dynv6" || die "Cannot stage dynv6 token"
 printf '%s' "$cloudflare_token" >"$tmp_cloudflare" || die "Cannot stage Cloudflare token"
 chmod 600 "$tmp_env" "$tmp_dynv6" "$tmp_cloudflare" || die "Cannot protect staged configuration"
-staged_dynv6_path=./.risuai/${tmp_dynv6##*/}
-staged_cloudflare_path=./.risuai/${tmp_cloudflare##*/}
+staged_dynv6_path=../../../.risuai/${tmp_dynv6##*/}
+staged_cloudflare_path=../../../.risuai/${tmp_cloudflare##*/}
 
 write_env() {
     write_destination=$1
     write_dynv6_path=$2
     write_cloudflare_path=$3
-    case "${VITE_RISU_LEGAL_CONFIGURED:-}" in TRUE) write_legal_configured=TRUE ;; *) write_legal_configured= ;; esac
+    case "${HAEJEOK_VITE_LEGAL_CONFIGURED:-}" in TRUE) write_legal_configured=TRUE ;; *) write_legal_configured= ;; esac
     cat >"$write_destination" <<EOF
-RISUAI_CONFIG_VERSION=$config_version
+HAEJEOK_CONFIG_VERSION=$config_version
 COMPOSE_PROJECT_NAME=$project_name
-RISUAI_INSTALLATION_ID=$installation_id
-RISUAI_RUNTIME=$runtime
-RISUAI_CONTAINER_ENGINE=$container_engine
-RISUAI_MODE=$mode
-RISUAI_DNS_PROVIDER=$dns_provider
-RISUAI_PROXY_TYPE=$proxy_type
-RISUAI_PROXY_NETWORK=$proxy_network
-RISUAI_PORT=$app_port
-RISUAI_HTTP_PORT=$http_port
-RISUAI_HTTPS_PORT=$https_port
+HAEJEOK_INSTALLATION_ID=$installation_id
+HAEJEOK_RUNTIME=$runtime
+HAEJEOK_CONTAINER_ENGINE=$container_engine
+HAEJEOK_MODE=$mode
+HAEJEOK_DNS_PROVIDER=$dns_provider
+HAEJEOK_PROXY_TYPE=$proxy_type
+HAEJEOK_PROXY_NETWORK=$proxy_network
+HAEJEOK_PORT=$app_port
+HAEJEOK_HTTP_PORT=$http_port
+HAEJEOK_HTTPS_PORT=$https_port
 POSTGRES_PORT=$postgres_port
 POSTGRES_PASSWORD=$postgres_password
 RUSTFS_ACCESS_KEY=$rustfs_access_key
@@ -2609,7 +2609,7 @@ RUSTFS_SECRET_KEY=$rustfs_secret_key
 RUSTFS_BIND_ADDRESS=127.0.0.1
 RUSTFS_API_PORT=$rustfs_api_port
 RUSTFS_CONSOLE_PORT=$rustfs_console_port
-RISUAI_DOMAIN=$domain
+HAEJEOK_DOMAIN=$domain
 DYNV6_ZONE=$domain
 DYNV6_IPV6=$enable_ipv6
 DYNV6_TOKEN_FILE=$write_dynv6_path
@@ -2618,8 +2618,8 @@ CLOUDFLARE_ZONE_ID=$cloudflare_zone_id
 CLOUDFLARE_IPV6=$enable_ipv6
 CLOUDFLARE_TOKEN_FILE=$write_cloudflare_path
 CLOUDFLARE_UPDATE_INTERVAL=$ddns_interval
-VITE_RISU_LEGAL_CONFIGURED=$write_legal_configured
-RISUAI_WAIT_TIMEOUT=$wait_timeout
+HAEJEOK_VITE_LEGAL_CONFIGURED=$write_legal_configured
+HAEJEOK_WAIT_TIMEOUT=$wait_timeout
 EOF
 }
 
@@ -2661,7 +2661,7 @@ if [ "$saved_configuration_valid" = true ] && running_services 2>/dev/null | gre
 transaction_active=true
 if [ "$mode" = dynv6 ]; then mv -f "$tmp_dynv6" "$dynv6_token_file"; tmp_dynv6=; fi
 if [ "$mode:$dns_provider" = domain:cloudflare ]; then mv -f "$tmp_cloudflare" "$cloudflare_token_file"; tmp_cloudflare=; fi
-write_env "$tmp_env" ./.risuai/dynv6-token ./.risuai/cloudflare-token
+write_env "$tmp_env" ../../../.risuai/dynv6-token ../../../.risuai/cloudflare-token
 chmod 600 "$tmp_env"
 mv -f "$tmp_env" "$env_file"
 tmp_env=

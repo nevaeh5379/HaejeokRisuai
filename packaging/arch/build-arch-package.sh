@@ -67,10 +67,10 @@ echo "Building $PACKAGE_NAME ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} using $
   -v "$CACHE_DIR/pnpm:/cache/pnpm" \
   "${PREBUILT_DIST_ARGS[@]}" \
   -e HAEJEOK_BUILD_NUMBER="$BUILD_NUMBER" \
-  -e VITE_HAEJEOK_STABLE_TAG="${STABLE_TAG:-}" \
+  -e HAEJEOK_VITE_STABLE_TAG="${STABLE_TAG:-}" \
   -e ARCH_PKGVER="$ARCH_PKGVER" \
   -e ARCH_PKGREL="$PKGREL" \
-  -e VITE_RISU_LEGAL_CONFIGURED="${VITE_RISU_LEGAL_CONFIGURED:-}" \
+  -e HAEJEOK_VITE_LEGAL_CONFIGURED="${HAEJEOK_VITE_LEGAL_CONFIGURED:-}" \
   "$CONTAINER_IMAGE" \
   bash -euo pipefail -c '
     if ! grep -qE "^[[:space:]]*DisableSandbox\b" /etc/pacman.conf; then
@@ -123,10 +123,10 @@ echo "Building $PACKAGE_NAME ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} using $
     su - builder -c "
       set -euo pipefail
       export HAEJEOK_RISUAI_SOURCE_DIR=/workspace
-      export VITE_HAEJEOK_STABLE_TAG=${VITE_HAEJEOK_STABLE_TAG}
+      export HAEJEOK_VITE_STABLE_TAG=${HAEJEOK_VITE_STABLE_TAG}
       export HAEJEOK_BUILD_NUMBER=${HAEJEOK_BUILD_NUMBER}
       export HAEJEOK_PREBUILT_DIST=${HAEJEOK_PREBUILT_DIST:-}
-      export VITE_RISU_LEGAL_CONFIGURED=${VITE_RISU_LEGAL_CONFIGURED}
+      export HAEJEOK_VITE_LEGAL_CONFIGURED=${HAEJEOK_VITE_LEGAL_CONFIGURED}
       export CARGO_HOME=/cache/cargo
       export PNPM_HOME=/cache/pnpm
       export npm_config_store_dir=/cache/pnpm/store
