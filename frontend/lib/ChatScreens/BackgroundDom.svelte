@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from "svelte";
     import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -35,13 +36,20 @@
     });
 
     let currentChar = $derived(currentCharQuery.data ?? null);
+    let backgroundMarkdown = $derived.by(() => {
+        if (!hasBackgroundContent || !activeSelection.chaId || !currentChar) {
+            return null;
+        }
+        void displayController.revision;
+        const raw = (backgroundHTML || "") + "\n" + ($moduleBackgroundEmbedding || "");
+        const char = currentChar;
+        return untrack(() => ParseMarkdown(risuChatParser(raw, { chara: char }), char, "back"));
+    });
 </script>
 
 
-{#if hasBackgroundContent && activeSelection.chaId && currentChar}
-    {#key displayController.revision}
-        {#await ParseMarkdown(risuChatParser((backgroundHTML || '') + '\n' + ($moduleBackgroundEmbedding || ''), {chara:currentChar}), currentChar, 'back') then md}
-            <div class="absolute top-0 left-0 w-full h-full" use:safeHtml={md}></div>
-        {/await}
-    {/key}
+{#if backgroundMarkdown}
+    {#await backgroundMarkdown then md}
+        <div class="absolute top-0 left-0 w-full h-full" use:safeHtml={md}></div>
+    {/await}
 {/if}

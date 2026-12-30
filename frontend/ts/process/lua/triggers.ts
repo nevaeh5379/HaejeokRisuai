@@ -358,6 +358,15 @@ async function loadEditTriggerRuntime(
       false,
     );
     if (!hasLuaTriggerEffect(rawCandidates)) return null;
+    if (
+      readOnlyChat &&
+      !rawCandidates.some((trigger) => {
+        const code = getLuaTriggerCode(trigger);
+        return code !== null && code.includes("editDisplay");
+      })
+    ) {
+      return null;
+    }
     const moduleTriggers = await resolveModuleTriggersFromModules(
       [...preloadedModules],
       undefined,
