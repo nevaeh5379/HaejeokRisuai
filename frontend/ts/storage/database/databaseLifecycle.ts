@@ -4,7 +4,6 @@ import type {
   SqlCharacterListItem,
 } from "@risuai/storage-core/sqlStorage";
 import type { InitialData } from "../../bootstrap/loadInitialData";
-import { normalizeSettingsDefaults } from "./databaseDefaults";
 
 const CHARACTER_LIST_PAGE_SIZE = 200;
 
@@ -47,10 +46,7 @@ export async function installStartupData(
   _storage: ISqlStorage,
 ): Promise<void> {
   void _storage;
-  normalizeSettingsDefaults(initial.settings);
-
-  const language = initial.settings.language;
-  if (language) {
-    await changeLanguage(language);
-  }
+  const language = initial.settings.language ?? "en";
+  initial.settings.language = language;
+  await changeLanguage(language);
 }

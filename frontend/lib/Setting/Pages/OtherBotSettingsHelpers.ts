@@ -1,8 +1,7 @@
 import { z } from "zod";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { HypaV3Settings } from "@risuai/protocol/domain/hypav3Preset.ts";
-import { normalizeSettingsDefaults } from "src/ts/storage/database/databaseDefaults";
-import { createHypaV3Preset } from "src/ts/process/memory/hypav3Preset";
+import { createDefaultDatabaseSettings } from "src/ts/storage/database/databaseSettingsSchema";
 
 export const memorySettingKeys = [
     "loreBookToken", "hideApiKey", "hypaV3", "hypav2",
@@ -23,28 +22,28 @@ export type MemorySettingsState = Pick<SettingFields, MemorySettingKey>;
  * @returns Default values for the memory settings subset. 장기 기억 설정 부분집합의 기본값.
  */
 export function createMemorySettingsDefaults(): MemorySettingsState {
-    const defaults = normalizeSettingsDefaults({});
+    const defaults = createDefaultDatabaseSettings();
     return {
-        loreBookToken: structuredClone(defaults.loreBookToken),
-        hideApiKey: structuredClone(defaults.hideApiKey),
-        hypaV3: false,
-        hypav2: false,
-        supaModelType: structuredClone(defaults.supaModelType),
-        hanuraiEnable: structuredClone(defaults.hanuraiEnable),
-        memoryAlgorithmType: "none",
-        hanuraiTokens: structuredClone(defaults.hanuraiTokens),
-        hanuraiSplit: structuredClone(defaults.hanuraiSplit),
-        supaMemoryKey: structuredClone(defaults.supaMemoryKey),
-        supaMemoryPrompt: structuredClone(defaults.supaMemoryPrompt),
-        hypaChunkSize: structuredClone(defaults.hypaChunkSize),
-        hypaAllocatedTokens: structuredClone(defaults.hypaAllocatedTokens),
-        hypaV3Presets: [createHypaV3Preset("Default")],
-        hypaV3PresetId: structuredClone(defaults.hypaV3PresetId),
-        maxSupaChunkSize: structuredClone(defaults.maxSupaChunkSize),
-        hypaMemory: false,
-        hypaModel: structuredClone(defaults.hypaModel),
-        hypaCustomSettings: structuredClone(defaults.hypaCustomSettings),
-        voyageApiKey: structuredClone(defaults.voyageApiKey),
+        loreBookToken: defaults.loreBookToken,
+        hideApiKey: defaults.hideApiKey,
+        hypaV3: defaults.hypaV3,
+        hypav2: defaults.hypav2,
+        supaModelType: defaults.supaModelType,
+        hanuraiEnable: defaults.hanuraiEnable,
+        memoryAlgorithmType: defaults.memoryAlgorithmType,
+        hanuraiTokens: defaults.hanuraiTokens,
+        hanuraiSplit: defaults.hanuraiSplit,
+        supaMemoryKey: defaults.supaMemoryKey,
+        supaMemoryPrompt: defaults.supaMemoryPrompt,
+        hypaChunkSize: defaults.hypaChunkSize,
+        hypaAllocatedTokens: defaults.hypaAllocatedTokens,
+        hypaV3Presets: defaults.hypaV3Presets,
+        hypaV3PresetId: defaults.hypaV3PresetId,
+        maxSupaChunkSize: defaults.maxSupaChunkSize,
+        hypaMemory: defaults.hypaMemory,
+        hypaModel: defaults.hypaModel,
+        hypaCustomSettings: defaults.hypaCustomSettings,
+        voyageApiKey: defaults.voyageApiKey,
     };
 }
 
@@ -72,55 +71,45 @@ export type OtherBotSettingsState = Pick<SettingFields, OtherBotSettingKey>;
  * @returns Default values for the other-bot settings subset. 기타 봇 설정 부분집합의 기본값.
  */
 export function createOtherBotSettingsDefaults(): OtherBotSettingsState {
-    const otherSettingsDefaults = normalizeSettingsDefaults({});
-    const naiImageConfig: OtherBotSettingsState["NAIImgConfig"] = {
-        width: 1024,
-        height: 1024,
-        sampler: "k_euler_ancestral",
-        noise_schedule: "karras",
-        steps: 28,
-        scale: 5,
-        cfg_rescale: 0,
-        sm: true,
-        sm_dyn: false,
-        noise: 0.0,
-        strength: 0.6,
-        image: "",
-        base64image: "",
-        InfoExtracted: 1,
-        autoSmea: false,
-        legacy_uc: false,
-        use_coords: false,
-        v4_prompt: {
-            caption: { base_caption: "", char_captions: [] },
-            use_coords: false,
-            use_order: true,
-        },
-        v4_negative_prompt: {
-            caption: { base_caption: "", char_captions: [] },
-            legacy_uc: false,
-        },
-        variety_plus: false,
-        decrisp: false,
-        reference_mode: "",
-        character_image: "",
-        character_base64image: "",
-        style_aware: false,
-    };
+    const defaults = createDefaultDatabaseSettings();
     return {
-        useLegacyGUI: false, useChatIllustrations: structuredClone(otherSettingsDefaults.useChatIllustrations),
-        sdProvider: "", webUiUrl: structuredClone(otherSettingsDefaults.webUiUrl), sdSteps: structuredClone(otherSettingsDefaults.sdSteps),
-        sdCFG: structuredClone(otherSettingsDefaults.sdCFG), sdConfig: structuredClone(otherSettingsDefaults.sdConfig), NAIImgUrl: structuredClone(otherSettingsDefaults.NAIImgUrl),
-        NAIApiKey: structuredClone(otherSettingsDefaults.NAIApiKey), NAIImgModel: structuredClone(otherSettingsDefaults.NAIImgModel), NAII2I: structuredClone(otherSettingsDefaults.NAII2I),
-        NAIImgConfig: structuredClone(naiImageConfig), openAIKey: structuredClone(otherSettingsDefaults.openAIKey), dallEQuality: structuredClone(otherSettingsDefaults.dallEQuality),
-        stabilityKey: "", stabilityModel: structuredClone(otherSettingsDefaults.stabilityModel), stabllityStyle: structuredClone(otherSettingsDefaults.stabllityStyle),
-        comfyUiUrl: structuredClone(otherSettingsDefaults.comfyUiUrl), comfyConfig: structuredClone(otherSettingsDefaults.comfyConfig), falToken: "",
-        falModel: structuredClone(otherSettingsDefaults.falModel), falLora: "", falLoraScale: structuredClone(otherSettingsDefaults.falLoraScale),
-        ImagenModel: structuredClone(otherSettingsDefaults.ImagenModel), ImagenImageSize: structuredClone(otherSettingsDefaults.ImagenImageSize), ImagenAspectRatio: structuredClone(otherSettingsDefaults.ImagenAspectRatio),
-        ImagenPersonGeneration: structuredClone(otherSettingsDefaults.ImagenPersonGeneration), google: structuredClone(otherSettingsDefaults.google), openaiCompatImage: structuredClone(otherSettingsDefaults.openaiCompatImage),
-        wavespeedImage: structuredClone(otherSettingsDefaults.wavespeedImage), hideApiKey: structuredClone(otherSettingsDefaults.hideApiKey), ttsAutoSpeech: structuredClone(otherSettingsDefaults.ttsAutoSpeech),
-        elevenLabKey: structuredClone(otherSettingsDefaults.elevenLabKey), voicevoxUrl: structuredClone(otherSettingsDefaults.voicevoxUrl), huggingfaceKey: structuredClone(otherSettingsDefaults.huggingfaceKey),
-        fishSpeechKey: structuredClone(otherSettingsDefaults.fishSpeechKey), emotionProcesser: structuredClone(otherSettingsDefaults.emotionProcesser),
+        useLegacyGUI: defaults.useLegacyGUI,
+        useChatIllustrations: defaults.useChatIllustrations,
+        sdProvider: defaults.sdProvider,
+        webUiUrl: defaults.webUiUrl,
+        sdSteps: defaults.sdSteps,
+        sdCFG: defaults.sdCFG,
+        sdConfig: defaults.sdConfig,
+        NAIImgUrl: defaults.NAIImgUrl,
+        NAIApiKey: defaults.NAIApiKey,
+        NAIImgModel: defaults.NAIImgModel,
+        NAII2I: defaults.NAII2I,
+        NAIImgConfig: defaults.NAIImgConfig,
+        openAIKey: defaults.openAIKey,
+        dallEQuality: defaults.dallEQuality,
+        stabilityKey: defaults.stabilityKey,
+        stabilityModel: defaults.stabilityModel,
+        stabllityStyle: defaults.stabllityStyle,
+        comfyUiUrl: defaults.comfyUiUrl,
+        comfyConfig: defaults.comfyConfig,
+        falToken: defaults.falToken,
+        falModel: defaults.falModel,
+        falLora: defaults.falLora,
+        falLoraScale: defaults.falLoraScale,
+        ImagenModel: defaults.ImagenModel,
+        ImagenImageSize: defaults.ImagenImageSize,
+        ImagenAspectRatio: defaults.ImagenAspectRatio,
+        ImagenPersonGeneration: defaults.ImagenPersonGeneration,
+        google: defaults.google,
+        openaiCompatImage: defaults.openaiCompatImage,
+        wavespeedImage: defaults.wavespeedImage,
+        hideApiKey: defaults.hideApiKey,
+        ttsAutoSpeech: defaults.ttsAutoSpeech,
+        elevenLabKey: defaults.elevenLabKey,
+        voicevoxUrl: defaults.voicevoxUrl,
+        huggingfaceKey: defaults.huggingfaceKey,
+        fishSpeechKey: defaults.fishSpeechKey,
+        emotionProcesser: defaults.emotionProcesser,
     };
 }
 

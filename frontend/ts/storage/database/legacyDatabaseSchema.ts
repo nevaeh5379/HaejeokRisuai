@@ -58,14 +58,11 @@ import {
   defaultArray,
   defaultBoolean,
   defaultNumber,
+  defaultObject as defaultObjectSchema,
   defaultPicklist,
   defaultString,
   defaultStringArray,
-} from "./normalization/zodDefaults";
-
-function defaultObjectSchema<T extends z.ZodType>(schema: T) {
-  return schema.default(() => schema.parse({}));
-}
+} from "./schemaDefaults";
 
 const portableBranchGraphSchema = z.strictObject({
   branches: z.array(

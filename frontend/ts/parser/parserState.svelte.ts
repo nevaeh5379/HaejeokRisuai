@@ -20,8 +20,7 @@ import {
   PRESET_SETTING_KEYS,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
-import { normalizeSettingsDefaults } from "../storage/database/databaseDefaults";
-import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
+import { createDefaultDatabaseSettings } from "../storage/database/databaseSettingsSchema";
 import type { SettingsState } from "../setting/types";
 import { BoundedCache } from "../memory/boundedCache";
 import { getImageCacheLimit } from "../memory/imageCacheLimits";
@@ -52,10 +51,8 @@ export type ParserSettingsView = Pick<
   | "jailbreakToggle"
 >;
 
-const DEFAULT_PARSER_SETTINGS: ParserSettingsView = {
-  ...createPresetSettings(),
-  ...normalizeSettingsDefaults({}),
-};
+const DEFAULT_PARSER_SETTINGS: ParserSettingsView =
+  createDefaultDatabaseSettings();
 const DEFAULT_PARSER_PRESET: PresetSettings = createPresetSettings();
 
 export type ParserModules = Awaited<ReturnType<typeof getModules>>;
@@ -347,21 +344,7 @@ export function currentParserSettings(): ParserSettingsView {
  *
  * @returns Settings with an empty plugin list. 빈 플러그인 목록이 들어간 설정.
  */
-const DEFAULT_CBS_SETTINGS: DatabaseSettings = {
-  ...legacyDatabaseSchema.parse({}),
-  ...createPresetSettings(),
-  ...normalizeSettingsDefaults({}),
-  nanogptSubRequestModel: "",
-  nanogptSubRequestModelName: "",
-  nanogptSubProvider: "",
-  nanogptSubUseSubscriptionEndpoint: false,
-  ollamaSubModel: "",
-  ollamaSubModelName: "",
-  ollamaCloudSubModel: "",
-  ollamaCloudSubModelName: "",
-  personaNote: false,
-  sdProvider: "",
-};
+const DEFAULT_CBS_SETTINGS: DatabaseSettings = createDefaultDatabaseSettings();
 
 let cachedCbsSettingsSource: ParserSettingsView | undefined;
 let cachedCbsSettingsValue: DatabaseSettings | undefined;

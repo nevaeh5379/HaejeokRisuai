@@ -9,7 +9,7 @@ import {
   defaultPicklist,
   defaultString,
   defaultStringArray,
-} from "./normalization/zodDefaults";
+} from "./schemaDefaults";
 
 export const legacyLoreBookSchema = z.strictObject({
   key: defaultString(),

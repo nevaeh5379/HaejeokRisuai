@@ -7,14 +7,11 @@ import {
   defaultArray,
   defaultBoolean,
   defaultNumber,
+  defaultObject,
   defaultPicklist,
   defaultString,
   defaultStringArray,
-} from "./normalization/zodDefaults";
-
-function defaultObject<T extends z.ZodType>(schema: T) {
-  return schema.default(() => schema.parse({}));
-}
+} from "./schemaDefaults";
 
 const llmFormatValues = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
@@ -221,6 +218,7 @@ export const botPresetSchema = z.strictObject({
 
 export const pluginSchema = z.strictObject({
   name: defaultString(),
+  displayName: z.string().optional(),
   script: defaultString(),
   arguments: z
     .record(
@@ -235,6 +233,7 @@ export const pluginSchema = z.strictObject({
   realArg: z
     .record(z.string(), z.union([z.number(), z.string()]))
     .default(() => ({})),
+  version: z.literal([1, 2, "2.1", "3.0"]).optional(),
   customLink: defaultArray(
     z.strictObject({
       link: defaultString(),
@@ -242,6 +241,10 @@ export const pluginSchema = z.strictObject({
     }),
   ),
   argMeta: z.record(z.string(), z.record(z.string(), z.string())).default(() => ({})),
+  versionOfPlugin: z.string().optional(),
+  updateURL: z.string().optional(),
+  enabled: z.boolean().optional(),
+  allowedIPC: z.array(z.string()).optional(),
 });
 
 export const personaSchema = z.strictObject({
@@ -277,8 +280,16 @@ export const oobaRequestArgsSchema = z.strictObject({
   ),
 });
 
+const comfyWorkflowSchema = z.strictObject({
+  id: defaultString(),
+  name: defaultString("Workflow"),
+  workflow: defaultString(),
+});
+
 export const comfyConfigSchema = z.strictObject({
   workflow: defaultString(),
+  workflows: defaultArray(comfyWorkflowSchema),
+  selectedWorkflowId: defaultString(),
   posNodeID: defaultString(),
   posInputName: defaultString("text"),
   negNodeID: defaultString(),
@@ -346,6 +357,9 @@ export const hypaV3PresetSchema = z.strictObject({
 
 export const hotkeySchema = z.strictObject({
   key: defaultString(),
+  ctrl: z.boolean().optional(),
+  shift: z.boolean().optional(),
+  alt: z.boolean().optional(),
   action: defaultString(),
 });
 
@@ -359,6 +373,7 @@ export const loadoutSchema = z.strictObject({
   globalVariables: z.record(z.string(), z.string()).default(() => ({})),
   presetName: defaultString(),
   personaId: defaultString(),
+  icons: z.array(z.string()).optional(),
 });
 
 export const customSidebarItemSchema = z.strictObject({

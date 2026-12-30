@@ -250,8 +250,9 @@ export default defineConfig([
           message: `Specify the map's value type. ${DOMAIN_TYPE_GUIDANCE}`,
         },
         {
-          // Block unchecked generic overload casts (`function cast<T>(x: unknown): T; function cast(x: unknown): unknown { ... }`).
-          selector: "TSDeclareFunction[typeParameters][declare!=true]",
+          // Block unchecked overload casts (generic or non-generic) whose implementation returns `unknown`.
+          selector:
+            "TSDeclareFunction[typeParameters][declare!=true], TSDeclareFunction[declare!=true] + FunctionDeclaration[returnType.typeAnnotation.type='TSUnknownKeyword'], ExportNamedDeclaration:has(> TSDeclareFunction[declare!=true]) + ExportNamedDeclaration:has(> FunctionDeclaration[returnType.typeAnnotation.type='TSUnknownKeyword'])",
           message:
             "Use a single typed implementation that preserves the relationship between input and output types.",
         },
