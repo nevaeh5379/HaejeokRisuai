@@ -1,11 +1,7 @@
 import rfdc from "rfdc";
 import type { StoredBotPreset } from "@risuai/storage-core/sqlStorage";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import {
-  createPresetSettings,
-  PRESET_SETTING_KEYS,
-  retainsMissingPresetField,
-} from "@risuai/protocol/domain/presetSchema.ts";
+import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 const clone = rfdc();
@@ -15,32 +11,12 @@ export interface PresetApplyPolicy {
   doNotChangeFallbackModels: boolean;
   disableSeperateParameterChangeOnPresetChange: boolean;
 }
+
 export const defaultPresetApplyPolicy: PresetApplyPolicy = {
   doNotChangeSeperateModels: false,
   doNotChangeFallbackModels: false,
   disableSeperateParameterChangeOnPresetChange: false,
 };
-
-/**
- * Rebuilds a parsed preset state with previous values for missing retained keys.
- * 누락된 유지 키에 이전 값을 적용해 파싱된 프리셋 상태를 다시 만듦.
- */
-function applyRetainedPresetFields(
-  state: PresetSettings,
-  incoming: Partial<PresetSettings>,
-  previous: PresetSettings,
-): PresetSettings {
-  const entries: [string, unknown][] = Object.entries(state);
-  for (const key of PRESET_SETTING_KEYS) {
-    const incomingValue = incoming[key];
-    if (incomingValue != null || !retainsMissingPresetField(key)) continue;
-    const previousValue = previous[key];
-    const index = entries.findIndex(([entryKey]) => entryKey === key);
-    if (index >= 0) entries[index] = [key, previousValue];
-    else entries.push([key, previousValue]);
-  }
-  return createPresetSettings(Object.fromEntries(entries));
-}
 
 /**
  * Normalizes one document using its own values and schema defaults.
@@ -67,47 +43,10 @@ export function createPresetSettingsState(
   return state;
 }
 
-/** Values stored globally when excluded from the active preset document. */
-export function getSeparateModelSettings(state: PresetSettings) {
-  return {
-    seperateModelsForAxModels: state.seperateModelsForAxModels,
-    seperateModels: state.seperateModels,
-    providerModelOverrides: state.providerModelOverrides,
-  };
-}
-
-/** Applies a different preset to a running state, including legacy keep rules. */
-export function applyPresetSettings(
-  preset: Partial<PresetSettings>,
-  previous: PresetSettings,
-  policy: PresetApplyPolicy,
-): PresetSettings {
-  const incoming = { ...preset };
-  incoming.openrouterSubRequestModel ??= preset.openrouterRequestModel;
-  const state = applyRetainedPresetFields(
-    createPresetSettingsState(incoming),
-    incoming,
-    previous,
-  );
-
-  if (policy.doNotChangeSeperateModels) {
-    const separate = clone(getSeparateModelSettings(previous));
-    state.seperateModelsForAxModels = separate.seperateModelsForAxModels;
-    state.seperateModels = separate.seperateModels;
-    state.providerModelOverrides = separate.providerModelOverrides;
-  }
-
-  if (policy.doNotChangeFallbackModels) {
-    state.fallbackModels = clone(previous.fallbackModels);
-    state.fallbackWhenBlankResponse = previous.fallbackWhenBlankResponse;
-  }
-  if (policy.disableSeperateParameterChangeOnPresetChange) {
-    state.seperateParameters = clone(previous.seperateParameters);
-  }
-
-  return state;
-}
-
+/**
+ * Builds a storable preset snapshot from active preset state and metadata.
+ * 활성 프리셋 상태와 메타데이터로부터 저장 가능한 프리셋 스냅샷을 생성함.
+ */
 export function createActivePresetSnapshot(
   state: PresetSettings,
   metadata: Pick<StoredBotPreset, "id" | "name" | "image">,

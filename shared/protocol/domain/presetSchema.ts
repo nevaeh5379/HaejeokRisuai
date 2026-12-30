@@ -395,47 +395,6 @@ const PRESET_SETTING_KEY_SCHEMA = presetSchema.keyof();
 export const PRESET_SETTING_KEYS: readonly PresetSettingKey[] = Object.freeze(
   PRESET_SETTING_KEY_SCHEMA.options,
 );
-// Legacy transition hints, read only by applyPresetSettings.
-const RETAINED_PRESET_SETTING_KEYS: ReadonlySet<PresetSettingKey> = new Set([
-  "apiType",
-  "localNetworkMode",
-  "localNetworkTimeoutSec",
-  "mainPrompt",
-  "jailbreak",
-  "globalNote",
-  "temperature",
-  "maxContext",
-  "maxResponse",
-  "frequencyPenalty",
-  "PresensePenalty",
-  "formatingOrder",
-  "aiModel",
-  "subModel",
-  "currentPluginProvider",
-  "textgenWebUIStreamURL",
-  "textgenWebUIBlockingURL",
-  "forceReplaceUrl",
-  "promptPreprocess",
-  "bias",
-  "koboldURL",
-  "proxyKey",
-  "ooba",
-  "ainconfig",
-  "openrouterRequestModel",
-  "openrouterSubRequestModel",
-  "proxyRequestModel",
-  "NAISettings",
-  "autoSuggestPrompt",
-  "autoSuggestPrefix",
-  "autoSuggestClean",
-  "top_k",
-  "instructChatTemplate",
-  "JinjaTemplate",
-]);
-
-export function retainsMissingPresetField(key: PresetSettingKey): boolean {
-  return RETAINED_PRESET_SETTING_KEYS.has(key);
-}
 export function createPresetSettings(input: unknown = {}): PresetSettings {
   return clone(presetSchema.parse(input));
 }
