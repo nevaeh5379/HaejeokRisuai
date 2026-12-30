@@ -1,5 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { addFetchLog, fetchNative } from "src/ts/core/globalApi.svelte";
+import { fetchNative } from "src/ts/core/globalApi.svelte";
 import { alertError } from "src/ts/gui/alert";
 
 import { extractJSON } from "../../templates/jsonSchema";
@@ -409,14 +409,6 @@ async function continueResponsesToolStream(
     void alertError("Failed to fetch model response after tool execution");
     return null;
   }
-
-  addFetchLog({
-    body: toExternalResponsesBody(options.body),
-    response: "Streaming",
-    success: true,
-    url: options.requestURL,
-    status: response.status,
-  });
 
   const transtream = getResponsesTranStream(options.arg);
   void response.body.pipeTo(transtream.writable);

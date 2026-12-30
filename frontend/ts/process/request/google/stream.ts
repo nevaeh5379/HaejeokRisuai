@@ -1,7 +1,7 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { GeminiFunctionCall, GeminiPart } from "@risuai/chat-core/googleProvider.ts";
-import { addFetchLog, fetchNative } from "src/ts/core/globalApi.svelte";
+import { fetchNative } from "src/ts/core/globalApi.svelte";
 import { alertError } from "src/ts/gui/alert";
 import { v4 } from "uuid";
 import type { LLMModel } from "src/ts/model/modellist";
@@ -327,13 +327,6 @@ async function fetchGoogleToolStream(
       interceptor: "gemini_tool",
     });
     if (response.status === 200) {
-      addFetchLog({
-        body,
-        response: "Streaming",
-        success: true,
-        url,
-        status: response.status,
-      });
       return response;
     }
   }

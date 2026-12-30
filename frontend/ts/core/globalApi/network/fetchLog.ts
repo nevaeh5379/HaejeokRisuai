@@ -27,14 +27,8 @@ export function getFetchData(id: string) {
   return null;
 }
 
-/**
- * Adds a fetch log entry.
- * 페치 로그 항목을 추가함.
- *
- * @param arg - Arguments for the fetch log entry (body, headers, response, success, url, resType, chatId, status). 페치 로그 항목 인자(body, headers, response, success, url, resType, chatId, status).
- * @returns Index of the added fetch log entry. 추가된 페치 로그 항목의 인덱스.
- */
-export function addFetchLog(arg: {
+/** Arguments for constructing a fetch log entry. 페치 로그 항목을 생성하기 위한 인자. */
+export interface FetchLogInput {
   body: unknown;
   headers?: { [key: string]: string };
   response: unknown;
@@ -43,8 +37,19 @@ export function addFetchLog(arg: {
   resType?: string;
   chatId?: string;
   status?: number;
-}): number {
-  fetchLogs.unshift({
+}
+
+const MAX_FETCH_LOGS = 20;
+
+/**
+ * Builds a fetch log entry without inserting it into the log list yet.
+ * 로그 목록에 아직 추가하지 않고 페치 로그 항목을 생성함.
+ *
+ * @param arg - Arguments for the fetch log entry. 페치 로그 항목 인자.
+ * @returns Newly created fetch log entry. 새로 생성된 페치 로그 항목.
+ */
+export function createFetchLogEntry(arg: FetchLogInput): fetchLog {
+  return {
     body:
       typeof arg.body === "string"
         ? arg.body
@@ -60,7 +65,31 @@ export function addFetchLog(arg: {
     url: arg.url,
     chatId: arg.chatId,
     status: arg.status,
-  });
+  };
+}
+
+/**
+ * Inserts a completed fetch log entry at the front of the request log list,
+ * capping the retained history to the latest 20 entries.
+ * 완료된 페치 로그 항목을 요청 로그 목록의 맨 앞에 추가하고 최근 20개만 유지함.
+ *
+ * @param entry - Completed fetch log entry to record. 기록할 완료된 페치 로그 항목.
+ */
+export function recordFetchLogEntry(entry: fetchLog): void {
+  entry.date = new Date().toLocaleTimeString();
+  fetchLogs.unshift(entry);
+  if (fetchLogs.length > MAX_FETCH_LOGS) fetchLogs.pop();
+}
+
+/**
+ * Adds a fetch log entry.
+ * 페치 로그 항목을 추가함.
+ *
+ * @param arg - Arguments for the fetch log entry (body, headers, response, success, url, resType, chatId, status). 페치 로그 항목 인자(body, headers, response, success, url, resType, chatId, status).
+ * @returns Index of the added fetch log entry. 추가된 페치 로그 항목의 인덱스.
+ */
+export function addFetchLog(arg: FetchLogInput): number {
+  recordFetchLogEntry(createFetchLogEntry(arg));
   return 0;
 }
 
@@ -176,4 +205,66 @@ export function pipeFetchLog(
   })();
 
   return splited[1];
+}
+
+/**
+ * Pipes a pending fetch log entry to a readable stream and records the entry
+ * into the request log only after the stream completes or errors.
+ * 대기 중인 페치 로그 항목을 읽기 스트림에 연결하고, 스트림이 완료되거나
+ * 오류가 발생한 뒤에만 요청 로그에 기록함.
+ *
+ * @param entry - Pending fetch log entry. 대기 중인 페치 로그 항목.
+ * @param readableStream - Readable stream to tee for logging. 로깅을 위해 분기할 읽기 스트림.
+ * @returns Consumer readable stream. 호출자가 소비할 읽기 스트림.
+ */
+export function pipeDeferredFetchLog(
+  entry: fetchLog,
+  readableStream: ReadableStream<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  const splited = readableStream.tee();
+
+  void (async () => {
+    try {
+      entry.response = await new Response(splited[0]).text();
+    } catch (error) {
+      entry.response = error instanceof Error ? error.message : `${error}`;
+      entry.success = false;
+    } finally {
+      recordFetchLogEntry(entry);
+    }
+  })();
+
+  return splited[1];
+}
+
+/**
+ * Attaches a pending fetch log entry to a Response so the log is recorded only
+ * after the response stream finishes (or immediately for empty bodies).
+ * 응답 스트림이 끝난 뒤에만 로그가 기록되도록 대기 중인 페치 로그 항목을
+ * Response에 연결함(빈 바디인 경우 즉시 기록).
+ *
+ * @param entry - Pending fetch log entry, or null when logging is disabled. 대기 중인 페치 로그 항목, 로깅 비활성 시 null.
+ * @param response - HTTP Response to observe. 관찰할 HTTP Response.
+ * @returns Response whose body is teed for deferred logging. 지연 로깅을 위해 바디가 분기된 Response.
+ */
+export function attachDeferredFetchLog(
+  entry: fetchLog | null,
+  response: Response,
+): Response {
+  if (!entry) return response;
+
+  entry.status = response.status;
+  entry.success = response.ok;
+
+  if (!response.body || [101, 204, 205, 304].includes(response.status)) {
+    entry.response = "";
+    recordFetchLogEntry(entry);
+    return response;
+  }
+
+  return new Response(pipeDeferredFetchLog(entry, response.body), {
+    headers: response.headers,
+    status: response.status,
+    statusText: response.statusText,
+  });
 }
