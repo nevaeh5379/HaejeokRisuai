@@ -33,6 +33,10 @@ import {
   getAdditionalParameters,
 } from "../shared";
 import { getLocalNetworkRequestOptions, readPresetFields } from "./shared";
+import {
+  applyGPT56ChatCachePoints,
+  getGPT56PromptCacheKey,
+} from "./promptCache";
 import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { OpenAIChatExtra, OpenAIRequestBody } from "./types";
 import type { LocalNetworkRequestOptions } from "./shared";
@@ -244,7 +248,24 @@ async function buildPrePolicyBody(
     openRouterProvider: preset?.openrouterProvider,
     instructPrompt,
   });
-  return { ...initialBody, ...policies };
+  const mergedBody: OpenAIRequestBody = { ...initialBody, ...policies };
+  if (Array.isArray(mergedBody.messages)) {
+    const modelName = mergedBody.model ?? "";
+    const cachedMessages = applyGPT56ChatCachePoints(
+      mergedBody.messages,
+      modelName,
+    );
+    mergedBody.messages = cachedMessages;
+    const promptCacheKey = getGPT56PromptCacheKey(
+      modelName,
+      cachedMessages,
+      arg.chatSessionId ?? arg.triggerTarget?.chatId ?? arg.chatId,
+    );
+    if (promptCacheKey) {
+      mergedBody.prompt_cache_key = promptCacheKey;
+    }
+  }
+  return mergedBody;
 }
 
 type OpenAIToolDefinitionDraft = {

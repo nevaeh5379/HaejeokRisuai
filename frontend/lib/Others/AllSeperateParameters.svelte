@@ -31,7 +31,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         thinking_type: z.enum(["off", "budget", "adaptive"]).optional(),
         deepseek_thinking_type: z.enum(["off", "enabled"]).optional(),
         adaptive_thinking_effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
-        deepseek_reasoning_effort: z.enum(["high", "max"]).optional(),
+        deepseek_reasoning_effort: z.enum(["low", "high", "max"]).optional(),
         outputImageModal: z.boolean().optional(),
         verbosity: z.number().optional(),
     })
@@ -81,7 +81,8 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         modelInfo.parameters.includes('reasoning_effort') ||
         modelInfo.parameters.includes('reasoning_effort_min_medium') ||
         modelInfo.parameters.includes('reasoning_effort_none') ||
-        modelInfo.parameters.includes('reasoning_effort_xhigh')
+        modelInfo.parameters.includes('reasoning_effort_xhigh') ||
+        modelInfo.parameters.includes('reasoning_effort_max')
     )
     let hasVerbosity = $derived(modelInfo.parameters.includes('verbosity'))
     const verbosityOptions = [
@@ -98,9 +99,13 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         { value: 1, label: 'Medium' },
         { value: 2, label: 'High' },
         ...(modelInfo.parameters.includes('reasoning_effort_xhigh') ? [{ value: 3, label: 'XHigh' }] : []),
+        ...(modelInfo.parameters.includes('reasoning_effort_max') ? [{ value: 4, label: 'Max' }] : []),
     ])
 
     $effect(() => {
+        if (!modelInfo.parameters.includes('reasoning_effort_max') && value.reasoning_effort === 4) {
+            value.reasoning_effort = modelInfo.parameters.includes('reasoning_effort_xhigh') ? 3 : 2
+        }
         if (!modelInfo.parameters.includes('reasoning_effort_xhigh') && value.reasoning_effort === 3) {
             value.reasoning_effort = 2
         }

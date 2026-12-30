@@ -133,6 +133,10 @@ export const GPT5XHighParameters: LLMParameter[] = [
   ...GPT5NoneParameters,
   "reasoning_effort_xhigh",
 ];
+export const GPT5MaxParameters: LLMParameter[] = [
+  ...GPT5XHighParameters,
+  "reasoning_effort_max",
+];
 export const GPT5ProParameters: LLMParameter[] = [
   ...GPT5BaseParameters,
   "reasoning_effort_min_medium",

@@ -52,7 +52,11 @@ export const pluginHooks = {
     (
       arg: PluginV2ProviderArgument,
       abortSignal?: AbortSignal,
-    ) => Promise<{ success: boolean; content: string | ReadableStream<string> }>
+    ) => Promise<{
+      success: boolean;
+      content: string | ReadableStream<string>;
+      noRetry?: boolean;
+    }>
   >(),
   providerOptions: new Map<string, PluginV2ProviderOptions>(),
   editdisplay: new Set<EditFunction>(),

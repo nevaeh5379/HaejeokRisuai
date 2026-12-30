@@ -303,7 +303,7 @@ export const separateParametersSchema = z.looseObject({
     ["low", "medium", "high", "xhigh", "max"],
     "high",
   ).optional(),
-  deepseek_reasoning_effort: defaultPicklist(["high", "max"], "high").optional(),
+  deepseek_reasoning_effort: defaultPicklist(["low", "high", "max"], "high").optional(),
   outputImageModal: z.boolean().optional(),
   verbosity: z.number().optional(),
 });

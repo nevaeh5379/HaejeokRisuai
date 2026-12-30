@@ -229,7 +229,8 @@ function normalizeChunk(
   value: Record<string, string>,
   removeIncompleteResponse: boolean,
 ) {
-  let result = value[Object.keys(value)[0]] || "";
+  const contentKey = Object.keys(value).find((key) => !key.startsWith("__"));
+  let result = contentKey !== undefined ? (value[contentKey] || "") : "";
   if (removeIncompleteResponse) {
     result = trimUntilPunctuation(result);
   }
@@ -265,8 +266,11 @@ async function applyStreamingChunk(
   controls: StreamingChunkControls,
 ) {
   state.receivedResult = true;
-  state.lastResponseChunk = value;
-  state.result = normalizeChunk(value, state.removeIncompleteResponse);
+  state.lastResponseChunk = { ...state.lastResponseChunk, ...value };
+  state.result = normalizeChunk(
+    state.lastResponseChunk,
+    state.removeIncompleteResponse,
+  );
   recordChatGenerationText(options.generationId, state.result);
   if (controls.coalesceDisplay) {
     state.pendingResult = state.result;
@@ -401,11 +405,14 @@ async function collectStreamingResult(
   state: StreamDisplayState,
   aborted: boolean,
 ) {
+  const contentValues = Object.entries(state.lastResponseChunk)
+    .filter(([key]) => !key.startsWith("__"))
+    .map(([, val]) => val);
   const rerolls = aborted
     ? []
     : await processStreamingRerollValues(
         options,
-        Object.values(state.lastResponseChunk),
+        contentValues,
         targetMessage(options)?.data ?? "",
       );
   return {

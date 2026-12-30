@@ -29,6 +29,7 @@ const LLM_FLAGS: Readonly<{
   geminiThinkingNoMinimal: 26;
   claudeThinkingOnByDefault: 27;
   geminiThinkingLevel: 28;
+  kimiK3PreservedThinking: 29;
 }> = Object.freeze({
   hasImageInput: 0,
   hasImageOutput: 1,
@@ -59,6 +60,7 @@ const LLM_FLAGS: Readonly<{
   geminiThinkingNoMinimal: 26,
   claudeThinkingOnByDefault: 27,
   geminiThinkingLevel: 28,
+  kimiK3PreservedThinking: 29,
 });
 
 export { LLM_FLAGS };

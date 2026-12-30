@@ -25,6 +25,12 @@ import type {
 } from "./types";
 import { parseOpenAIChatExtras } from "./schemas";
 import { readPresetFields } from "./shared";
+import {
+  addPromptCacheBreakpoint,
+  getGPT56PromptCacheKey,
+  isGPT56Model,
+  responsesCacheableContentTypes,
+} from "./promptCache";
 
 export {
   appendResponsesToolOutputs,
@@ -42,6 +48,7 @@ export type ResponsesRequestBody = {
   tools?: JsonValue[];
   store?: boolean;
   stream?: boolean;
+  prompt_cache_key?: string;
   text?: { format?: JsonValue; verbosity?: string };
   reasoning?: { effort?: string; summary?: string };
   __lastOutput?: JsonValue[];
@@ -129,6 +136,7 @@ type BuildInputContext = {
   developerRole: boolean;
   newOAIHandle: boolean;
   visionQuality: "high" | "low" | "auto";
+  supportsExplicitPromptCaching: boolean;
 };
 
 function normalizeVisionQuality(value: string): "high" | "low" | "auto" {
@@ -224,17 +232,27 @@ function appendUserContent(
     item.content.push({ type: "input_text", text });
   }
   appendMultimodalContent(item, content, context.visionQuality);
-  if (item.content.length > 0) context.items.push(item);
+  if (item.content.length > 0) {
+    if (content.cachePoint && context.supportsExplicitPromptCaching) {
+      item.content = addPromptCacheBreakpoint(
+        item.content,
+        responsesCacheableContentTypes,
+      );
+    }
+    context.items.push(item);
+  }
 }
 
 async function buildResponseInputItems(
   arg: RequestDataArgumentExtended,
+  requestModel: string,
 ): Promise<ResponseItem[]> {
   const context: BuildInputContext = {
     items: [],
     developerRole: arg.modelInfo.flags.includes(LLMFlags.DeveloperRole),
     newOAIHandle: true,
     visionQuality: "low",
+    supportsExplicitPromptCaching: isGPT56Model(requestModel),
   };
   const sql = await getSqlStorage();
   const settings = await sql.setting.getMany([
@@ -582,12 +600,20 @@ export async function buildResponsesBody(
         parameter,
       ) || isReasoningCapabilityParameter(parameter),
   );
+  const requestModel = await getResponsesRequestModel(arg);
+  const inputItems = await buildResponseInputItems(arg, requestModel);
+  const promptCacheKey = getGPT56PromptCacheKey(
+    requestModel,
+    inputItems,
+    arg.chatSessionId ?? arg.triggerTarget?.chatId ?? arg.chatId,
+  );
   const initialBody: ResponsesRequestBody = {
-    model: await getResponsesRequestModel(arg),
-    input: await buildResponseInputItems(arg),
+    model: requestModel,
+    input: inputItems,
     max_output_tokens: arg.maxTokens,
     tools,
     store: false,
+    ...(promptCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
   };
   const parameterized = await applyParametersForResponses(
     initialBody,

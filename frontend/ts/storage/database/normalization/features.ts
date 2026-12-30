@@ -125,7 +125,7 @@ const featureScalarDefaults = {
     ["low", "medium", "high", "xhigh", "max"],
     "high",
   ),
-  deepseekReasoningEffort: defaultPicklist(["high", "max"], "high"),
+  deepseekReasoningEffort: defaultPicklist(["low", "high", "max"], "high"),
   customAPIFormat: defaultPicklist(
     llmFormatOptions,
     LLMFormat.OpenAICompatible,

@@ -47,6 +47,7 @@ type ChatStreamState = {
   reasoningFromStructured: boolean;
   toolCallsMap: Record<number, OpenAIToolCallLike>;
   hasToolCalls: boolean;
+  finishReason?: string;
 };
 
 type StreamResolverState = {
@@ -114,6 +115,9 @@ function applyStreamChoice(
   applyChoiceText(choice, arg, state);
   applyChoiceToolCalls(choice, state);
   applyChoiceReasoning(choice, state);
+  if (typeof choice.finish_reason === "string" && choice.finish_reason) {
+    state.finishReason = choice.finish_reason;
+  }
 }
 
 function applyStreamChunk(
@@ -151,6 +155,9 @@ function buildReadedContent(
   if (state.hasToolCalls) {
     readed["__tool_calls"] = JSON.stringify(state.toolCallsMap);
   }
+  if (state.finishReason) {
+    readed["__finish_reason"] = state.finishReason;
+  }
   return { readed, currentReasoning };
 }
 
@@ -164,6 +171,9 @@ function buildThoughtsChunk(
     "0": `<Thoughts>\n${currentReasoning}\n</Thoughts>\n${content}`,
   };
   if (hasToolCalls) chunkObj["__tool_calls"] = readed["__tool_calls"];
+  if (readed["__finish_reason"]) {
+    chunkObj["__finish_reason"] = readed["__finish_reason"];
+  }
   return chunkObj;
 }
 
@@ -190,11 +200,14 @@ async function buildExtractedJsonChunk(
     resolveRequestParserContext(arg));
   const jsonReaded: Record<string, string> = {};
   for (const key in readed) {
-    if (key === "__tool_calls") continue;
+    if (key.startsWith("__")) continue;
     jsonReaded[key] = extractJSON(readed[key], arg.extractJson, parserContext);
   }
   if (state.hasToolCalls) {
     jsonReaded["__tool_calls"] = readed["__tool_calls"];
+  }
+  if (readed["__finish_reason"]) {
+    jsonReaded["__finish_reason"] = readed["__finish_reason"];
   }
   return jsonReaded;
 }
@@ -251,29 +264,45 @@ async function emitCurrentStreamChunk(
   control.enqueue(emitted);
 }
 
-async function processBufferedLines(
+async function processBufferedEvents(
   runtime: ChatStreamRuntime,
   control: TransformStreamDefaultController<StreamResponseChunk>,
+  flushRemainder = false,
 ): Promise<void> {
   if (runtime.done) return;
   let hasNewData = false;
-  let newlineIndex = runtime.buffer.indexOf("\n");
-  while (newlineIndex !== -1) {
-    const line = runtime.buffer.slice(0, newlineIndex).trimEnd();
-    runtime.buffer = runtime.buffer.slice(newlineIndex + 1);
-    newlineIndex = runtime.buffer.indexOf("\n");
+  const eventBoundary = /\r\n\r\n|\n\n|\r\r/;
 
-    if (!line.startsWith("data: ")) continue;
-    const rawChunk = line.slice(6).trim();
-    if (!rawChunk) continue;
-
+  const consumeEventBlock = (block: string) => {
+    const dataLines: string[] = [];
+    for (const line of block.split(/\r\n|\n|\r/)) {
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).replace(/^ /, ""));
+      }
+    }
+    const rawChunk = dataLines.join("\n").trim();
+    if (!rawChunk) return;
     hasNewData = true;
     if (rawChunk === "[DONE]") {
       runtime.done = true;
-      break;
+      return;
     }
     const chunk = parseStreamChunk(rawChunk);
     if (chunk) applyStreamChunk(chunk, runtime.arg, runtime.state);
+  };
+
+  while (!runtime.done) {
+    const match = eventBoundary.exec(runtime.buffer);
+    if (!match || match.index === undefined) break;
+    const block = runtime.buffer.slice(0, match.index);
+    runtime.buffer = runtime.buffer.slice(match.index + match[0].length);
+    consumeEventBlock(block);
+  }
+
+  if (flushRemainder && !runtime.done && runtime.buffer.trim()) {
+    const remainder = runtime.buffer;
+    runtime.buffer = "";
+    consumeEventBlock(remainder);
   }
 
   if (!hasNewData) return;
@@ -287,7 +316,7 @@ async function transformStreamChunk(
 ): Promise<void> {
   if (runtime.done) return;
   runtime.buffer += runtime.decoder.decode(chunk, { stream: true });
-  await processBufferedLines(runtime, control);
+  await processBufferedEvents(runtime, control, false);
 }
 
 async function flushStreamChunk(
@@ -297,8 +326,7 @@ async function flushStreamChunk(
   if (runtime.done) return;
   runtime.buffer += runtime.decoder.decode();
   if (!runtime.buffer) return;
-  runtime.buffer += "\n";
-  await processBufferedLines(runtime, control);
+  await processBufferedEvents(runtime, control, true);
 }
 
 export function getTranStream(
@@ -377,6 +405,7 @@ function buildStreamingAssistantMessage(
   let assistantReasoningContent = "";
   const shouldPassDeepSeekReasoning =
     arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingInput) ||
+    arg.modelInfo.flags.includes(LLMFlags.kimiK3PreservedThinking) ||
     (arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) &&
       deepseekThinkingType === "enabled");
 
@@ -556,9 +585,13 @@ export function wrapToolStream(
         const { done, value } = await reader.read();
         if (!done) {
           lastValue = value;
-          controller.enqueue({
+          const outChunk: StreamResponseChunk = {
             "0": (prefix ? prefix + "\n\n" : "") + (value["0"] || ""),
-          });
+          };
+          if (value["__finish_reason"]) {
+            outChunk["__finish_reason"] = value["__finish_reason"];
+          }
+          controller.enqueue(outChunk);
           continue;
         }
 
@@ -587,6 +620,7 @@ export function wrapToolStream(
         }
         reader = next.reader;
         prefix = next.prefix;
+        lastValue = undefined;
         controller.enqueue({ "0": prefix });
       }
     },

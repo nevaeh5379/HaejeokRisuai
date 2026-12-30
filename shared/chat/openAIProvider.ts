@@ -250,6 +250,7 @@ export interface OpenAINormalizeOptions {
   newOAIHandle?: boolean;
   deepSeekPrefix?: boolean;
   deepSeekThinkingInput?: boolean;
+  kimiK3PreservedThinking?: boolean;
   reverseProxyOobaMode?: boolean;
   developerRole?: boolean;
 }
@@ -275,12 +276,13 @@ function applyDeepSeekFields(
   total: number,
   options: OpenAINormalizeOptions,
 ): void {
-  if (index !== total - 1) return;
-  if (options.deepSeekPrefix && message.role === "assistant") {
+  const isLastMessage = index === total - 1;
+  if (isLastMessage && options.deepSeekPrefix && message.role === "assistant") {
     message.prefix = true;
   }
   if (
-    options.deepSeekThinkingInput &&
+    (options.kimiK3PreservedThinking ||
+      (isLastMessage && options.deepSeekThinkingInput)) &&
     message.role === "assistant" &&
     Array.isArray(message.thoughts) &&
     message.thoughts.length > 0
@@ -295,7 +297,6 @@ function deleteProviderOnlyFields(message: OpenAIProviderMessage): void {
   delete message.attr;
   delete message.multimodals;
   delete message.thoughts;
-  delete message.cachePoint;
 }
 
 function normalizeNonFunctionMessage(
@@ -603,10 +604,8 @@ function applyDeepSeekThinkingPolicy(
   options: OpenAIPostPolicyOptions,
 ): void {
   if (options.deepSeekThinkingType === "enabled") {
-    body.thinking = {
-      type: "enabled",
-      reasoning_effort: options.deepSeekReasoningEffort ?? "high",
-    };
+    body.thinking = { type: "enabled" };
+    body.reasoning_effort = options.deepSeekReasoningEffort ?? "high";
     delete body.temperature;
     delete body.top_p;
     delete body.frequency_penalty;

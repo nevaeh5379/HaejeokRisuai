@@ -95,7 +95,7 @@ export interface botPreset {
   thinkingType?: "off" | "budget" | "adaptive";
   deepseekThinkingType?: "off" | "enabled";
   adaptiveThinkingEffort?: "low" | "medium" | "high" | "xhigh" | "max";
-  deepseekReasoningEffort?: "high" | "max";
+  deepseekReasoningEffort?: "low" | "high" | "max";
   outputImageModal?: boolean;
   seperateModelsForAxModels?: boolean;
   seperateModels?: {

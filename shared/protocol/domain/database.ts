@@ -584,7 +584,7 @@ export type SeparateParameters = {
   thinking_type?: "off" | "budget" | "adaptive";
   deepseek_thinking_type?: "off" | "enabled";
   adaptive_thinking_effort?: "low" | "medium" | "high" | "xhigh" | "max";
-  deepseek_reasoning_effort?: "high" | "max";
+  deepseek_reasoning_effort?: "low" | "high" | "max";
   outputImageModal?: boolean;
   verbosity?: number;
 }
