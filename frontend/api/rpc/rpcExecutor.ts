@@ -1,18 +1,18 @@
 import type {
-  StorageRpcEncodedArgs,
+  StorageRpcCallArgs,
+  StorageRpcDomain,
+  StorageRpcMethod,
   StorageRpcResult,
 } from "../../../shared/protocol/src/storageRpc.ts";
 import {
   StorageRpcWebSocketDisconnectedError,
   type StorageRpcSocketTransport,
-  type StorageRpcArgs,
 } from "../storageRpcWebSocket.ts";
 import { HttpRpcSender } from "./httpRpcSender.ts";
 import { ReadCoalescer } from "./readCoalescer.ts";
 import {
   decodeWirePayload,
-  encodeWireArgs,
-  normalizeReadArgs,
+  serializeWireArgs,
   READ_RPC_METHODS,
   UNBATCHED_ROOT_METHODS,
 } from "./wireProtocol.ts";
@@ -58,31 +58,33 @@ export class RpcExecutor {
    *
    * @param domain - Target storage domain. 대상 저장소 도메인.
    * @param method - Target method name. 대상 메서드 이름.
-   * @param args - Raw wire arguments. 원시 와이어 인수.
+   * @param args - Positional method arguments matching `ISqlStorage`. `ISqlStorage`와 일치하는 위치 기반 메서드 인수.
    * @returns Decoded RPC result. 복원된 RPC 결과.
    */
-  async call(
-    domain: string,
-    method: string,
-    args: StorageRpcArgs = [],
+  async call<
+    D extends StorageRpcDomain,
+    M extends StorageRpcMethod<D>,
+  >(
+    domain: D,
+    method: M,
+    ...args: StorageRpcCallArgs<D, M>
   ): Promise<StorageRpcResult> {
+    const serializedArgs = serializeWireArgs(args[0] ?? []);
     if (READ_RPC_METHODS.has(method)) {
-      return this.read(domain, method, args);
+      return this.read(domain, method, serializedArgs);
     }
-    return this.mutate(domain, method, args);
+    return this.mutate(domain, method, serializedArgs);
   }
 
   private async read(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    args: StorageRpcArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcResult> {
-    const normalizedArgs = normalizeReadArgs(domain, method, args);
-    const encodedArgs = encodeWireArgs(normalizedArgs);
-    const cacheKey = `${domain}:${method}:${JSON.stringify(encodedArgs)}`;
+    const cacheKey = `${domain}:${method}:${serializedArgs}`;
     const pending = this.options.coalescer.getInFlight(cacheKey);
     if (pending) return pending;
-    const task = this.execute(domain, method, args, encodedArgs).finally(() => {
+    const task = this.execute(domain, method, serializedArgs).finally(() => {
       this.options.coalescer.deleteInFlight(cacheKey, task);
     });
     this.options.coalescer.setInFlight(cacheKey, task);
@@ -90,38 +92,45 @@ export class RpcExecutor {
   }
 
   private async mutate(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    args: StorageRpcArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcResult> {
     if (domain === "root" && (method === "commit" || method === "replace")) {
       this.options.coalescer.clear();
     } else {
       this.options.coalescer.evictDomain(domain.split(".")[0]);
     }
-    return this.execute(domain, method, args);
+    return this.execute(domain, method, serializedArgs);
   }
 
   private async execute(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    args: StorageRpcArgs,
-    preEncodedArgs?: StorageRpcEncodedArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcResult> {
-    const encodedArgs = preEncodedArgs ?? encodeWireArgs(args);
     const isUnbatchedRoot =
       domain === "root" && UNBATCHED_ROOT_METHODS.has(method);
     if (!isUnbatchedRoot) {
-      const viaSocket = await this.attemptSocket(domain, method, encodedArgs);
+      const viaSocket = await this.attemptSocket(
+        domain,
+        method,
+        serializedArgs,
+      );
       if (viaSocket.handled) return viaSocket.value;
     }
-    return this.executeOverHttp(domain, method, encodedArgs, isUnbatchedRoot);
+    return this.executeOverHttp(
+      domain,
+      method,
+      serializedArgs,
+      isUnbatchedRoot,
+    );
   }
 
   private async attemptSocket(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    encodedArgs: StorageRpcEncodedArgs,
+    serializedArgs: string,
   ): Promise<SocketCallOutcome> {
     const wsTransport = this.options.wsTransport;
     if (!wsTransport) return { handled: false };
@@ -129,7 +138,7 @@ export class RpcExecutor {
     if (!wsTransport.isReady()) return { handled: false };
     await this.options.http.flushIfPending();
     try {
-      const payload = await wsTransport.call(domain, method, encodedArgs);
+      const payload = await wsTransport.call(domain, method, serializedArgs);
       return { handled: true, value: decodeWirePayload(payload) };
     } catch (error) {
       if (
@@ -143,36 +152,36 @@ export class RpcExecutor {
   }
 
   private executeOverHttp(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    encodedArgs: StorageRpcEncodedArgs,
+    serializedArgs: string,
     isUnbatchedRoot: boolean,
   ): Promise<StorageRpcResult> {
     if (!this.options.http.supportsBatch() || isUnbatchedRoot) {
-      return this.singleOverHttp(domain, method, encodedArgs);
+      return this.singleOverHttp(domain, method, serializedArgs);
     }
-    return this.enqueueHttp(domain, method, encodedArgs);
+    return this.enqueueHttp(domain, method, serializedArgs);
   }
 
   private async singleOverHttp(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    encodedArgs: StorageRpcEncodedArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcResult> {
     await this.options.http.flushIfPending();
-    return this.options.http.sendSingle(domain, method, encodedArgs);
+    return this.options.http.sendSingle(domain, method, serializedArgs);
   }
 
   private enqueueHttp(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    encodedArgs: StorageRpcEncodedArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcResult> {
     return new Promise<StorageRpcResult>((resolve, reject) => {
       this.options.http.enqueue({
         domain,
         method,
-        encodedArgs,
+        serializedArgs,
         resolve,
         reject,
       });

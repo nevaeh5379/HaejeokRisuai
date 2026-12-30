@@ -1,8 +1,7 @@
 import { z } from "zod";
 import {
   storageRpcItemSchema,
-  type StorageRpcArgs,
-  type StorageRpcEncodedArgs,
+  type StorageRpcDomain,
 } from "../../shared/protocol/src/storageRpc.ts";
 import { recordWsRpcSend } from "./rpc/wsRpcDebugTracer.ts";
 
@@ -25,8 +24,6 @@ export class StorageRpcWebSocketDisconnectedError extends Error {
   }
 }
 
-export type { StorageRpcArgs, StorageRpcEncodedArgs };
-
 /**
  * Minimal socket transport contract consumed by `RpcSqlStorage`.
  * `RpcSqlStorage`가 사용하는 최소 소켓 전송 계약.
@@ -38,9 +35,9 @@ export interface StorageRpcSocketTransport {
   ensureConnected(): void;
   /** Sends a single RPC frame over the authenticated socket. 인증된 소켓으로 단일 RPC 프레임을 전송함. */
   call(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    encodedArgs: StorageRpcEncodedArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcSocketWirePayload>;
   /** Permanently closes the socket and cancels pending calls and reconnects. 소켓을 영구 종료하고 대기 호출과 재연결을 취소함. */
   close(): void;
@@ -169,13 +166,13 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
    *
    * @param domain - Target storage domain. 대상 저장소 도메인.
    * @param method - Target method name. 대상 메서드 이름.
-   * @param encodedArgs - Wire-encoded arguments array. 와이어 인코딩된 인자 배열.
+   * @param serializedArgs - Pre-serialized JSON argument array string. 사전 직렬화된 JSON 인자 배열 문자열.
    * @returns Wire response payload. 와이어 응답 페이로드.
    */
   call(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    encodedArgs: StorageRpcEncodedArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcSocketWirePayload> {
     if (!this.isReady() || !this.socket) {
       return Promise.reject(
@@ -204,16 +201,10 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
 
       try {
         if (import.meta.env.DEV) {
-          recordWsRpcSend(domain, method, encodedArgs);
+          recordWsRpcSend(domain, method, serializedArgs);
         }
         socket.send(
-          JSON.stringify({
-            type: "rpc",
-            id,
-            domain,
-            method,
-            args: encodedArgs,
-          }),
+          `{"type":"rpc","id":${id},"domain":${JSON.stringify(domain)},"method":${JSON.stringify(method)},"args":${serializedArgs}}`,
         );
       } catch (error) {
         clearTimeout(timer);

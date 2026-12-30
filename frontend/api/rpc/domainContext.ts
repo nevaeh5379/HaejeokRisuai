@@ -1,6 +1,10 @@
 import type { z } from "zod";
-import type { StorageRpcResult } from "../../../shared/protocol/src/storageRpc.ts";
-import type { StorageRpcArgs } from "../storageRpcWebSocket.ts";
+import type {
+  StorageRpcCallArgs,
+  StorageRpcDomain,
+  StorageRpcMethod,
+  StorageRpcResult,
+} from "../../../shared/protocol/src/storageRpc.ts";
 
 /**
  * Typed RPC surface handed to the domain factory functions so they can issue
@@ -10,23 +14,33 @@ import type { StorageRpcArgs } from "../storageRpcWebSocket.ts";
  */
 export interface RpcDomainContext {
   /** Invokes one storage RPC and validates its result with `schema`. 스키마로 결과를 검증하는 저장소 RPC 하나를 호출함. */
-  rpc<T>(
-    domain: string,
-    method: string,
+  rpc<
+    D extends StorageRpcDomain,
+    M extends StorageRpcMethod<D>,
+    T,
+  >(
+    domain: D,
+    method: M,
     schema: z.ZodType<T>,
-    args?: StorageRpcArgs,
+    ...args: StorageRpcCallArgs<D, M>
   ): Promise<T>;
   /** Invokes one storage RPC whose return value is ignored. 반환값을 무시하는 저장소 RPC 하나를 호출함. */
-  rpcVoid(
-    domain: string,
-    method: string,
-    args?: StorageRpcArgs,
+  rpcVoid<
+    D extends StorageRpcDomain,
+    M extends StorageRpcMethod<D>,
+  >(
+    domain: D,
+    method: M,
+    ...args: StorageRpcCallArgs<D, M>
   ): Promise<void>;
   /** Invokes one storage RPC returning the raw decoded wire value. 원시 디코딩 와이어 값을 반환하는 저장소 RPC 하나를 호출함. */
-  rpcRaw(
-    domain: string,
-    method: string,
-    args?: StorageRpcArgs,
+  rpcRaw<
+    D extends StorageRpcDomain,
+    M extends StorageRpcMethod<D>,
+  >(
+    domain: D,
+    method: M,
+    ...args: StorageRpcCallArgs<D, M>
   ): Promise<StorageRpcResult>;
   /** Records a revision reported by a mutation result. 변이 결과가 보고한 리비전을 기록함. */
   noteRevision(revision: number): void;

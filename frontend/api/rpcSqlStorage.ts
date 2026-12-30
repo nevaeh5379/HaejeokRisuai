@@ -2,7 +2,12 @@
 import type { z } from "zod";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type { SqlCommit, SqlCommitResult } from "../../shared/protocol/src/sqlCommit.ts";
-import type { StorageRpcResult } from "../../shared/protocol/src/storageRpc.ts";
+import type {
+  StorageRpcCallArgs,
+  StorageRpcDomain,
+  StorageRpcMethod,
+  StorageRpcResult,
+} from "../../shared/protocol/src/storageRpc.ts";
 import type {
   IPluginStorage,
   ISqlStorage,
@@ -19,10 +24,7 @@ import {
   storageSyncSummarySchema,
 } from "./rpc/wireSchemas.ts";
 import type { FetchTransport } from "./transport.ts";
-import type {
-  StorageRpcSocketTransport,
-  StorageRpcArgs,
-} from "./storageRpcWebSocket.ts";
+import type { StorageRpcSocketTransport } from "./storageRpcWebSocket.ts";
 import type { RpcDomainContext } from "./rpc/domainContext.ts";
 import { HttpRpcSender } from "./rpc/httpRpcSender.ts";
 import { ReadCoalescer } from "./rpc/readCoalescer.ts";
@@ -147,22 +149,32 @@ export class RpcSqlStorage implements ISqlStorage {
    */
   private buildContext(): RpcDomainContext {
     return {
-      rpc: <T>(
-        domain: string,
-        method: string,
+      rpc: <
+        D extends StorageRpcDomain,
+        M extends StorageRpcMethod<D>,
+        T,
+      >(
+        domain: D,
+        method: M,
         schema: z.ZodType<T>,
-        args?: StorageRpcArgs,
-      ): Promise<T> => this.rpc(domain, method, schema, args),
-      rpcVoid: (
-        domain: string,
-        method: string,
-        args?: StorageRpcArgs,
-      ): Promise<void> => this.rpcVoid(domain, method, args),
-      rpcRaw: (
-        domain: string,
-        method: string,
-        args?: StorageRpcArgs,
-      ): Promise<StorageRpcResult> => this.rpcRaw(domain, method, args),
+        ...args: StorageRpcCallArgs<D, M>
+      ): Promise<T> => this.rpc(domain, method, schema, ...args),
+      rpcVoid: <
+        D extends StorageRpcDomain,
+        M extends StorageRpcMethod<D>,
+      >(
+        domain: D,
+        method: M,
+        ...args: StorageRpcCallArgs<D, M>
+      ): Promise<void> => this.rpcVoid(domain, method, ...args),
+      rpcRaw: <
+        D extends StorageRpcDomain,
+        M extends StorageRpcMethod<D>,
+      >(
+        domain: D,
+        method: M,
+        ...args: StorageRpcCallArgs<D, M>
+      ): Promise<StorageRpcResult> => this.rpcRaw(domain, method, ...args),
       noteRevision: (revision: number) => {
         this.currentRevision = revision;
       },
@@ -174,25 +186,32 @@ export class RpcSqlStorage implements ISqlStorage {
    * `schema`.
    * 실행기를 통해 하나의 저장소 RPC를 호출하고 스키마로 결과를 검증함.
    */
-  private async rpc<T>(
-    domain: string,
-    method: string,
+  private async rpc<
+    D extends StorageRpcDomain,
+    M extends StorageRpcMethod<D>,
+    T,
+  >(
+    domain: D,
+    method: M,
     schema: z.ZodType<T>,
-    args: StorageRpcArgs = [],
+    ...args: StorageRpcCallArgs<D, M>
   ): Promise<T> {
-    return schema.parse(await this.executor.call(domain, method, args));
+    return schema.parse(await this.executor.call(domain, method, ...args));
   }
 
   /**
    * Invokes one storage RPC through the executor, discarding its return value.
    * 실행기를 통해 하나의 저장소 RPC를 호출하고 반환값을 무시함.
    */
-  private async rpcVoid(
-    domain: string,
-    method: string,
-    args: StorageRpcArgs = [],
+  private async rpcVoid<
+    D extends StorageRpcDomain,
+    M extends StorageRpcMethod<D>,
+  >(
+    domain: D,
+    method: M,
+    ...args: StorageRpcCallArgs<D, M>
   ): Promise<void> {
-    await this.executor.call(domain, method, args);
+    await this.executor.call(domain, method, ...args);
   }
 
   /**
@@ -200,12 +219,15 @@ export class RpcSqlStorage implements ISqlStorage {
    * wire value.
    * 실행기를 통해 하나의 저장소 RPC를 호출하고 원시 디코딩 와이어 값을 반환함.
    */
-  private rpcRaw(
-    domain: string,
-    method: string,
-    args: StorageRpcArgs = [],
+  private rpcRaw<
+    D extends StorageRpcDomain,
+    M extends StorageRpcMethod<D>,
+  >(
+    domain: D,
+    method: M,
+    ...args: StorageRpcCallArgs<D, M>
   ): Promise<StorageRpcResult> {
-    return this.executor.call(domain, method, args);
+    return this.executor.call(domain, method, ...args);
   }
 
   isEnabled(): boolean {

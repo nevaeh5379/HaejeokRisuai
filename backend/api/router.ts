@@ -7,6 +7,7 @@ import type {
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
 import {
   undefinedArgSentinelSchema,
+  type StorageRpcDomain,
   type StorageRpcResult,
 } from "../../shared/protocol/src/storageRpc.ts";
 
@@ -96,35 +97,37 @@ const rpcBatchBodySchema = z.strictObject({
  * RPC로 접근 가능한 `ISqlStorage` 도메인 객체의 명시적 맵을 생성함.
  */
 function getStorageDomainMap(storage: ISqlStorage): ReadonlyMap<string, object> {
-  return new Map<string, object>([
-    ["table", storage.table],
-    ["stats", storage.stats],
-    ["revision", storage.revision],
-    ["chat", storage.chat],
-    ["chat.position", storage.chat.position],
-    ["chat.folder", storage.chat.folder],
-    ["message", storage.message],
-    ["branch", storage.branch],
-    ["plugin", storage.plugin],
-    ["plugin.script", storage.plugin.script],
-    ["character", storage.character],
-    ["group", storage.group],
-    ["authorNote", storage.authorNote],
-    ["authorNote.scriptWrite", storage.authorNote.scriptWrite],
-    ["persona", storage.persona],
-    ["persona.active", storage.persona.active],
-    ["preset", storage.preset],
-    ["preset.active", storage.preset.active],
-    ["lorebook", storage.lorebook],
-    ["module", storage.module],
-    ["prompt", storage.prompt],
-    ["script", storage.script],
-    ["pluginCustomStorage", storage.pluginCustomStorage],
-    ["setting", storage.setting],
-    ["coldStorage", storage.coldStorage],
-    ["restore", storage.restore],
-    ["assetCatalog", storage.assetCatalog],
-  ]);
+  const domains: Record<Exclude<StorageRpcDomain, "root">, object> = {
+    table: storage.table,
+    stats: storage.stats,
+    revision: storage.revision,
+    chat: storage.chat,
+    "chat.position": storage.chat.position,
+    "chat.folder": storage.chat.folder,
+    message: storage.message,
+    branch: storage.branch,
+    plugin: storage.plugin,
+    "plugin.script": storage.plugin.script,
+    character: storage.character,
+    "character.position": storage.character.position,
+    group: storage.group,
+    authorNote: storage.authorNote,
+    "authorNote.scriptWrite": storage.authorNote.scriptWrite,
+    persona: storage.persona,
+    "persona.active": storage.persona.active,
+    preset: storage.preset,
+    "preset.active": storage.preset.active,
+    lorebook: storage.lorebook,
+    module: storage.module,
+    prompt: storage.prompt,
+    script: storage.script,
+    pluginCustomStorage: storage.pluginCustomStorage,
+    setting: storage.setting,
+    coldStorage: storage.coldStorage,
+    restore: storage.restore,
+    assetCatalog: storage.assetCatalog,
+  };
+  return new Map<string, object>(Object.entries(domains));
 }
 
 /**

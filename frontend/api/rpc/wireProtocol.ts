@@ -3,10 +3,10 @@ import protocolSettings from "../../../shared/protocol/settings.ts";
 import {
   storageRpcItemSchema,
   storageRpcPayloadSchema,
-  type StorageRpcEncodedArgs,
+  type StorageRpcDomain,
   type StorageRpcResult,
+  type UndefinedArgSentinel,
 } from "../../../shared/protocol/src/storageRpc.ts";
-import type { StorageRpcArgs } from "../storageRpcWebSocket.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
 export const RPC_SINGLE_PATH = "/api/v1/storage/rpc";
@@ -67,29 +67,35 @@ export type BatchRpcWireItem = z.infer<typeof storageRpcItemSchema>;
 
 /** One queued HTTP RPC call waiting to be flushed as a batch. */
 export interface PendingHttpBatchItem {
-  domain: string;
+  domain: StorageRpcDomain;
   method: string;
-  encodedArgs: StorageRpcEncodedArgs;
+  serializedArgs: string;
   resolve: (value: StorageRpcResult) => void;
   reject: (reason: Error) => void;
 }
 
+const UNDEFINED_ARG_SENTINEL_JSON = JSON.stringify({
+  __type: "undefined",
+} satisfies UndefinedArgSentinel);
+
 /**
- * Encodes wire arguments, replacing `undefined` with the
- * `{ __type: "undefined" }` sentinel so optional arguments survive JSON
- * serialization.
- * 와이어 인수를 인코딩하며, 선택 인자가 JSON 직렬화 후에도 보존되도록
- * `undefined`를 `{ __type: "undefined" }` 센티넬로 대체한다.
+ * Serializes wire arguments into a JSON array string, replacing top-level
+ * `undefined` slots with `{ "__type": "undefined" }` so optional arguments
+ * survive JSON serialization without losing positional arity.
+ * 와이어 인수를 JSON 배열 문자열로 직렬화하며, 선택 인자의 위치가 보존되도록
+ * 최상위 `undefined` 슬롯을 `{ "__type": "undefined" }`로 대체함.
  *
- * @param args - Raw wire arguments. 원시 와이어 인수.
- * @returns Encoded wire argument array. 인코딩된 와이어 인수 배열.
+ * @param args - Raw positional wire arguments. 원시 위치 기반 와이어 인수.
+ * @returns Serialized JSON array string. 직렬화된 JSON 배열 문자열.
  */
-export function encodeWireArgs(
-  args: StorageRpcArgs,
-): StorageRpcEncodedArgs {
-  return args.map((arg) =>
-    arg === undefined ? ({ __type: "undefined" } as const) : arg,
-  );
+export function serializeWireArgs(args: ArrayLike<unknown>): string {
+  if (args.length === 0) return "[]";
+  const parts: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    parts.push(arg === undefined ? UNDEFINED_ARG_SENTINEL_JSON : JSON.stringify(arg));
+  }
+  return `[${parts.join(",")}]`;
 }
 
 /**
@@ -169,33 +175,4 @@ export function readBodyError(value: unknown): string | undefined {
   const parsed = bodyErrorSchema.safeParse(value);
   if (!parsed.success) return undefined;
   return parsed.data.error;
-}
-
-/**
- * Normalizes `message.list` calls with omitted or empty options to the
- * explicit `{ mode: "full" }` form so concurrent requests share one in-flight key.
- * 인수가 생략되었거나 비어 있는 `message.list` 호출을 명시적인
- * `{ mode: "full" }` 형태로 정규화해 동시 요청이 동일한 진행 중 키를 공유하게 한다.
- *
- * @param domain - Target storage domain. 대상 저장소 도메인.
- * @param method - Target method name. 대상 메서드 이름.
- * @param args - Raw wire arguments. 원시 와이어 인수.
- * @returns Normalized arguments. 정규화된 인수.
- */
-export function normalizeReadArgs(
-  domain: string,
-  method: string,
-  args: StorageRpcArgs,
-): StorageRpcArgs {
-  const needsFullMode =
-    domain === "message" &&
-    method === "list" &&
-    (args.length === 1 || isEmptyMessageOptions(args[1]));
-  return needsFullMode && typeof args[0] === "string" ? [args[0], { mode: "full" }] : args;
-}
-
-function isEmptyMessageOptions(value: unknown): boolean {
-  if (value === undefined) return true;
-  if (typeof value !== "object" || value === null) return false;
-  return Object.keys(value).length === 0;
 }

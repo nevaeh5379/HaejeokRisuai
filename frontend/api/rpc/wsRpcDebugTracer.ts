@@ -1,5 +1,5 @@
 
-import type { StorageRpcEncodedArgs } from "../../../shared/protocol/src/storageRpc.ts";
+import type { StorageRpcDomain } from "../../../shared/protocol/src/storageRpc.ts";
 
 /**
  * Aggregated call statistics for a single WebSocket RPC key.
@@ -90,20 +90,17 @@ function isTracerActive(): boolean {
 }
 
 /**
- * Serializes encoded RPC arguments into a bounded string for grouping keys.
- * 인코딩된 RPC 인자를 그룹화 키용 길이 제한 문자열로 직렬화함.
+ * Truncates pre-serialized RPC arguments into a bounded string for grouping keys.
+ * 사전 직렬화된 RPC 인자를 그룹화 키용 길이 제한 문자열로 자름.
  *
- * @param encodedArgs - Wire-encoded RPC arguments. 와이어 인코딩된 RPC 인자.
+ * @param serializedArgs - Pre-serialized JSON argument array string. 사전 직렬화된 JSON 인자 배열 문자열.
  * @returns Truncated JSON representation. 길이가 제한된 JSON 문자열.
  */
-function serializeArgs(encodedArgs: StorageRpcEncodedArgs): string {
-  try {
-    const raw = JSON.stringify(encodedArgs);
-    if (raw.length <= MAX_SERIALIZED_ARGS_LENGTH) return raw;
-    return `${raw.slice(0, MAX_SERIALIZED_ARGS_LENGTH)}…(${raw.length})`;
-  } catch {
-    return "[unserializable]";
+function truncateSerializedArgs(serializedArgs: string): string {
+  if (serializedArgs.length <= MAX_SERIALIZED_ARGS_LENGTH) {
+    return serializedArgs;
   }
+  return `${serializedArgs.slice(0, MAX_SERIALIZED_ARGS_LENGTH)}…(${serializedArgs.length})`;
 }
 
 /**
@@ -286,17 +283,17 @@ function logWsRpcSend(
  *
  * @param domain - Target storage domain. 대상 저장소 도메인.
  * @param method - Target method name. 대상 메서드 이름.
- * @param encodedArgs - Wire-encoded arguments array. 와이어 인코딩된 인자 배열.
+ * @param serializedArgs - Pre-serialized JSON argument array string. 사전 직렬화된 JSON 인자 배열 문자열.
  */
 export function recordWsRpcSend(
-  domain: string,
+  domain: StorageRpcDomain,
   method: string,
-  encodedArgs: StorageRpcEncodedArgs,
+  serializedArgs: string,
 ): void {
   if (!isTracerActive()) return;
   ensureDebugHandle();
 
-  const key = `${domain}.${method}(${serializeArgs(encodedArgs)})`;
+  const key = `${domain}.${method}(${truncateSerializedArgs(serializedArgs)})`;
   const now = performance.now();
   const recentInvalidation = describeRecentInvalidation(now);
   const { entry, deltaMs } = updateCallStats(key, now, recentInvalidation);

@@ -1,20 +1,77 @@
 import { z } from "zod";
 import type { ISqlStorage } from "../../storage/src/sqlStorageContracts.ts";
 
-type RpcArgsOf<T> = T extends (...args: infer Args) => unknown
-  ? Args
-  : T extends object
-    ? { [K in keyof T]: RpcArgsOf<T[K]> }[keyof T]
+/**
+ * Explicit map of every RPC-accessible domain on `ISqlStorage`.
+ * `ISqlStorage`에서 RPC로 접근 가능한 모든 도메인의 명시적 매핑.
+ */
+export interface StorageRpcDomainMap {
+  root: ISqlStorage;
+  table: ISqlStorage["table"];
+  stats: ISqlStorage["stats"];
+  revision: ISqlStorage["revision"];
+  chat: ISqlStorage["chat"];
+  "chat.position": ISqlStorage["chat"]["position"];
+  "chat.folder": ISqlStorage["chat"]["folder"];
+  message: ISqlStorage["message"];
+  branch: ISqlStorage["branch"];
+  plugin: ISqlStorage["plugin"];
+  "plugin.script": ISqlStorage["plugin"]["script"];
+  character: ISqlStorage["character"];
+  "character.position": ISqlStorage["character"]["position"];
+  group: ISqlStorage["group"];
+  authorNote: ISqlStorage["authorNote"];
+  "authorNote.scriptWrite": ISqlStorage["authorNote"]["scriptWrite"];
+  persona: ISqlStorage["persona"];
+  "persona.active": ISqlStorage["persona"]["active"];
+  preset: ISqlStorage["preset"];
+  "preset.active": ISqlStorage["preset"]["active"];
+  lorebook: ISqlStorage["lorebook"];
+  module: ISqlStorage["module"];
+  prompt: ISqlStorage["prompt"];
+  script: ISqlStorage["script"];
+  pluginCustomStorage: ISqlStorage["pluginCustomStorage"];
+  setting: ISqlStorage["setting"];
+  coldStorage: ISqlStorage["coldStorage"];
+  restore: ISqlStorage["restore"];
+  assetCatalog: ISqlStorage["assetCatalog"];
+}
+
+/** Valid storage RPC domain name. 유효한 저장소 RPC 도메인 이름. */
+export type StorageRpcDomain = keyof StorageRpcDomainMap;
+
+/** Valid RPC method name on domain `D`. 도메인 `D`의 유효한 RPC 메서드 이름. */
+export type StorageRpcMethod<D extends StorageRpcDomain> = {
+  [K in keyof StorageRpcDomainMap[D]]: StorageRpcDomainMap[D][K] extends (
+    ...args: never[]
+  ) => unknown
+    ? K
     : never;
+}[keyof StorageRpcDomainMap[D]] &
+  string;
 
 /**
- * Union of every argument tuple accepted by an `ISqlStorage` RPC method.
- * `ISqlStorage` RPC 메서드가 허용하는 모든 인수 튜플의 유니언.
+ * Exact argument tuple accepted by `domain.method` on `ISqlStorage`.
+ * `ISqlStorage`의 `domain.method`가 허용하는 정확한 인수 튜플.
  */
-export type StorageRpcArgs = RpcArgsOf<ISqlStorage>;
+export type StorageRpcMethodArgs<
+  D extends StorageRpcDomain,
+  M extends StorageRpcMethod<D>,
+> = StorageRpcDomainMap[D][M] extends (...args: infer Args) => unknown
+  ? Args
+  : never;
 
-/** Union of every single RPC argument value accepted by `ISqlStorage`. */
-export type StorageRpcArg = StorageRpcArgs[number];
+/**
+ * Trailing `args` parameter tuple for an RPC call helper, optional when the
+ * target method accepts zero arguments.
+ * 대상 메서드가 인자 없이 호출 가능할 때 선택적이 되는 RPC 호출 헬퍼의 `args` 튜플.
+ */
+export type StorageRpcCallArgs<
+  D extends StorageRpcDomain,
+  M extends StorageRpcMethod<D>,
+> = [] extends StorageRpcMethodArgs<D, M>
+  ? [args?: StorageRpcMethodArgs<D, M>]
+  : [args: StorageRpcMethodArgs<D, M>];
 
 /**
  * Wire sentinel used to represent an explicit `undefined` argument across JSON.
@@ -26,17 +83,6 @@ export const undefinedArgSentinelSchema = z.strictObject({
 
 /** Decoded `undefined` argument sentinel type. */
 export type UndefinedArgSentinel = z.infer<typeof undefinedArgSentinelSchema>;
-
-/**
- * One JSON-encoded RPC argument, including the `undefined` sentinel.
- * `undefined` 센티넬을 포함한 하나의 JSON 인코딩 RPC 인수.
- */
-export type StorageRpcEncodedArg =
-  | Exclude<StorageRpcArg, undefined>
-  | UndefinedArgSentinel;
-
-/** Arguments array serialized on the RPC wire. */
-export type StorageRpcEncodedArgs = Array<StorageRpcEncodedArg>;
 
 /**
  * Opaque transport result before the domain-specific Zod schema parses it.

@@ -1,5 +1,5 @@
 import type {
-  StorageRpcEncodedArgs,
+  StorageRpcDomain,
   StorageRpcResult,
 } from "../../../shared/protocol/src/storageRpc.ts";
 import type { FetchTransport } from "../transport.ts";
@@ -108,13 +108,13 @@ export class HttpRpcSender {
    *
    * @param domain - Target storage domain. 대상 저장소 도메인.
    * @param method - Target method name. 대상 메서드 이름.
-   * @param encodedArgs - Wire-encoded argument array. 와이어 인코딩된 인자 배열.
+   * @param serializedArgs - Pre-serialized JSON argument array string. 사전 직렬화된 JSON 인자 배열 문자열.
    * @returns Decoded RPC result. 복원된 RPC 결과.
    */
   async sendSingle(
-    domain: string,
+    domain: StorageRpcDomain,
     method: string,
-    encodedArgs: StorageRpcEncodedArgs,
+    serializedArgs: string,
   ): Promise<StorageRpcResult> {
     // Relative path so every transport resolves it: the worker ignores the host
     // and the HTTP transport prefixes its base, which keeps the call same-origin
@@ -125,7 +125,7 @@ export class HttpRpcSender {
     const res = await this.transport(RPC_SINGLE_PATH, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ domain, method, args: encodedArgs }),
+      body: `{"domain":${JSON.stringify(domain)},"method":${JSON.stringify(method)},"args":${serializedArgs}}`,
     });
     const parsed: unknown = await res.json();
     const body = toWirePayload(parsed);
@@ -147,7 +147,7 @@ export class HttpRpcSender {
         const value = await this.sendSingle(
           item.domain,
           item.method,
-          item.encodedArgs,
+          item.serializedArgs,
         );
         item.resolve(value);
       } catch (error) {
@@ -167,16 +167,16 @@ export class HttpRpcSender {
     batch: PendingHttpBatchItem[],
   ): Promise<void> {
     try {
+      const callsJson = batch
+        .map(
+          (item) =>
+            `{"domain":${JSON.stringify(item.domain)},"method":${JSON.stringify(item.method)},"args":${item.serializedArgs}}`,
+        )
+        .join(",");
       const res = await this.transport(RPC_BATCH_PATH, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          calls: batch.map((item) => ({
-            domain: item.domain,
-            method: item.method,
-            args: item.encodedArgs,
-          })),
-        }),
+        body: `{"calls":[${callsJson}]}`,
       });
       if (res.status === 404) {
         this.httpBatchSupported = false;
