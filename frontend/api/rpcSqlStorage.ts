@@ -111,10 +111,14 @@ export class RpcSqlStorage implements ISqlStorage {
     this.onClose = onClose;
     this.wsTransport = wsTransport;
     this.coalescer = new ReadCoalescer();
+    const onRevision = (revision: number): void => {
+      this.observeRevision(revision);
+    };
     this.executor = new RpcExecutor({
-      http: new HttpRpcSender(transport),
+      http: new HttpRpcSender(transport, onRevision),
       wsTransport,
       coalescer: this.coalescer,
+      onRevision,
     });
     this.context = this.buildContext();
     this.table = createTableDomain(this.context);
@@ -166,6 +170,18 @@ export class RpcSqlStorage implements ISqlStorage {
         this.currentRevision = revision;
       },
     };
+  }
+
+  /**
+   * Monotonically advances the cached revision from passive RPC response
+   * envelopes without letting out-of-order reads roll it backward.
+   * 순서가 뒤바뀐 읽기로 리비전이 되돌아가지 않도록 RPC 응답 봉투의
+   * 리비전으로 캐시된 리비전을 단조 증가시킴.
+   */
+  private observeRevision(revision: number): void {
+    if (Number.isSafeInteger(revision) && revision > this.currentRevision) {
+      this.currentRevision = revision;
+    }
   }
 
   /**

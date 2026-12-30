@@ -12,6 +12,7 @@ export interface StorageRpcSocketWirePayload {
   ok?: boolean;
   code?: string;
   status?: number;
+  currentRevision?: number;
 }
 
 /**
@@ -483,6 +484,7 @@ const socketRpcFrameSchema = z.object({
   ok: z.boolean().optional(),
   code: z.string().optional(),
   status: z.number().optional(),
+  currentRevision: z.number().optional(),
 });
 
 /**
@@ -514,6 +516,7 @@ function parseFrame(text: string): SocketRpcFrame | null {
       ok: frame.ok,
       code: frame.code,
       status: frame.status,
+      currentRevision: frame.currentRevision,
     },
   };
 }

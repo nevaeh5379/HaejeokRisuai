@@ -446,7 +446,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       )
       .selectAll()
       .compile();
-    const { id } = (await this.ctx.db.executeQuery(query)).rows[0];
+    const { id, storage_revision } = (await this.ctx.db.executeQuery(query)).rows[0];
+    this.ctx.setCurrentRevision(Number(storage_revision));
     groupLog.debug("group.create done", { id, ms: Date.now() - startedAt });
     return this.ref(id);
   }
@@ -723,12 +724,12 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       ? Relation.fromPatch(id, relationPatch)
       : {};
 
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       if (!(await this.groupExists(id, trx))) {
         throw new Error(`Group chat not found: ${id}`);
       }
 
-      await beginRevision(trx, "group:update");
+      const nextRevision = await beginRevision(trx, "group:update");
 
       await trx
         .updateTable("character.characters")
@@ -751,7 +752,9 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
         attributesDelete,
         attributesUpsert,
       );
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
 
     groupLog.debug("group.update done", { id, ms: Date.now() - startedAt });
   }

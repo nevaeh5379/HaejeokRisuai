@@ -110,7 +110,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         ? await authorNoteUtils.computeContentHash(patch.content)
         : undefined;
 
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       await lockStorageRevision(trx);
 
       const existing = await trx
@@ -123,7 +123,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         throw new AuthorNoteError("missing", id);
       }
 
-      await beginRevision(trx, "authorNote:update");
+      const nextRevision = await beginRevision(trx, "authorNote:update");
 
       const updates: {
         name?: string;
@@ -144,7 +144,9 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         .set(updates)
         .where("id", "=", id)
         .execute();
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
     authorNoteLog.debug("authorNote.update done", {
       id,
       ms: Date.now() - startedAt,
@@ -167,9 +169,9 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
     const contentHash = await authorNoteUtils.computeContentHash(content);
     const updatedAt = Date.now();
 
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       await lockStorageRevision(trx);
-      await beginRevision(trx, "authorNote:create");
+      const nextRevision = await beginRevision(trx, "authorNote:create");
 
       await trx
         .insertInto("system.global_author_notes")
@@ -181,7 +183,9 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
           updated_at: updatedAt,
         })
         .execute();
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
 
     authorNoteLog.debug("authorNote.create done", {
       id,
@@ -199,7 +203,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
     authorNoteLog.debug("authorNote.delete start", { id });
     authorNoteUtils.assertMutableAuthorNoteId(id);
 
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       await lockStorageRevision(trx);
 
       const existing = await trx
@@ -212,13 +216,15 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         throw new AuthorNoteError("missing", id);
       }
 
-      await beginRevision(trx, "authorNote:delete");
+      const nextRevision = await beginRevision(trx, "authorNote:delete");
 
       await trx
         .deleteFrom("system.global_author_notes")
         .where("id", "=", id)
         .execute();
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
     authorNoteLog.debug("authorNote.delete done", {
       id,
       ms: Date.now() - startedAt,
@@ -324,9 +330,9 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
       }
 
       const updatedAt = Date.now();
-      await this.ctx.db.transaction().execute(async (trx) => {
+      const revision = await this.ctx.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
-        await beginRevision(trx, "authorNote:scriptWrite");
+        const nextRevision = await beginRevision(trx, "authorNote:scriptWrite");
 
         await trx
           .insertInto("system.global_author_note_settings")
@@ -342,7 +348,9 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
             }),
           )
           .execute();
+        return nextRevision;
       });
+      this.ctx.setCurrentRevision(revision);
       authorNoteLog.debug("authorNote.scriptWrite.set done", {
         enabled,
         ms: Date.now() - startedAt,

@@ -58,6 +58,7 @@ export interface RpcWirePayload {
   result?: unknown;
   __type?: string;
   error?: string;
+  currentRevision?: number;
 }
 
 /** Wire payload shape of one item inside an HTTP batch response. */
@@ -108,6 +109,7 @@ const wirePayloadSchema = z.object({
   result: z.unknown().optional(),
   __type: z.string().optional(),
   error: z.string().optional(),
+  currentRevision: z.number().optional(),
 });
 
 const batchWireItemSchema = wirePayloadSchema.extend({

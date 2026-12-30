@@ -26,6 +26,7 @@ import {
  */
 export class HttpRpcSender {
   private readonly transport: FetchTransport;
+  private readonly onRevision?: (revision: number) => void;
   private pendingHttpBatch: PendingHttpBatchItem[] = [];
   private httpBatchTimer: ReturnType<typeof setTimeout> | null = null;
   private httpBatchSupported = true;
@@ -35,9 +36,20 @@ export class HttpRpcSender {
    * 지정된 fetch 전송 계층에 기반한 전송기를 생성함.
    *
    * @param transport - HTTP transport function. HTTP 전송 함수.
+   * @param onRevision - Optional callback notified with server revisions carried on RPC responses. RPC 응답에 포함된 서버 리비전을 전달받는 선택적 콜백.
    */
-  constructor(transport: FetchTransport) {
+  constructor(
+    transport: FetchTransport,
+    onRevision?: (revision: number) => void,
+  ) {
     this.transport = transport;
+    this.onRevision = onRevision;
+  }
+
+  private recordRevision(revision: number | undefined): void {
+    if (revision !== undefined && Number.isSafeInteger(revision)) {
+      this.onRevision?.(revision);
+    }
   }
 
   /** True while the batch endpoint has not been disabled by a 404. */
@@ -122,6 +134,7 @@ export class HttpRpcSender {
       const detail = body.error ?? `status ${res.status}`;
       throw new Error(`Storage RPC failed (${domain}.${method}): ${detail}`);
     }
+    this.recordRevision(body.currentRevision);
     return decodeWirePayload(body);
   }
 
@@ -213,6 +226,7 @@ export class HttpRpcSender {
         );
         continue;
       }
+      this.recordRevision(entry.currentRevision);
       item.resolve(decodeWirePayload(entry));
     }
   }
