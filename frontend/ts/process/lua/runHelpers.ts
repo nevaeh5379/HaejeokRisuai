@@ -177,6 +177,13 @@ export async function ensureEngineInitialized(
     enableProxy: false,
   });
   const luaEngine = engineState.engine;
+  const editListeners = new Set<string>();
+  engineState.editListeners = editListeners;
+  luaEngine.global.set("__registerEditListener", (eventType: unknown) => {
+    if (typeof eventType === "string") {
+      editListeners.add(eventType);
+    }
+  });
   const declareAPI: DeclareApiFn = (name, func) => {
     luaEngine.global.set(name, func);
   };
@@ -274,6 +281,9 @@ async function invokeEditMode(
   engineState: ScriptingEngineState,
   invocation: InvocationContext,
 ): Promise<unknown> {
+  if (!engineState.editListeners?.has(invocation.mode)) {
+    return invocation.data;
+  }
   const func = getLuaCallable(engineState, invocation.engine, "callListenMain");
   if (!func) return undefined;
   const directString = invocation.mode === "editDisplay";

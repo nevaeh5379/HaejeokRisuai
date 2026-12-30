@@ -31,6 +31,7 @@ export const getChatMainApi: ScriptingApiDefinition = {
         role: chat.role,
         data: chat.data,
         time: chat.time ?? 0,
+        chatId: chat.chatId,
       };
       return JSON.stringify(data);
     };

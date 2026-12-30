@@ -102,16 +102,18 @@ await (async function() {
         return transferables;
     }
 
-    function replaceStreamsWithPorts(obj) {
+    function replaceStreamsWithPorts(obj, onAllStreamsFinished) {
         const ports = [];
         const cleanups = [];
         if (!obj || typeof obj !== 'object') return { result: obj, ports, cleanups };
 
+        let activeStreams = 0;
         function replace(val) {
             if (!(val instanceof ReadableStream)) return val;
 
             const ch = new MessageChannel();
             ports.push(ch.port2);
+            activeStreams++;
 
             const reader = val.getReader();
             let credits = 0;
@@ -119,9 +121,14 @@ await (async function() {
             let finished = false;
 
             function finish() {
+                if (finished) return;
                 finished = true;
                 ch.port1.onmessage = null;
                 ch.port1.close();
+                activeStreams--;
+                if (activeStreams === 0 && onAllStreamsFinished) {
+                    onAllStreamsFinished();
+                }
             }
 
             cleanups.push(() => {
@@ -322,6 +329,12 @@ await (async function() {
                 streamCleanups = [];
             };
 
+            const releaseAbortControllers = () => {
+                for (const id of usedAbortIds) {
+                    abortControllers.delete(id);
+                }
+            };
+
             try {
                 if (!fn) throw new Error("Callback not found or released");
                 const deserializedArgs = (data.args || []).map(function(a) {
@@ -336,23 +349,24 @@ await (async function() {
                 });
                 const result = await fn(...deserializedArgs);
                 response.result = result;
-                const { result: streamResult, ports: streamPorts, cleanups } = replaceStreamsWithPorts(response.result);
+                const { result: streamResult, ports: streamPorts, cleanups } = replaceStreamsWithPorts(response.result, releaseAbortControllers);
                 response.result = streamResult;
                 streamCleanups = cleanups;
                 transferables = collectTransferables(response, streamPorts);
             } catch (e) {
                 rollbackStreams();
+                releaseAbortControllers();
                 delete response.result;
                 response.error = (e && e.message) || String(e || "Guest callback error");
             }
-            // Clean up abort controllers after callback completes
-            for (const id of usedAbortIds) {
-                abortControllers.delete(id);
+            if (streamCleanups.length === 0) {
+                releaseAbortControllers();
             }
             try {
                 send(response, transferables);
             } catch (e) {
                 rollbackStreams();
+                releaseAbortControllers();
                 try {
                     send({
                         type: 'CALLBACK_RETURN',

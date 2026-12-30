@@ -1,3 +1,4 @@
+import { replaceThoughtBlocks } from "@risuai/chat-core/thoughts.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
@@ -260,8 +261,7 @@ export async function summarize(
 
   const resultText = requireSummaryText(response);
 
-  const thoughtsRegex = /<Thoughts>[\s\S]*?<\/Thoughts>/g;
-  const result = resultText.replace(thoughtsRegex, "").trim();
+  const result = replaceThoughtBlocks(resultText, () => "").trim();
 
   if (result.length === 0) {
     throw new Error("Empty summary after removing thoughts content");

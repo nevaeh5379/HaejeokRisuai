@@ -1,3 +1,4 @@
+import { replaceThoughtBlocks } from "@risuai/chat-core/thoughts.ts";
 import type {
   groupChat,
   Message,
@@ -316,15 +317,15 @@ function extractThoughts(input: ThoughtsInput) {
       "promptSettings",
       input.activePreset.promptSettings,
     ).maxThoughtTagDepth ?? -1;
-  const content = input.content.replace(
-    /<Thoughts>(.+)<\/Thoughts>/gms,
-    (_match: string, thought: string) => {
-      if (maxDepth === -1 || maxDepth - input.messageCount <= input.index) {
-        thoughts.push(thought);
-      }
-      return "";
-    },
-  );
+  const content = replaceThoughtBlocks(input.content, (thought) => {
+    if (
+      thought.length > 0 &&
+      (maxDepth === -1 || maxDepth - input.messageCount <= input.index)
+    ) {
+      thoughts.push(thought);
+    }
+    return "";
+  });
   return { content, thoughts };
 }
 

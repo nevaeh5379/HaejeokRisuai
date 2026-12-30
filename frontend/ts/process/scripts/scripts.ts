@@ -787,13 +787,11 @@ export async function processScriptFull(
   const stage = await prepareScriptStage(session);
   const cached = getScriptCache(stage.hash);
   if (cached) return { data: cached, emoChanged: false };
-  if (stage.scripts.length === 0) {
-    cacheScript(stage.hash, session.data);
-    return { data: session.data, emoChanged: false };
-  }
 
   const runState = buildRunState(session);
-  await executeScriptList(stage.scripts, runState);
+  if (stage.scripts.length > 0) {
+    await executeScriptList(stage.scripts, runState);
+  }
   const processed = await applyDynamicAssetStage({
     char: session.char,
     state: runState,

@@ -39,7 +39,18 @@ export const getCharacterLastMessageApi: ScriptingApiDefinition = {
         pointer--;
       }
 
-      return selchar?.firstMessage ?? "";
+      const fmIndex = chat.fmIndex ?? -1;
+      if (fmIndex === -1) {
+        return selchar?.firstMessage ?? "";
+      }
+      if (
+        selchar &&
+        "alternateGreetings" in selchar &&
+        Array.isArray(selchar.alternateGreetings)
+      ) {
+        return selchar.alternateGreetings[fmIndex] ?? "";
+      }
+      return "";
     };
   },
 };

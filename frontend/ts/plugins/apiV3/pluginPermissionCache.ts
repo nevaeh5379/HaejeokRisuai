@@ -5,7 +5,8 @@ export type PluginPermission =
   | "replacer"
   | "provider"
   | "sendChat"
-  | "inlay";
+  | "inlay"
+  | "embedding";
 
 type PluginScriptHasher = (data: Uint8Array) => Promise<string>;
 

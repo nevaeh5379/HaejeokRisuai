@@ -221,9 +221,6 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             if (shouldRemove) {
                 const secondConfirm = await alertConfirm(m.removeConfirm() + (value.comment || 'Unnamed Folder'));
                 if (secondConfirm) {
-                    if (!open) {
-                        onClose();
-                    }
                     deactivateLocally(value);
                     onRemove();
                 }
@@ -239,9 +236,6 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         <button class="valuer" onclick={async () => {
             const d = await alertConfirm(m.removeConfirm() + getParentLoreName(value))
             if(d){
-                if(!open){
-                    onClose()
-                }
                 onRemove()
             }
         }}>

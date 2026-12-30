@@ -160,8 +160,11 @@ function parseSseBlock(part: string): { eventName: string; data: string } {
   let data = "";
   let eventName = "";
   for (const line of lines) {
-    if (line.startsWith("data: ")) data += line.slice(6) + "\n";
-    else if (line.startsWith("event: ")) eventName = line.slice(7).trim();
+    if (line.startsWith("data:")) {
+      data += line.slice(5).replace(/^ /, "") + "\n";
+    } else if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+    }
   }
   return { eventName, data: data.trim() };
 }
@@ -246,6 +249,7 @@ export class MCPClient {
       if (readResult.done) break;
 
       buffer += decoder.decode(readResult.value, { stream: true });
+      buffer = buffer.replace(/\r\n/g, "\n").replace(/\r(?!$)/g, "\n");
 
       let delimiterIndex: number;
       while ((delimiterIndex = buffer.indexOf("\n\n")) !== -1) {

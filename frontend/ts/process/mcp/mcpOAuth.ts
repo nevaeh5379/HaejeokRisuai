@@ -26,10 +26,10 @@ const authHelperResponseSchema = z.object({
   success: z.literal(true),
   payload: z
     .object({
-      code: z.string().optional().catch(undefined),
+      code: z.string().optional(),
+      state: z.string().optional(),
     })
-    .optional()
-    .catch(undefined),
+    .optional(),
 });
 
 type DiscoveryUrls = {
@@ -123,8 +123,9 @@ async function buildAuthorizationUrl(
   discoveryURLS: DiscoveryUrls,
   clientId: string,
   redirectURL: string,
-): Promise<{ authUrl: URL; codeVerifier: string }> {
+): Promise<{ authUrl: URL; codeVerifier: string; state: string }> {
   const codeVerifier = (v4() + v4()).replace(/-/g, "");
+  const state = v4();
   const sha256 = await crypto.subtle.digest(
     "SHA-256",
     SHARED_TEXT_ENCODER.encode(codeVerifier),
@@ -140,13 +141,13 @@ async function buildAuthorizationUrl(
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("redirect_uri", redirectURL);
   authUrl.searchParams.set("scope", "");
-  authUrl.searchParams.set("state", v4());
+  authUrl.searchParams.set("state", state);
   authUrl.searchParams.set("code_challenge", codeChallenge);
   authUrl.searchParams.set("code_challenge_method", "S256");
-  return { authUrl, codeVerifier };
+  return { authUrl, codeVerifier, state };
 }
 
-async function requestAuthorizationCode(): Promise<string> {
+async function requestAuthorizationCode(expectedState: string): Promise<string> {
   const code = await alertInput("Input Authorization Code");
   const authHelperResponse = await fetchNative(
     "https://account.sionyw.com/oauthhelper/api",
@@ -166,6 +167,9 @@ async function requestAuthorizationCode(): Promise<string> {
   if (!parsed.success) {
     throw new Error("Failed to get authorization code from helper");
   }
+  if (parsed.data.payload?.state !== expectedState) {
+    throw new Error("OAuth state mismatch");
+  }
   return parsed.data.payload?.code ?? "";
 }
 
@@ -176,6 +180,7 @@ type TokenExchangeContext = {
   clientSecret: string;
   redirectURL: string;
   codeVerifier: string;
+  state: string;
 };
 
 async function exchangeAuthorizationCode(
@@ -188,8 +193,9 @@ async function exchangeAuthorizationCode(
     clientSecret,
     redirectURL,
     codeVerifier,
+    state,
   } = context;
-  const code = await requestAuthorizationCode();
+  const code = await requestAuthorizationCode(state);
   const tokenResponse = await fetchNative(discoveryURLS.token_endpoint, {
     method: "POST",
     headers: {
@@ -235,7 +241,7 @@ export async function performOAuthLogin(client: MCPClient): Promise<void> {
     discoveryURLS.registration_endpoint,
     redirectURL,
   );
-  const { authUrl, codeVerifier } = await buildAuthorizationUrl(
+  const { authUrl, codeVerifier, state } = await buildAuthorizationUrl(
     discoveryURLS,
     clientId,
     redirectURL,
@@ -248,5 +254,6 @@ export async function performOAuthLogin(client: MCPClient): Promise<void> {
     clientSecret,
     redirectURL,
     codeVerifier,
+    state,
   });
 }
