@@ -188,9 +188,7 @@ async function finalizeStreamingOutput(
     findMessageIndexByChatId(currentChat, outputMessageId),
   );
   if (listenerChatId) {
-    // Plugin output listeners rewrite messages in place; the generation only
-    // commits its own last two messages afterwards.
-    void commitTriggeredMessages(
+    await commitTriggeredMessages(
       listenerChatId,
       messageSnapshot,
       currentChat.message,
@@ -252,6 +250,7 @@ export async function processStreamingResponse(options: StreamingOptions) {
   );
   return {
     ok: true as const,
+    outputMessageId: target.outputMessageId,
     result: streamed.result,
     emoChanged: streamed.emoChanged,
     resendChat: finalized.resendChat,

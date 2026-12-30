@@ -456,6 +456,8 @@ export class LocalChatExecutor implements ChatExecutor {
     const currentChat = response.currentChat;
     const illustrationMessageId = currentChat.message.at(-1)?.chatId;
     return await finalizeChatGeneration({
+      outputChatId: currentChat.id,
+      outputMessageId: response.outputMessageId,
       req,
       result: response.result,
       emoChanged: response.emoChanged,

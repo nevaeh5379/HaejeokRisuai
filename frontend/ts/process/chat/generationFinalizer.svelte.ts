@@ -3,7 +3,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
+import { saveGenerationInfo } from "./saveGenerationInfo";
 import { tokenize } from "../../tokenizer/tokenizer";
 import { parseChatML } from "../../parser/chatML";
 import { requestChatData } from "../request/chatRequestOrchestrator";
@@ -98,44 +98,9 @@ async function appendIgpResult(
   });
 }
 
-async function attachGenerationInfoToLastMessage(
-  generationInfo: MessageGenerationInfo,
-) {
-  const chatId = activeSelection.chatId;
-  if (!chatId) return;
-  const sql = await getSqlStorage();
-  const messages = await sql.message.list(chatId, { mode: "full" });
-  const lastMessage = messages.at(-1);
-  if (!lastMessage?.generationInfo) return;
-  lastMessage.generationInfo = generationInfo;
-  if (!lastMessage.chatId) lastMessage.chatId = v4();
-  await sql.message.save(chatId, {
-    ...lastMessage,
-    position: messages.length - 1,
-  });
-}
-
-async function commitRecentMessages() {
-  const chatId = activeSelection.chatId;
-  if (!chatId) return;
-
-  try {
-    const sql = await getSqlStorage();
-    const messages = await sql.message.list(chatId, { mode: "full" });
-    const start = Math.max(0, messages.length - 2);
-    await batchStorageNotifications(async () => {
-      for (let index = start; index < messages.length; index++) {
-        const message = messages[index];
-        if (!message.chatId) message.chatId = v4();
-        await sql.message.save(chatId, { ...message, position: index });
-      }
-    });
-  } catch (error) {
-    console.error("[requestProcess] Failed to commit chat messages:", error);
-  }
-}
-
 export interface FinalizeChatGenerationOptions {
+  outputChatId: string;
+  outputMessageId?: string;
   /**
    * Carries the completed request's scene strings without retaining its full session.
    *
@@ -168,10 +133,7 @@ export interface FinalizeChatGenerationOptions {
 
 async function handleResend(options: FinalizeChatGenerationOptions) {
   if (!options.resendChat) return null;
-  options.stageTimings.stage4Duration =
-    Date.now() - options.stageTimings.stage4Start;
-  updateGenerationStageTimings(options.generationInfo, options.stageTimings);
-  await attachGenerationInfoToLastMessage(options.generationInfo);
+  await completeGeneration(options);
   return options.resendGeneration();
 }
 
@@ -211,7 +173,13 @@ async function completeGeneration(options: FinalizeChatGenerationOptions) {
   options.stageTimings.stage4Duration =
     Date.now() - options.stageTimings.stage4Start;
   updateGenerationStageTimings(options.generationInfo, options.stageTimings);
-  await commitRecentMessages();
+  if (!options.outputChatId || !options.outputMessageId) return;
+  await saveGenerationInfo(
+    await getSqlStorage(),
+    options.outputChatId,
+    options.outputMessageId,
+    options.generationInfo,
+  );
 }
 
 /**
