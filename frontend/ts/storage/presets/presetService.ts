@@ -22,7 +22,7 @@ import {
 import * as fflate from "fflate";
 import { encodeRPack } from "../../rpack/rpack_js";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
-import { createPresetSettingsState, type PresetApplyPolicy } from "./presetState";
+import { createPresetSettingsState } from "./presetState";
 import {
   buildDefaultImportedPreset,
   buildNaiPreset,
@@ -32,10 +32,7 @@ import {
   readImportedPreset,
   type ImportedPresetFile,
 } from "./presetImport";
-export {
-  createActivePresetSnapshot,
-  createPresetSettingsState,
-} from "./presetState";
+export { createPresetSettingsState } from "./presetState";
 export { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
@@ -162,21 +159,6 @@ export async function copyPreset(id: number) {
   const newPres = omitPresetId(safeStructuredClone(source));
   newPres.name = `${newPres.name ?? ""} Copy`;
   await savePresetToStorage(newPres, summaries.length);
-}
-
-export async function getPresetApplyPolicy(): Promise<PresetApplyPolicy> {
-  const sql = await getSqlStorage();
-  const settings = await sql.setting.getMany([
-    "doNotChangeSeperateModels",
-    "doNotChangeFallbackModels",
-    "disableSeperateParameterChangeOnPresetChange",
-  ]);
-  return {
-    doNotChangeSeperateModels: settings.doNotChangeSeperateModels ?? false,
-    doNotChangeFallbackModels: settings.doNotChangeFallbackModels ?? false,
-    disableSeperateParameterChangeOnPresetChange:
-      settings.disableSeperateParameterChangeOnPresetChange ?? false,
-  };
 }
 
 export async function changeToPreset(id = 0) {

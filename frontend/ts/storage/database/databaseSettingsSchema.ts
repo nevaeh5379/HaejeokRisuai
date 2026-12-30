@@ -33,7 +33,6 @@ import {
   hordeConfigSchema,
   hotkeySchema,
   hypaCustomSettingsSchema,
-  hypaV3PresetSchema,
   hypaV3SettingsSchema,
   loadoutApplyOptionsSchema,
   loadoutSchema,
@@ -519,5 +518,3 @@ export const databaseSettingsSchema = z.strictObject({
 export function createDefaultDatabaseSettings(): DatabaseSettings {
   return databaseSettingsSchema.parse({});
 }
-
-export { hypaV3PresetSchema };
