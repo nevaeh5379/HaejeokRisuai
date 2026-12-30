@@ -213,6 +213,46 @@ export async function getGeneralJSONSchema(
   return processExcludedJson(d, excludeSet);
 }
 
+/**
+ * Gemini orders object properties alphabetically unless `propertyOrdering` is given.
+ * Preserves the written property order recursively across a JSON schema object.
+ *
+ * Gemini는 `propertyOrdering`이 없으면 객체 속성을 알파벳순으로 정렬함.
+ * JSON 스키마 객체 전반에 걸쳐 작성된 속성 순서를 재귀적으로 유지함.
+ */
+export function addPropertyOrdering(schema: JsonValue): JsonValue {
+  if (Array.isArray(schema)) {
+    return schema.map(addPropertyOrdering);
+  }
+  if (schema && typeof schema === "object") {
+    const result: Record<string, JsonValue> = {};
+    const properties = schema.properties;
+    for (const [key, value] of Object.entries(schema)) {
+      if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
+        const nextProps: Record<string, JsonValue> = {};
+        for (const [propKey, propVal] of Object.entries(value)) {
+          nextProps[propKey] = addPropertyOrdering(propVal);
+        }
+        result[key] = nextProps;
+      } else if (key !== "propertyOrdering") {
+        result[key] = addPropertyOrdering(value);
+      } else {
+        result[key] = value;
+      }
+    }
+    if (
+      properties &&
+      typeof properties === "object" &&
+      !Array.isArray(properties) &&
+      !Array.isArray(result.propertyOrdering)
+    ) {
+      result.propertyOrdering = Object.keys(properties);
+    }
+    return result;
+  }
+  return schema;
+}
+
 function readJsonSegment(
   value: JsonValue,
   segment: string,

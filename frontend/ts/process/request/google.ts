@@ -33,7 +33,10 @@ import {
   toGeminiChats,
 } from "./google/conversation";
 import { requestGoogle } from "./google/request";
-import { getGeneralJSONSchema } from "../templates/jsonSchema";
+import {
+  addPropertyOrdering,
+  getGeneralJSONSchema,
+} from "../templates/jsonSchema";
 import type {
   GoogleChatPayload,
   GoogleGenerationConfigBody,
@@ -224,11 +227,13 @@ async function applyGoogleJsonSchema(
 ): Promise<void> {
   if (!jsonSchemaEnabled && !arg.schema) return;
   body.generation_config.response_mime_type = "application/json";
-  body.generation_config.response_schema = z.json().parse(
-    await getGeneralJSONSchema(
-      arg.schema,
-      ["$schema", "additionalProperties"],
-      await resolveRequestParserContext(arg),
+  body.generation_config.response_schema = addPropertyOrdering(
+    z.json().parse(
+      await getGeneralJSONSchema(
+        arg.schema,
+        ["$schema", "additionalProperties"],
+        await resolveRequestParserContext(arg),
+      ),
     ),
   );
   console.log(body.generation_config.response_schema);

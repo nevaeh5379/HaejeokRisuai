@@ -5,6 +5,7 @@ import {
   expandLuaMultimodal,
   parseLuaOptions,
   parseLuaPrompt,
+  parseLuaRequestOptions,
   serializeLuaLlmResult,
 } from "./shared";
 import type { ScriptingApiContext, ScriptingApiDefinition } from "../../types";
@@ -103,6 +104,14 @@ export const axLlmMainApi: ScriptingApiDefinition = {
         });
       }
 
+      const extra = parseLuaRequestOptions(options);
+      if ("error" in extra) {
+        return JSON.stringify({
+          success: false,
+          result: "Error: " + extra.error,
+        });
+      }
+
       const sandboxOwner = await resolveSandboxOwner(ctx);
       const result = await requestChatData(
         {
@@ -117,6 +126,7 @@ export const axLlmMainApi: ScriptingApiDefinition = {
           sourceModuleId: ctx.state.sourceModuleId,
           moduleSandboxOwnerId: sandboxOwner?.id,
           moduleSandboxGroupId: ctx.state.sandboxGroupId,
+          ...extra.request,
         },
         mode,
       );
