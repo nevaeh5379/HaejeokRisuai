@@ -632,25 +632,25 @@
         width: 32px;
         height: 32px;
         padding: 8px;
-        background: rgba(255, 255, 255, 0.95);
-        border: 1px solid rgba(0, 0, 0, 0.15);
+        background: var(--risu-theme-darkbutton, #374151);
+        border: 1px solid var(--risu-theme-darkborderc, #4b5563);
         border-radius: 6px;
         cursor: pointer;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
         transition: all 0.15s ease;
-        color: #666;
+        color: var(--risu-theme-textcolor, #f5f5f5);
     }
 
     :global(.partial-edit-btn-edit:hover) {
-        background: #e0f2fe;
-        border-color: #3b82f6;
-        color: #3b82f6;
+        background: var(--risu-theme-selected, #44475a);
+        border-color: var(--risu-theme-borderc, #6272a4);
+        color: var(--risu-theme-textcolor, #f5f5f5);
     }
 
     :global(.partial-edit-btn-delete:hover) {
-        background: #fee2e2;
-        border-color: #ef4444;
-        color: #ef4444;
+        background: var(--risu-theme-selected, #44475a);
+        border-color: var(--risu-theme-draculared, #ef4444);
+        color: var(--risu-theme-draculared, #ef4444);
     }
 
     :global(.partial-edit-overlay) {
