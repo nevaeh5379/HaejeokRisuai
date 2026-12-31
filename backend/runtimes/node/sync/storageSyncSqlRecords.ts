@@ -9,6 +9,7 @@ import {
   pluginDataSchema,
   presetDataSchema,
 } from "../../../../shared/protocol/domain/recordSchemas.ts";
+import { settingValueSchema } from "../../../../shared/protocol/domain/settingSchema.ts";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
 
 export type StorageSyncSqlRecordState = {
@@ -35,8 +36,6 @@ const boundedStringSchema = z.string().refine(
     Buffer.byteLength(value, "utf8") <= MAX_RECORD_STRING_BYTES,
   "must be a non-empty string within the size limit",
 );
-
-const opaqueValueSchema = z.unknown();
 
 const metaRecordSchema = z.strictObject({
   type: z.literal("meta"),
@@ -65,19 +64,19 @@ const authorNoteSettingsRecordSchema = z.strictObject({
 const settingRecordSchema = z.strictObject({
   type: z.literal("setting"),
   key: boundedStringSchema,
-  value: opaqueValueSchema.optional(),
+  value: settingValueSchema.nullish(),
 });
 
 const pluginStorageRecordSchema = z.strictObject({
   type: z.literal("plugin-storage"),
   key: boundedStringSchema,
-  value: opaqueValueSchema.optional(),
+  value: z.string().optional(),
 });
 
 const coldStorageRecordSchema = z.strictObject({
   type: z.literal("cold-storage"),
   key: boundedStringSchema,
-  value: opaqueValueSchema.optional(),
+  value: z.string().nullish(),
 });
 
 const moduleRecordSchema = z.strictObject({

@@ -74,18 +74,26 @@ function groupColumnOf(
     : undefined;
 }
 
-function setPropertyValue<T extends object>(
+/**
+ * Returns a shallow copy with one group relation property assigned.
+ * 그룹 관계 속성 하나를 설정한 얕은 복사본을 반환한다.
+ */
+function setPropertyValue<T extends object, V>(
   target: T,
   key: string,
-  value: unknown,
+  value: V,
 ): T {
   return { ...target, [key]: value };
 }
 
+/**
+ * Sets a nullable column on a `character.characters` update patch.
+ * `character.characters` 갱신 패치에 nullable 컬럼 값을 설정한다.
+ */
 function setNullableColumn(
   target: Updateable<CharactersTable>,
   column: keyof CharactersTable,
-  value: unknown,
+  value: GroupChatUpdate[keyof GroupChatUpdate],
 ): Updateable<CharactersTable> {
   return { ...target, [column]: value === undefined ? null : value };
 }
@@ -115,11 +123,15 @@ function memberProjection(
   return members.map((m) => m.character_id);
 }
 
+/**
+ * Projects a shared group relation field from loaded relation rows.
+ * 로드된 관계 행에서 공용 그룹 관계 필드를 투영한다.
+ */
 function relationProjection(
   row: GroupReadRow,
   relations: Partial<Record<GroupSharedRelationKey, GroupRelationRow[]>>,
   key: GroupSharedRelationKey,
-): unknown {
+): GroupChatFields[keyof GroupChatFields] {
   const rel = GROUP_RELATION_INDEX[key];
   const rows = relations[key] ?? [];
   if (rows.length === 0) return groupChatDefault(key);
@@ -176,7 +188,11 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
 ): Pick<GroupChatFields, K> {
   let values = groupChatFieldsBase();
   for (const key of keys) {
-    let value: unknown = projectGroupKey(key, row, loaded);
+    let value: unknown = projectGroupKey(
+      key,
+      row,
+      loaded,
+    );
     if (
       key === "viewScreen" &&
       (typeof value !== "string" || !VALID_GROUP_VIEW_SCREENS.has(value))

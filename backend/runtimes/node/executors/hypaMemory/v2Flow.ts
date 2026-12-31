@@ -1,57 +1,23 @@
-import { z } from "zod";
-import {
-  hypaMemoListSchema,
-  type HypaAction,
-  type HypaChatMessage,
-  type HypaConfig,
-  type HypaExecutionContext,
-  type HypaRunResult,
-  type HypaStartRequest,
-  type HypaTokenizerMessage,
+import type {
+  HypaAction,
+  HypaChatMessage,
+  HypaConfig,
+  HypaExecutionContext,
+  HypaRunResult,
+  HypaStartRequest,
+  HypaTokenizerMessage,
+  HypaV2Input,
+  LegacyV2Target,
+  V2Chunk,
+  V2Data,
+  V2MainChunk,
 } from "./types.ts";
 import { rankDocuments } from "./vectorRanking.ts";
 import { summarizeV2 } from "./summarize.ts";
 import { tokenize } from "./tokenize.ts";
 import { isSubset } from "./legacyFlow.ts";
 
-const v2ChunkSchema = z.strictObject({
-  mainChunkID: z.number().finite().default(0),
-  text: z.string().default(""),
-});
-
-const v2MainChunkSchema = z.strictObject({
-  id: z.number().finite().default(0),
-  text: z.string().default(""),
-  chatMemos: hypaMemoListSchema,
-  lastChatMemo: z.string().nullable().default(null),
-});
-
-const currentV2DataSchema = z.strictObject({
-  lastMainChunkID: z.number().finite().default(0),
-  chunks: z.array(v2ChunkSchema).default([]),
-  mainChunks: z.array(v2MainChunkSchema).default([]),
-});
-
-const legacyV2TargetSchema = z.strictObject({
-  targetId: z.string(),
-  text: z.string().default(""),
-});
-
-const legacyV2DataSchema = z.strictObject({
-  chunks: z.array(legacyV2TargetSchema).default([]),
-  mainChunks: z.array(legacyV2TargetSchema),
-});
-
-type LegacyV2Target = z.infer<typeof legacyV2TargetSchema>;
-
-/** One indexed chunk of a v2 summary. v2 요약의 인덱싱된 청크 하나. */
-export type V2Chunk = z.infer<typeof v2ChunkSchema>;
-
-/** One main summary chunk of a v2 memory. v2 메모리의 메인 요약 청크 하나. */
-export type V2MainChunk = z.infer<typeof v2MainChunkSchema>;
-
-/** Normalized v2 memory payload. 정규화된 v2 메모리 페이로드. */
-export type V2Data = z.infer<typeof currentV2DataSchema>;
+export type { V2Chunk, V2Data, V2MainChunk };
 
 /** Mutable state threaded through the v2 run. v2 실행 전체에 스레드되는 가변 상태. */
 interface V2RunState {
@@ -111,18 +77,21 @@ function appendMatchingChunks(
   }
 }
 
-/** Normalizes an untrusted v2 room payload. 외부 v2 방 페이로드를 정규화한다. */
+/**
+ * Normalizes a boundary-validated v2 room payload into current `V2Data`.
+ * 경계 검증된 v2 방 페이로드를 현재 `V2Data` 형태로 정규화한다.
+ */
 export function normalizeV2Data(
-  raw: unknown,
+  raw: HypaV2Input | null | undefined,
   chats: HypaChatMessage[],
 ): V2Data {
-  const legacy = legacyV2DataSchema.safeParse(raw);
-  if (legacy.success) {
-    return migrateV2Data(legacy.data.mainChunks, legacy.data.chunks, chats);
+  if (raw === undefined || raw === null) {
+    return { lastMainChunkID: 0, chunks: [], mainChunks: [] };
   }
-  const current = currentV2DataSchema.safeParse(raw);
-  if (current.success) return current.data;
-  return { lastMainChunkID: 0, chunks: [], mainChunks: [] };
+  if (!("lastMainChunkID" in raw)) {
+    return migrateV2Data(raw.mainChunks, raw.chunks, chats);
+  }
+  return raw;
 }
 
 /** Drops chunks whose chat memos disappeared. 채팅 메모가 사라진 청크를 제거한다. */

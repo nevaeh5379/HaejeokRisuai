@@ -187,11 +187,6 @@ export function parseVendor(value: unknown): SqlVendor | null {
   return SQL_DATABASE_VENDORS.find((vendor) => vendor === value) ?? null;
 }
 
-/** Parses a runtime value into a strict boolean flag. 런타임 값을 엄격한 boolean 플래그로 파싱한다. */
-export function parseBooleanFlag(value: unknown): boolean {
-  return value === true;
-}
-
 /** Parses vendor connection parameters into a normalized record. 벤더 연결 파라미터를 정규화된 레코드로 파싱한다. */
 export function parseVendorParams(value: unknown): VendorConnectionParams {
   const raw = vendorParamsRawSchema.safeParse(value);

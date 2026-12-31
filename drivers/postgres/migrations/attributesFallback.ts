@@ -1,4 +1,4 @@
-import { sql, type Kysely, type Transaction, type Updateable } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction, type Updateable } from "kysely";
 import { z } from "zod";
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
 import type { ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
@@ -321,7 +321,7 @@ function buildCharacterFallbackPatch(attrRows: readonly FallbackAttrRow[]): {
 }
 
 /** Returns `true` when an empty column slot accepts a non-empty string. 빈 컬럼 슬롯에 비어 있지 않은 문자열을 채울 수 있으면 `true`를 반환한다. */
-function acceptsStringFill(existing: unknown, incoming: unknown): boolean {
+function acceptsStringFill<T>(existing: T, incoming: T): boolean {
   return (
     (existing === "" || existing == null) &&
     typeof incoming === "string" &&
@@ -336,13 +336,13 @@ function acceptsStringFill(existing: unknown, incoming: unknown): boolean {
 async function updateChatColumns(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
-  existingOf: (column: keyof ChatsTable) => unknown,
+  currentChat: Selectable<ChatsTable>,
   columns: Updateable<ChatsTable>,
 ): Promise<void> {
   let columnUpdate: Updateable<ChatsTable> = {};
   for (const column of typedKeys(columns)) {
     const incoming = columns[column];
-    const existing = existingOf(column);
+    const existing = currentChat[column];
     if (NON_NULLABLE_CHAT_COLUMNS.has(column)) {
       if (acceptsStringFill(existing, incoming)) {
         columnUpdate = { ...columnUpdate, [column]: incoming };
@@ -365,13 +365,13 @@ async function updateChatColumns(
 async function updateCharacterColumns(
   trx: Transaction<PostgresDatabase>,
   characterId: string,
-  existingOf: (column: keyof CharactersTable) => unknown,
+  currentCharacter: Selectable<CharactersTable>,
   columns: Updateable<CharactersTable>,
 ): Promise<void> {
   let columnUpdate: Updateable<CharactersTable> = {};
   for (const column of typedKeys(columns)) {
     const incoming = columns[column];
-    const existing = existingOf(column);
+    const existing = currentCharacter[column];
     if (NON_NULLABLE_CHARACTER_COLUMNS.has(column)) {
       if (acceptsStringFill(existing, incoming)) {
         columnUpdate = { ...columnUpdate, [column]: incoming };
@@ -560,12 +560,7 @@ async function migrateChatFallbackGroup(
   }
 
   const encoded = chatPatch(chatId, buildChatFallbackPatch(attrRows));
-  await updateChatColumns(
-    trx,
-    chatId,
-    (column) => currentChat[column],
-    encoded.columns,
-  );
+  await updateChatColumns(trx, chatId, currentChat, encoded.columns);
   await insertMissingChatRelations(trx, chatId, encoded.relations);
 
   await trx
@@ -607,7 +602,7 @@ async function migrateCharacterFallbackGroup(
   await updateCharacterColumns(
     trx,
     characterId,
-    (column) => currentCharacter[column],
+    currentCharacter,
     encoded.columns,
   );
   await insertMissingCharacterRelations(trx, characterId, encoded.relations);

@@ -2,16 +2,9 @@ import * as crypto from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
+import type { LoginPublicKey } from "../api/auth/schema.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
-
-const trustedPublicKeySchema = z.strictObject({
-  kty: z.string().min(1),
-  crv: z.string().min(1),
-  x: z.string().min(1),
-  y: z.string().min(1),
-});
-type TrustedPublicKey = z.infer<typeof trustedPublicKeySchema>;
 
 const jwtHeaderSchema = z.strictObject({
   alg: z.string().nullable().optional(),
@@ -25,6 +18,7 @@ const rawPublicKeySchema = z.strictObject({
   y: z.string().min(1),
 });
 type RawPublicKey = z.infer<typeof rawPublicKeySchema>;
+type TrustedPublicKey = RawPublicKey;
 
 const jwtPayloadSchema = z.strictObject({
   exp: z.number().nullable().optional(),
@@ -56,7 +50,7 @@ export interface AuthService {
   readonly authCodePath: string;
   getPassword(): string;
   commitPassword(value: string): void;
-  rememberPublicKey(publicKey: unknown): Promise<void>;
+  rememberPublicKey(publicKey: LoginPublicKey): Promise<void>;
   evaluateRequest(request: Request): Promise<AuthEvaluation>;
   evaluateProxyRequest(request: Request): Promise<AuthEvaluation>;
   isAuthorizedHeaders(headers: Headers): Promise<boolean>;
@@ -103,14 +97,12 @@ function decodeJsonSegment(text: string): unknown {
   return parsed;
 }
 
-function readPublicKey(value: unknown): TrustedPublicKey | null {
-  const parsed = trustedPublicKeySchema.safeParse(value);
-  if (!parsed.success) return null;
+function readPublicKey(value: RawPublicKey): TrustedPublicKey {
   return {
-    kty: parsed.data.kty,
-    crv: parsed.data.crv,
-    x: parsed.data.x,
-    y: parsed.data.y,
+    kty: value.kty,
+    crv: value.crv,
+    x: value.x,
+    y: value.y,
   };
 }
 
@@ -128,7 +120,6 @@ function decodeJwt(token: string): DecodedJwt | null {
   );
   if (!header.success || !payload.success) return null;
   const publicKey = readPublicKey(payload.data.pub);
-  if (!publicKey) return null;
   return {
     headerText: parts.headerText,
     payloadText: parts.payloadText,
@@ -213,7 +204,7 @@ function isAuthorizedPassword(state: AuthState, headers: Headers): boolean {
 }
 
 async function verifyJwt(
-  authHeader: unknown,
+  authHeader: string | null,
   state: AuthState,
 ): Promise<boolean> {
   const normalized = normalizeAuthHeader(authHeader);
@@ -269,7 +260,10 @@ function getAuthenticatedIndexScope(request: Request): Promise<string> {
   return Promise.resolve(hashJSON(jwt.payload.pub));
 }
 
-function rememberPublicKey(state: AuthState, publicKey: unknown): Promise<void> {
+function rememberPublicKey(
+  state: AuthState,
+  publicKey: LoginPublicKey,
+): Promise<void> {
   state.knownPublicKeysHashes.push(hashJSON(publicKey));
   writeFileSync(
     state.knownPublicKeysPath,

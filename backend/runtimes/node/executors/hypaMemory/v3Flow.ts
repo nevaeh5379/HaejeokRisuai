@@ -1,14 +1,14 @@
-import { z } from "zod";
-import {
-  hypaMemoListSchema,
-  type HypaAction,
-  type HypaChatMessage,
-  type HypaConfig,
-  type HypaExecutionContext,
-  type HypaRunResult,
-  type HypaStartRequest,
-  type HypaTokenizerMessage,
-  type HypaV3Settings,
+import type {
+  HypaAction,
+  HypaChatMessage,
+  HypaConfig,
+  HypaExecutionContext,
+  HypaRunResult,
+  HypaStartRequest,
+  HypaTokenizerMessage,
+  HypaV3Settings,
+  V3Data,
+  V3Summary,
 } from "./types.ts";
 import { summarizeV3 } from "./summarize.ts";
 import { tokenize } from "./tokenize.ts";
@@ -16,45 +16,7 @@ import { isSubset } from "./legacyFlow.ts";
 import { selectV3Memory } from "./v3Selection.ts";
 import type { V3SelectionResult } from "./v3Selection.ts";
 
-const v3SummarySchema = z.strictObject({
-  text: z.string().default(""),
-  chatMemos: hypaMemoListSchema,
-  isImportant: z.boolean().default(false),
-  categoryId: z.string().optional(),
-  tags: z.array(z.string()).optional(),
-});
-
-/** One v3 summary record. v3 요약 레코드 하나. */
-export type V3Summary = z.infer<typeof v3SummarySchema>;
-
-const v3MetricsSchema = z.strictObject({
-  lastImportantSummaries: z.array(z.number()),
-  lastRecentSummaries: z.array(z.number()),
-  lastSimilarSummaries: z.array(z.number()),
-  lastRandomSummaries: z.array(z.number()),
-});
-
-const v3ModalSettingsSchema = z.strictObject({
-  displayMode: z.enum(["All", "Range", "Recent"]),
-  displayRangeFrom: z.number().finite(),
-  displayRangeTo: z.number().finite(),
-  displayRecentCount: z.number().finite(),
-  displayImportant: z.boolean(),
-  displaySelected: z.boolean(),
-});
-
-const v3DataSchema = z.strictObject({
-  summaries: z.array(v3SummarySchema).default([]),
-  categories: z
-    .array(z.strictObject({ id: z.string(), name: z.string() }))
-    .optional(),
-  lastSelectedSummaries: z.array(z.number()).optional(),
-  metrics: v3MetricsSchema.optional(),
-  modalSettings: v3ModalSettingsSchema.optional(),
-});
-
-/** Normalized v3 memory payload. 정규화된 v3 메모리 페이로드. */
-export type V3Data = z.infer<typeof v3DataSchema>;
+export type { V3Data, V3Summary };
 
 /** Reservation strategy applied before summarization. 요약 전에 적용되는 예약 전략. */
 type ReserveKind = "full" | "empty" | "none";
@@ -111,14 +73,12 @@ interface V3BatchScan {
   index: number;
 }
 
-/** Normalizes the untrusted v3 room payload. 신뢰할 수 없는 v3 방 페이로드를 정규화하는 함수. */
-export function normalizeV3Data(raw: unknown): V3Data {
-  if (raw === undefined || raw === null) return { summaries: [] };
-  const parsed = v3DataSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new TypeError("hypaV3Data is invalid");
-  }
-  return parsed.data;
+/**
+ * Normalizes a boundary-validated v3 room payload.
+ * 경계 검증된 v3 방 페이로드를 정규화한다.
+ */
+export function normalizeV3Data(raw: V3Data | null | undefined): V3Data {
+  return raw ?? { summaries: [] };
 }
 
 /** Checks whether one chat is eligible for summarization. 한 채팅이 요약 대상인지 확인하는 함수. */

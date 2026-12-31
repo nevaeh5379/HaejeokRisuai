@@ -1,4 +1,5 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
+import type { QueryCacheStats } from "../../executors/hypaMemory/queryCache.ts";
 import { z } from "zod";
 import { toServerError } from "../../http/serverError.ts";
 import { countTokensBatch } from "../../util/tokenizeCount.ts";
@@ -26,8 +27,8 @@ export interface UtilityRouteDependencies {
   limiter: MiddlewareHandler;
   requireAuth: MiddlewareHandler;
   getIndexScope: (request: Request) => Promise<string>;
-  getQueryCacheStats: (scope: string) => unknown;
-  clearQueryCache: (scope: string) => unknown;
+  getQueryCacheStats: (scope: string) => QueryCacheStats;
+  clearQueryCache: (scope: string) => { entries: number; bytes: number };
 }
 
 /** Parses JSON with a schema and returns a 400 response when invalid. */

@@ -111,7 +111,7 @@ interface ExecutorContext {
   accepting: Set<string>;
   pendingJobs: number;
   pendingRequestBytes: number;
-  acceptance: Promise<unknown>;
+  acceptance: Promise<void>;
 }
 
 /** Detached runner surface returned by the shared illustration runner. 공통 삽화 실행기가 반환하는 독립 실행기 표면. */
@@ -127,7 +127,6 @@ interface AcceptanceRelease {
 interface IllustrationRouteOptions {
   auth?: MiddlewareHandler;
   limiter?: MiddlewareHandler;
-  jsonParser?: unknown;
 }
 
 /** Bound handlers consumed by the route registration. 라우트 등록이 사용하는 바인딩된 핸들러. */
@@ -236,7 +235,7 @@ const illustrationJobInputSchema = illustrationTargetSchema.extend({
   selectedImageId: z.string().optional(),
 });
 
-const retryBodySchema = z.strictObject({
+const retryBodySchema = z.looseObject({
   action: illustrationActionSchema.optional(),
 });
 
@@ -244,7 +243,9 @@ const retryBodySchema = z.strictObject({
  * Validates target IDs at the HTTP boundary and copies accepted fields.
  * HTTP 입력의 대상 ID를 검증하고 허용된 필드만 복사한다.
  */
-function normalizeTarget(value: unknown): IllustrationTarget {
+function normalizeTarget(
+  value: Record<string, string | undefined>,
+): IllustrationTarget {
   const parsed = illustrationTargetSchema.safeParse(value);
   if (!parsed.success) {
     throw new TypeError("Invalid illustration target");
@@ -587,7 +588,10 @@ function acceptIllustrationJob(
     .finally(() => {
       if (!accounting.handedToRunner) accounting.release();
     });
-  context.acceptance = task.catch(() => {});
+  context.acceptance = task.then(
+    () => undefined,
+    () => undefined,
+  );
   return task;
 }
 
@@ -631,14 +635,16 @@ async function getIllustrationJob(
   return { runId: context.runId, illustration: item };
 }
 
-/** Forces the retry action on a retry-route body. retry 라우트 본문에 retry 액션을 설정한다. */
-function withRetryAction(body: unknown): unknown {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+/**
+ * Ensures the retry-route body carries an illustration action, defaulting to `"retry"`.
+ * retry 라우트 본문에 삽화 액션을 보장하며 기본값은 `"retry"`로 설정한다.
+ */
+function withRetryAction(body: unknown): object {
+  const parsed = retryBodySchema.safeParse(body);
+  if (!parsed.success) {
     return { action: "retry" };
   }
-  const parsed = retryBodySchema.safeParse(body);
-  const action = parsed.success ? parsed.data.action : undefined;
-  return { ...body, action: action ?? "retry" };
+  return { ...parsed.data, action: parsed.data.action ?? "retry" };
 }
 
 /** Maps a caught acceptance error to a client message. 접수 오류를 클라이언트 메시지로 매핑한다. */

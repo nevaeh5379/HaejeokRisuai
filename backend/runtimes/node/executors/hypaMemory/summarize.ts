@@ -1,15 +1,12 @@
 import { z } from "zod";
-import type { HypaAction, HypaConfig } from "./types.ts";
+import {
+  hypaClientResponseSchema,
+  type HypaAction,
+  type HypaClientResponse,
+  type HypaConfig,
+} from "./types.ts";
 import { buildSummaryMessages, sanitizeSummaryText } from "./summaryText.ts";
 import { fetchJson } from "./embeddings.ts";
-
-const clientResponseSchema = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(true), text: z.string() }),
-  z.strictObject({ ok: z.literal(false), error: z.string() }),
-]);
-
-/** Client summarization response contract. 클라이언트 요약 응답 계약. */
-type ClientResponse = z.infer<typeof clientResponseSchema>;
 
 const completionResponseSchema = z.strictObject({
   choices: z.array(z.strictObject({ text: z.string() })),
@@ -27,8 +24,8 @@ const SUPA_COMPLETION_MODELS: Record<string, string> = {
 };
 
 /** Parses a client action response with its boundary schema. 경계 스키마로 클라이언트 동작 응답을 파싱하는 함수. */
-function parseClientResponse(value: unknown): ClientResponse {
-  return clientResponseSchema.parse(value);
+function parseClientResponse(value: unknown): HypaClientResponse {
+  return hypaClientResponseSchema.parse(value);
 }
 
 /** Strips thought blocks from a summary and trims it. 요약에서 사고 블록을 제거하고 정리하는 함수. */

@@ -228,7 +228,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
 async function writeSettingValues(
   trx: Transaction<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: SettingValue | undefined,
 ): Promise<void> {
   const splitRows = splitSetting(key, value).values;
   const batchSize = 500;
@@ -270,7 +270,7 @@ async function insertProjectedRelationRows<T extends SettingRelationTableName>(
 async function writeSettingRelations(
   trx: Transaction<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: SettingValue | undefined,
 ): Promise<void> {
   const matchingDefs = SETTING_RELATION_DEFINITIONS.filter((d) =>
     d.settingKeys.includes(key),
@@ -296,7 +296,7 @@ async function writeSettingRelations(
 export async function writeSettingInTrx(
   trx: Transaction<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: SettingValue | undefined,
 ): Promise<void> {
   if (value === undefined) {
     await deleteSettingInTrx(trx, key);

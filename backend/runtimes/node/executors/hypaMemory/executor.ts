@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
-import type {
-  HypaAction,
-  HypaAdvanceResult,
-  HypaExecutionContext,
-  HypaRunResult,
-  HypaSession,
-  HypaStartRequest,
+import {
+  hypaActionReplySchema,
+  type HypaAction,
+  type HypaActionReply,
+  type HypaAdvanceResult,
+  type HypaExecutionContext,
+  type HypaRunResult,
+  type HypaSession,
+  type HypaStartRequest,
 } from "./types.ts";
 import { parseStartRequest } from "./parsing.ts";
 import { executorRouteGuards } from "../executorRouteGuards.ts";
@@ -197,13 +199,16 @@ function registerRoutes(
 
 const continuationBodySchema = z.strictObject({
   actionId: z.string().min(1),
-  value: z.unknown().optional(),
+  value: hypaActionReplySchema.optional(),
 });
 
-/** Parses the continue request body into action id and value. 이어 요청 본문을 동작 id와 값으로 파싱하는 함수. */
+/**
+ * Parses the continue request body into action id and typed reply value.
+ * 이어 요청 본문을 동작 id와 타입이 지정된 응답 값으로 파싱한다.
+ */
 function parseContinuationBody(body: unknown): {
   actionId: string | undefined;
-  value: unknown;
+  value: HypaActionReply | undefined;
 } {
   const parsed = continuationBodySchema.safeParse(body);
   if (!parsed.success) return { actionId: undefined, value: undefined };

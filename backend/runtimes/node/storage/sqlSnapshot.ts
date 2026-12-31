@@ -77,7 +77,7 @@ import {
 import { rebuildSettings } from "../../../../drivers/postgres/settingsCodec.ts";
 import { SNAPSHOT_TABLES } from "../../../../drivers/common/sqlTables.ts";
 import type { PluginMetadata } from "../../../../shared/protocol/domain/pluginTypes.ts";
-import type { Database } from "../../../../shared/protocol/domain/legacy/database.ts";
+import type { SettingValue } from "../../../../shared/protocol/domain/settingSchema.ts";
 
 /** Module entry reconstructed for the database snapshot. 데이터베이스 스냅샷용으로 재구성된 모듈 항목. */
 export type SnapshotModule = StoredModulePayload & { id: string };
@@ -87,8 +87,11 @@ export type SnapshotPlugin = Omit<PluginMetadata, "id" | "position"> & {
   script: string;
 };
 
+/** Stored scalar/string cell value inside `system.plugin_custom_storage`. `system.plugin_custom_storage`의 저장 셀 값 타입. */
+export type SnapshotPluginStorageValue = string | number | boolean | null;
+
 /** Plugin custom storage dictionary reconstructed for the snapshot. 스냅샷용으로 재구성된 플러그인 커스텀 저장소 사전. */
-export type SnapshotPluginStorage = Database["pluginCustomStorage"];
+export type SnapshotPluginStorage = Record<string, SnapshotPluginStorageValue>;
 
 /** Database object assembled by `exportDatabaseSnapshotWith`. `exportDatabaseSnapshotWith`가 조립하는 데이터베이스 객체. */
 export type SnapshotDatabase = Omit<
@@ -122,13 +125,15 @@ export type SnapshotOptions = {
    */
   decodeScript?: (value: string) => string;
   /** Decodes plugin storage JSON text; Postgres already returns parsed values. */
-  decodePluginStorageValue?: (value: unknown) => unknown;
+  decodePluginStorageValue?: (
+    value: SnapshotPluginStorageValue,
+  ) => SnapshotPluginStorageValue;
 };
 
 /** Schema of one plugin custom storage row. 플러그인 커스텀 저장소 행 하나의 스키마. */
 const pluginCustomStorageRowSchema = z.strictObject({
   key: z.string(),
-  value: z.unknown(),
+  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
 });
 
 /** Reads a snapshot table from the preloaded row map. 미리 로드된 행 맵에서 스냅샷 테이블을 읽는다. */
@@ -150,9 +155,9 @@ function parseRows<TRow>(
  * 저장된 프리셋 페이로드를 레거시 문자열 또는 객체 형태에서 디코딩한다.
  */
 function decodePresetData(value: StoredBotPresetData): BotPresetPayload {
-  const decoded: unknown =
-    typeof value === "string" ? parseJsonText(value) : value;
-  return botPresetPayloadSchema.parse(decoded);
+  return botPresetPayloadSchema.parse(
+    typeof value === "string" ? parseJsonText(value) : value,
+  );
 }
 
 /**
@@ -189,12 +194,14 @@ function withPluginSettingKey(rows: readonly SqlRow[]): SettingValueRow[] {
  */
 function buildPluginCustomStorage(
   read: SnapshotReader,
-  decodePluginStorageValue: (value: unknown) => unknown,
+  decodePluginStorageValue: (
+    value: SnapshotPluginStorageValue,
+  ) => SnapshotPluginStorageValue,
 ): SnapshotPluginStorage {
-  const entries: Array<[string, unknown]> = parseRows(
+  const entries: Array<[string, SnapshotPluginStorageValue]> = parseRows(
     read("system.plugin_custom_storage"),
     pluginCustomStorageRowSchema,
-  ).map((row): [string, unknown] => [
+  ).map((row): [string, SnapshotPluginStorageValue] => [
     row.key,
     decodePluginStorageValue(row.value),
   ]);
@@ -209,7 +216,7 @@ function buildScalarSettingFallback(
   settingRows: readonly SettingScalarRow[],
   settingsDatabase: ReturnType<typeof rebuildSettings>,
 ): DatabaseGraphSnapshot {
-  const fallback: Array<[string, unknown]> = [];
+  const fallback: Array<[string, SettingValue | null]> = [];
   for (const row of settingRows) {
     if (!Object.prototype.hasOwnProperty.call(settingsDatabase, row.key)) {
       fallback.push([row.key, scalarSettingValue(row)]);
@@ -251,7 +258,8 @@ export async function exportDatabaseSnapshotWith(
     settingsDatabase,
   );
   const decodePluginStorageValue =
-    options.decodePluginStorageValue ?? ((value: unknown): unknown => value);
+    options.decodePluginStorageValue ??
+    ((value: SnapshotPluginStorageValue): SnapshotPluginStorageValue => value);
 
   const modules = readModulesSection(settingsDatabase, read);
   const plugins = readPluginsSection(read, options);
@@ -562,16 +570,11 @@ function applyGraphSection(
  * Decodes one scalar settings row. `updated_at` and other columns are ignored;
  * this is the same rule the drivers used for root settings without value rows.
  */
-function scalarSettingValue(row: SettingScalarRow): unknown {
+function scalarSettingValue(row: SettingScalarRow): SettingValue | null {
   if (row.bool_val !== null) return row.bool_val;
   if (row.num_val !== null) return row.num_val;
   if (row.text_val === null) return null;
-  const text = row.text_val;
-  if (text.startsWith("{") || text.startsWith("[") || text === "null") {
-    return parseJsonText(text);
-  }
-
-  return text;
+  return row.text_val;
 }
 
 /**

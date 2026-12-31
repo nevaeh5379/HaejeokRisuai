@@ -10,6 +10,13 @@ import type {
   SqlVendor,
 } from "../serverTypes.ts";
 import {
+  parseVendor,
+  SUPPORTED_VENDOR_NAMES,
+  toRethrowableError,
+  type StoredDbConfig,
+  type VendorConnectionParams,
+} from "./storageConfigParsing.ts";
+import {
   StoragePayloadError,
   createServerStorage,
   instantiateVendorStorage,
@@ -27,16 +34,7 @@ import {
   startupErrorHint,
 } from "../http/startupDiagnostics.ts";
 import { toServerError } from "../http/serverError.ts";
-import {
-  parseBooleanFlag,
-  parseStoredDbConfig,
-  parseVendor,
-  parseVendorParams,
-  SUPPORTED_VENDOR_NAMES,
-  toRethrowableError,
-  type StoredDbConfig,
-  type VendorConnectionParams,
-} from "./storageConfigParsing.ts";
+import type { MaskedDbParams } from "../api/dbConfig/schema.ts";
 
 /** Postgres-compatible connection settings kept for config endpoints. 설정 엔드포인트용 Postgres 호환 연결 설정. */
 export interface PostgresServerConfig {
@@ -95,26 +93,6 @@ export interface StorageRuntime {
   normalizePostgresPoolMax(value: unknown): number;
   maskPostgresConnectionString(value: string): string;
 }
-
-/**
- * Masked view of the stored vendor connection params where secrets are replaced
- * by presence booleans.
- * 비밀값을 존재 여부 boolean으로 대체한 저장 벤더 연결 파라미터의 마스킹 뷰.
- */
-type MaskedDbParams = {
-  connectionString?: string;
-  server?: string;
-  database?: string;
-  user?: string;
-  password?: string;
-  tnsAlias?: string;
-  walletPath?: string;
-  walletPassword?: string;
-  port?: number | string;
-  poolMax?: number | string;
-  hasPassword?: boolean;
-  hasWalletPassword?: boolean;
-};
 
 /** Shape returned by the generic database config endpoint. 범용 데이터베이스 설정 엔드포인트 응답 형태. */
 export interface DbConfigResponse {
@@ -501,13 +479,13 @@ async function persistPostgresServerConfig(
 
 /** Builds the generic DB config response from stored and runtime state. 저장 상태와 런타임 상태로 범용 DB 설정 응답을 생성한다. */
 function buildDbConfigResponse(state: StorageRuntimeState): DbConfigResponse {
-  const stored = parseStoredDbConfig(readStoredDbConfig(state.savePath));
+  const stored = readStoredDbConfig(state.savePath);
   const effectiveVendor = stored.vendor || state.dbVendor;
   return {
     vendor: state.dbVendor,
     enabled: state.postgresStorage.isEnabled(),
     configured:
-      parseBooleanFlag(isVendorConfigComplete(state.dbVendor, stored.params)) ||
+      isVendorConfigComplete(state.dbVendor, stored.params) ||
       state.postgresStorage.isEnabled(),
     managedByEnvironment: state.storageManagedByEnvironment,
     revision: null,
@@ -658,8 +636,8 @@ async function replaceConfiguration(
   if (!SUPPORTED_VENDOR_NAMES.includes(vendor)) {
     throw new StoragePayloadError(`Unsupported vendor: ${vendor}`);
   }
-  const normalized = parseVendorParams(normalizeVendorParams(vendor, params));
-  if (!parseBooleanFlag(isVendorConfigComplete(vendor, normalized))) {
+  const normalized = normalizeVendorParams(vendor, params);
+  if (!isVendorConfigComplete(vendor, normalized)) {
     throw new StoragePayloadError(
       "Required connection parameters are missing",
     );
@@ -669,7 +647,7 @@ async function replaceConfiguration(
     poolMax: normalized.poolMax || 10,
   });
   await validateReplacementStorage(state, candidateStorage, vendor);
-  const previousStored = parseStoredDbConfig(readStoredDbConfig(state.savePath));
+  const previousStored = readStoredDbConfig(state.savePath);
   await persistReplacementConfiguration(state, {
     vendor,
     normalized,
@@ -680,9 +658,7 @@ async function replaceConfiguration(
   const previousStorage = state.postgresStorage;
   state.postgresStorage = candidateStorage;
   state.dbVendor = vendor;
-  state.storageManagedByEnvironment = parseBooleanFlag(
-    isStorageManagedByEnvironment(vendor),
-  );
+  state.storageManagedByEnvironment = isStorageManagedByEnvironment(vendor);
   setPrimaryStorageRuntime(state, "ready");
   await retirePreviousStorage(previousStorage);
 
@@ -779,7 +755,7 @@ export async function createStorageRuntime(
   const created = await createServerStorage(savePath, {
     postgresConfig: postgresServerConfig,
   });
-  const initialStoredConfig = parseStoredDbConfig(readStoredDbConfig(savePath));
+  const initialStoredConfig = readStoredDbConfig(savePath);
   const initiallyConfigured =
     created.storage.isEnabled() ||
     Boolean(
@@ -791,9 +767,7 @@ export async function createStorageRuntime(
     postgresConfigPath,
     startup,
     dbVendor: created.vendor,
-    storageManagedByEnvironment: parseBooleanFlag(
-      isStorageManagedByEnvironment(created.vendor),
-    ),
+    storageManagedByEnvironment: isStorageManagedByEnvironment(created.vendor),
     postgresServerConfig,
     postgresStorage: created.storage,
     runtime: {

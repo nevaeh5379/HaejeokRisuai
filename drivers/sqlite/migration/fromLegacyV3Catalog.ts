@@ -1,5 +1,6 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
+import { storedBotPresetDataSchema } from "../../common/domainSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import type { SettingScalarValue } from "../../common/settingsCodec.ts";
 import { encodeScript } from "../../postgres/jsonCodec.ts";
@@ -63,7 +64,7 @@ const presetRowSchema = z.strictObject({
   image: z.string(),
   api_type: z.string(),
   ai_model: z.string(),
-  data: z.unknown(),
+  data: storedBotPresetDataSchema,
   content_hash: z.string(),
 });
 const moduleIdRowSchema = z.strictObject({
@@ -81,7 +82,10 @@ const pluginRecordRowSchema = z.strictObject({
   enabled: z.union([z.number(), z.boolean()]),
 });
 const pluginScriptRowSchema = z.strictObject({ script: z.string() });
-const customStorageRowSchema = z.strictObject({ key: z.string(), value: z.unknown() });
+const customStorageRowSchema = z.strictObject({
+  key: z.string(),
+  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+});
 const coldArchiveRowSchema = z.strictObject({
   archive_id: z.string(),
   archive_kind: z.string(),

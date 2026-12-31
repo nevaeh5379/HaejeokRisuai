@@ -153,15 +153,7 @@ function serverCreatedHandler(services: NodeServices) {
   };
 }
 
-function safeListenHost(value: unknown): string | null {
-  return typeof value === "string" && value ? value : null;
-}
-
-function safeFormattedHost(value: unknown): string {
-  return typeof value === "string" && value ? value : "localhost";
-}
-
-async function closePush(push: { close(): unknown }): Promise<void> {
+async function closePush(push: { close(): Promise<void> }): Promise<void> {
   await push.close();
 }
 
@@ -170,7 +162,7 @@ async function startListener(
   heartbeatMs: number,
 ): Promise<void> {
   const port = process.env.PORT ? Number(process.env.PORT) : 6001;
-  const listenHost = safeListenHost(resolveListenHost());
+  const listenHost = resolveListenHost();
   const httpsOptions = await getHttpsOptions();
   const app = createNodeServerApp(createNodeAppOptions(services));
   const serverOptions = {
@@ -217,7 +209,7 @@ function logListening(
   const scheme = httpsOptions ? "https" : "http";
   console.log(`[Server] ${scheme.toUpperCase()} server is running.`);
   console.log(
-    `[Server] ${scheme}://${safeFormattedHost(formatListenHost(listenHost))}:${port}/`,
+    `[Server] ${scheme}://${formatListenHost(listenHost)}:${port}/`,
   );
 }
 

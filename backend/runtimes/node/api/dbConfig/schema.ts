@@ -59,6 +59,25 @@ export const dbConfigUpdateRequestSchema = z.discriminatedUnion("vendor", [
 
 export const dbConfigTestRequestSchema = dbVendorConfigSchema;
 
+/**
+ * Masked view of stored vendor connection parameters returned by `/api/db-config`.
+ * `/api/db-config`가 반환하는 저장 벤더 연결 파라미터의 마스킹 뷰 스키마.
+ */
+export const maskedDbParamsSchema = z.strictObject({
+  connectionString: z.string().optional(),
+  server: z.string().optional(),
+  database: z.string().optional(),
+  user: z.string().optional(),
+  password: z.string().optional(),
+  tnsAlias: z.string().optional(),
+  walletPath: z.string().optional(),
+  walletPassword: z.string().optional(),
+  port: z.union([z.number(), z.string()]).optional(),
+  poolMax: z.union([z.number(), z.string()]).optional(),
+  hasPassword: z.boolean().optional(),
+  hasWalletPassword: z.boolean().optional(),
+});
+
 export const dbConfigResponseSchema = z.strictObject({
   success: z.literal(true).optional(),
   vendor: dbVendorSchema,
@@ -68,7 +87,7 @@ export const dbConfigResponseSchema = z.strictObject({
   revision: z.number().nullable(),
   initialized: z.boolean(),
   storedVendor: dbVendorSchema.nullable(),
-  params: z.record(z.string(), z.unknown()),
+  params: maskedDbParamsSchema,
   runtime: z.strictObject({
     status: z.enum(SQL_RUNTIME_STATUSES),
     vendor: dbVendorSchema,
@@ -86,6 +105,7 @@ export const dbConfigResponseSchema = z.strictObject({
   }),
 });
 
+export type MaskedDbParams = z.infer<typeof maskedDbParamsSchema>;
 export type DbVendorConfig = z.infer<typeof dbVendorConfigSchema>;
 export type DbConfigUpdateRequest = z.infer<typeof dbConfigUpdateRequestSchema>;
 export type DbConfigTestRequest = z.infer<typeof dbConfigTestRequestSchema>;

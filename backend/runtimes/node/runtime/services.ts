@@ -58,6 +58,7 @@ import { createModelJobManager } from "../executors/modelJobs.ts";
 import { createNodeChatExecutor } from "../executors/chatExecutor.ts";
 import { createNodeProviderExecutor } from "../executors/providerExecutor.ts";
 import { createHypaMemoryExecutor } from "../executors/hypaMemoryExecutor.ts";
+import type { QueryCacheStats } from "../executors/hypaMemory/queryCache.ts";
 import {
   createIllustrationStorageView,
   createNodeIllustrationExecutor,
@@ -79,7 +80,7 @@ export interface PushService {
     body: string;
     chatId: string;
     generationId: string | null;
-  }): Promise<unknown>;
+  }): Promise<{ sent: number }>;
   ensureVapidKeys(): Promise<{ publicKey: string }>;
   updateSubscription(body: unknown): PushSubscriptionResult;
   removeSubscription(body: unknown): PushSubscriptionResult;
@@ -105,8 +106,8 @@ export interface ProviderExecutorService {
 
 /** Hypa memory executor surface. 하이파 메모리 실행기 표면. */
 export interface HypaMemoryExecutorService extends ChatExecutorService {
-  getQueryCacheStats(scope: string): unknown;
-  clearQueryCache(scope: string): unknown;
+  getQueryCacheStats(scope: string): QueryCacheStats;
+  clearQueryCache(scope: string): { entries: number; bytes: number };
 }
 
 /** Illustration image asset contract. 삽화 이미지 자산 계약. */

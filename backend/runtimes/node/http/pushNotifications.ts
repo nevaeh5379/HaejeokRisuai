@@ -61,11 +61,11 @@ type PushManagerOptions = {
 };
 
 type NotifyChatResponseInput = {
-  title?: unknown;
-  body?: unknown;
-  chatId?: unknown;
-  characterId?: unknown;
-  generationId?: unknown;
+  title?: string | null;
+  body?: string | null;
+  chatId?: string | null;
+  characterId?: string | null;
+  generationId?: string | null;
 };
 
 type ChatResponsePayload = {
@@ -98,13 +98,24 @@ type PushNotificationManager = {
   close(): Promise<void>;
 };
 
-function normalizeTitle(value: unknown): string {
-  const trimmed = typeof value === "string" ? value.trim() : "";
+/**
+ * Normalizes a push notification title string with `"RisuAI"` fallback.
+ * 푸시 알림 제목 문자열을 정규화하며 비어 있으면 `"RisuAI"`를 반환한다.
+ */
+function normalizeTitle(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
   return trimmed || "RisuAI";
 }
 
-function normalizeBody(value: unknown, fallback?: string): string {
-  const trimmed = typeof value === "string" ? value.trim() : "";
+/**
+ * Normalizes and truncates a push notification body string.
+ * 푸시 알림 본문 문자열을 정규화하고 길이를 제한한다.
+ */
+function normalizeBody(
+  value: string | null | undefined,
+  fallback?: string,
+): string {
+  const trimmed = value?.trim() ?? "";
   if (!trimmed) return fallback || "Response ready";
   return trimmed.length > 320 ? `${trimmed.slice(0, 319)}…` : trimmed;
 }
@@ -223,10 +234,21 @@ function removeSubscription(
   return { success: true };
 }
 
-function loadPersistedSubscriptions(state: PushManagerState): void {
-  let snapshot: unknown;
+/**
+ * Reads and parses the persisted push subscriptions JSON file.
+ * 저장된 푸시 구독 JSON 파일을 읽고 파싱한다.
+ */
+function readPersistedSubscriptions(
+  state: PushManagerState,
+): z.infer<typeof persistedSubscriptionsSchema> | null {
   try {
-    snapshot = JSON.parse(fs.readFileSync(state.filePath, "utf8"));
+    const rawText = fs.readFileSync(state.filePath, "utf8");
+    const parsed = persistedSubscriptionsSchema.safeParse(JSON.parse(rawText));
+    if (!parsed.success) {
+      state.logger.warn?.("[push] ignored invalid subscription snapshot");
+      return null;
+    }
+    return parsed.data;
   } catch (error) {
     if (parsePushError(error)?.code !== "ENOENT") {
       state.logger.warn?.(
@@ -234,21 +256,28 @@ function loadPersistedSubscriptions(state: PushManagerState): void {
         toLoggable(error),
       );
     }
+    return null;
+  }
+}
 
-    return;
-  }
-  const parsed = persistedSubscriptionsSchema.safeParse(snapshot);
-  if (!parsed.success) {
-    state.logger.warn?.("[push] ignored invalid subscription snapshot");
-    return;
-  }
-  for (const persisted of parsed.data) {
-    const record = normalizeSubscription(persisted);
-    if (!record) continue;
+/**
+ * Loads persisted push subscriptions from disk into the manager state.
+ * 디스크에서 저장된 푸시 구독을 불러와 매니저 상태에 반영한다.
+ */
+function loadPersistedSubscriptions(state: PushManagerState): void {
+  const entries = readPersistedSubscriptions(state);
+  if (!entries) return;
+  for (const persisted of entries) {
+    const record: PushSubscriptionRecord = {
+      endpoint: persisted.endpoint,
+      keys: persisted.keys,
+      failures: 0,
+      chatIds: new Set(persisted.chatIds),
+    };
     applySubscription(state, record);
     const subscription = state.subscriptions.get(record.endpoint);
     if (subscription) {
-      subscription.chatIds = new Set(persisted.chatIds);
+      subscription.chatIds = record.chatIds;
     }
   }
 }
@@ -276,9 +305,7 @@ async function sendNotification(
     subscription.failures = 0;
     return true;
   } catch (error) {
-    const rawStatusCode = parsePushError(error)?.statusCode;
-    const statusCode =
-      typeof rawStatusCode === "number" ? rawStatusCode : undefined;
+    const statusCode = parsePushError(error)?.statusCode;
     if (statusCode === 404 || statusCode === 410) {
       state.subscriptions.delete(subscription.endpoint);
     } else {
@@ -306,11 +333,9 @@ function buildChatResponsePayload(
     type: "chat-response",
     title: normalizeTitle(input.title),
     body: normalizeBody(input.body),
-    chatId: typeof input.chatId === "string" ? input.chatId : null,
-    characterId:
-      typeof input.characterId === "string" ? input.characterId : null,
-    generationId:
-      typeof input.generationId === "string" ? input.generationId : null,
+    chatId: input.chatId ?? null,
+    characterId: input.characterId ?? null,
+    generationId: input.generationId ?? null,
     sentAt: Date.now(),
   };
 }

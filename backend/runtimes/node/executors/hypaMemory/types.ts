@@ -1,7 +1,5 @@
 import { z } from "zod";
 import type { ChatMLMessage } from "./summaryText.ts";
-import type { V2Data } from "./v2Flow.ts";
-import type { V3Data } from "./v3Flow.ts";
 
 /** Roles accepted in normalized Hypa chat history. 정규화된 Hypa 채팅 기록에서 허용되는 역할. */
 export const hypaRoleSchema = z.enum(["system", "user", "assistant", "function"]);
@@ -116,14 +114,123 @@ export const hypaConfigSchema = z.strictObject({
 });
 export type HypaConfig = z.infer<typeof hypaConfigSchema>;
 
+/** Chat memo list parsed from persisted summaries. 저장된 요약에서 파싱한 채팅 메모 목록. */
+export const hypaMemoListSchema = z
+  .array(z.string().nullable())
+  .default([])
+  .transform((items) =>
+    items.flatMap((item) => (typeof item === "string" ? [item] : [])),
+  );
+
+/** One indexed chunk of a v2 summary. v2 요약의 인덱싱된 청크 하나. */
+export const v2ChunkSchema = z.strictObject({
+  mainChunkID: z.number().finite().default(0),
+  text: z.string().default(""),
+});
+
+/** One main summary chunk of a v2 memory. v2 메모리의 메인 요약 청크 하나. */
+export const v2MainChunkSchema = z.strictObject({
+  id: z.number().finite().default(0),
+  text: z.string().default(""),
+  chatMemos: hypaMemoListSchema,
+  lastChatMemo: z.string().nullable().default(null),
+});
+
+/** Current normalized v2 memory payload schema. 현재 정규화된 v2 메모리 페이로드 스키마. */
+export const currentV2DataSchema = z.strictObject({
+  lastMainChunkID: z.number().finite().default(0),
+  chunks: z.array(v2ChunkSchema).default([]),
+  mainChunks: z.array(v2MainChunkSchema).default([]),
+});
+
+/** Legacy v2 target entry schema. 레거시 v2 대상 항목 스키마. */
+export const legacyV2TargetSchema = z.strictObject({
+  targetId: z.string(),
+  text: z.string().default(""),
+});
+
+/** Legacy v2 memory payload schema. 레거시 v2 메모리 페이로드 스키마. */
+export const legacyV2DataSchema = z.strictObject({
+  chunks: z.array(legacyV2TargetSchema).default([]),
+  mainChunks: z.array(legacyV2TargetSchema),
+});
+
+/** Accepted v2 memory input schema (legacy or current shape). 허용되는 v2 메모리 입력 스키마(레거시 또는 현재 형태). */
+export const hypaV2InputSchema = z.union([
+  legacyV2DataSchema,
+  currentV2DataSchema,
+]);
+
+export type LegacyV2Target = z.infer<typeof legacyV2TargetSchema>;
+export type LegacyV2Data = z.infer<typeof legacyV2DataSchema>;
+export type V2Chunk = z.infer<typeof v2ChunkSchema>;
+export type V2MainChunk = z.infer<typeof v2MainChunkSchema>;
+export type V2Data = z.infer<typeof currentV2DataSchema>;
+export type HypaV2Input = z.infer<typeof hypaV2InputSchema>;
+
+/** One v3 summary record schema. v3 요약 레코드 하나의 스키마. */
+export const v3SummarySchema = z.strictObject({
+  text: z.string().default(""),
+  chatMemos: hypaMemoListSchema,
+  isImportant: z.boolean().default(false),
+  categoryId: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+});
+
+export type V3Summary = z.infer<typeof v3SummarySchema>;
+
+const v3MetricsSchema = z.strictObject({
+  lastImportantSummaries: z.array(z.number()),
+  lastRecentSummaries: z.array(z.number()),
+  lastSimilarSummaries: z.array(z.number()),
+  lastRandomSummaries: z.array(z.number()),
+});
+
+const v3ModalSettingsSchema = z.strictObject({
+  displayMode: z.enum(["All", "Range", "Recent"]),
+  displayRangeFrom: z.number().finite(),
+  displayRangeTo: z.number().finite(),
+  displayRecentCount: z.number().finite(),
+  displayImportant: z.boolean(),
+  displaySelected: z.boolean(),
+});
+
+/** Normalized v3 memory payload schema. 정규화된 v3 메모리 페이로드 스키마. */
+export const v3DataSchema = z.strictObject({
+  summaries: z.array(v3SummarySchema).default([]),
+  categories: z
+    .array(z.strictObject({ id: z.string(), name: z.string() }))
+    .optional(),
+  lastSelectedSummaries: z.array(z.number()).optional(),
+  metrics: v3MetricsSchema.optional(),
+  modalSettings: v3ModalSettingsSchema.optional(),
+});
+
+export type V3Data = z.infer<typeof v3DataSchema>;
+
+/** Tokenizer count list returned by client tokenize actions. 클라이언트 토크나이저 동작이 반환하는 토큰 수 목록. */
+export const hypaTokenCountsSchema = z.array(z.number().finite().min(0));
+
+/** Client summarization/distilbart action response schema. 클라이언트 요약/distilbart 동작 응답 스키마. */
+export const hypaClientResponseSchema = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), text: z.string() }),
+  z.strictObject({ ok: z.literal(false), error: z.string() }),
+]);
+export type HypaClientResponse = z.infer<typeof hypaClientResponseSchema>;
+
+/** Union of all valid client replies accepted by `/continue`. `/continue`가 허용하는 모든 클라이언트 응답 유니온. */
+export const hypaActionReplySchema = z.union([
+  hypaTokenCountsSchema,
+  hypaClientResponseSchema,
+]);
+export type HypaActionReply = z.infer<typeof hypaActionReplySchema>;
+
 /** Room fields consumed by the memory runs. 메모리 실행이 사용하는 방 필드. */
 export const hypaRoomSchema = z.strictObject({
   id: z.string().default(""),
   supaMemoryData: z.string().default(""),
-  // Persisted v2/v3 payloads stay opaque until each flow's boundary schema parses them.
-  // 저장된 v2/v3 페이로드는 각 흐름의 경계 스키마가 파싱할 때까지 불투명하게 유지된다.
-  hypaV2Data: z.unknown().optional(),
-  hypaV3Data: z.unknown().optional(),
+  hypaV2Data: hypaV2InputSchema.nullish(),
+  hypaV3Data: v3DataSchema.nullish(),
 });
 export type HypaRoom = z.infer<typeof hypaRoomSchema>;
 
@@ -182,14 +289,6 @@ export interface HypaRunResult {
   memory?: string | V2Data | V3Data;
   lastId?: string;
 }
-
-/** Chat memo list parsed from persisted summaries. 저장된 요약에서 파싱한 채팅 메모 목록. */
-export const hypaMemoListSchema = z
-  .array(z.string().nullable())
-  .default([])
-  .transform((items) =>
-    items.flatMap((item) => (typeof item === "string" ? [item] : [])),
-  );
 
 /** Mutable session kept between start and continue calls. 시작과 이어 호출 사이에 유지되는 가변 세션. */
 export interface HypaSession {

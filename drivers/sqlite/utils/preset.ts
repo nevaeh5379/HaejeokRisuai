@@ -229,7 +229,7 @@ export interface PresetQueryRow {
 }
 
 export interface ParsedPresetPatch {
-  setEntries: Array<[string, unknown]>;
+  setEntries: Array<[keyof PresetUpdate, PresetUpdate[keyof PresetUpdate]]>;
   clearedKeys: string[];
 }
 
@@ -315,9 +315,9 @@ export function validateListKeys<K extends keyof PresetFields>(
 
 /** Pushes a defined patch entry, validating dedicated string columns. 정의된 패치 항목을 추가하고 전용 문자열 컬럼을 검증한다. */
 function pushSetEntry(
-  setEntries: Array<[string, unknown]>,
-  key: string,
-  value: unknown,
+  setEntries: Array<[keyof PresetUpdate, PresetUpdate[keyof PresetUpdate]]>,
+  key: keyof PresetUpdate,
+  value: PresetUpdate[keyof PresetUpdate],
 ): void {
   if (DEDICATED_STRING_COLUMN_KEYS.has(key) && typeof value !== "string") {
     throw new PostgresPayloadError(`${key} must be a string`);
@@ -325,19 +325,24 @@ function pushSetEntry(
   setEntries.push([key, value]);
 }
 
+/**
+ * Validates and splits a preset update patch into set entries and cleared optional keys.
+ * 프리셋 갱신 패치를 검증하여 설정 항목과 제거할 선택 키 목록으로 나눈다.
+ */
 export function parseUpdatePatch(patch: PresetUpdate): ParsedPresetPatch {
   if (typeof patch !== "object" || Array.isArray(patch)) {
     throw new PostgresPayloadError("patch must be an object");
   }
 
-  const setEntries: Array<[string, unknown]> = [];
+  const setEntries: Array<[keyof PresetUpdate, PresetUpdate[keyof PresetUpdate]]> =
+    [];
   const clearedKeys: string[] = [];
 
-  const entries: Array<[string, unknown]> = Object.entries(patch);
-  for (const [key, value] of entries) {
+  for (const key of typedKeys(patch)) {
     if (!PRESET_UPDATE_KEY_SET.has(key)) {
       throw new PostgresPayloadError(`Unknown preset field: ${key}`);
     }
+    const value = patch[key];
     if (value === undefined) {
       if (OPTIONAL_PRESET_KEY_SET.has(key)) {
         clearedKeys.push(key);
@@ -447,8 +452,8 @@ type PresetColumnUpdates = Partial<{
 /** Applies a string patch entry onto dedicated columns. 문자열 패치 항목을 전용 컬럼에 적용한다. */
 function applyPresetColumnUpdate(
   columnUpdates: PresetColumnUpdates,
-  key: string,
-  value: unknown,
+  key: keyof PresetUpdate,
+  value: PresetUpdate[keyof PresetUpdate],
 ): void {
   if (typeof value !== "string") return;
   const text = canUseText(value) ? value : "";

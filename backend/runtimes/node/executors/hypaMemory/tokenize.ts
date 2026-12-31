@@ -1,11 +1,12 @@
-import { z } from "zod";
-import type { HypaAction, HypaTokenizerMessage } from "./types.ts";
-
-const tokenCountsSchema = z.array(z.number().finite().min(0));
+import {
+  hypaTokenCountsSchema,
+  type HypaAction,
+  type HypaTokenizerMessage,
+} from "./types.ts";
 
 /** Validates tokenizer counts returned by the client. 클라이언트가 반환한 토크나이저 카운트를 검증하는 함수. */
 function validateCounts(value: unknown, expected: number): number[] {
-  const parsed = tokenCountsSchema.safeParse(value);
+  const parsed = hypaTokenCountsSchema.safeParse(value);
   if (!parsed.success || parsed.data.length !== expected) {
     throw new TypeError("Tokenizer action returned invalid counts");
   }

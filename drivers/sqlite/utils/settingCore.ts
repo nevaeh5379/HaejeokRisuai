@@ -244,7 +244,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
 async function writeSettingValues(
   trx: Transaction<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: SettingValue | undefined,
 ): Promise<void> {
   const splitRows = splitSetting(key, value).values;
   const batchSize = safeInsertBatchRows("sqlite", 11);
@@ -262,7 +262,7 @@ async function writeSettingValues(
  * @returns SQLite-compatible primitive or `null`. SQLite 호환 기본 값 또는 `null`.
  */
 function toSqliteRelationBindValue(
-  value: unknown,
+  value: string | number | boolean | object | null | undefined,
 ): string | number | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "boolean") return value ? 1 : 0;
@@ -303,7 +303,7 @@ async function insertProjectedRelationRows<T extends SettingRelationTableName>(
 async function writeSettingRelations(
   trx: Transaction<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: SettingValue | undefined,
 ): Promise<void> {
   const matchingDefs = SETTING_RELATION_DEFINITIONS.filter((d) =>
     d.settingKeys.includes(key),
@@ -328,7 +328,7 @@ async function writeSettingRelations(
 export async function writeSettingInTrx(
   trx: Transaction<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: SettingValue | undefined,
 ): Promise<void> {
   if (value === undefined) {
     await deleteSettingInTrx(trx, key);

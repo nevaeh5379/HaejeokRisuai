@@ -108,16 +108,6 @@ function jsonError(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
 }
 
-function readTokenClientData(value: unknown): TokenClientData {
-  const parsed = tokenClientDataSchema.safeParse(value);
-  return parsed.success ? parsed.data : {};
-}
-
-function readTokenResponse(value: unknown): TokenResponseData {
-  const parsed = tokenResponseSchema.safeParse(value);
-  return parsed.success ? parsed.data : {};
-}
-
 function readClientData(deps: ProxyServiceDependencies): {
   path: string;
   data: TokenClientData;
@@ -129,10 +119,12 @@ function readClientData(deps: ProxyServiceDependencies): {
   if (!existsSync(clientDataPath)) {
     throw new Error("No Sionyw client data found");
   }
-  const raw: unknown = JSON.parse(readFileSync(clientDataPath, "utf-8"));
+  const parsed = tokenClientDataSchema.safeParse(
+    JSON.parse(readFileSync(clientDataPath, "utf-8")),
+  );
   return {
     path: clientDataPath,
-    data: readTokenClientData(raw),
+    data: parsed.success ? parsed.data : {},
   };
 }
 
@@ -155,8 +147,8 @@ async function requestFreshToken(
   if (!tokenResponse.ok) {
     throw new Error("Failed to refresh Sionyw access token");
   }
-  const raw: unknown = await tokenResponse.json();
-  return readTokenResponse(raw);
+  const parsed = tokenResponseSchema.safeParse(await tokenResponse.json());
+  return parsed.success ? parsed.data : {};
 }
 
 function persistRefreshedToken(
