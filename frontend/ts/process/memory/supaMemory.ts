@@ -15,7 +15,10 @@ import { parseChoiceText } from "./apiResponse";
 import { runSummarizer } from "../models/transformers";
 import { parseChatML } from "src/ts/parser/chatML";
 import { getUserName } from "src/ts/util/util";
-import { tryRunNodeSupaMemory } from "./nodeHypaMemory";
+import {
+  tryRunNodeSupaMemory,
+  type NodeSupaRequest,
+} from "./nodeHypaMemory";
 
 type SupaMemoryArgs = [
   chats: OpenAIChat[],
@@ -127,7 +130,7 @@ function buildSupaNodeRequest(options: {
   char: character | groupChat;
   db: SupaDb;
   userName: string;
-}): unknown {
+}): NodeSupaRequest {
   const { chats, currentTokens, maxContextTokens, room, char, db, userName } =
     options;
 

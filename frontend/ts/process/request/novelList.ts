@@ -24,9 +24,8 @@ const novelListResponseSchema = z.strictObject({
   data: z.array(z.string()).nullable().optional(),
 });
 
-function stringifyUnknown(value: unknown): string | undefined {
-  const serialized: unknown = JSON.stringify(value);
-  return typeof serialized === "string" ? serialized : undefined;
+function stringifyJsonValue(value: Parameters<typeof JSON.stringify>[0]): string | undefined {
+  return JSON.stringify(value) || undefined;
 }
 
 async function readNovelListConfig() {
@@ -103,12 +102,12 @@ async function executeNovelListRequest(
 function parseNovelListResult(
   response: Awaited<ReturnType<typeof executeNovelListRequest>>,
 ): { ok: true; result: string } | { ok: false; result: string } {
-  const responseData: unknown = response.data;
+  const responseData = response.data;
   if (!response.ok) {
     const errorMessage =
       typeof responseData === "string"
         ? responseData
-        : (stringifyUnknown(responseData) ?? "Unknown error");
+        : (stringifyJsonValue(responseData) ?? "Unknown error");
     return { ok: false, result: errorMessage };
   }
 
@@ -122,7 +121,7 @@ function parseNovelListResult(
     return {
       ok: false,
       result:
-        stringifyUnknown(responseData) ?? "Invalid NovelList response",
+        stringifyJsonValue(responseData) ?? "Invalid NovelList response",
     };
   }
   return { ok: true, result };

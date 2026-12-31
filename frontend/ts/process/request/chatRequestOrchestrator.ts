@@ -347,10 +347,9 @@ function parseTriggerFormated(
   displayData: string | undefined,
   fallback: OpenAIChat[],
 ): OpenAIChat[] {
-  const parsedJson: unknown = JSON.parse(
-    displayData ?? JSON.stringify(fallback),
+  const parsed = triggerChatListSchema.safeParse(
+    JSON.parse(displayData ?? JSON.stringify(fallback)),
   );
-  const parsed = triggerChatListSchema.safeParse(parsedJson);
   if (!parsed.success) throw new Error("Invalid return");
   return parsed.data;
 }

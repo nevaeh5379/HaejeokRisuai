@@ -114,14 +114,15 @@ function appendLegacySummaries(
   candidates: MemoryCandidate[],
   supa: string[],
 ): void {
-  let legacy: unknown;
+  let parsed: ReturnType<typeof legacySummarySchema.safeParse>;
   try {
-    legacy = JSON.parse(supa.slice(1).join("\n"));
+    parsed = legacySummarySchema.safeParse(
+      JSON.parse(supa.slice(1).join("\n")),
+    );
   } catch {
     // A malformed old cache must not trigger memory regeneration.
     return;
   }
-  const parsed = legacySummarySchema.safeParse(legacy);
   if (!parsed.success) return;
   for (const summary of parsed.data) {
     candidates.push({ chatMemos: [summary.id], text: summary.supa });

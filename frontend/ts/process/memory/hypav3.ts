@@ -7,6 +7,7 @@ import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import {
   tryRunNodeHypaV3Memory,
   type HypaGenerationContext,
+  type NodeHypaV3Request,
 } from "./nodeHypaMemory";
 import {
   getCurrentHypaV3Preset,
@@ -58,7 +59,7 @@ function buildNodeV3Request(options: {
   db: NodeV3Db;
   maxResponse: number;
   settings: import("@risuai/protocol/domain/hypav3Preset.ts").HypaV3Settings;
-}): unknown {
+}): NodeHypaV3Request {
   const { chats, currentTokens, maxContextTokens, room, char, db } = options;
   return {
     mode: "v3",

@@ -11,6 +11,7 @@ import { HypaProcesser } from "./hypamemory";
 import {
   tryRunNodeHypaV2Memory,
   type HypaGenerationContext,
+  type NodeHypaV2Request,
 } from "./nodeHypaMemory";
 import { readPresetFields, summary } from "./hypav2Summary";
 
@@ -133,7 +134,9 @@ const oldHypaV2DataSchema = z.strictObject({
  * 시스템 경계에서 레거시 HypaV2 저장 데이터를 검증하며, 저장 구조가
  * 잘못되면 null을 반환함.
  */
-function parseOldHypaV2Data(obj: unknown): OldHypaV2Data | null {
+function parseOldHypaV2Data(
+  obj: SerializableHypaV2Data,
+): OldHypaV2Data | null {
   const parsed = oldHypaV2DataSchema.safeParse(obj);
   if (!parsed.success) return null;
 
@@ -359,7 +362,7 @@ function buildNodeHypaRequest(options: {
   room: Chat;
   char: character | groupChat;
   db: V2DbSettings;
-}): unknown {
+}): NodeHypaV2Request {
   const { chats, currentTokens, maxContextTokens, room, char, db } = options;
   return {
     mode: "v2",

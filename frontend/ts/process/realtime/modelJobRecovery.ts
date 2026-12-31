@@ -10,37 +10,14 @@ import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { loadChatMessages } from "../../storage/sql/messagePersistence";
 import { getNodeServerProxyAuth } from "../../storage/files/nodeStorage";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-import type { DurableModelJobRecord } from "../../../../shared/protocol/modelJobs.ts";
+import {
+  durableModelJobRecordSchema,
+  listModelJobsResponseSchema,
+  type DurableModelJobRecord,
+} from "../../../../shared/protocol/modelJobs.ts";
 import { setRemoteChatGeneration } from "../chat/runtimeState";
 
 export type { DurableModelJobRecord } from "../../../../shared/protocol/modelJobs.ts";
-
-const modelJobStatusSchema = z.enum(["running", "done", "failed", "aborted"]);
-
-const durableModelJobSchema = z.strictObject({
-  id: z.string(),
-  chatId: z.string(),
-  generationId: z.string().nullable(),
-  protocol: z.string(),
-  model: z.string().nullable(),
-  speakerId: z.string().nullable(),
-  targetOrigin: z.string().optional(),
-  streaming: z.boolean(),
-  recoverable: z.boolean(),
-  status: modelJobStatusSchema,
-  upstreamStatus: z.number().nullable(),
-  contentType: z.string().nullable().optional(),
-  error: z.string().nullable(),
-  createdAt: z.number(),
-  endedAt: z.number().nullable().optional(),
-  bytes: z.number().optional(),
-  claimed: z.boolean().optional(),
-  sourceClientId: z.string().nullable().optional(),
-});
-
-const modelJobListSchema = z.strictObject({
-  jobs: z.array(durableModelJobSchema),
-});
 
 const providerTextPartSchema = z.union([
   z.string(),
@@ -139,16 +116,16 @@ function asText(value: ProviderText | null | undefined): string {
 }
 
 /**
- * Decodes an OpenAI-shaped response object.
- * OpenAI 형태의 응답 객체를 디코딩함.
+ * Decodes an OpenAI-shaped response JSON text.
+ * OpenAI 형태의 응답 JSON 텍스트를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
+ * @param raw - Raw provider JSON text. 원본 공급자 JSON 텍스트.
+ * @returns Decoded text and reasoning, or null when the JSON is invalid. 디코딩된 텍스트와 추론, 유효하지 않은 JSON이면 null.
  */
-function decodeOpenAIJson(value: unknown): DecodedProviderText {
-  const parsed = openAiResponseSchema.safeParse(value);
-  if (!parsed.success) return { text: "", reasoning: "" };
-  const choice = parsed.data.choices?.[0];
+function decodeOpenAIJson(raw: string): DecodedProviderText | null {
+  const parsed = parseJsonWithSchema(raw, openAiResponseSchema);
+  if (!parsed) return null;
+  const choice = parsed.choices?.[0];
   if (!choice) return { text: "", reasoning: "" };
   const message = choice.message ?? choice.delta ?? {};
   const text = asText(message.content) || asText(choice.text);
@@ -206,21 +183,21 @@ function decodeResponsesOutput(
 }
 
 /**
- * Decodes a Responses API response object.
- * Responses API 응답 객체를 디코딩함.
+ * Decodes a Responses API response JSON text.
+ * Responses API 응답 JSON 텍스트를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
+ * @param raw - Raw provider JSON text. 원본 공급자 JSON 텍스트.
+ * @returns Decoded text and reasoning, or null when the JSON is invalid. 디코딩된 텍스트와 추론, 유효하지 않은 JSON이면 null.
  */
-function decodeResponsesJson(value: unknown): DecodedProviderText {
-  const parsed = responsesResponseSchema.safeParse(value);
-  if (!parsed.success) return { text: "", reasoning: "" };
-  const delta = decodeResponsesDelta(parsed.data);
+function decodeResponsesJson(raw: string): DecodedProviderText | null {
+  const parsed = parseJsonWithSchema(raw, responsesResponseSchema);
+  if (!parsed) return null;
+  const delta = decodeResponsesDelta(parsed);
   if (delta) return delta;
-  const output = parsed.data.output ?? parsed.data.response?.output ?? [];
+  const output = parsed.output ?? parsed.response?.output ?? [];
   const decoded = decodeResponsesOutput(output);
   return {
-    text: asText(parsed.data.output_text) + decoded.text,
+    text: asText(parsed.output_text) + decoded.text,
     reasoning: decoded.reasoning,
   };
 }
@@ -245,16 +222,15 @@ function decodeAnthropicContent(
 }
 
 /**
- * Decodes an Anthropic response object.
- * Anthropic 응답 객체를 디코딩함.
+ * Decodes an Anthropic response JSON text.
+ * Anthropic 응답 JSON 텍스트를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
+ * @param raw - Raw provider JSON text. 원본 공급자 JSON 텍스트.
+ * @returns Decoded text and reasoning, or null when the JSON is invalid. 디코딩된 텍스트와 추론, 유효하지 않은 JSON이면 null.
  */
-function decodeAnthropicJson(value: unknown): DecodedProviderText {
-  const parsed = anthropicResponseSchema.safeParse(value);
-  if (!parsed.success) return { text: "", reasoning: "" };
-  const data = parsed.data;
+function decodeAnthropicJson(raw: string): DecodedProviderText | null {
+  const data = parseJsonWithSchema(raw, anthropicResponseSchema);
+  if (!data) return null;
   if (data.type === "content_block_delta") {
     if (data.delta?.type === "text_delta") {
       return { text: asText(data.delta.text), reasoning: "" };
@@ -267,18 +243,18 @@ function decodeAnthropicJson(value: unknown): DecodedProviderText {
 }
 
 /**
- * Decodes a Gemini response object.
- * Gemini 응답 객체를 디코딩함.
+ * Decodes a Gemini response JSON text.
+ * Gemini 응답 JSON 텍스트를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
+ * @param raw - Raw provider JSON text. 원본 공급자 JSON 텍스트.
+ * @returns Decoded text and reasoning, or null when the JSON is invalid. 디코딩된 텍스트와 추론, 유효하지 않은 JSON이면 null.
  */
-function decodeGeminiJson(value: unknown): DecodedProviderText {
-  const parsed = geminiResponseSchema.safeParse(value);
-  if (!parsed.success) return { text: "", reasoning: "" };
+function decodeGeminiJson(raw: string): DecodedProviderText | null {
+  const parsed = parseJsonWithSchema(raw, geminiResponseSchema);
+  if (!parsed) return null;
   let text = "";
   let reasoning = "";
-  for (const candidate of parsed.data.candidates ?? []) {
+  for (const candidate of parsed.candidates ?? []) {
     for (const part of candidate.content?.parts ?? []) {
       if (typeof part.text !== "string") continue;
       if (part.thought) reasoning += part.text;
@@ -297,7 +273,7 @@ function decodeGeminiJson(value: unknown): DecodedProviderText {
  */
 function selectDecoder(
   protocol: string | null | undefined,
-): (value: unknown) => DecodedProviderText {
+): (raw: string) => DecodedProviderText | null {
   switch (protocol) {
     case "anthropic":
       return decodeAnthropicJson;
@@ -311,18 +287,22 @@ function selectDecoder(
 }
 
 /**
- * Parses a JSON payload into an unknown value without throwing.
- * 예외 없이 JSON 페이로드를 unknown 값으로 해석함.
+ * Parses a JSON payload against a concrete Zod schema without throwing.
+ * 예외 없이 JSON 페이로드를 구체 Zod 스키마로 해석함.
  *
  * @param raw - Raw JSON text. 원본 JSON 텍스트.
- * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과.
+ * @param schema - Zod schema validating the payload. 페이로드를 검증할 Zod 스키마.
+ * @returns Validated value, or null on invalid JSON or schema mismatch. 검증된 값, JSON 또는 스키마 불일치 시 null.
  */
-function parseJsonUnknown(raw: string): { ok: true; value: unknown } | { ok: false } {
+function parseJsonWithSchema<T>(
+  raw: string,
+  schema: z.ZodType<T>,
+): T | null {
   try {
-    const value: unknown = JSON.parse(raw);
-    return { ok: true, value };
+    const parsed = schema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
   } catch {
-    return { ok: false };
+    return null;
   }
 }
 
@@ -360,16 +340,14 @@ export function decodeDurableModelJob(
   let reasoning = "";
 
   if (!streaming) {
-    const parsed = parseJsonUnknown(raw);
-    if (!parsed.ok) return raw;
-    const decoded = decoder(parsed.value);
+    const decoded = decoder(raw);
+    if (!decoded) return raw;
     return withReasoning(decoded.reasoning, decoded.text);
   }
 
   for (const payload of ssePayloads(raw)) {
-    const parsed = parseJsonUnknown(payload);
-    if (!parsed.ok) continue;
-    const decoded = decoder(parsed.value);
+    const decoded = decoder(payload);
+    if (!decoded) continue;
     text += decoded.text;
     reasoning += decoded.reasoning;
   }
@@ -388,8 +366,7 @@ async function listJobs(
       headers: await authHeaders(),
     });
     if (!response.ok) return [];
-    const raw: unknown = await response.json();
-    const parsed = modelJobListSchema.safeParse(raw);
+    const parsed = listModelJobsResponseSchema.safeParse(await response.json());
     return parsed.success ? parsed.data.jobs : [];
   } catch {
     return [];
@@ -403,8 +380,7 @@ async function getJob(jobId: string): Promise<DurableModelJobRecord | null> {
       { headers: await authHeaders() },
     );
     if (!response.ok) return null;
-    const raw: unknown = await response.json();
-    const parsed = durableModelJobSchema.safeParse(raw);
+    const parsed = durableModelJobRecordSchema.safeParse(await response.json());
     return parsed.success ? parsed.data : null;
   } catch {
     return null;

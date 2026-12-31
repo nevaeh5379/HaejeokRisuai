@@ -69,6 +69,10 @@ export const anthropicBatchCreateResponseSchema = z.strictObject({
   id: z.string().optional(),
 });
 
+export type AnthropicBatchCreateResponse = z.infer<
+  typeof anthropicBatchCreateResponseSchema
+>;
+
 export const anthropicBatchStatusResponseSchema = z.strictObject({
   processing_status: z.string().optional(),
 });

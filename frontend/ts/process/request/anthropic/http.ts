@@ -190,8 +190,7 @@ function parseAnthropicStreamLine(
   context: AnthropicStreamLineContext,
 ): "overload" | null {
   try {
-    const parsedJson: unknown = JSON.parse(lineData);
-    const parsed = anthropicStreamEventSchema.safeParse(parsedJson);
+    const parsed = anthropicStreamEventSchema.safeParse(JSON.parse(lineData));
     if (!parsed.success) return null;
     return applyAnthropicStreamEvent(
       parsed.data,

@@ -96,17 +96,11 @@ async function extractTextChoiceJson(
   extractJsonKey: string,
   arg: RequestDataArgumentExtended,
 ): Promise<string> {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return extractJSON(
-      parsed,
-      extractJsonKey,
-      await resolveRequestParserContext(arg),
-    );
-  } catch (error) {
-    console.log(error);
-    return text;
-  }
+  return extractJSON(
+    text,
+    extractJsonKey,
+    await resolveRequestParserContext(arg),
+  );
 }
 
 async function extractMessageChoiceJson(

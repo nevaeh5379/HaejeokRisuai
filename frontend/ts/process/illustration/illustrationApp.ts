@@ -379,7 +379,7 @@ const runner = createIllustrationRunner({
 async function serverRequest(
   storage: NodeStorage,
   path: string,
-  body?: unknown,
+  body?: IllustrationJobRequest,
 ): Promise<IllustrationJobResponse> {
   const response = await storage.apiClient.request(path, {
     method: body ? "POST" : "GET",
@@ -395,8 +395,7 @@ async function serverRequest(
       response.status,
     );
   }
-  const rawResponse: unknown = await response.json();
-  const parsed = illustrationJobResponseSchema.safeParse(rawResponse);
+  const parsed = illustrationJobResponseSchema.safeParse(await response.json());
   if (!parsed.success) {
     throw new Error("Invalid illustration server response");
   }
@@ -404,8 +403,7 @@ async function serverRequest(
 }
 
 function parsePreparedSubmodelRequest(text: string) {
-  const raw: unknown = JSON.parse(text);
-  const parsed = preparedSubmodelRequestSchema.safeParse(raw);
+  const parsed = preparedSubmodelRequestSchema.safeParse(JSON.parse(text));
   if (!parsed.success) {
     throw new Error(
       "This submodel cannot prepare a server illustration request",

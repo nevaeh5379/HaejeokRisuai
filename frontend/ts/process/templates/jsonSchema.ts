@@ -139,10 +139,15 @@ function parsePlaceholderEnums(
 
     const textIndex = t.replace("\uE9b4d", "");
     const text = placeHolders[parseInt(textIndex)];
-    const parsedValue: unknown = JSON.parse(
-      text.replace(/\uE9b4a/gu, '\\"').replace(/\uE9b4b/gu, "\\'"),
+    strings.push(
+      z
+        .string()
+        .parse(
+          JSON.parse(
+            text.replace(/\uE9b4a/gu, '\\"').replace(/\uE9b4b/gu, "\\'"),
+          ),
+        ),
     );
-    strings.push(z.string().parse(parsedValue));
   }
   return strings;
 }
@@ -195,8 +200,7 @@ export function convertInterfaceToSchema(
   context: JSONSchemaParserContext = {},
 ): JsonSchemaDocument {
   if (!int.startsWith("interface ") && !int.startsWith("export interface ")) {
-    const parsedValue: unknown = JSON.parse(int);
-    return jsonSchemaDocumentSchema.parse(parsedValue);
+    return jsonSchemaDocumentSchema.parse(JSON.parse(int));
   }
 
   const source = risuChatParser(int, {
@@ -352,19 +356,8 @@ function traverseJsonSegments(parsed: unknown, format: string): string {
   return typeof current === "object" ? JSON.stringify(current) : String(current);
 }
 
-function extractFromParsedSource(data: unknown, format: string): string {
-  if (typeof data === "string") {
-    const trimmed = data.trim();
-    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return data;
-    const parsedSource: unknown = JSON.parse(jsonOutputTrimmer(trimmed));
-    return traverseJsonSegments(parsedSource, format);
-  }
-  if (data === null || data === undefined) return "";
-  return traverseJsonSegments(data, format);
-}
-
 export function extractJSON(
-  data: unknown,
+  data: string,
   format: string,
   context: JSONSchemaParserContext = {},
 ): string {
@@ -373,8 +366,13 @@ export function extractJSON(
       chara: context.chara,
       chatTarget: context.chatTarget,
     });
-    return extractFromParsedSource(data, parsedFormat);
+    const trimmed = data.trim();
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return data;
+    return traverseJsonSegments(
+      JSON.parse(jsonOutputTrimmer(trimmed)),
+      parsedFormat,
+    );
   } catch {
-    return typeof data === "string" ? data : "";
+    return data;
   }
 }

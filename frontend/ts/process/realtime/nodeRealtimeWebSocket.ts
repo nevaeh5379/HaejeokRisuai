@@ -1,39 +1,22 @@
 import { z } from "zod";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
+import {
+  parseRealtimeEvent,
+  type RealtimeEventFrame,
+} from "@risuai/protocol/src/realtimeEvents.ts";
 
 export type NodeRealtimeWebSocketFrame = {
   id?: number;
   event: string;
-  data?: unknown;
+  frame: RealtimeEventFrame | null;
 };
 
-const frameEnvelopeSchema = z.strictObject({
+const frameEnvelopeSchema = z.looseObject({
   event: z.string().min(1),
-  id: z.unknown().optional(),
-  data: z.unknown().optional(),
 });
 
 const frameIdSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-
-/**
- * Narrows an untrusted WebSocket JSON message into a transport frame.
- * 신뢰할 수 없는 WebSocket JSON 메시지를 전송 프레임으로 좁힘.
- *
- * @param value - Parsed JSON message (unknown). 해석된 JSON 메시지(unknown).
- * @returns A typed frame, or null when the message is not an event. 형식화된 프레임, 이벤트가 아니면 null.
- */
-function parseWebSocketFrame(
-  value: unknown,
-): NodeRealtimeWebSocketFrame | null {
-  const parsed = frameEnvelopeSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const id = frameIdSchema.safeParse(parsed.data.id);
-  return {
-    ...(id.success ? { id: id.data } : {}),
-    event: parsed.data.event,
-    data: parsed.data.data,
-  };
-}
+const messageTextSchema = z.string();
 
 export type NodeRealtimeWebSocketOptions = {
   apiClient: NodeApiClient;
@@ -87,14 +70,20 @@ async function processSocketMessage(
   options: NodeRealtimeWebSocketOptions,
   data: string,
 ): Promise<void> {
-  let parsedMessage: unknown;
+  let envelope: z.infer<typeof frameEnvelopeSchema>;
   try {
-    parsedMessage = JSON.parse(data);
+    const parsed = frameEnvelopeSchema.safeParse(JSON.parse(data));
+    if (!parsed.success) return;
+    envelope = parsed.data;
   } catch {
     return;
   }
-  const frame = parseWebSocketFrame(parsedMessage);
-  if (frame === null) return;
+  const id = frameIdSchema.safeParse(envelope.id);
+  const frame: NodeRealtimeWebSocketFrame = {
+    ...(id.success ? { id: id.data } : {}),
+    event: envelope.event,
+    frame: parseRealtimeEvent(envelope.event, envelope.data),
+  };
   await options.onFrame(frame);
 }
 
@@ -118,8 +107,9 @@ function attachOpenHandler(session: WebSocketSession): void {
  */
 function attachMessageHandler(session: WebSocketSession): void {
   session.socket.addEventListener("message", (event) => {
-    const data: unknown = event.data;
-    if (typeof data !== "string") return;
+    const parsed = messageTextSchema.safeParse(event.data);
+    if (!parsed.success) return;
+    const data = parsed.data;
     session.messageChain.current = session.messageChain.current
       .then(async () => {
         await processSocketMessage(session.options, data);

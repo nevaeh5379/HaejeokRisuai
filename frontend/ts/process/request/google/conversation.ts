@@ -34,8 +34,7 @@ export function resolveGoogleStoredSignature(
   sourceIds: (string | undefined)[],
 ): GooglePartPayload | null {
   const parsedBytes = Buffer.from(modal.base64, "base64").toString("utf-8");
-  const parsedJson: unknown = JSON.parse(parsedBytes);
-  const parsed = storedInlaySignatureSchema.safeParse(parsedJson);
+  const parsed = storedInlaySignatureSchema.safeParse(JSON.parse(parsedBytes));
   if (!parsed.success) return null;
   if (!sourceIds.includes(parsed.data.source)) return null;
   return {

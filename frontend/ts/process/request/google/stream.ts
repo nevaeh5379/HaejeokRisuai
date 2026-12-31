@@ -54,27 +54,25 @@ export function initStreamState(
 }
 
 function parseGoogleResponse(dataStr: string): GoogleResponse | null {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(dataStr);
+    const result = googleResponseSchema.safeParse(JSON.parse(dataStr));
+    return result.success ? result.data : null;
   } catch {
     return null;
   }
-  const result = googleResponseSchema.safeParse(parsed);
-  return result.success ? result.data : null;
 }
 
 function parseStoredGoogleFunctionCalls(
   raw: string | undefined,
 ): GoogleFunctionCallPayload[] {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw || "[]");
+    const result = storedGoogleFunctionCallsSchema.safeParse(
+      JSON.parse(raw || "[]"),
+    );
+    return result.success ? result.data : [];
   } catch {
     return [];
   }
-  const result = storedGoogleFunctionCallsSchema.safeParse(parsed);
-  return result.success ? result.data : [];
 }
 
 async function saveStreamTextSignature(

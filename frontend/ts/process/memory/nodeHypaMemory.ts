@@ -3,6 +3,9 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { risuChatParser } from "../../parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { groupChat } from "@risuai/protocol/domain/database.ts";
+import type { HypaV3Settings } from "@risuai/protocol/domain/hypav3Preset.ts";
 import { forageStorage } from "../../core/globalApi.svelte";
 import { isNodeServer } from "../../core/platform";
 import { NodeStorage } from "../../storage/files/nodeStorage";
@@ -136,6 +139,113 @@ export type NodeSupaResult = z.infer<typeof supaNodeResultSchema>;
 export type NodeV2Result = z.infer<typeof v2NodeResultSchema>;
 export type NodeV3Result = z.infer<typeof v3NodeResultSchema>;
 
+/**
+ * Custom embedding endpoint settings sent with Node Hypa memory requests.
+ * Node Hypa 메모리 요청에 포함되는 사용자 정의 임베딩 엔드포인트 설정.
+ */
+export interface NodeHypaCustomEmbeddingConfig {
+  url: string;
+  key: string;
+  model: string;
+}
+
+/**
+ * Minimal character descriptor sent with Node Hypa memory requests.
+ * Node Hypa 메모리 요청에 포함되는 최소 캐릭터 설명자.
+ */
+export interface NodeHypaCharacterRef {
+  id: string;
+  name: string;
+  type: (character | groupChat)["type"];
+}
+
+/**
+ * Request payload for executing legacy SupaMemory on the Node backend.
+ * Node 백엔드에서 레거시 SupaMemory를 실행하기 위한 요청 페이로드.
+ */
+export interface NodeSupaRequest {
+  mode: "legacy";
+  chats: OpenAIChat[];
+  currentTokens: number;
+  maxContextTokens: number;
+  room: { id: string | undefined; supaMemoryData: string };
+  character: NodeHypaCharacterRef;
+  config: {
+    hypaModel: string;
+    supaModelType: string;
+    supaMemoryPrompt: string;
+    supaMemoryKey: string;
+    maxSupaChunkSize: number;
+    removePunctuationHypa: boolean;
+    userName: string;
+    customEmbedding: NodeHypaCustomEmbeddingConfig;
+    voyageApiKey: string;
+  };
+}
+
+/**
+ * Request payload for executing HypaV2 on the Node backend.
+ * Node 백엔드에서 HypaV2를 실행하기 위한 요청 페이로드.
+ */
+export interface NodeHypaV2Request {
+  mode: "v2";
+  chats: OpenAIChat[];
+  currentTokens: number;
+  maxContextTokens: number;
+  room: { id: string | undefined; hypaV2Data: ChatFields["hypaV2Data"] };
+  character: NodeHypaCharacterRef;
+  config: {
+    maxResponse: number;
+    hypaAllocatedTokens: number;
+    hypaChunkSize: number;
+    hypaModel: string;
+    supaModelType: string;
+    supaMemoryPrompt: string;
+    supaMemoryKey: string;
+    customEmbedding: NodeHypaCustomEmbeddingConfig;
+    voyageApiKey: string;
+  };
+}
+
+/**
+ * Request payload for executing HypaV3 on the Node backend.
+ * Node 백엔드에서 HypaV3를 실행하기 위한 요청 페이로드.
+ */
+export interface NodeHypaV3Request {
+  mode: "v3";
+  chats: OpenAIChat[];
+  currentTokens: number;
+  maxContextTokens: number;
+  room: { id: string | undefined; hypaV3Data: ChatFields["hypaV3Data"] };
+  character: NodeHypaCharacterRef;
+  config: {
+    maxResponse: number;
+    hypaModel: string | undefined;
+    supaMemoryKey: string | undefined;
+    customEmbedding: NodeHypaCustomEmbeddingConfig;
+    voyageApiKey: string;
+    v3Settings: HypaV3Settings;
+  };
+}
+
+/**
+ * Union of all Node backend Hypa memory request payloads.
+ * 모든 Node 백엔드 Hypa 메모리 요청 페이로드의 유니온.
+ */
+export type NodeHypaMemoryRequest =
+  | NodeSupaRequest
+  | NodeHypaV2Request
+  | NodeHypaV3Request;
+
+type HypaActionOutput =
+  | Awaited<ReturnType<ChatTokenizer["tokenizeChatsDetailed"]>>
+  | number[]
+  | ActionOutcome;
+
+type HypaSessionWireResponse = Awaited<
+  ReturnType<NodeStorage["startHypaMemorySession"]>
+>;
+
 type HypaSessionResponse<T> =
   | { status: "done"; result: T }
   | { status: "action"; sessionId: string; action: HypaAction };
@@ -163,7 +273,7 @@ const actionResponseSchema = z.strictObject({
  * 서버 응답을 동작 또는 완료된 결과로 검증함.
  */
 function parseHypaSessionResponse<T>(
-  raw: unknown,
+  raw: HypaSessionWireResponse,
   resultSchema: z.ZodType<T>,
 ): HypaSessionResponse<T> {
   const actionParsed = actionResponseSchema.safeParse(raw);
@@ -250,7 +360,7 @@ async function executeAction(
   action: HypaAction,
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
-): Promise<unknown> {
+): Promise<HypaActionOutput> {
   if (action.type === "tokenize") {
     return await tokenizer.tokenizeChatsDetailed(action.messages);
   }
@@ -287,7 +397,7 @@ function isMissingSessionRoute(error: unknown): boolean {
  */
 async function startHypaSession<TResult>(
   storage: NodeStorage,
-  request: unknown,
+  request: NodeHypaMemoryRequest,
   resultSchema: z.ZodType<TResult>,
 ): Promise<HypaSessionResponse<TResult> | null> {
   try {
@@ -305,7 +415,7 @@ async function startHypaSession<TResult>(
  */
 async function runHypaSession<TResult>(options: {
   storage: NodeStorage;
-  request: unknown;
+  request: NodeHypaMemoryRequest;
   tokenizer: ChatTokenizer;
   context: HypaGenerationContext;
   resultSchema: z.ZodType<TResult>;
@@ -338,7 +448,7 @@ async function runHypaSession<TResult>(options: {
  * Node 백엔드 Hypa 세션을 실행하고 최종 응답을 주어진 스키마로 검증함.
  */
 async function runNodeHypaWithSchema<T>(
-  request: unknown,
+  request: NodeHypaMemoryRequest,
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
   resultSchema: z.ZodType<T>,
@@ -360,7 +470,7 @@ async function runNodeHypaWithSchema<T>(
  * 서버 측 실행이 활성화된 경우 Node 백엔드에서 HypaV3를 실행함.
  */
 export function tryRunNodeHypaV3Memory(
-  request: unknown,
+  request: NodeHypaV3Request,
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext = {},
 ): Promise<NodeHypaResult<NodeV3Result>> {
@@ -377,7 +487,7 @@ export function tryRunNodeHypaV3Memory(
  * 서버 측 실행이 활성화된 경우 Node 백엔드에서 HypaV2를 실행함.
  */
 export function tryRunNodeHypaV2Memory(
-  request: unknown,
+  request: NodeHypaV2Request,
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext = {},
 ): Promise<NodeHypaResult<NodeV2Result>> {
@@ -394,7 +504,7 @@ export function tryRunNodeHypaV2Memory(
  * 서버 측 실행이 활성화된 경우 Node 백엔드에서 레거시 SupaMemory를 실행함.
  */
 export function tryRunNodeSupaMemory(
-  request: unknown,
+  request: NodeSupaRequest,
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext = {},
 ): Promise<NodeHypaResult<NodeSupaResult>> {

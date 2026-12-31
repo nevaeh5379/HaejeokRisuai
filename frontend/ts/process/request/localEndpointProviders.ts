@@ -91,14 +91,11 @@ const DEFAULT_OBA_ARGS: OobaChatCompletionRequestParams = {
   mode: "instruct",
 };
 
-function parseJsonUnknown(value: string): unknown {
-  const parsed: unknown = JSON.parse(value);
-  return parsed;
-}
+const abortReasonStringSchema = z.string();
 
 function getAbortReasonString(signal?: AbortSignal): string | undefined {
-  const reason: unknown = signal?.reason;
-  return typeof reason === "string" ? reason : undefined;
+  const parsed = abortReasonStringSchema.safeParse(signal?.reason);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function toTemplateCharacter(
@@ -222,14 +219,12 @@ type OobaLegacyPrepared = Awaited<
 >;
 
 function processOobaLegacySocketMessage(
-  rawData: unknown,
+  rawData: string,
   controller: ReadableStreamDefaultController<StreamResponseChunk>,
   state: { readed: string },
   close: () => void,
 ): void {
-  const parsed = oobaLegacyWsEventSchema.safeParse(
-    parseJsonUnknown(String(rawData)),
-  );
+  const parsed = oobaLegacyWsEventSchema.safeParse(JSON.parse(rawData));
   if (!parsed.success) return;
   const message = parsed.data;
   if (message.event === "stream_end") {
@@ -269,7 +264,9 @@ async function requestOobaLegacyStreaming(
     start(controller) {
       const state = { readed: "" };
       socket.onmessage = (event) => {
-        processOobaLegacySocketMessage(event.data, controller, state, close);
+        const parsed = abortReasonStringSchema.safeParse(event.data);
+        if (!parsed.success) return;
+        processOobaLegacySocketMessage(parsed.data, controller, state, close);
       };
       socket.send(JSON.stringify(prepared.bodyTemplate));
     },

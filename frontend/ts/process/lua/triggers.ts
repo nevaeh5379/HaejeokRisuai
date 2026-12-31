@@ -14,6 +14,7 @@ import {
   loadActiveScriptingCharacter,
 } from "./helpers";
 import { runScripted } from "./index";
+import type { LuaHandlerResult } from "./runHelpers";
 import type { Chat, ScriptMeta } from "./types";
 
 const rawTriggerEffectSchema = z.strictObject({
@@ -31,22 +32,6 @@ const rawTriggerSchema = z.strictObject({
   sandboxInstanceId: z.string().optional(),
   sandboxModuleIds: z.array(z.string()).optional(),
 });
-
-const luaChatMessageSchema = z.strictObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
-
-const editResultSchema = z.union([
-  z.string(),
-  z.array(luaChatMessageSchema),
-]);
 
 type RunnableTrigger = {
   effect?: Array<{ type?: string; code?: string }>;
@@ -84,12 +69,12 @@ type TriggerInvocation = {
  */
 function applyEditResult(
   current: string | OpenAIChat[],
-  result: unknown,
+  result: LuaHandlerResult,
 ): string | OpenAIChat[] {
-  if (result === undefined || result === null) return current;
-  if (typeof result === "string") return result;
-  const parsed = editResultSchema.safeParse(result);
-  return parsed.success ? parsed.data : current;
+  if (result === undefined || result === null || typeof result === "boolean") {
+    return current;
+  }
+  return result;
 }
 
 /**
@@ -133,8 +118,7 @@ function parseRawTriggerString(
   }
   let parsed: RunnableTrigger | null = null;
   try {
-    const json: unknown = JSON.parse(raw);
-    const checked = rawTriggerSchema.safeParse(json);
+    const checked = rawTriggerSchema.safeParse(JSON.parse(raw));
     if (checked.success) parsed = { ...checked.data, lowLevelAccess };
   } catch {
     parsed = null;
@@ -177,7 +161,7 @@ function parseRawTriggerObject(
  * @returns Parsed runnable trigger, or null when invalid. 해석된 실행 가능 트리거, 유효하지 않으면 null.
  */
 function parseRawTrigger(
-  raw: unknown,
+  raw: string | object | null | undefined,
   lowLevelAccess: boolean,
 ): RunnableTrigger | null {
   if (typeof raw === "string") return parseRawTriggerString(raw, lowLevelAccess);

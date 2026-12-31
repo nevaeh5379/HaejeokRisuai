@@ -116,7 +116,7 @@ async function decodeColdStorageValue(data: Uint8Array): Promise<unknown> {
 async function readNodeColdStorageItem(
   nodeStorage: NodeStorage,
   key: string,
-): Promise<unknown | null> {
+): Promise<unknown> {
   if (nodeStorage.sql.isEnabled()) {
     const raw = await nodeStorage.sql.coldStorage.get(key);
     if (raw === null) return null;
@@ -133,14 +133,14 @@ async function readNodeColdStorageItem(
   return await decodeColdStorageValue(new Uint8Array(f));
 }
 
-async function readTauriColdStorageItem(key: string): Promise<unknown | null> {
+async function readTauriColdStorageItem(key: string): Promise<unknown> {
   const f = await readFile("./coldstorage/" + key + ".json", {
     baseDir: BaseDirectory.AppData,
   });
   return await decodeColdStorageValue(new Uint8Array(f));
 }
 
-async function readOpfsColdStorageItem(key: string): Promise<unknown | null> {
+async function readOpfsColdStorageItem(key: string): Promise<unknown> {
   const opfs = await navigator.storage.getDirectory();
   const file = await opfs.getFileHandle("coldstorage_" + key + ".json");
   const d = await file.getFile();
@@ -148,9 +148,7 @@ async function readOpfsColdStorageItem(key: string): Promise<unknown | null> {
   return await decodeColdStorageValue(new Uint8Array(buf));
 }
 
-export async function getColdStorageItem(
-  key: string,
-): Promise<unknown | null> {
+export async function getColdStorageItem(key: string): Promise<unknown> {
   const nodeStorage = getActiveNodeStorage();
   if (nodeStorage) {
     try {

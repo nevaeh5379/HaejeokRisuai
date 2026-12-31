@@ -138,8 +138,7 @@ async function pollHordeStatusOnce(
   const statusRes = await fetch(options.statusUrl, {
     signal: options.abortSignal,
   });
-  const raw: unknown = await statusRes.json();
-  const data = hordeStatusResponseSchema.parse(raw);
+  const data = hordeStatusResponseSchema.parse(await statusRes.json());
 
   if (!data.is_possible) {
     void fetch(options.statusUrl, { method: "DELETE" }).catch(() => undefined);
@@ -203,8 +202,7 @@ async function executeHordeBrowserRequest(
     return { type: "fail", result: await da.text() };
   }
 
-  const rawJson: unknown = await da.json();
-  const json = hordeAsyncResponseSchema.parse(rawJson);
+  const json = hordeAsyncResponseSchema.parse(await da.json());
   const warnMessage = json.message ? "with " + json.message : "";
   const statusUrl = buildStableHordeStatusUrl(json.id ?? "");
   if (!statusUrl) {
