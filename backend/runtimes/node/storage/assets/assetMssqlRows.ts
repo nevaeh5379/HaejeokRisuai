@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { loadMssql } from "../../util/runtimeModules.ts";
 import { toEpochMillis } from "./assetConvert.ts";
 import type { IRecordSet, IResult } from "mssql";
@@ -10,53 +9,41 @@ export type MssqlModule = Awaited<ReturnType<typeof loadMssql>>;
 /** mssql connection pool type. mssql 연결 풀 타입. */
 export type AzurePool = InstanceType<MssqlModule["ConnectionPool"]>;
 
-/** Reads a query result row list. 쿼리 결과 행 목록을 읽는다. */
-export function readRowList(
-  result: IResult<unknown>,
-): IRecordSet<unknown> | undefined {
+/** Typed asset detail row returned by Azure SQL listings. Azure SQL 목록 조회가 반환하는 타입된 자산 상세 행. */
+export interface AssetDetailRow {
+  asset_key: string;
+  size?: number | string | null;
+  mtime?: Date | number | string | null;
+}
+
+/** Reads a typed query result row list. 타입된 쿼리 결과 행 목록을 읽는다. */
+export function readRowList<TRow>(
+  result: IResult<TRow>,
+): IRecordSet<TRow> | undefined {
   return result.recordset;
 }
 
-/** Schema for an asset detail result row. 자산 상세 결과 행 스키마. */
-const detailEntryRowSchema = z.strictObject({
-  asset_key: z.string(),
-  size: z.unknown().optional(),
-  mtime: z.unknown().optional(),
-});
-
-/** Reads a string column value from one row object. 단일 행 객체에서 문자열 컬럼 값을 읽는다. */
-function readStringColumn(row: unknown, column: string): string | undefined {
-  if (!row || typeof row !== "object") return undefined;
-  for (const [key, value] of Object.entries(row)) {
-    if (key === column && typeof value === "string") return value;
-  }
-  return undefined;
-}
-
-/** Collects a string column across all result rows. 모든 결과 행에서 문자열 컬럼을 수집한다. */
-export function collectStringColumn(
-  result: IResult<unknown>,
-  column: string,
+/** Collects a string column across all typed result rows. 모든 타입된 결과 행에서 문자열 컬럼을 수집한다. */
+export function collectStringColumn<K extends string>(
+  result: IResult<Record<K, string | null | undefined>>,
+  column: K,
 ): string[] {
   const rows = readRowList(result);
   const values: string[] = [];
   if (!rows) return values;
   for (const row of rows) {
-    const value = readStringColumn(row, column);
-    if (value !== undefined) values.push(value);
+    const value = row[column];
+    if (typeof value === "string") values.push(value);
   }
   return values;
 }
 
-/** Builds an asset detail entry from a result row. 결과 행에서 자산 상세 항목을 생성한다. */
-export function toDetailEntry(row: unknown): AssetDetailEntry | null {
-  const parsed = detailEntryRowSchema.safeParse(row);
-  if (!parsed.success) return null;
-  const { asset_key: key, size, mtime } = parsed.data;
+/** Builds an asset detail entry from a typed result row. 타입된 결과 행에서 자산 상세 항목을 생성한다. */
+export function toDetailEntry(row: AssetDetailRow): AssetDetailEntry {
   return {
-    key,
-    size: Number(size) || 0,
-    mtime: mtime ? toEpochMillis(mtime) : Date.now(),
+    key: row.asset_key,
+    size: Number(row.size) || 0,
+    mtime: row.mtime ? toEpochMillis(row.mtime) : Date.now(),
   };
 }
 

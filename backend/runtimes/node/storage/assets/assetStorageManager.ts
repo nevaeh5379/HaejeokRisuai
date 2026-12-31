@@ -71,23 +71,17 @@ export type ManagedAzureConfig = StoredAzureConfig & {
   managedByEnvironment: boolean;
 };
 
-/** Config payload accepted by the savers. 저장기가 수신하는 설정 페이로드. */
-interface StoredConfigInput {
-  enabled?: unknown;
-  endpoint?: unknown;
-  bucket?: unknown;
-  accessKeyId?: unknown;
-  secretAccessKey?: unknown;
-  region?: unknown;
-  forcePathStyle?: unknown;
-  autoCreateBucket?: unknown;
-  server?: unknown;
-  database?: unknown;
-  user?: unknown;
-  password?: unknown;
-  port?: unknown;
-  poolMax?: unknown;
-}
+/** Stored S3 config update input. 저장할 S3 설정 입력. */
+type StoredS3ConfigInput = Partial<StoredS3Config>;
+
+/** Stored Azure SQL config update input. 저장할 Azure SQL 설정 입력. */
+type StoredAzureConfigInput = Omit<
+  Partial<StoredAzureConfig>,
+  "port" | "poolMax"
+> & {
+  port?: number | string;
+  poolMax?: number | string;
+};
 
 /** Public config view returned to clients. 클라이언트에 반환되는 공개 설정 뷰. */
 export interface PublicAssetConfig {
@@ -129,14 +123,9 @@ function firstEnvValue(...keys: string[]): string {
   return "";
 }
 
-/** Reads a config value as text, defaulting to the empty string. 설정 값을 텍스트로 읽으며 기본값은 빈 문자열이다. */
-function textOrEmpty(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 /** Trims an optional text field, keeping the fallback otherwise. 선택적 텍스트 필드를 자르고 그 외에는 폴백을 유지한다. */
-function trimOrKeep(value: unknown, fallback: string): string {
-  return typeof value === "string" && value !== "" ? value.trim() : fallback;
+function trimOrKeep(value: string | undefined, fallback: string): string {
+  return value !== undefined && value !== "" ? value.trim() : fallback;
 }
 
 /** Builds the default stored S3 config. 기본 저장 S3 설정을 생성한다. */
@@ -279,9 +268,8 @@ export class AssetStorageManager {
   ): T | null {
     try {
       const text = fs.readFileSync(filePath, "utf8");
-      const parsed: unknown = JSON.parse(text);
-      return schema.parse(parsed);
-    } catch (err: unknown) {
+      return schema.parse(JSON.parse(text));
+    } catch (err) {
       console.warn(
         `${logPrefix} Could not parse ${filePath}: ${errorMessage(err)}`,
       );
@@ -461,7 +449,7 @@ export class AssetStorageManager {
   }
 
   /** Persists an S3 config unless managed by environment. 환경 관리가 아닐 때 S3 설정을 저장한다. */
-  saveS3Config(config: StoredConfigInput): void {
+  saveS3Config(config: StoredS3ConfigInput): void {
     if (this.s3ManagedByEnvironment) {
       throw new Error(
         "S3 configuration is managed by server environment variables and cannot be modified via API.",
@@ -470,11 +458,11 @@ export class AssetStorageManager {
 
     const dataToSave = {
       enabled: Boolean(config.enabled),
-      endpoint: textOrEmpty(config.endpoint),
-      bucket: textOrEmpty(config.bucket) || "risuai-assets",
-      accessKeyId: textOrEmpty(config.accessKeyId),
-      secretAccessKey: textOrEmpty(config.secretAccessKey),
-      region: textOrEmpty(config.region) || "us-east-1",
+      endpoint: config.endpoint ?? "",
+      bucket: config.bucket || "risuai-assets",
+      accessKeyId: config.accessKeyId ?? "",
+      secretAccessKey: config.secretAccessKey ?? "",
+      region: config.region || "us-east-1",
       forcePathStyle: config.forcePathStyle !== false,
       autoCreateBucket: config.autoCreateBucket !== false,
     };
@@ -485,7 +473,7 @@ export class AssetStorageManager {
   }
 
   /** Persists an Azure SQL config unless managed by environment. 환경 관리가 아닐 때 Azure SQL 설정을 저장한다. */
-  saveAzureConfig(config: StoredConfigInput): void {
+  saveAzureConfig(config: StoredAzureConfigInput): void {
     if (this.azureManagedByEnvironment) {
       throw new Error(
         "Azure SQL asset storage configuration is managed by server environment variables and cannot be modified via API.",
@@ -494,10 +482,10 @@ export class AssetStorageManager {
 
     const dataToSave = {
       enabled: Boolean(config.enabled),
-      server: textOrEmpty(config.server),
-      database: textOrEmpty(config.database),
-      user: textOrEmpty(config.user),
-      password: textOrEmpty(config.password),
+      server: config.server ?? "",
+      database: config.database ?? "",
+      user: config.user ?? "",
+      password: config.password ?? "",
       port: parseIntegerSetting(config.port, 1433),
       poolMax: parseIntegerSetting(config.poolMax, 10),
     };
@@ -525,7 +513,7 @@ export class AssetStorageManager {
         console.log(
           `[Storage] Initialized S3 storage (${this.config.endpoint || "AWS Standard"} -> ${this.config.bucket})`,
         );
-      } catch (err: unknown) {
+      } catch (err) {
         console.error(
           `[Storage] S3 initialization failed, falling back to Local FS: ${errorMessage(err)}`,
         );
@@ -542,7 +530,7 @@ export class AssetStorageManager {
         console.log(
           `[Storage] Initialized Azure SQL asset storage (${this.config.server}/${this.config.database})`,
         );
-      } catch (err: unknown) {
+      } catch (err) {
         console.error(
           `[Storage] Azure SQL initialization failed, falling back to Local FS: ${errorMessage(err)}`,
         );

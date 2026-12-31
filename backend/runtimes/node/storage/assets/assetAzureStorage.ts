@@ -5,7 +5,6 @@ import * as stream from "stream";
 import * as crypto from "crypto";
 import { pipeline } from "stream/promises";
 import { loadMssql } from "../../util/runtimeModules.ts";
-import { z } from "zod";
 import type { IResult } from "mssql";
 import { rowText, toRowBuffer } from "./assetConvert.ts";
 import {
@@ -13,6 +12,7 @@ import {
   readRowList,
   requireSqlModule,
   toDetailEntry,
+  type AssetDetailRow,
   type AzurePool,
   type MssqlModule,
 } from "./assetMssqlRows.ts";
@@ -108,35 +108,40 @@ interface AzureThumbnailRequest {
   key: string;
 }
 
-/** Schema for an asset file row. 자산 파일 행 스키마. */
-const assetFileRowSchema = z.strictObject({
-  content: z.unknown().optional(),
-  content_type: z.unknown().optional(),
-  size: z.unknown().optional(),
-});
+/** Typed asset file row returned by Azure SQL reads. Azure SQL 읽기에서 반환되는 타입된 자산 파일 행. */
+interface AssetFileRow {
+  content?: Buffer | Uint8Array | string | null;
+  content_type?: string | null;
+  size?: number | string | null;
+}
 
-/** Schema for an asset file metadata row. 자산 파일 메타데이터 행 스키마. */
-const assetFileMetaRowSchema = z.strictObject({
-  size: z.unknown().optional(),
-  actual_size: z.unknown().optional(),
-  content_type: z.unknown().optional(),
-});
+/** Typed asset file metadata row. 타입된 자산 파일 메타데이터 행. */
+interface AssetFileMetaRow {
+  size?: number | string | null;
+  actual_size?: number | string | null;
+  content_type?: string | null;
+}
 
-/** Schema for a streamed asset chunk row. 스트리밍 자산 청크 행 스키마. */
-const assetChunkRowSchema = z.strictObject({
-  chunk: z.unknown().optional(),
-});
+/** Typed streamed asset chunk row. 타입된 스트리밍 자산 청크 행. */
+interface AssetChunkRow {
+  chunk?: Buffer | Uint8Array | string | null;
+}
 
-/** Schema for a cached thumbnail row. 캐시된 썸네일 행 스키마. */
-const assetThumbnailRowSchema = z.strictObject({
-  content: z.unknown().optional(),
-});
+/** Typed cached thumbnail row. 타입된 캐시 썸네일 행. */
+interface AssetThumbnailRow {
+  content?: Buffer | Uint8Array | string | null;
+}
 
-/** Schema for an aggregate storage stats row. 저장소 통계 집계 행 스키마. */
-const assetStatsRowSchema = z.strictObject({
-  total_objects: z.unknown().optional(),
-  total_size: z.unknown().optional(),
-});
+/** Typed aggregate storage stats row. 타입된 저장소 통계 집계 행. */
+interface AssetStatsRow {
+  total_objects?: number | string | null;
+  total_size?: number | string | null;
+}
+
+/** Typed asset key listing row. 타입된 자산 키 목록 행. */
+interface AssetKeyRow {
+  asset_key: string | null;
+}
 
 /** Azure SQL (Microsoft SQL Server) asset storage backend. Azure SQL(Microsoft SQL Server) 자산 저장소 백엔드. */
 export class AzureSqlAssetStorage {
@@ -220,7 +225,7 @@ export class AzureSqlAssetStorage {
         bucketExists: true,
         message: `Successfully connected to Azure SQL database "${settings.database}" on ${settings.server}.`,
       };
-    } catch (err: unknown) {
+    } catch (err) {
       return {
         success: false,
         bucketExists: false,
@@ -292,7 +297,7 @@ export class AzureSqlAssetStorage {
       console.log(
         `[Storage] Initialized Azure SQL asset storage (${this.config.server}/${this.config.database})`,
       );
-    } catch (err: unknown) {
+    } catch (err) {
       console.error(
         `[Storage] Azure SQL asset init failed: ${errorMessage(err)}`,
       );
@@ -323,19 +328,18 @@ export class AzureSqlAssetStorage {
     const pool = await this._getPool();
     const sql = this._sqlApi();
     const key = hexToKey(hexPath);
-    const result: IResult<unknown> = await pool
+    const result: IResult<AssetFileRow> = await pool
       .request()
       .input("key", sql.NVarChar(512), key)
-      .query(AZURE_SELECT_FILE_SQL);
+      .query<AssetFileRow>(AZURE_SELECT_FILE_SQL);
     const rows = readRowList(result);
     if (!rows || rows.length === 0) return { exists: false };
 
-    const parsed = assetFileRowSchema.safeParse(rows[0]);
-    if (!parsed.success) return { exists: false };
-    const buffer = toRowBuffer(parsed.data.content);
+    const row = rows[0];
+    const buffer = toRowBuffer(row.content);
     if (!buffer) return { exists: false };
-    const contentType = rowText(parsed.data.content_type);
-    const size = parsed.data.size;
+    const contentType = rowText(row.content_type);
+    const size = row.size;
     return {
       exists: true,
       buffer,
@@ -352,22 +356,20 @@ export class AzureSqlAssetStorage {
     const pool = await this._getPool();
     const sql = this._sqlApi();
     const key = hexToKey(hexPath);
-    const metaResult: IResult<unknown> = await pool
+    const metaResult: IResult<AssetFileMetaRow> = await pool
       .request()
       .input("key", sql.NVarChar(512), key)
-      .query(AZURE_SELECT_FILE_META_SQL);
+      .query<AssetFileMetaRow>(AZURE_SELECT_FILE_META_SQL);
     const metaRows = readRowList(metaResult);
     if (!metaRows || metaRows.length === 0) {
       return { exists: false };
     }
 
-    const parsed = assetFileMetaRowSchema.safeParse(metaRows[0]);
-    if (!parsed.success) return { exists: false };
     const {
       size,
       actual_size: actualSize,
       content_type: rawContentType,
-    } = parsed.data;
+    } = metaRows[0];
     const contentLength = Number(size != null ? size : actualSize || 0);
     const contentType = rowText(rawContentType);
     const chunkSize = 1024 * 1024;
@@ -376,17 +378,15 @@ export class AzureSqlAssetStorage {
       let offset = 1;
       while (offset <= contentLength) {
         const length = Math.min(chunkSize, contentLength - offset + 1);
-        const result: IResult<unknown> = await pool
+        const result: IResult<AssetChunkRow> = await pool
           .request()
           .input("key", sql.NVarChar(512), key)
           .input("offset", sql.BigInt, offset)
           .input("length", sql.Int, length)
-          .query(AZURE_SELECT_CHUNK_SQL);
+          .query<AssetChunkRow>(AZURE_SELECT_CHUNK_SQL);
         const rows = readRowList(result);
         const first = rows && rows.length > 0 ? rows[0] : undefined;
-        const parsedChunk = assetChunkRowSchema.safeParse(first);
-        const value = parsedChunk.success ? parsedChunk.data.chunk : undefined;
-        const chunk = value !== undefined ? toRowBuffer(value) : null;
+        const chunk = toRowBuffer(first?.chunk);
         if (!chunk || chunk.length === 0) {
           throw new Error(
             `Azure SQL asset ended before its declared size: ${key}`,
@@ -473,12 +473,12 @@ export class AzureSqlAssetStorage {
 
     const pool = await this._getPool();
     const sql = this._sqlApi();
-    const thumbRes: IResult<unknown> = await pool
+    const thumbRes: IResult<AssetThumbnailRow> = await pool
       .request()
       .input("key", sql.NVarChar(512), request.key)
       .input("w", sql.Int, request.width)
       .input("h", sql.Int, request.height)
-      .query(AZURE_SELECT_THUMBNAIL_SQL);
+      .query<AssetThumbnailRow>(AZURE_SELECT_THUMBNAIL_SQL);
     return this.readDbThumbnailRow(thumbRes, request.localThumbPath);
   }
 
@@ -487,14 +487,12 @@ export class AzureSqlAssetStorage {
    * 썸네일 테이블에서 캐시된 썸네일 행을 읽는다.
    */
   async readDbThumbnailRow(
-    result: IResult<unknown>,
+    result: IResult<AssetThumbnailRow>,
     localThumbPath: string,
   ): Promise<AssetReadResult | null> {
     const rows = readRowList(result);
     if (!rows || rows.length === 0) return null;
-    const parsed = assetThumbnailRowSchema.safeParse(rows[0]);
-    const content = parsed.success ? parsed.data.content : undefined;
-    const buffer = toRowBuffer(content);
+    const buffer = toRowBuffer(rows[0].content);
     if (!buffer) return null;
     await cacheThumbBufferLocally(this.thumbDir, localThumbPath, buffer);
     return {
@@ -534,7 +532,7 @@ export class AzureSqlAssetStorage {
           request.height,
           thumbBuffer,
         );
-      } catch (err: unknown) {
+      } catch (err) {
         console.warn(
           `[AzureSqlAssetStorage] thumbnail persist failed for "${request.key}": ${errorMessage(err)}`,
         );
@@ -546,7 +544,7 @@ export class AzureSqlAssetStorage {
         contentType: "image/webp",
         contentLength: thumbBuffer.length,
       };
-    } catch (err: unknown) {
+    } catch (err) {
       console.warn(
         '[AzureSqlAssetStorage] thumbnail generation error for "%s":',
         request.key,
@@ -664,7 +662,7 @@ export class AzureSqlAssetStorage {
       await writer.done();
       await fs.promises.unlink(sourcePath).catch(() => {});
       return { success: true };
-    } catch (err: unknown) {
+    } catch (err) {
       await writer.abort().catch(() => {});
       throw asError(err);
     }
@@ -703,7 +701,7 @@ export class AzureSqlAssetStorage {
         chunkSize,
       });
       return { success: true };
-    })().catch(async (err: unknown) => {
+    })().catch(async (err) => {
       await removeTemporaryRow().catch(() => {});
       throw asError(err);
     });
@@ -770,9 +768,9 @@ export class AzureSqlAssetStorage {
    */
   async list(prefix: string = ""): Promise<string[]> {
     const pool = await this._getPool();
-    const result: IResult<unknown> = await pool
+    const result: IResult<AssetKeyRow> = await pool
       .request()
-      .query(AZURE_LIST_KEYS_SQL);
+      .query<AssetKeyRow>(AZURE_LIST_KEYS_SQL);
     const keys = collectStringColumn(result, "asset_key");
     return prefix ? keys.filter((key) => key.startsWith(prefix)) : keys;
   }
@@ -785,10 +783,10 @@ export class AzureSqlAssetStorage {
     const key = hexToKey(hexPath);
     const pool = await this._getPool();
     const sql = this._sqlApi();
-    const result: IResult<unknown> = await pool
+    const result: IResult<{ "1"?: number }> = await pool
       .request()
       .input("key", sql.NVarChar(512), key)
-      .query(AZURE_EXISTS_SQL);
+      .query<{ "1"?: number }>(AZURE_EXISTS_SQL);
     const rows = readRowList(result);
     return Boolean(rows && rows.length > 0);
   }
@@ -799,21 +797,17 @@ export class AzureSqlAssetStorage {
    */
   async getStats(): Promise<AssetStorageStats> {
     const pool = await this._getPool();
-    const result: IResult<unknown> = await pool
+    const result: IResult<AssetStatsRow> = await pool
       .request()
-      .query(AZURE_STATS_SQL);
+      .query<AssetStatsRow>(AZURE_STATS_SQL);
     const rows = readRowList(result);
-    const parsed = assetStatsRowSchema.safeParse(
-      rows && rows.length > 0 ? rows[0] : undefined,
-    );
-    const totalObjects = parsed.success ? parsed.data.total_objects : undefined;
-    const totalSize = parsed.success ? parsed.data.total_size : undefined;
+    const first = rows && rows.length > 0 ? rows[0] : undefined;
     return {
       storageType: "azuresql",
       bucketName: this.config.database,
       endpoint: this.config.server,
-      totalObjects: Number(totalObjects) || 0,
-      totalSizeBytes: Number(totalSize) || 0,
+      totalObjects: Number(first?.total_objects) || 0,
+      totalSizeBytes: Number(first?.total_size) || 0,
     };
   }
 
@@ -823,15 +817,14 @@ export class AzureSqlAssetStorage {
    */
   async getAssetDetails(): Promise<AssetDetailsReport> {
     const pool = await this._getPool();
-    const result: IResult<unknown> = await pool
+    const result: IResult<AssetDetailRow> = await pool
       .request()
-      .query(AZURE_DETAILS_SQL);
+      .query<AssetDetailRow>(AZURE_DETAILS_SQL);
     const rows = readRowList(result);
     const assets: AssetDetailsReport["assets"] = [];
     if (rows) {
       for (const row of rows) {
-        const entry = toDetailEntry(row);
-        if (entry) assets.push(entry);
+        assets.push(toDetailEntry(row));
       }
     }
     let totalSizeBytes = 0;
@@ -946,12 +939,12 @@ export class AzureSqlAssetStorage {
   ): Promise<ThumbnailBackfillResult> {
     const pool = await this._getPool();
     const imageKeys = collectStringColumn(
-      await pool.request().query(AZURE_IMAGE_KEYS_SQL),
+      await pool.request().query<AssetKeyRow>(AZURE_IMAGE_KEYS_SQL),
       "asset_key",
     );
     const existingThumbs = new Set(
       collectStringColumn(
-        await pool.request().query(AZURE_THUMB_KEYS_SQL),
+        await pool.request().query<AssetKeyRow>(AZURE_THUMB_KEYS_SQL),
         "asset_key",
       ),
     );

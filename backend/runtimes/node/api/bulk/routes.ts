@@ -14,14 +14,16 @@ import {
   type BulkAssetStorage,
 } from "./bulkWriteProtocol.ts";
 
-const readBulkBodySchema = z.strictObject({
-  filePaths: z.unknown().optional(),
-  prefix: z.unknown().optional(),
-  thumb: z.unknown().optional(),
-  size: z.unknown().optional(),
-  width: z.unknown().optional(),
-  height: z.unknown().optional(),
+const readBulkBodySchema = z.object({
+  filePaths: z.array(z.string()).optional(),
+  prefix: z.string().optional(),
+  thumb: z.boolean().optional(),
+  size: z.string().optional(),
+  width: z.union([z.number(), z.string()]).optional(),
+  height: z.union([z.number(), z.string()]).optional(),
 });
+
+type ReadBulkBody = z.infer<typeof readBulkBodySchema>;
 
 /** Dependencies for the bulk asset routes. 벌크 자산 라우트의 의존성. */
 export interface BulkRouteDependencies {
@@ -32,7 +34,7 @@ export interface BulkRouteDependencies {
     storage: BulkAssetStorage,
     prefix: string,
   ) => Promise<{ keys: string[]; source: string }>;
-  isHexPath: (value: unknown) => boolean;
+  isHexPath: (value: string) => boolean;
   upsertAssetCatalogEntries: (entries: import("../../serverTypes.ts").AssetEntry[]) => Promise<void>;
   writeContentType: string;
   readPrefetchConcurrency: number;
@@ -44,37 +46,6 @@ export interface BulkRouteDependencies {
   createProtocolError: (message: string) => Error;
 }
 
-interface ReadBulkBody {
-  filePaths: unknown;
-  prefix: unknown;
-  thumb: unknown;
-  size: unknown;
-  width: unknown;
-  height: unknown;
-}
-
-function readBody(value: unknown): ReadBulkBody {
-  const parsed = readBulkBodySchema.safeParse(value);
-  if (!parsed.success) {
-    return {
-      filePaths: undefined,
-      prefix: undefined,
-      thumb: undefined,
-      size: undefined,
-      width: undefined,
-      height: undefined,
-    };
-  }
-  return {
-    filePaths: parsed.data.filePaths,
-    prefix: parsed.data.prefix,
-    thumb: parsed.data.thumb,
-    size: parsed.data.size,
-    width: parsed.data.width,
-    height: parsed.data.height,
-  };
-}
-
 function defaultDimension(isDisplay: boolean, isThumb: boolean): number | undefined {
   if (isDisplay) return isThumb ? 768 : 512;
   return isThumb ? 128 : undefined;
@@ -82,11 +53,11 @@ function defaultDimension(isDisplay: boolean, isThumb: boolean): number | undefi
 
 function parseDimension(
   queryValue: string | undefined,
-  bodyValue: unknown,
+  bodyValue: number | string | undefined,
   isDisplay: boolean,
   isThumb: boolean,
 ): number | undefined {
-  const raw = queryValue || (typeof bodyValue === "string" || typeof bodyValue === "number" ? String(bodyValue) : "");
+  const raw = queryValue || (bodyValue !== undefined ? String(bodyValue) : "");
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed !== 0 ? parsed : defaultDimension(isDisplay, isThumb);
 }
@@ -103,9 +74,8 @@ async function resolveFilePaths(
   prefix: string,
 ): Promise<ResolvedFilePaths> {
   if (!prefix) {
-    const raw = Array.isArray(body.filePaths) ? body.filePaths : [];
     return {
-      keys: raw.flatMap((key) => (typeof key === "string" ? [key] : [])),
+      keys: body.filePaths ?? [],
       source: "storage",
     };
   }
@@ -217,8 +187,7 @@ interface ReadBulkOptions {
 }
 
 function readBulkOptions(c: Context, body: ReadBulkBody): ReadBulkOptions {
-  const prefix =
-    typeof body.prefix === "string" ? body.prefix.slice(0, 1024) : "";
+  const prefix = (body.prefix ?? "").slice(0, 1024);
   const isThumb =
     c.req.query("thumb") === "1" ||
     c.req.query("thumb") === "true" ||
@@ -284,9 +253,12 @@ async function handleReadBulk(
   deps: BulkRouteDependencies,
   c: Context,
 ): Promise<Response> {
-  const body = readBody(await c.req.json<unknown>().catch(() => undefined));
+  const parsedBody = readBulkBodySchema.safeParse(
+    await c.req.json().catch(() => undefined),
+  );
+  const body = parsedBody.success ? parsedBody.data : {};
   const options = readBulkOptions(c, body);
-  if (!Array.isArray(body.filePaths) && !options.prefix) {
+  if (!body.filePaths && !options.prefix) {
     return c.json(
       { error: "filePaths isn't an array and prefix is missing." },
       400,

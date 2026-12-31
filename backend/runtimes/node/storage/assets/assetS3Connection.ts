@@ -2,9 +2,9 @@ import { errorMessage, errorName, errorStatusCode } from "./assetErrorInfo.ts";
 import type { S3ClientType, S3Sdk } from "./assetS3Client.ts";
 import type { S3ConnectionTestResult } from "./assetStorageTypes.ts";
 
-/** Reads a config value as text, defaulting to the empty string. 설정 값을 텍스트로 읽으며 기본값은 빈 문자열이다. */
-export function optionalText(value: unknown): string {
-  return typeof value === "string" ? value : "";
+/** Reads an optional string config value, defaulting to empty string. 선택적 문자열 설정 값을 읽으며 기본값은 빈 문자열이다. */
+export function optionalText(value?: string): string {
+  return value ?? "";
 }
 
 /** S3 credentials resolved from environment variables. 환경 변수에서 해석된 S3 자격 증명. */

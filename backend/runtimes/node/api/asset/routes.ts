@@ -183,18 +183,9 @@ async function testAzureConfig(
   const azureConfig = deps.getAzureConfig();
   const azureMerged = {
     ...azureConfig,
-    server: optionalTrimmed(
-      typeof body.azureServer === "string" ? body.azureServer : undefined,
-      azureConfig.server,
-    ),
-    database: optionalTrimmed(
-      typeof body.azureDatabase === "string" ? body.azureDatabase : undefined,
-      azureConfig.database,
-    ),
-    user: optionalTrimmed(
-      typeof body.azureUser === "string" ? body.azureUser : undefined,
-      azureConfig.user,
-    ),
+    server: optionalTrimmed(body.azureServer, azureConfig.server),
+    database: optionalTrimmed(body.azureDatabase, azureConfig.database),
+    user: optionalTrimmed(body.azureUser, azureConfig.user),
     password:
       body.azurePassword === undefined || body.azurePassword === ""
         ? azureConfig.password
@@ -215,14 +206,9 @@ async function testStoredConfig(
   const merged = {
     ...storedConfig,
     ...body,
-    accessKeyId: optionalTrimmed(
-      typeof body.accessKeyId === "string" ? body.accessKeyId : undefined,
-      storedConfig.accessKeyId,
-    ),
+    accessKeyId: optionalTrimmed(body.accessKeyId, storedConfig.accessKeyId),
     secretAccessKey: optionalTrimmed(
-      typeof body.secretAccessKey === "string"
-        ? body.secretAccessKey
-        : undefined,
+      body.secretAccessKey,
       storedConfig.secretAccessKey,
     ),
   };
