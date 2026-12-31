@@ -19,6 +19,7 @@ import {
 import type { CharacterAttributeRow } from "../relationalRows.ts";
 import {
   CHARACTER_BIGINT_COLUMNS,
+  CHARACTER_RELATIONS,
   characterColumn,
   characterRelation,
   isCharacterAttributeKey,
@@ -104,13 +105,15 @@ function decodeColumnOrRelation(
   const column = characterColumn(key);
   if (column !== undefined) {
     const value = row[column];
-    if (value !== undefined && value !== null) {
+    if (value !== undefined && value !== null && !(value instanceof Date)) {
       return CHARACTER_BIGINT_COLUMNS.has(column) ? Number(value) : value;
     }
   }
   const relation = characterRelation(key);
   if (!relation) return undefined;
-  const rows = relations[key];
+  const rows = Object.entries(relations).find(
+    ([relationKey]) => relationKey === key,
+  )?.[1];
   if (!rows || rows.length === 0) return undefined;
   const related = parseCharacterRelatedRows({
     [relation.related]: [...rows],

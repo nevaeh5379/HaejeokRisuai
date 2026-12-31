@@ -27,7 +27,7 @@ import {
   rebuildCharacter,
   type CharacterRelation,
 } from "../relationalCodec.ts";
-import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { projectFields } from "../../common/fieldProjection.ts";
 import { groupChatFieldsBase } from "../../common/projectionBases.ts";
 import { Relation } from "../patch/character/relation.ts";
 import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
@@ -185,7 +185,7 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
     }
     if (key === "chaId") value = row.id;
     if (key === "type") value = "group";
-    values = withProperty(values, String(key), value);
+    values = { ...values, [key]: value };
   }
   return projectFields(values, keys);
 }

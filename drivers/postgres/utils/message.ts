@@ -119,7 +119,7 @@ type MessageCoreWrite = {
   position: number;
   role: "user" | "char";
   content_text: string | null;
-  content_binary: Buffer | null;
+  content_binary: Uint8Array | null;
   saying_character_id: string | null;
   sent_time: number | null;
   sender_name: string | null;

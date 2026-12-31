@@ -3,7 +3,6 @@
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { Message } from "../../shared/protocol/domain/database.ts";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
-import { withProperty } from "./fieldProjection.ts";
 import type {
   ExternalSyncTransaction,
   ChatCoreRow,
@@ -198,13 +197,17 @@ class SqlStorageBase {
   }
 
   async loadSettingCollection(
-    settingKey: string,
-    resultKey: string,
+    settingKey: "personas" | "loreBook" | "modules",
+    resultKey: "personas" | "loreBook" | "modules",
   ): Promise<SettingCollectionResult> {
     const { settings, hash } = await this.loadSettingKeys([settingKey]);
-    const value = readRowProperty(settings, settingKey) ?? [];
-    const result: SettingCollectionResult = { hash };
-    return withProperty(result, resultKey, value);
+    if (resultKey === "personas") {
+      return { personas: settings.personas ?? [], hash };
+    }
+    if (resultKey === "loreBook") {
+      return { loreBook: settings.loreBook ?? [], hash };
+    }
+    return { modules: settings.modules ?? [], hash };
   }
 
   async loadPrompts(): Promise<PromptCollectionResult> {

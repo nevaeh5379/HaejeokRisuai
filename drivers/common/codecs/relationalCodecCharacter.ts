@@ -60,6 +60,7 @@ import {
 type RebuiltCharacter = Omit<Partial<CharacterFields>, "type" | "viewScreen"> &
   Omit<Partial<GroupChatFields>, keyof CharacterFields> & {
     type?: "character" | "group";
+    chatFolders?: NonNullable<CharacterSplitInput["data"]["chatFolders"]>;
     viewScreen?:
       | "emotion"
       | "none"
@@ -156,7 +157,7 @@ function groupMemberRows(
 /** Builds chat folder rows from typed character folder entries. 타입된 캐릭터 폴더 항목에서 채팅 폴더 행을 생성한다. */
 function chatFolderRows(
   id: string,
-  folders: NonNullable<CharacterSplitInput["data"]["chatFolders"]>,
+  folders: readonly NonNullable<CharacterSplitInput["data"]["chatFolders"]>[number][],
 ): CharacterChatFolderRow[] {
   return folders.map((folder, position) => ({
     character_id: id,
@@ -171,7 +172,7 @@ function chatFolderRows(
 /** Builds custom script rows from typed custom script entries. 타입된 커스텀 스크립트 항목에서 스크립트 행을 생성한다. */
 function customScriptRows(
   id: string,
-  scripts: NonNullable<CharacterSplitInput["data"]["customscript"]>,
+  scripts: readonly NonNullable<CharacterSplitInput["data"]["customscript"]>[number][],
 ): CharacterScriptRow[] {
   return scripts.map((script, position) => ({
     character_id: id,
@@ -190,7 +191,7 @@ function customScriptRows(
 /** Builds trigger script rows from typed trigger script entries. 타입된 트리거 스크립트 항목에서 스크립트 행을 생성한다. */
 function triggerScriptRows(
   id: string,
-  scripts: NonNullable<CharacterSplitInput["data"]["triggerscript"]>,
+  scripts: readonly NonNullable<CharacterSplitInput["data"]["triggerscript"]>[number][],
 ): CharacterScriptRow[] {
   return scripts.map((script, position) => ({
     character_id: id,

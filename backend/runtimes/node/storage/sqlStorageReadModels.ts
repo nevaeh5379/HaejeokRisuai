@@ -129,6 +129,16 @@ function mapRevisionListRow(
   };
 }
 
+/** Applies a decoder to a nullable audit row snapshot, returning an object row or null. null 가능 감사 행 스냅샷에 디코더를 적용해 객체 행 또는 null을 반환한다. */
+function decodeAuditRow(
+  value: AuditLogEntryRow["before_row"],
+  decode: RowDecoder,
+): RevisionDiffEntry["beforeRow"] {
+  if (value === null) return null;
+  const decoded = decode(value);
+  return typeof decoded === "object" && decoded !== null ? decoded : null;
+}
+
 /** One entry of `getRevisionDetails.auditLogs`. */
 function mapRevisionAuditEntry(
   row: AuditLogEntryRow,
@@ -139,8 +149,8 @@ function mapRevisionAuditEntry(
     revisionId: Number(row.revision_id),
     tableName: row.table_name,
     operation: row.operation,
-    beforeRow: decodePresent(row.before_row, decodeRow),
-    afterRow: decodePresent(row.after_row, decodeRow),
+    beforeRow: decodeAuditRow(row.before_row, decodeRow),
+    afterRow: decodeAuditRow(row.after_row, decodeRow),
     recordedAt: row.recorded_at,
   };
 }

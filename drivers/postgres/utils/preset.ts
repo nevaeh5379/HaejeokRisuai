@@ -492,11 +492,10 @@ export function applyPresetPatch(
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData = withProperty(
-      nextData,
-      key,
-      value === undefined ? null : value,
-    );
+    nextData = {
+      ...nextData,
+      [key]: value === undefined ? null : value,
+    };
     applyPresetColumnUpdate(columnUpdates, key, value);
   }
 
@@ -521,7 +520,7 @@ export function decodePresetRow<K extends keyof PresetFields>(
   for (const key of keys) {
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, String(key), value);
+      result = { ...result, [key]: value };
     }
   }
   return projectFields(result, keys);
@@ -543,7 +542,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
     if (key === "id" || key === "position") continue;
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, String(key), value);
+      result = { ...result, [key]: value };
     }
   }
 

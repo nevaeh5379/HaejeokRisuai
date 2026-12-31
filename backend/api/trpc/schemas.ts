@@ -395,6 +395,8 @@ const replacePresetSchema = z
     ...presetSchema.parse({}),
     ...preset,
     name: preset.name ?? "",
+    promptTemplate: preset.promptTemplate ?? undefined,
+    thinkingTokens: preset.thinkingTokens ?? undefined,
   }));
 
 const replaceAuthorNoteRowSchema = z.strictObject({
@@ -429,10 +431,24 @@ export const replaceDatabaseInputSchema: z.ZodType<Database> = z
     personaPrompt: z.string().optional(),
     isSql: z.boolean().optional(),
   })
-  .transform((parsed): Database => ({
-    ...databaseBase(),
-    ...parsed,
-  }));
+  .transform((parsed): Database => {
+    const base = databaseBase();
+    return {
+      ...base,
+      ...parsed,
+      promptTemplate: parsed.promptTemplate ?? base.promptTemplate,
+      thinkingTokens: parsed.thinkingTokens ?? base.thinkingTokens,
+      hypaV3Settings: parsed.hypaV3Settings
+        ? { ...base.hypaV3Settings, ...parsed.hypaV3Settings }
+        : base.hypaV3Settings,
+      hypaV3Presets: parsed.hypaV3Presets
+        ? parsed.hypaV3Presets.map((preset) => ({
+            ...preset,
+            settings: { ...base.hypaV3Settings, ...preset.settings },
+          }))
+        : base.hypaV3Presets,
+    };
+  });
 
 const characterOrder = {
   position: z.number().int().nonnegative().optional(),

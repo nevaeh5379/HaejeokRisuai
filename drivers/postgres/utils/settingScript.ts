@@ -1,7 +1,7 @@
 import type { Kysely } from "kysely";
 import type { customscript } from "../../../shared/protocol/domain/database.ts";
 import { customScriptSchema } from "../../common/domainSchemas.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
+import { typedKeys } from "./keys.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -112,12 +112,12 @@ export async function updateScript(
     assertValidIndex(position, scripts.length, "script");
 
     let updated: customscript = { ...scripts[position] };
-    for (const [key, rawValue] of Object.entries(patch)) {
-      const value: unknown = rawValue;
+    for (const key of typedKeys(patch)) {
+      const value = patch[key];
       if (value === undefined) {
         Reflect.deleteProperty(updated, key);
       } else {
-        updated = withProperty(updated, key, value);
+        updated = { ...updated, [key]: value };
       }
     }
     scripts[position] = updated;

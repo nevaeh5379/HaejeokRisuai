@@ -128,7 +128,7 @@ export interface MessageBranchLinksTable {
 export interface MessageAttributesTable {
   chat_id: string;
   message_id: string;
-  key: string;
+  key: "illustrations";
   value: Illustration[];
 }
 

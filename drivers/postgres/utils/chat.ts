@@ -14,7 +14,7 @@ import {
 } from "../relationalCodec.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
 import { z } from "zod";
-import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { projectFields } from "../../common/fieldProjection.ts";
 import { chatFieldsBase } from "../../common/projectionBases.ts";
 import {
   hypaV2DataSchema,
@@ -473,11 +473,10 @@ export function rebuild<K extends keyof ChatFields>(
   let result = chatFieldsBase();
   for (const key of keys) {
     const reader = CHAT_FIELD_READERS[key];
-    result = withProperty(
-      result,
-      String(key),
-      structuredClone(reader(row, related)),
-    );
+    result = {
+      ...result,
+      [key]: structuredClone(reader(row, related)),
+    };
   }
   return projectFields(result, keys);
 }
