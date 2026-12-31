@@ -207,7 +207,7 @@ export const ALL_CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof Characte
  * @returns True when the runtime type is `group`. 런타임 타입이 `group`이면 true.
  */
 export function isGroupCharacterLike(
-  value: { readonly type?: unknown } | null | undefined,
+  value: { readonly type?: string } | null | undefined,
 ): boolean {
   return value?.type === "group";
 }

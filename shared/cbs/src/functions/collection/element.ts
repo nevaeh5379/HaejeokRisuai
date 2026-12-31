@@ -42,8 +42,8 @@ function selectChild(container: CbsContainer, key: string): unknown {
     return index < entries.length ? entries.at(index) : null;
   }
   const dict: CbsDict = container.entries;
-  if (!Object.hasOwn(dict, key)) return null;
-  return Object.getOwnPropertyDescriptor(dict, key)?.value ?? null;
+  const entry = Object.entries(dict).find(([entryKey]) => entryKey === key);
+  return entry ? (entry[1] ?? null) : null;
 }
 
 /**

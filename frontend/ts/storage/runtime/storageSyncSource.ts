@@ -202,8 +202,8 @@ async function* iteratePresets(
       summary.id,
       ...ALL_PRESET_READ_KEYS,
     );
-    const data = { ...preset };
-    Reflect.deleteProperty(data, "id");
+    const { id: presetId, ...data } = preset;
+    void presetId;
     yield { type: "preset", position: summary.position, id: summary.id, data };
   }
 }
@@ -382,8 +382,8 @@ async function* iterateCharacterChats(
       );
     }
     const chatFields = await storage.chat.read(chatId, ...CHAT_READ_KEYS);
-    const chatData = { ...chatFields };
-    Reflect.deleteProperty(chatData, "id");
+    const { id: chatRowId, ...chatData } = chatFields;
+    void chatRowId;
     yield {
       type: "chat",
       characterId,
@@ -412,8 +412,8 @@ async function* iterateEntities(
       throw new Error("Storage sync encountered a character without an id.");
     }
     const fields = await storage.character.read(id, ...CHARACTER_READ_KEYS);
-    const characterData = { ...fields };
-    Reflect.deleteProperty(characterData, "chaId");
+    const { chaId, ...characterData } = fields;
+    void chaId;
     yield {
       type: "character",
       position,

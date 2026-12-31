@@ -47,15 +47,22 @@ const BLOCKED_NESTED_KEYS: ReadonlySet<string> = new Set([
  * Reads a nested object property safely without prototype chain traversal.
  * 프로토타입 체인 탐색 없이 중첩 객체 속성을 안전하게 읽습니다.
  */
-function readChildObject(obj: object, key: string): object {
+function readChildObject<T extends object>(obj: T, key: string): object {
   if (BLOCKED_NESTED_KEYS.has(key)) return {};
-  const descriptor = Object.getOwnPropertyDescriptor(obj, key);
-  if (!descriptor || !("value" in descriptor)) return {};
-  const child: unknown = descriptor.value;
-  if (typeof child !== "object" || child === null || Array.isArray(child)) {
-    return {};
+  for (const existingKey in obj) {
+    if (Object.hasOwn(obj, existingKey) && existingKey === key) {
+      const child = obj[existingKey];
+      if (
+        typeof child === "object" &&
+        child !== null &&
+        !Array.isArray(child)
+      ) {
+        return child;
+      }
+      return {};
+    }
   }
-  return child;
+  return {};
 }
 
 function setNestedObjectValue<T extends object>(
@@ -81,7 +88,11 @@ export function setObjectValue<T extends object>(
 
 function deleteObjectValue<T extends object>(obj: T, key: string): T {
   const next = { ...obj };
-  Reflect.deleteProperty(next, key);
+  for (const existingKey in next) {
+    if (Object.hasOwn(next, existingKey) && existingKey === key) {
+      delete next[existingKey];
+    }
+  }
   return next;
 }
 

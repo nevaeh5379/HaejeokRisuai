@@ -1,4 +1,37 @@
+import { z } from "zod";
 import type { ServerError } from "../serverTypes.ts";
+
+/**
+ * Matches an error-like object carrying a non-empty string `message`.
+ * 비어 있지 않은 문자열 `message`를 가진 오류 유사 객체 스키마.
+ */
+export const errorWithMessageSchema = z.object({
+  message: z.string().min(1),
+});
+
+/**
+ * Matches an error-like object carrying a string `code`.
+ * 문자열 `code`를 가진 오류 유사 객체 스키마.
+ */
+export const errorWithCodeSchema = z.object({
+  code: z.string(),
+});
+
+/**
+ * Matches an error-like object carrying a safe integer `revision`.
+ * 안전한 정수 `revision`을 가진 오류 유사 객체 스키마.
+ */
+export const errorWithRevisionSchema = z.object({
+  revision: z.number().int().safe(),
+});
+
+/**
+ * Matches an error-like object carrying a safe integer `currentRevision`.
+ * 안전한 정수 `currentRevision`을 가진 오류 유사 객체 스키마.
+ */
+export const errorWithCurrentRevisionSchema = z.object({
+  currentRevision: z.number().int().safe(),
+});
 
 /**
  * Narrows a thrown value into the server error shape while preserving vendor

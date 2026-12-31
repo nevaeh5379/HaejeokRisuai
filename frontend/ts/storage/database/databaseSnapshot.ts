@@ -71,8 +71,8 @@ async function loadSnapshotModules(sql: SqlStorage): Promise<RisuModule[]> {
   const modules: RisuModule[] = [];
   for (const id of moduleIds) {
     try {
-      const module = { ...(await sql.module.read(id)) };
-      Reflect.deleteProperty(module, "position");
+      const { position, ...module } = await sql.module.read(id);
+      void position;
       modules.push(module);
     } catch {
       // Missing module IDs are omitted from the snapshot.

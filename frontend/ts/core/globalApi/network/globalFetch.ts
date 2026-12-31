@@ -129,7 +129,7 @@ async function buildDurableResult(
 ): Promise<GlobalFetchResult> {
   const ok = response.ok;
   if (arg.rawResponse) {
-    const data: unknown = new Uint8Array(await response.arrayBuffer());
+    const data = new Uint8Array(await response.arrayBuffer());
     addFetchLogInGlobalFetch("Uint8Array Response", url, arg, {
       success: ok,
       status: response.status,
@@ -343,7 +343,7 @@ async function fetchWithPlainFetch(
             method: arg.method ?? "POST",
             signal: arg.abortSignal,
           });
-    const data: unknown = arg.rawResponse
+    const data: Uint8Array | unknown = arg.rawResponse
       ? new Uint8Array(await response.arrayBuffer())
       : await response.json();
     const ok = response.ok && response.status >= 200 && response.status < 300;
@@ -382,7 +382,7 @@ async function fetchWithUSFetch(
       method: arg.method ?? "POST",
       signal: arg.abortSignal,
     });
-    const data: unknown = arg.rawResponse
+    const data: Uint8Array | unknown = arg.rawResponse
       ? new Uint8Array(await response.arrayBuffer())
       : await response.json();
     const ok = response.ok && response.status >= 200 && response.status < 300;
@@ -421,7 +421,7 @@ async function fetchWithTauri(
       method: arg.method ?? "POST",
       signal: arg.abortSignal,
     });
-    const data: unknown = arg.rawResponse
+    const data: Uint8Array | unknown = arg.rawResponse
       ? new Uint8Array(await response.arrayBuffer())
       : await response.json();
     const ok = response.status >= 200 && response.status < 300;
@@ -557,7 +557,7 @@ async function fetchWithProxy(
       response.ok && response.status >= 200 && response.status < 300;
 
     if (arg.rawResponse) {
-      const data: unknown = new Uint8Array(await response.arrayBuffer());
+      const data = new Uint8Array(await response.arrayBuffer());
       addFetchLogInGlobalFetch("Uint8Array Response", url, arg, {
         success: isSuccess,
         status: response.status,

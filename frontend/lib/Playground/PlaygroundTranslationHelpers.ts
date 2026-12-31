@@ -111,12 +111,7 @@ function formatBulkOutput(
   for (let i = 0; i < items.length; i++) {
     const translated = translatedChunks[i];
     const item = items[i];
-    if (
-      translated &&
-      typeof item === "object" &&
-      item !== null &&
-      !Array.isArray(item)
-    ) {
+    if (translated && typeof item === "object" && item !== null) {
       item.text = translated;
     }
   }

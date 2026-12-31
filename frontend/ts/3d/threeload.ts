@@ -1,19 +1,15 @@
 // Legacy file - not currently in use
 
-import { z } from "zod";
+type MmdLoaderCtor = new () => object;
+type MmdAnimationHelperCtor = new () => object;
 
-const mmdLoaderModuleSchema = z.strictObject({
-  MMDLoader: z.function(),
-});
+interface MmdLoaderModule {
+  MMDLoader?: MmdLoaderCtor;
+}
 
-const mmdAnimationModuleSchema = z.strictObject({
-  MMDAnimationHelper: z.function(),
-});
-
-type MmdLoaderExport = z.infer<typeof mmdLoaderModuleSchema>["MMDLoader"];
-type MmdAnimationHelperExport = z.infer<
-  typeof mmdAnimationModuleSchema
->["MMDAnimationHelper"];
+interface MmdAnimationModule {
+  MMDAnimationHelper?: MmdAnimationHelperCtor;
+}
 
 const {
   Scene,
@@ -30,28 +26,28 @@ const {
  * @param specifier - Module specifier. 모듈 지정자.
  * @returns The loaded module namespace. 불러온 모듈 네임스페이스.
  */
-async function loadOptionalModule(specifier: string): Promise<unknown> {
+async function loadOptionalModule(specifier: string): Promise<object | null> {
   const moduleValue: unknown = await import(/* @vite-ignore */ specifier);
-  return moduleValue;
+  return moduleValue !== null && typeof moduleValue === "object"
+    ? moduleValue
+    : null;
 }
 
-const mmdLoaderModule: unknown = await loadOptionalModule(
+const mmdLoaderModule: MmdLoaderModule | null = await loadOptionalModule(
   "three/examples/jsm/loaders/MMDLoader",
 );
-const mmdAnimationModule: unknown = await loadOptionalModule(
+const mmdAnimationModule: MmdAnimationModule | null = await loadOptionalModule(
   "three/examples/jsm/animation/MMDAnimationHelper",
 );
 
-const parsedMmdLoader = mmdLoaderModuleSchema.safeParse(mmdLoaderModule);
-const MMDLoader: MmdLoaderExport | undefined = parsedMmdLoader.success
-  ? parsedMmdLoader.data.MMDLoader
-  : undefined;
+const MMDLoader: MmdLoaderCtor | undefined =
+  typeof mmdLoaderModule?.MMDLoader === "function"
+    ? mmdLoaderModule.MMDLoader
+    : undefined;
 
-const parsedMmdAnimation =
-  mmdAnimationModuleSchema.safeParse(mmdAnimationModule);
-const MMDAnimationHelper: MmdAnimationHelperExport | undefined =
-  parsedMmdAnimation.success
-    ? parsedMmdAnimation.data.MMDAnimationHelper
+const MMDAnimationHelper: MmdAnimationHelperCtor | undefined =
+  typeof mmdAnimationModule?.MMDAnimationHelper === "function"
+    ? mmdAnimationModule.MMDAnimationHelper
     : undefined;
 
 export {

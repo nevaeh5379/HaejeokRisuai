@@ -70,8 +70,15 @@ export function notifyModelRequest(
   };
 }
 
+type TrackableModelResult =
+  | string
+  | ReadableStream<Record<string, string>>
+  | ["user" | "char", string][];
+
 /** Ends the toast when the response, including any stream, has finished. */
-export function trackModelResponse<T extends { type: string; result: unknown }>(
+export function trackModelResponse<
+  T extends { type: string; result: TrackableModelResult },
+>(
   response: Promise<T>,
   finish: Finish,
 ): Promise<T> {
@@ -127,6 +134,5 @@ const streamChunkSchema = z.record(z.string(), z.string());
 function streamText(chunk: unknown) {
   const parsed = streamChunkSchema.safeParse(chunk);
   if (!parsed.success) return undefined;
-  const firstValue = Object.values(parsed.data).at(0);
-  return typeof firstValue === "string" ? firstValue : undefined;
+  return Object.values(parsed.data).at(0);
 }

@@ -35,10 +35,13 @@ const EXTENSION_NODE_OWNER_COLUMNS: Readonly<
   cold_extension_nodes: "archive_id",
 };
 
+/** Scalar leaf value decoded from a legacy extension node row. 레거시 확장 노드 행에서 디코딩한 스칼라 리프 값. */
+type ExtensionScalarValue = string | number | boolean | null | undefined;
+
 /** One materialized or pending container node tracked by {@link ExtensionNodeStreamBuilder}. */
 type StreamNodeRef =
   | { readonly kind: "container"; readonly nodeId: number }
-  | { readonly kind: "scalar"; readonly value: unknown };
+  | { readonly kind: "scalar"; readonly value: ExtensionScalarValue };
 
 /** One child entry recorded inside an array container. */
 interface StreamArrayEntry {

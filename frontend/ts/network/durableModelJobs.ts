@@ -90,8 +90,15 @@ const StreamFlagSchema = z.object({
   stream: z.literal(true),
 });
 
+const ToolDefinitionSchema = z.object({
+  type: z.string().optional(),
+  name: z.string().optional(),
+  function: z.object({ name: z.string() }).optional(),
+  functionDeclarations: z.array(z.object({ name: z.string() })).optional(),
+});
+
 const ToolsFieldSchema = z.object({
-  tools: z.array(z.object({})).min(1),
+  tools: z.array(ToolDefinitionSchema).min(1),
 });
 
 const CreatedJobIdSchema = createModelJobResponseSchema.extend({

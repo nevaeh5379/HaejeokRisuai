@@ -547,7 +547,7 @@ export async function readCharacterConfigData(
  * @param current - Current field value. 현재 필드 값.
  * @returns True when serialized values differ. 직렬화 값이 다르면 true.
  */
-function different(previous: unknown, current: unknown): boolean {
+function different<T>(previous: T, current: T): boolean {
   return JSON.stringify(previous) !== JSON.stringify(current);
 }
 

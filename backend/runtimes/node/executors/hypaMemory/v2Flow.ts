@@ -1,5 +1,6 @@
 import type {
   HypaAction,
+  HypaActionReply,
   HypaChatMessage,
   HypaConfig,
   HypaExecutionContext,
@@ -134,7 +135,7 @@ function v2BatchErrorMessage(state: V2RunState): string {
 async function* summarizeV2Batch(
   state: V2RunState,
   batch: HypaChatMessage[],
-): AsyncGenerator<HypaAction, void, unknown> {
+): AsyncGenerator<HypaAction, void, HypaActionReply | undefined> {
   await Promise.resolve();
   const summary = yield* summarizeV2(
     batch.map((chat) => `${chat.role}: ${chat.content}`).join("\n"),
@@ -185,7 +186,7 @@ function collectV2Batch(state: V2RunState): V2BatchScan {
 /** Loops v2 batch summarization until the context fits. 컨텍스트 한도에 맞을 때까지 v2 배치 요약을 반복한다. */
 async function* summarizeV2Batches(
   state: V2RunState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   let failures = 0;
   while (state.currentTokens > state.maxContextTokens) {
@@ -209,7 +210,7 @@ async function* summarizeV2Batches(
 async function* buildV2FinalResult(
   state: V2RunState,
   lastTwoChats: HypaChatMessage[],
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const prompt = yield* selectV2MainPrompt(state);
   const candidateTexts = await buildV2Candidates(state);
@@ -247,7 +248,7 @@ async function* buildV2FinalResult(
 /** Selects main-chunk text within half the allocated budget. 할당 예산 절반 이내로 메인 청크 텍스트를 선택한다. */
 async function* selectV2MainPrompt(
   state: V2RunState,
-): AsyncGenerator<HypaAction, { text: string; tokens: number }, unknown> {
+): AsyncGenerator<HypaAction, { text: string; tokens: number }, HypaActionReply | undefined> {
   await Promise.resolve();
   const mainCandidates: HypaTokenizerMessage[] = state.data.mainChunks.map(
     (chunk) => ({ role: "system", content: chunk.text }),
@@ -321,7 +322,7 @@ function selectV2Details(
 export async function* runV2(
   request: HypaStartRequest,
   context: HypaExecutionContext,
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const chats = request.chats.map((chat) => ({ ...chat }));
   const config = request.config;

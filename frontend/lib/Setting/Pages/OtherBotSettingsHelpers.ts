@@ -346,33 +346,34 @@ export function hasNaiVibeEncoding(vibeData: NaiVibeData, model: string): boolea
     return Object.hasOwn(vibeData.encodings, model);
 }
 
-const hypaV3SettingsImportSchema = z.strictObject({
-    summarizationPrompt: z.string().optional().catch(undefined),
-    reSummarizationPrompt: z.string().optional().catch(undefined),
-    memoryTokensRatio: z.number().optional().catch(undefined),
-    extraSummarizationRatio: z.number().optional().catch(undefined),
-    maxChatsPerSummary: z.number().optional().catch(undefined),
-    recentMemoryRatio: z.number().optional().catch(undefined),
-    similarMemoryRatio: z.number().optional().catch(undefined),
-    enableSimilarityCorrection: z.boolean().optional().catch(undefined),
-    preserveOrphanedMemory: z.boolean().optional().catch(undefined),
-    processRegexScript: z.boolean().optional().catch(undefined),
-    doNotSummarizeUserMessage: z.boolean().optional().catch(undefined),
-    summaryChunkSeparator: z.string().optional().catch(undefined),
-    useExperimentalImpl: z.boolean().optional().catch(undefined),
-    summarizationRequestsPerMinute: z.number().optional().catch(undefined),
-    summarizationMaxConcurrent: z.number().optional().catch(undefined),
-    embeddingRequestsPerMinute: z.number().optional().catch(undefined),
-    embeddingMaxConcurrent: z.number().optional().catch(undefined),
-    alwaysToggleOn: z.boolean().optional().catch(undefined),
-    queryChatCount: z.number().optional().catch(undefined),
+const hypaV3SettingsImportSchema = z.object({
+    summarizationPrompt: z.string().optional(),
+    reSummarizationPrompt: z.string().optional(),
+    memoryTokensRatio: z.number().optional(),
+    extraSummarizationRatio: z.number().optional(),
+    maxChatsPerSummary: z.number().optional(),
+    recentMemoryRatio: z.number().optional(),
+    similarMemoryRatio: z.number().optional(),
+    enableSimilarityCorrection: z.boolean().optional(),
+    preserveOrphanedMemory: z.boolean().optional(),
+    processRegexScript: z.boolean().optional(),
+    doNotSummarizeUserMessage: z.boolean().optional(),
+    summaryChunkSeparator: z.string().optional(),
+    useExperimentalImpl: z.boolean().optional(),
+    summarizationRequestsPerMinute: z.number().optional(),
+    summarizationMaxConcurrent: z.number().optional(),
+    embeddingRequestsPerMinute: z.number().optional(),
+    embeddingMaxConcurrent: z.number().optional(),
+    alwaysToggleOn: z.boolean().optional(),
+    queryChatCount: z.number().optional(),
 });
 
-const hypaV3ImportSchema = z.strictObject({
+const hypaV3ImportSchema = z.object({
     type: z.literal("risu"),
-    data: z.strictObject({
-        name: z.string().optional().catch(undefined),
-        settings: hypaV3SettingsImportSchema.optional().catch(undefined),
+    ver: z.number().optional(),
+    data: z.object({
+        name: z.string().optional(),
+        settings: hypaV3SettingsImportSchema.optional(),
     }),
 });
 

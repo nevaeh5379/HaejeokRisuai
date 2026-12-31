@@ -9,9 +9,9 @@ import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
 import { z } from "zod";
 
 const getChatHistoryArgsSchema = z.strictObject({
-  id: z.string().optional().catch(undefined),
-  count: z.number().optional().catch(undefined),
-  offset: z.number().optional().catch(undefined),
+  id: z.string().optional(),
+  count: z.number().optional(),
+  offset: z.number().optional(),
 });
 
 type LookupResult =
@@ -24,14 +24,7 @@ async function lookupCharacter(
   originalId: string,
 ): Promise<LookupResult> {
   try {
-    const char = await storage.character.read(lookupKey, "name", "type");
-    const rawType: unknown = char.type;
-    if (rawType === "group") {
-      return {
-        ok: false,
-        text: `Error: The id pointed to a group chat, not a character.`,
-      };
-    }
+    const char = await storage.character.read(lookupKey, "name");
     return { ok: true, id: lookupKey, name: char.name };
   } catch {
     const matches = await storage.character.searchByName(lookupKey, 10);
@@ -151,8 +144,10 @@ export class ChatHandler extends MCPToolHandler {
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[] | null> {
     if (toolName === "risu-get-chat-history") {
-      const parsed = getChatHistoryArgsSchema.safeParse(args);
-      const data = parsed.success ? parsed.data : {};
+      const data =
+        args === undefined || args === null
+          ? getChatHistoryArgsSchema.parse({})
+          : getChatHistoryArgsSchema.parse(args);
       return await this.getChatHistory(
         data.id ?? "",
         data.count,

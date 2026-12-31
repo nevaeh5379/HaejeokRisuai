@@ -165,9 +165,47 @@ const ILLUSTRATION_SETTING_KEYS: readonly (keyof IllustrationSettings)[] = [
   "negativePrompt",
 ];
 
-const illustrationSettingSchemas: {
-  [K in keyof IllustrationSettings]: z.ZodType<IllustrationSettings[K]>;
-} = illustrationSettingFields;
+const illustrationObjectEnvelopeSchema = z.object({});
+
+const illustrationSettingPickers: {
+  [K in keyof IllustrationSettings]: z.ZodType<Pick<IllustrationSettings, K>>;
+} = {
+  enabled: z.object({ enabled: illustrationSettingFields.enabled }),
+  displayWidth: z.object({
+    displayWidth: illustrationSettingFields.displayWidth,
+  }),
+  generationCount: z.object({
+    generationCount: illustrationSettingFields.generationCount,
+  }),
+  tagRequestMode: z.object({
+    tagRequestMode: illustrationSettingFields.tagRequestMode,
+  }),
+  recentMessages: z.object({
+    recentMessages: illustrationSettingFields.recentMessages,
+  }),
+  includeDescription: z.object({
+    includeDescription: illustrationSettingFields.includeDescription,
+  }),
+  includePersona: z.object({
+    includePersona: illustrationSettingFields.includePersona,
+  }),
+  includeLorebook: z.object({
+    includeLorebook: illustrationSettingFields.includeLorebook,
+  }),
+  includeMemory: z.object({
+    includeMemory: illustrationSettingFields.includeMemory,
+  }),
+  markerInstructions: z.object({
+    markerInstructions: illustrationSettingFields.markerInstructions,
+  }),
+  tagInstructions: z.object({
+    tagInstructions: illustrationSettingFields.tagInstructions,
+  }),
+  basePrompt: z.object({ basePrompt: illustrationSettingFields.basePrompt }),
+  negativePrompt: z.object({
+    negativePrompt: illustrationSettingFields.negativePrompt,
+  }),
+};
 
 /**
  * Validates and copies one stored illustration setting field into the partial result.
@@ -177,10 +215,10 @@ const illustrationSettingSchemas: {
 function assignParsedSetting<K extends keyof IllustrationSettings>(
   result: Partial<IllustrationSettings>,
   key: K,
-  rawValue: unknown,
+  rawObject: object,
 ): void {
-  const parsed = illustrationSettingSchemas[key].safeParse(rawValue);
-  if (parsed.success) result[key] = parsed.data;
+  const parsed = illustrationSettingPickers[key].safeParse(rawObject);
+  if (parsed.success) result[key] = parsed.data[key];
 }
 
 /**
@@ -194,11 +232,17 @@ function assignParsedSetting<K extends keyof IllustrationSettings>(
 export function parseIllustrationSettings(
   value: unknown,
 ): Partial<IllustrationSettings> | undefined {
-  const raw = z.looseObject({}).safeParse(value);
-  if (!raw.success) return undefined;
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !illustrationObjectEnvelopeSchema.safeParse(value).success
+  ) {
+    return undefined;
+  }
   const result: Partial<IllustrationSettings> = {};
   for (const key of ILLUSTRATION_SETTING_KEYS) {
-    assignParsedSetting(result, key, raw.data[key]);
+    assignParsedSetting(result, key, value);
   }
   return result;
 }
@@ -576,11 +620,21 @@ export interface BuiltIllustrationPrompt {
  * Headers may contain credentials; never persist this object in message metadata or logs.
  * 한국어: 인증 정보가 포함될 수 있으므로 메시지 메타데이터·로그에 저장 금지.
  */
+type IllustrationTagBodyValue = string | number | boolean | null | IllustrationTagBodyValue[] | { [key: string]: IllustrationTagBodyValue };
+
+const illustrationTagBodyValueSchema: z.ZodType<IllustrationTagBodyValue> = z.lazy(() =>
+  z.union([
+    z.string(), z.number(), z.boolean(), z.null(),
+    z.array(illustrationTagBodyValueSchema),
+    z.record(z.string(), illustrationTagBodyValueSchema),
+  ]),
+);
+
 export const illustrationTagRequestSchema = z.strictObject({
   url: z.string(),
   headers: z.record(z.string(), z.string()),
   /** Submodel HTTP body, serialized as JSON on the wire. */
-  body: z.looseObject({}),
+  body: z.record(z.string(), illustrationTagBodyValueSchema.optional()),
 });
 export type IllustrationTagRequest = z.infer<
   typeof illustrationTagRequestSchema

@@ -337,9 +337,9 @@ function buildMessageRelations(
 }
 
 /** Rebuilds the relational graph sections of the snapshot database. 스냅샷 데이터베이스의 관계 그래프를 재구성한다. */
-function rebuildSnapshotGraph(database: SnapshotDatabase, rows: SnapshotGraphRows): SnapshotDatabase {
+function rebuildSnapshotGraph(database: SnapshotDatabase, rows: SnapshotGraphRows): void {
   const { charCore, charRelations, chatCore, chatRelations, messageRows } = rows;
-  return rebuildDatabaseGraph({
+  rebuildDatabaseGraph({
     database,
     characters: charCore.characters,
     chats: chatCore.chats,
@@ -388,7 +388,7 @@ export async function exportDatabaseSnapshot(
     ]);
 
     const database = decodeDatabaseSnapshot(settings);
-    const completeDatabase = rebuildSnapshotGraph(database, {
+    rebuildSnapshotGraph(database, {
       charCore,
       charRelations,
       chatCore,
@@ -398,7 +398,7 @@ export async function exportDatabaseSnapshot(
 
     return {
       revision,
-      database: decodeDatabaseSnapshot(completeDatabase),
+      database,
     };
   });
 }

@@ -12,7 +12,10 @@ export function readRowValue(
   key: string,
 ): unknown {
   if (!row || !Object.hasOwn(row, key)) return undefined;
-  return Object.getOwnPropertyDescriptor(row, key)?.value;
+  for (const [entryKey, entryValue] of Object.entries(row)) {
+    if (entryKey === key) return entryValue;
+  }
+  return undefined;
 }
 
 /**

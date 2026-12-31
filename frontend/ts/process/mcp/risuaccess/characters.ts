@@ -19,9 +19,15 @@ import {
 import { getCharacter } from "./utils";
 import { CHARACTER_TOOLS } from "./characterTools";
 import {
+  normalizeLorebookArgs,
+  normalizeRegexScriptArgs,
   parseCharacterToolArgs,
   type CharacterInfoData,
   type CharacterToolArgs,
+  type LorebookArgsInput,
+  type LorebookOptions,
+  type RegexScriptArgsInput,
+  type RegexScriptOptions,
 } from "./toolArgs";
 import {
   characterAssetName,
@@ -32,21 +38,8 @@ import {
   getWriteCharacterFieldKey,
 } from "./characterHelpers";
 
-type SetCharacterLorebookOptions = {
-  content?: string;
-  keys?: string[];
-  newName?: string;
-  alwaysActive?: boolean;
-};
-
-type SetCharacterRegexScriptOptions = {
-  newName?: string;
-  regexIn?: string;
-  regexOut?: string;
-  type?: string;
-  flag?: string;
-  ableFlag?: boolean;
-};
+type SetCharacterLorebookOptions = LorebookOptions;
+type SetCharacterRegexScriptOptions = RegexScriptOptions;
 
 type CharacterLookupResult =
   | { ok: true; char: CharacterFields }
@@ -70,55 +63,8 @@ function groupChatError(): RPCToolCallContent[] {
   ];
 }
 
-type SetCharacterLorebookArgs =
-  | [options: SetCharacterLorebookOptions]
-  | [content?: string, keys?: string[], newName?: string, alwaysActive?: boolean];
-
-type SetCharacterRegexScriptArgs =
-  | [options: SetCharacterRegexScriptOptions]
-  | [
-      newName?: string,
-      regexIn?: string,
-      regexOut?: string,
-      type?: string,
-      flag?: string,
-      ableFlag?: boolean,
-    ];
-
-function normalizeCharacterLorebookArgs(
-  args: SetCharacterLorebookArgs,
-): SetCharacterLorebookOptions {
-  const [first, second, third, fourth] = args;
-  if (first && typeof first === "object") return first;
-  let keys: string[] | undefined;
-  if (Array.isArray(second)) {
-    keys = [];
-    for (const item of second) {
-      if (typeof item === "string") keys.push(item);
-    }
-  }
-  return {
-    content: typeof first === "string" ? first : undefined,
-    keys: keys,
-    newName: typeof third === "string" ? third : undefined,
-    alwaysActive: typeof fourth === "boolean" ? fourth : undefined,
-  };
-}
-
-function normalizeCharacterRegexScriptArgs(
-  args: SetCharacterRegexScriptArgs,
-): SetCharacterRegexScriptOptions {
-  const [first, second, third, fourth, fifth, sixth] = args;
-  if (first && typeof first === "object") return first;
-  return {
-    newName: typeof first === "string" ? first : undefined,
-    regexIn: typeof second === "string" ? second : undefined,
-    regexOut: typeof third === "string" ? third : undefined,
-    type: typeof fourth === "string" ? fourth : undefined,
-    flag: typeof fifth === "string" ? fifth : undefined,
-    ableFlag: typeof sixth === "boolean" ? sixth : undefined,
-  };
-}
+type SetCharacterLorebookArgs = LorebookArgsInput;
+type SetCharacterRegexScriptArgs = RegexScriptArgsInput;
 
 function getCustomScripts(char: CharacterFields): customscript[] {
   if (Array.isArray(char.customscript)) return char.customscript;
@@ -454,7 +400,7 @@ export class CharacterHandler extends MCPToolHandler {
     name: string,
     ...args: SetCharacterLorebookArgs
   ): Promise<RPCToolCallContent[]> {
-    const options = normalizeCharacterLorebookArgs(args);
+    const options = normalizeLorebookArgs(args);
     const result = await this.getCharacterOrError(id);
     if (!result.ok) return result.content;
     const char = result.char;
@@ -559,7 +505,7 @@ export class CharacterHandler extends MCPToolHandler {
     name: string,
     ...args: SetCharacterRegexScriptArgs
   ): Promise<RPCToolCallContent[]> {
-    const options = normalizeCharacterRegexScriptArgs(args);
+    const options = normalizeRegexScriptArgs(args);
     const result = await this.getCharacterOrError(id);
     if (!result.ok) return result.content;
     const char = result.char;

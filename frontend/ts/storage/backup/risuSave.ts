@@ -15,6 +15,11 @@ import localforage from "localforage";
 import { forageStorage } from "../../core/globalApi.svelte";
 import { isTauri } from "src/ts/core/platform";
 import { BaseDirectory, exists, readFile } from "@tauri-apps/plugin-fs";
+import { legacyDatabaseSchema } from "../database/legacyDatabaseSchema";
+import {
+  legacyCharacterSchema,
+  legacyGroupChatSchema,
+} from "../database/legacyEntitySchemas";
 
 const packr = new Packr({
   useRecords: false,
@@ -60,8 +65,84 @@ const remoteBlockSchema = z.strictObject({
   name: z.string(),
   type: risuSaveTypeSchema,
 });
-const rootComponentSchema = z.looseObject({ key: z.string() });
-const plainObjectSchema = z.looseObject({});
+const upstreamSaveKvValueSchema = z.union([
+  z.string(),
+  z.record(z.string(), z.string()),
+]);
+const upstreamSaveKvSchema = z.record(z.string(), upstreamSaveKvValueSchema);
+type UpstreamSaveKvValue = z.infer<typeof upstreamSaveKvValueSchema>;
+
+const characterBlockSchema = z.union([
+  legacyCharacterSchema,
+  legacyGroupChatSchema,
+]);
+
+/**
+ * Unwraps top-level ZodDefault/ZodPrefault wrappers so partial blocks omit defaults.
+ * 부분 블록에서 기본값이 채워지지 않도록 최상위 ZodDefault/ZodPrefault 래퍼를 벗김.
+ */
+function stripTopLevelDefault(schema: z.ZodType): z.ZodType {
+  if (schema instanceof z.ZodDefault || schema instanceof z.ZodPrefault) {
+    return stripTopLevelDefault(schema.unwrap());
+  }
+  return schema;
+}
+
+type RootComponentVariant = z.ZodObject<{
+  key: z.ZodLiteral<string>;
+  data: z.ZodType;
+}>;
+
+let cachedRootBlockSchema: ReturnType<typeof buildRootBlockSchema> | undefined;
+let cachedRootComponentSchema: ReturnType<typeof buildRootComponentSchema> | undefined;
+
+/**
+ * Builds the root block schema from legacy database fields without applying defaults.
+ * 기본값을 적용하지 않는 레거시 데이터베이스 필드 기반 루트 블록 스키마를 생성함.
+ */
+function buildRootBlockSchema() {
+  const shapeEntries: Array<readonly [string, z.ZodType]> = [
+    ["__directory", directorySchema.optional()],
+    ["upstreamSaveKV", upstreamSaveKvSchema.optional()],
+  ];
+  for (const [key, field] of Object.entries(legacyDatabaseSchema.shape)) {
+    shapeEntries.push([key, stripTopLevelDefault(field).optional()]);
+  }
+  return z.object(Object.fromEntries(shapeEntries));
+}
+
+function getRootBlockSchema() {
+  cachedRootBlockSchema ??= buildRootBlockSchema();
+  return cachedRootBlockSchema;
+}
+
+/**
+ * Builds a discriminated union schema for RisuSave ROOT_COMPONENT blocks.
+ * RisuSave ROOT_COMPONENT 블록용 판별 유니온 스키마를 생성함.
+ */
+function buildRootComponentSchema() {
+  const variants: RootComponentVariant[] = [
+    z.object({
+      key: z.literal("upstreamSaveKV"),
+      data: upstreamSaveKvSchema,
+    }),
+  ];
+  for (const [key, field] of Object.entries(legacyDatabaseSchema.shape)) {
+    variants.push(
+      z.object({
+        key: z.literal(key),
+        data: stripTopLevelDefault(field),
+      }),
+    );
+  }
+  const [firstVariant, ...restVariants] = variants;
+  return z.discriminatedUnion("key", [firstVariant, ...restVariants]);
+}
+
+function getRootComponentSchema() {
+  cachedRootComponentSchema ??= buildRootComponentSchema();
+  return cachedRootComponentSchema;
+}
 
 export type DirectoryEntry = z.infer<typeof directoryEntrySchema>;
 export type RemoteBlockRef = z.infer<typeof remoteBlockSchema>;
@@ -90,19 +171,23 @@ function compressAsync(payload: Uint8Array): Promise<Uint8Array> {
   });
 }
 
-async function checkCompressionStreams() {
-  if (typeof CompressionStream === "undefined") {
-    const { makeCompressionStream } =
-      await import("compression-streams-polyfill/ponyfill");
-    //@ts-expect-error polyfill CompressionStream type is incompatible with globalThis.CompressionStream
-    globalThis.CompressionStream = makeCompressionStream(TransformStream);
+interface GzipDecompressionStream {
+  readonly readable: ReadableStream<Uint8Array>;
+  readonly writable: WritableStream<BufferSource>;
+}
+
+/**
+ * Creates a gzip decompression stream, falling back to the ponyfill when native support is absent.
+ * 네이티브 지원이 없을 때 ponyfill로 대체해 gzip 압축 해제 스트림을 생성함.
+ */
+async function createGzipDecompressionStream(): Promise<GzipDecompressionStream> {
+  if (typeof DecompressionStream !== "undefined") {
+    return new DecompressionStream("gzip");
   }
-  if (typeof DecompressionStream === "undefined") {
-    const { makeDecompressionStream } =
-      await import("compression-streams-polyfill/ponyfill");
-    //@ts-expect-error polyfill DecompressionStream type is incompatible with globalThis.DecompressionStream
-    globalThis.DecompressionStream = makeDecompressionStream(TransformStream);
-  }
+  const { makeDecompressionStream } =
+    await import("compression-streams-polyfill/ponyfill");
+  const PolyfillDecompressionStream = makeDecompressionStream(TransformStream);
+  return new PolyfillDecompressionStream("gzip");
 }
 
 export function encodeRisuSaveLegacy(
@@ -171,7 +256,7 @@ interface DecodedCharacterBlock {
 
 interface DecodedKvEntry {
   readonly key: string;
-  readonly value: unknown;
+  readonly value: UpstreamSaveKvValue;
 }
 
 interface DecodeState {
@@ -256,8 +341,7 @@ async function decodeBlockContent(
   if (typeof block.content === "string") return block.content;
   if (!block.compression) return new TextDecoder().decode(block.content);
 
-  await checkCompressionStreams();
-  const cs = new DecompressionStream("gzip");
+  const cs = await createGzipDecompressionStream();
   const writer = cs.writable.getWriter();
   const text = new Response(cs.readable).text();
   try {
@@ -339,16 +423,24 @@ function createRemoteBlock(remote: RemoteBlockRef): SaveBlock {
   };
 }
 
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isSafeObjectKey(key: string): boolean {
+  return !UNSAFE_OBJECT_KEYS.has(key);
+}
+
 /**
- * Builds a null-prototype object from key-value pairs.
- * 키-값 쌍으로부터 null 프로토타입 객체를 생성함.
+ * Materializes decoded entries into a plain object while omitting prototype-polluting keys.
+ * 프로토타입 오염 위험 키를 제외하고 디코딩된 항목을 일반 객체로 변환함.
  */
-function buildNullProtoObject(
-  entries: Iterable<readonly [string, unknown]>,
-): object {
-  const result: object = Object.fromEntries(entries);
-  Reflect.setPrototypeOf(result, null);
-  return result;
+function buildSafeEntriesObject(entries: Map<string, DecodedEntry>): object {
+  const pairs: Array<readonly [string, DecodedEntry["value"]]> = [];
+  for (const entry of entries.values()) {
+    if (isSafeObjectKey(entry.key)) {
+      pairs.push([entry.key, entry.value]);
+    }
+  }
+  return Object.fromEntries(pairs);
 }
 
 /**
@@ -370,11 +462,14 @@ function appendDirectoryBlocks(state: DecodeState, rootValue: unknown): void {
  * 지연 디렉터리 항목을 포함해 디코딩된 루트 블록을 적용함.
  */
 function applyRootBlock(state: DecodeState, jsonText: string): void {
-  const parsed = plainObjectSchema.safeParse(JSON.parse(jsonText));
+  const parsed = getRootBlockSchema().safeParse(JSON.parse(jsonText));
   if (!parsed.success) {
-    throw new TypeError("RisuSave block must be an object");
+    throw new TypeError("RisuSave block must be an object", {
+      cause: parsed.error,
+    });
   }
   for (const [rootKey, rootValue] of Object.entries(parsed.data)) {
+    if (rootValue === undefined) continue;
     if (!state.entries.get(rootKey)?.value && !rootKey.startsWith("__")) {
       state.entries.set(rootKey, { key: rootKey, value: rootValue });
     }
@@ -387,7 +482,7 @@ function applyRootBlock(state: DecodeState, jsonText: string): void {
  * 디코딩된 루트 컴포넌트 블록을 디코딩 항목 맵에 적용함.
  */
 function applyRootComponentBlock(state: DecodeState, jsonText: string): void {
-  const component = rootComponentSchema.parse(JSON.parse(jsonText));
+  const component = getRootComponentSchema().parse(JSON.parse(jsonText));
   if (component.key === "characters") {
     state.characters.length = 0;
   } else if (component.key === "upstreamSaveKV") {
@@ -447,13 +542,14 @@ function dispatchSpecialBlock(
       state.characters.push({
         type,
         name,
-        data: plainObjectSchema.parse(JSON.parse(jsonText)),
+        data: characterBlockSchema.parse(JSON.parse(jsonText)),
       });
       return;
     case RisuSaveType.KV:
       if (name.startsWith("kv:")) {
         const key = name.slice(3);
-        state.kvEntries.set(key, { key, value: JSON.parse(jsonText) });
+        const value = upstreamSaveKvValueSchema.parse(JSON.parse(jsonText));
+        state.kvEntries.set(key, { key, value });
       }
       return;
     case RisuSaveType.REMOTE:
@@ -497,27 +593,20 @@ function mergeCharacterBlocks(state: DecodeState): void {
  */
 function mergeKvBlocks(state: DecodeState): void {
   if (state.kvEntries.size === 0) return;
-  const merged = new Map<string, DecodedKvEntry>();
+  const merged = new Map<string, UpstreamSaveKvValue>();
   const existingKv = state.entries.get("upstreamSaveKV")?.value;
-  if (
-    existingKv !== null &&
-    existingKv !== undefined &&
-    typeof existingKv === "object" &&
-    !Array.isArray(existingKv)
-  ) {
-    for (const [key, value] of Object.entries(existingKv)) {
-      merged.set(key, { key, value });
+  if (existingKv !== undefined && existingKv !== null) {
+    const parsedKv = upstreamSaveKvSchema.parse(existingKv);
+    for (const [key, value] of Object.entries(parsedKv)) {
+      if (isSafeObjectKey(key)) merged.set(key, value);
     }
   }
   for (const [key, entry] of state.kvEntries) {
-    merged.set(key, entry);
+    if (isSafeObjectKey(key)) merged.set(key, entry.value);
   }
-  const kvObject = buildNullProtoObject(
-    Array.from(merged.values(), (entry) => [entry.key, entry.value] as const),
-  );
   state.entries.set("upstreamSaveKV", {
     key: "upstreamSaveKV",
-    value: kvObject,
+    value: Object.fromEntries(merged),
   });
 }
 
@@ -541,12 +630,7 @@ function finalizeDecodedDatabase(state: DecodeState): object {
   mergeCharacterBlocks(state);
   mergeKvBlocks(state);
   ensureDefaultPreset(state);
-  return buildNullProtoObject(
-    Array.from(
-      state.entries.values(),
-      (entry) => [entry.key, entry.value] as const,
-    ),
-  );
+  return buildSafeEntriesObject(state.entries);
 }
 
 export class RisuSaveDecoder {
@@ -573,8 +657,8 @@ export class RisuSaveDecoder {
   }
 
   /**
-   * Decodes a framed RisuSave byte stream into a null-prototype database payload.
-   * 프레이밍된 RisuSave 바이트 스트림을 null 프로토타입 데이터베이스 페이로드로 디코딩함.
+   * Decodes a framed RisuSave byte stream into a safe plain database payload.
+   * 프레이밍된 RisuSave 바이트 스트림을 안전한 일반 객체 데이터베이스 페이로드로 디코딩함.
    */
   async decode(data: Uint8Array): Promise<object> {
     const blocks = scanSaveBlocks(data);
@@ -621,9 +705,8 @@ async function decodeByHeader(data: Uint8Array): Promise<unknown> {
       return unpackr.decode(data.subarray(magicHeader.length));
     }
     case "stream": {
-      await checkCompressionStreams();
       const payload = data.subarray(magicStreamCompressedHeader.length);
-      const cs = new DecompressionStream("gzip");
+      const cs = await createGzipDecompressionStream();
       const writer = cs.writable.getWriter();
       const [buf] = await Promise.all([
         new Response(cs.readable).arrayBuffer(),

@@ -10,14 +10,7 @@
     
     import { isCapacitorAndroid, isNodeServer, isTauri } from "src/ts/core/platform";
     import { shareAndroidDiagnostics } from "src/ts/android/androidCrashDiagnostics";
-    import { z } from "zod";
-
-    const settingsExportSchema = z.strictObject({
-        statics: z.strictObject({
-            messages: z.number(),
-            imports: z.number(),
-        }).optional(),
-    });
+    import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
     const settingsKeys = ["statics"] as const;
     const settingsDefaults = { statics: { messages: 0, imports: 0 } };
@@ -62,17 +55,17 @@
      * @param snapshot - Snapshot value to serialize. 직렬화할 스냅샷 값.
      * @returns Pretty-printed JSON, or `null` when the snapshot is not a JSON object. 예쁘게 인쇄한 JSON이며, 스냅샷이 JSON 객체가 아니면 `null`.
      */
-    function buildSettingsExportJson(snapshot: unknown): string | null {
-        const parsed = settingsExportSchema.safeParse(JSON.parse(JSON.stringify(snapshot)));
-        if (!parsed.success) return null;
-        const report = parsed.data;
-        for (const key of Object.keys(report)) {
-            if (shouldRemoveExportKey(key)) delete report[key];
-        }
-        report.meta = {
-            isTauri: isTauri,
-            isNodeServer: isNodeServer,
-            protocol: location.protocol,
+    function buildSettingsExportJson(snapshot: Database): string {
+        const filtered = Object.fromEntries(
+            Object.entries(snapshot).filter(([key]) => !shouldRemoveExportKey(key)),
+        );
+        const report = {
+            ...filtered,
+            meta: {
+                isTauri: isTauri,
+                isNodeServer: isNodeServer,
+                protocol: location.protocol,
+            },
         };
         return JSON.stringify(report, null, 2);
     }
@@ -118,10 +111,6 @@
     async function exportSettingsForBugReport(): Promise<void> {
         const snapshot = await createDatabaseSnapshot();
         const json = buildSettingsExportJson(snapshot);
-        if (json === null) {
-            await alertError("Invalid settings snapshot");
-            return;
-        }
         await downloadFile('risuai-settings-report.json', SHARED_TEXT_ENCODER.encode(json));
         await navigator.clipboard.writeText(json);
         alertNormal(m.settingsExported());

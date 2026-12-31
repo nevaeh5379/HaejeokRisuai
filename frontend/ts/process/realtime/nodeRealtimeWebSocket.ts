@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
 import {
-  parseRealtimeEvent,
+  parseRealtimeEventEnvelope,
   type RealtimeEventFrame,
 } from "@risuai/protocol/src/realtimeEvents.ts";
 
@@ -11,11 +11,13 @@ export type NodeRealtimeWebSocketFrame = {
   frame: RealtimeEventFrame | null;
 };
 
-const frameEnvelopeSchema = z.looseObject({
+const frameIdSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+const frameHeaderSchema = z.object({
+  id: frameIdSchema.optional(),
   event: z.string().min(1),
 });
 
-const frameIdSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const messageTextSchema = z.string();
 
 export type NodeRealtimeWebSocketOptions = {
@@ -70,19 +72,18 @@ async function processSocketMessage(
   options: NodeRealtimeWebSocketOptions,
   data: string,
 ): Promise<void> {
-  let envelope: z.infer<typeof frameEnvelopeSchema>;
+  let raw: unknown;
   try {
-    const parsed = frameEnvelopeSchema.safeParse(JSON.parse(data));
-    if (!parsed.success) return;
-    envelope = parsed.data;
+    raw = JSON.parse(data);
   } catch {
     return;
   }
-  const id = frameIdSchema.safeParse(envelope.id);
+  const header = frameHeaderSchema.safeParse(raw);
+  if (!header.success) return;
   const frame: NodeRealtimeWebSocketFrame = {
-    ...(id.success ? { id: id.data } : {}),
-    event: envelope.event,
-    frame: parseRealtimeEvent(envelope.event, envelope.data),
+    ...(header.data.id === undefined ? {} : { id: header.data.id }),
+    event: header.data.event,
+    frame: parseRealtimeEventEnvelope(raw),
   };
   await options.onFrame(frame);
 }

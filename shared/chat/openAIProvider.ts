@@ -57,16 +57,25 @@ const openAIToolCallsResponseSchema = z.strictObject({
   ),
 });
 
-const openAIReasoningResponseSchema = z.looseObject({
+const openAIReasoningContentPartSchema = z.object({
+  type: z.string().optional(),
+  text: z.string().optional(),
+});
+
+const openAIReasoningResponseSchema = z.object({
   choices: z
     .array(
       z
-        .looseObject({
+        .object({
           reasoning_content: z.string().nullish(),
           message: z
-            .looseObject({
+            .object({
               content: z
-                .union([z.string(), z.array(z.looseObject({})), z.null()])
+                .union([
+                  z.string(),
+                  z.array(openAIReasoningContentPartSchema),
+                  z.null(),
+                ])
                 .optional(),
               reasoning_content: z.string().nullish(),
               reasoning: z.string().nullish(),

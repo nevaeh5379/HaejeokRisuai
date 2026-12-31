@@ -314,12 +314,13 @@ export async function appendResponsesToolOutputs(
     .join("\n\n");
 }
 
-export function parseResponsesData(data: unknown): {
-  parsed: ResponsesApiResponse;
-  valid: boolean;
-} {
+export function parseResponsesData(
+  data: unknown,
+):
+  | { parsed: ResponsesApiResponse; valid: true }
+  | { parsed: null; valid: false } {
   const result = responsesApiResponseSchema.safeParse(data);
   return result.success
     ? { parsed: result.data, valid: true }
-    : { parsed: {}, valid: false };
+    : { parsed: null, valid: false };
 }

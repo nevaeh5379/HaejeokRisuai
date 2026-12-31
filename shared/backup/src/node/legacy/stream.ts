@@ -15,6 +15,11 @@ import {
   LEGACY_RAW_DATABASE_HEADER_BYTES,
   LEGACY_STREAM_COMPRESSED_DATABASE_HEADER_BYTES,
 } from "../../format/legacyHeaders.ts";
+import {
+  fieldValueSchema,
+  plainObjectSchema,
+  type FieldValue,
+} from "../../format/plainObject.ts";
 import { RecordTierWriter, writeToStream } from "./streamTiers.ts";
 import {
   AsyncByteReader,
@@ -34,11 +39,11 @@ const LEGACY_PERSONA_MIRROR_KEYS = new Set<string>(
 );
 const unpackr = new Unpackr({ int64AsType: "number", useRecords: false });
 
-const plainRecordSchema = z.looseObject({});
-const messageRecordSchema = z.looseObject({ chatId: z.string().optional() });
-const moduleRecordSchema = z.looseObject({ id: z.string().optional() });
+const messageMetaSchema = z.object({ chatId: z.string().optional() });
+const moduleMetaSchema = z.object({ id: z.string().optional() });
 const nonEmptyIdSchema = z.string().min(1);
 const presetIndexSchema = z.union([z.number(), z.string()]);
+const optionalFieldValueSchema = fieldValueSchema.optional();
 
 export class LegacyBackupStreamingUnsupportedError extends Error {
   readonly code: "unsupported_legacy_format" | "portable_branch_graphs_present";
@@ -89,9 +94,12 @@ async function readValueBytes(reader: AsyncByteReader): Promise<Uint8Array> {
   return output;
 }
 
-async function decodeFieldValue(reader: AsyncByteReader): Promise<unknown> {
-  const decoded: unknown = unpackr.decode(await readValueBytes(reader));
-  return decoded;
+async function decodeFieldValue(
+  reader: AsyncByteReader,
+): Promise<FieldValue | undefined> {
+  return optionalFieldValueSchema.parse(
+    unpackr.decode(await readValueBytes(reader)),
+  );
 }
 
 interface ContainerCountRead {
@@ -178,9 +186,9 @@ async function copyValueToFile(
 }
 
 function messageData(message: object): object {
-  const data: object = { ...message };
-  Reflect.deleteProperty(data, "chatId");
-  return data;
+  return Object.fromEntries(
+    Object.entries(message).filter(([key]) => key !== "chatId"),
+  );
 }
 
 async function createMessagePackSource(
@@ -238,6 +246,28 @@ interface MessagesRecordsOptions {
   count: number;
 }
 
+/**
+ * Selects a unique message identifier from a legacy message object or generates a fresh one.
+ * 레거시 메시지 객체에서 고유 메시지 ID를 선택하거나 새 ID를 생성한다.
+ *
+ * @param message - Decoded legacy message object. 디코딩된 레거시 메시지 객체.
+ * @param seen - Identifiers already assigned within the current chat. 현재 채팅에서 이미 할당된 ID 집합.
+ * @param idFactory - Generator used when missing or colliding. 누락 또는 충돌 시 사용할 ID 생성기.
+ * @returns Unique message identifier. 고유 메시지 ID.
+ */
+function selectMessageId(
+  message: object,
+  seen: Set<string>,
+  idFactory: () => string,
+): string {
+  const meta = messageMetaSchema.safeParse(message);
+  const candidate = meta.success ? meta.data.chatId : undefined;
+  let id = candidate && candidate.length > 0 ? candidate : idFactory();
+  while (seen.has(id)) id = idFactory();
+  seen.add(id);
+  return id;
+}
+
 async function parseMessageRecords(
   reader: AsyncByteReader,
   options: MessagesRecordsOptions,
@@ -247,19 +277,11 @@ async function parseMessageRecords(
   const ids: string[] = [];
 
   for (let position = 0; position < count; position++) {
-    const parsed = messageRecordSchema.safeParse(
-      await decodeFieldValue(reader),
-    );
+    const parsed = plainObjectSchema.safeParse(await decodeFieldValue(reader));
     if (!parsed.success) {
       throw new Error("Legacy chat message must be an object");
     }
-    const record = parsed.data;
-    let id =
-      record.chatId && record.chatId.length > 0
-        ? record.chatId
-        : context.idFactory();
-    while (seen.has(id)) id = context.idFactory();
-    seen.add(id);
+    const id = selectMessageId(parsed.data, seen, context.idFactory);
     ids.push(id);
 
     const sqlRecord: LegacyBackupSqlRecord = {
@@ -269,7 +291,7 @@ async function parseMessageRecords(
       position,
       ...(position > 0 ? { parentMessageId: ids[position - 1] } : {}),
       originBranchId: "root",
-      data: messageData(record),
+      data: messageData(parsed.data),
     };
     await writeToStream(
       temp,
@@ -368,7 +390,7 @@ async function readChatFields(
   context: ParseContext,
 ): Promise<ChatFieldsResult> {
   const fields = await readContainerCount(reader, "map");
-  const entries: Array<[string, unknown]> = [];
+  const entries = new Map<string, FieldValue>();
   let chatId: string | null = null;
   let messagesPath: string | null = null;
 
@@ -388,9 +410,9 @@ async function readChatFields(
       if (parsedId.success) chatId = parsedId.data;
       continue;
     }
-    if (isSkippedChatField(key)) continue;
+    if (isSkippedChatField(key) || value === undefined) continue;
 
-    entries.push([key, value]);
+    entries.set(key, value);
   }
 
   return { data: Object.fromEntries(entries), chatId, messagesPath };
@@ -475,7 +497,7 @@ async function parseCharacter(
   context: ParseContext,
 ): Promise<void> {
   const fields = await readContainerCount(reader, "map");
-  const entries: Array<[string, unknown]> = [];
+  const entries = new Map<string, FieldValue>();
   let characterId: string | null = null;
   let chatsPath: string | null = null;
   const characterIndex = context.characterCount++;
@@ -497,8 +519,8 @@ async function parseCharacter(
       if (parsedId.success) characterId = parsedId.data;
       continue;
     }
-    if (key === "detailsLoaded") continue;
-    entries.push([key, value]);
+    if (key === "detailsLoaded" || value === undefined) continue;
+    entries.set(key, value);
   }
 
   characterId ??= context.idFactory();
@@ -540,10 +562,11 @@ async function parseModules(
   const count = await readContainerCount(reader, "array");
   for (let position = 0; position < count; position++) {
     const raw = await decodeFieldValue(reader);
-    const parsed = moduleRecordSchema.safeParse(raw);
+    const parsed = plainObjectSchema.safeParse(raw);
+    const meta = parsed.success ? moduleMetaSchema.safeParse(parsed.data) : null;
     const existingId =
-      parsed.success && parsed.data.id && parsed.data.id.length > 0
-        ? parsed.data.id
+      meta?.success && meta.data.id && meta.data.id.length > 0
+        ? meta.data.id
         : null;
     const id = existingId ?? context.idFactory();
     const data = parsed.success ? { ...parsed.data, id } : raw;
@@ -605,7 +628,7 @@ async function collectPresets(
 ): Promise<void> {
   const count = await readContainerCount(reader, "array");
   for (let position = 0; position < count; position++) {
-    const parsed = plainRecordSchema.safeParse(await decodeFieldValue(reader));
+    const parsed = plainObjectSchema.safeParse(await decodeFieldValue(reader));
     state.presets.push(parsed.success ? parsed.data : {});
   }
 }

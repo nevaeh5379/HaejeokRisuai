@@ -1,3 +1,7 @@
+import type { ChatBranchInfo } from "../../../protocol/domain/databaseRecords.ts";
+import type { StreamingDisplayOptimizationMode } from "../../../protocol/domain/legacy/chat.ts";
+import type { LegacyBranchStateLike } from "./compatibility.ts";
+
 export interface PortableBranchGraph {
   branches: Array<{
     id: string;
@@ -35,11 +39,11 @@ interface PortableChatLike {
   message?: PortableMessageLike[];
   bookmarks?: Array<string | PortableBookmarkLike>;
   bookmarkNames?: Record<string, string>;
-  branch?: unknown;
-  branchState?: unknown;
-  activeBranchId?: unknown;
+  branch?: ChatBranchInfo;
+  branchState?: LegacyBranchStateLike;
+  activeBranchId?: string;
   isStreaming?: boolean;
-  activeStreamingDisplayOptimizationMode?: unknown;
+  activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
   preventMessageCompaction?: boolean;
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
@@ -223,8 +227,7 @@ function extractPortableDatabaseBranchGraphs<T extends PortableDatabaseLike>(
 ): { database: T; branchGraphs: PortableBranchGraphMap } {
   const database = cloneValue(source);
   const raw = database[NATIVE_BRANCH_GRAPHS_KEY];
-  const branchGraphs: PortableBranchGraphMap =
-    raw && typeof raw === "object" ? cloneValue(raw) : {};
+  const branchGraphs: PortableBranchGraphMap = raw ? cloneValue(raw) : {};
   delete database[NATIVE_BRANCH_GRAPHS_KEY];
   return { database, branchGraphs };
 }
@@ -253,8 +256,7 @@ function preparePortableDatabaseForBranchRestore<T extends PortableDatabaseLike>
   // This avoids retaining several complete copies of large chat histories.
   const database = source;
   const raw = database[NATIVE_BRANCH_GRAPHS_KEY];
-  const branchGraphs: PortableBranchGraphMap =
-    raw && typeof raw === "object" ? raw : {};
+  const branchGraphs: PortableBranchGraphMap = raw ?? {};
   delete database[NATIVE_BRANCH_GRAPHS_KEY];
   for (const character of database.characters || []) {
     const chats = character.chats;
@@ -296,10 +298,7 @@ function resolveBookmarkTarget(
 
 function remapBookmarks(chat: PortableChatLike, idMap: Map<string, string>) {
   if (!Array.isArray(chat.bookmarks)) return;
-  const names =
-    chat.bookmarkNames && typeof chat.bookmarkNames === "object"
-      ? chat.bookmarkNames
-      : {};
+  const names = chat.bookmarkNames ?? {};
 
   const next: PortableBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {

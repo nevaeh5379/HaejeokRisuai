@@ -1,6 +1,11 @@
 import { gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { RISU_SAVE_BLOCK_HEADER_BYTES } from "../../format/legacyHeaders.ts";
+import {
+  fieldValueSchema,
+  plainObjectSchema,
+  type FieldValue,
+} from "../../format/plainObject.ts";
 
 /** Block type tags used by the upstream RisuSave binary container format. */
 const RISU_SAVE_BLOCK_TYPE = {
@@ -19,9 +24,16 @@ const RISU_SAVE_BLOCK_TYPE = {
 } as const;
 
 const rootDirectorySchema = z.array(z.string());
-const plainObjectSchema = z.looseObject({});
 const objectListSchema = z.array(plainObjectSchema);
-const rootComponentBlockSchema = z.looseObject({ key: z.string() });
+const rootComponentBlockSchema = z.object({
+  key: z.string(),
+  data: fieldValueSchema.optional(),
+});
+const kvBlockValueSchema = z.union([
+  z.string(),
+  z.record(z.string(), z.string()),
+]);
+type KvBlockValue = z.infer<typeof kvBlockValueSchema>;
 
 type SimpleArrayField = "botPresets" | "modules" | "plugins" | "loadouts";
 
@@ -103,13 +115,13 @@ function decompressBlock(
 }
 
 interface DecodedRisuDatabaseState {
-  rootEntries: Array<[string, unknown]>;
+  rootEntries: Map<string, FieldValue>;
   simpleFields: Pick<
     DecodedRisuSaveSnapshot,
     SimpleArrayField | "pluginCustomStorage"
   >;
   characters: object[];
-  kvEntries: Array<[string, unknown]>;
+  kvEntries: Map<string, KvBlockValue>;
 }
 
 /**
@@ -123,9 +135,9 @@ function applyRootBlock(
 ): void {
   const parsed = plainObjectSchema.safeParse(JSON.parse(jsonText));
   if (!parsed.success) return;
-  for (const [key, entryValue] of Object.entries(parsed.data)) {
+  for (const [key, rawValue] of Object.entries(parsed.data)) {
     if (key === "__directory") {
-      const parsedDirectory = rootDirectorySchema.safeParse(entryValue);
+      const parsedDirectory = rootDirectorySchema.safeParse(rawValue);
       if (!parsedDirectory.success) {
         throw new Error("Invalid RisuSave block directory");
       }
@@ -134,7 +146,10 @@ function applyRootBlock(
       }
       continue;
     }
-    state.rootEntries.push([key, entryValue]);
+    const parsedValue = fieldValueSchema.safeParse(rawValue);
+    if (parsedValue.success) {
+      state.rootEntries.set(key, parsedValue.data);
+    }
   }
 }
 
@@ -160,8 +175,8 @@ function applyRootComponentBlock(
   jsonText: string,
 ): void {
   const parsed = rootComponentBlockSchema.safeParse(JSON.parse(jsonText));
-  if (!parsed.success) return;
-  state.rootEntries.push([parsed.data.key, parsed.data.data]);
+  if (!parsed.success || parsed.data.data === undefined) return;
+  state.rootEntries.set(parsed.data.key, parsed.data.data);
 }
 
 function applyKvBlock(
@@ -170,7 +185,11 @@ function applyKvBlock(
   jsonText: string,
 ): void {
   if (!name.startsWith("kv:")) return;
-  state.kvEntries.push([name.slice(3), JSON.parse(jsonText)]);
+  const parsed = kvBlockValueSchema.safeParse(JSON.parse(jsonText));
+  if (!parsed.success) {
+    throw new Error(`Invalid RisuSave KV block value for "${name}"`);
+  }
+  state.kvEntries.set(name.slice(3), parsed.data);
 }
 
 const SIMPLE_ARRAY_FIELDS = new Map<number, SimpleArrayField>([
@@ -275,8 +294,8 @@ function readBlockText(context: BlockReadContext): BlockReadResult {
 }
 
 /**
- * Materializes a null-prototype snapshot combining root entries with typed block fields.
- * 루트 엔트리와 타입 지정 블록 필드를 합친 null 프로토타입 스냅샷을 생성한다.
+ * Materializes a snapshot combining root entries with typed block fields.
+ * 루트 엔트리와 타입 지정 블록 필드를 합친 스냅샷을 생성한다.
  */
 function buildDecodedSnapshot(
   state: DecodedRisuDatabaseState,
@@ -288,12 +307,9 @@ function buildDecodedSnapshot(
   if (state.characters.length > 0) {
     snapshot.characters = state.characters;
   }
-  if (state.kvEntries.length > 0) {
-    const kvObject: object = Object.fromEntries(state.kvEntries);
-    Reflect.setPrototypeOf(kvObject, null);
-    snapshot.upstreamSaveKV = kvObject;
+  if (state.kvEntries.size > 0) {
+    snapshot.upstreamSaveKV = Object.fromEntries(state.kvEntries);
   }
-  Reflect.setPrototypeOf(snapshot, null);
   return snapshot;
 }
 
@@ -303,10 +319,10 @@ export function decodeRisuSaveBlocks(
   maxOutputBytes?: number,
 ): DecodedRisuSaveSnapshot {
   const state: DecodedRisuDatabaseState = {
-    rootEntries: [],
+    rootEntries: new Map<string, FieldValue>(),
     simpleFields: {},
     characters: [],
-    kvEntries: [],
+    kvEntries: new Map<string, KvBlockValue>(),
   };
   const decoder = new TextDecoder();
   const directory = new Set<string>();

@@ -1,12 +1,16 @@
+import { z } from "zod";
+
 const KEYPAIR_DB_NAME = "DPoPDB";
 const KEYPAIR_DB_VERSION = 2;
 const KEYPAIR_STORE_NAME = "Keypairs";
 const LEGACY_KEYPAIR_STORE_NAME = "DPoPStore";
 
-export interface StoredKeyPair {
-  privateKey: unknown;
-  publicKey: unknown;
-}
+const storedKeyPairSchema = z.object({
+  privateKey: z.instanceof(CryptoKey),
+  publicKey: z.instanceof(CryptoKey),
+});
+
+export type StoredKeyPair = z.infer<typeof storedKeyPairSchema>;
 
 function keypairNamespace(name: string): string {
   return name || LEGACY_KEYPAIR_STORE_NAME;
@@ -89,17 +93,9 @@ export async function getKeypairStore(
     let result: StoredKeyPair | null = null;
 
     request.onsuccess = () => {
-      const value: unknown = request.result;
-      if (
-        value !== null &&
-        typeof value === "object" &&
-        "privateKey" in value &&
-        "publicKey" in value
-      ) {
-        result = {
-          privateKey: value.privateKey,
-          publicKey: value.publicKey,
-        };
+      const parsed = storedKeyPairSchema.safeParse(request.result);
+      if (parsed.success) {
+        result = parsed.data;
       }
     };
     tx.oncomplete = () => {

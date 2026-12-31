@@ -18,6 +18,7 @@ const pushSubscriptionSchema = z.strictObject({
     auth: z.string(),
   }),
 });
+type PushSubscriptionInput = z.infer<typeof pushSubscriptionSchema>;
 
 const persistedSubscriptionsSchema = z.array(
   pushSubscriptionSchema.extend({
@@ -28,6 +29,7 @@ const persistedSubscriptionsSchema = z.array(
 const removeSubscriptionSchema = z.strictObject({
   endpoint: z.string(),
 });
+type RemoveSubscriptionInput = z.infer<typeof removeSubscriptionSchema>;
 
 const SUBSCRIPTIONS_FILE = "push-subscriptions.json";
 // A subscription whose push endpoint keeps failing (expired/unsubscribed)
@@ -89,8 +91,12 @@ type PushManagerState = {
 };
 
 type PushNotificationManager = {
-  updateSubscription(subscription: unknown): PushSubscriptionResult;
-  removeSubscription(subscription: unknown): PushSubscriptionResult;
+  updateSubscription(
+    subscription: PushSubscriptionInput,
+  ): PushSubscriptionResult;
+  removeSubscription(
+    subscription: RemoveSubscriptionInput,
+  ): PushSubscriptionResult;
   notifyChatResponse(input: NotifyChatResponseInput): Promise<{ sent: number }>;
   ensureVapidKeys(): Promise<VapidKeyPair>;
   readonly vapidPublicKey: string | null;
@@ -138,19 +144,6 @@ function parsePushError(error: unknown) {
 
 function toLoggable(value: unknown): Error | string {
   return value instanceof Error ? value : String(value);
-}
-
-function normalizeSubscription(
-  value: unknown,
-): PushSubscriptionRecord | null {
-  const parsed = pushSubscriptionSchema.safeParse(value);
-  if (!parsed.success) return null;
-  return {
-    endpoint: parsed.data.endpoint,
-    keys: parsed.data.keys,
-    failures: 0,
-    chatIds: new Set(),
-  };
 }
 
 function loadVapidKeys(state: PushManagerState): VapidKeyPair | null {
@@ -213,24 +206,22 @@ function applySubscription(
 
 function updateSubscription(
   state: PushManagerState,
-  subscription: unknown,
+  subscription: PushSubscriptionInput,
 ): PushSubscriptionResult {
-  const record = normalizeSubscription(subscription);
-  if (!record) return { error: "Invalid subscription payload" };
-  applySubscription(state, record);
+  applySubscription(state, {
+    endpoint: subscription.endpoint,
+    keys: subscription.keys,
+    failures: 0,
+    chatIds: new Set(),
+  });
   return { success: true };
 }
 
 function removeSubscription(
   state: PushManagerState,
-  subscription: unknown,
+  subscription: RemoveSubscriptionInput,
 ): PushSubscriptionResult {
-  const parsed = removeSubscriptionSchema.safeParse(subscription);
-  if (!parsed.success) {
-    return { error: "Invalid subscription payload" };
-  }
-
-  state.subscriptions.delete(parsed.data.endpoint);
+  state.subscriptions.delete(subscription.endpoint);
   return { success: true };
 }
 
@@ -411,6 +402,10 @@ function createPushNotificationManager(
 export {
   createPushNotificationManager,
   generateVapidKeys,
+  pushSubscriptionSchema,
+  removeSubscriptionSchema,
   type PushNotificationManager,
+  type PushSubscriptionInput,
   type PushSubscriptionResult,
+  type RemoveSubscriptionInput,
 };

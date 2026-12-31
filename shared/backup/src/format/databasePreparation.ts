@@ -6,6 +6,7 @@ import type {
 import { makeLegacyCompatibleDatabase } from "./compatibility.ts";
 import { expandPortableDatabaseBranchGraphsForCompatibility } from "./portableBranches.ts";
 import type { LocalBackupMode } from "../protocol/api.ts";
+import { fieldValueSchema, type FieldValue } from "./plainObject.ts";
 
 /** Backup modes that produce a full portable database (never "partial"). */
 export type PortableBackupMode = Exclude<LocalBackupMode, "partial">;
@@ -54,6 +55,27 @@ interface PortableBackupSnapshotDraft {
 }
 
 /**
+ * Reports whether a top-level database property should be excluded from export.
+ * 최상위 데이터베이스 속성을 내보내기에서 제외해야 하는지 반환한다.
+ *
+ * @param key - Top-level database key. 최상위 데이터베이스 키.
+ * @param isFunction - Whether the property value is a function. 속성 값이 함수인지 여부.
+ * @param mode - Portable backup export mode. 포터블 백업 내보내기 모드.
+ * @returns `true` when the key should be omitted. 키를 생략해야 하면 `true`.
+ */
+function shouldSkipDatabaseKey(
+  key: string,
+  isFunction: boolean,
+  mode: PortableBackupMode,
+): boolean {
+  return (
+    key === "account" ||
+    isFunction ||
+    (mode === "compatible" && key === "moduleFolders")
+  );
+}
+
+/**
  * Prepares a loaded portable database snapshot for a local backup export.
  *
  * Performs a shallow top-level copy: nested values are shared by reference,
@@ -68,16 +90,15 @@ export function buildPortableLocalBackupDatabase(
   coldStorageValues?: ColdStorageValueMap,
   options: PortableBackupDatabaseOptions = {},
 ): PortableBackupDatabaseDraft {
-  const entries: Array<[string, unknown]> = [];
+  const entries = new Map<string, FieldValue>();
   for (const [key, value] of Object.entries(db)) {
-    if (
-      key === "account" ||
-      typeof value === "function" ||
-      (mode === "compatible" && key === "moduleFolders")
-    ) {
+    if (shouldSkipDatabaseKey(key, typeof value === "function", mode)) {
       continue;
     }
-    entries.push([key, value]);
+    const parsed = fieldValueSchema.optional().safeParse(value);
+    if (parsed.success && parsed.data !== undefined) {
+      entries.set(key, parsed.data);
+    }
   }
   const cleanDb: PortableBackupDatabaseDraft = Object.fromEntries(entries);
   cleanDb.pluginCustomStorage ??= {};

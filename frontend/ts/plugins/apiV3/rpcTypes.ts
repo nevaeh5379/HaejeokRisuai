@@ -1,18 +1,9 @@
 import { z } from "zod";
+import type { RemoteInstance } from "./remoteDispatch";
 
 const errorMessageSchema = z.strictObject({
   message: z.string().min(1),
 });
-
-/** Opaque value crossing the Plugin V3 sandbox RPC boundary. */
-export type RpcArg = unknown;
-/** Callback function invoked by the host into the plugin guest. */
-export type CallbackFunction = (...args: RpcArg[]) => Promise<unknown>;
-/** Pending host-to-guest request awaiting a callback return. */
-export type PendingCallback = {
-  resolve: (value: unknown) => void;
-  reject: (reason?: unknown) => void;
-};
 
 export const remoteRefSchema = z.strictObject({
   __type: z.literal("REMOTE_REF"),
@@ -35,38 +26,161 @@ export const streamPortRefSchema = z.strictObject({
   portIndex: z.number().int().nonnegative(),
 });
 
-export const streamPortControlSchema = z.looseObject({
-  cancel: z.boolean().optional(),
-  pull: z.boolean().optional(),
-});
-
-export const streamPortMessageSchema = z.looseObject({
-  done: z.boolean().optional(),
-  error: z.string().optional(),
-});
-
 export type RemoteRef = z.infer<typeof remoteRefSchema>;
 export type CallbackRef = z.infer<typeof callbackRefSchema>;
 export type AbortSignalRef = z.infer<typeof abortSignalRefSchema>;
 export type StreamPortRef = z.infer<typeof streamPortRefSchema>;
 
-export const callRootMessageSchema = z.looseObject({
+/** Primitive value crossing the Plugin V3 sandbox RPC boundary. */
+export type RpcPrimitive = string | number | boolean | null | undefined;
+/** Non-plain structured-cloneable or transferable object crossing RPC. */
+export type RpcBinary =
+  | Uint8Array
+  | ArrayBuffer
+  | Blob
+  | Date
+  | RegExp
+  | ReadableStream<RpcPayload>
+  | WritableStream<RpcPayload>
+  | TransformStream<RpcPayload, RpcPayload>
+  | MessagePort
+  | ImageBitmap
+  | OffscreenCanvas
+  | Error;
+/** Plain key/value record crossing the Plugin V3 sandbox RPC boundary. */
+export type RpcRecord = { [key: string]: RpcPayload };
+/** Structured-cloneable payload crossing the Plugin V3 sandbox RPC boundary. */
+export type RpcPayload =
+  | RpcPrimitive
+  | RpcBinary
+  | RemoteRef
+  | CallbackRef
+  | AbortSignalRef
+  | StreamPortRef
+  | RpcRecord
+  | RpcPayload[]
+  | Map<RpcPayload, RpcPayload>
+  | Set<RpcPayload>;
+
+/** Plain record after host-side deserialization of callback/remote/abort refs. */
+export type DeserializedRpcRecord = { [key: string]: DeserializedRpcValue };
+/** Callback function invoked by the host into the plugin guest. */
+export type CallbackFunction = (
+  ...args: DeserializedRpcValue[]
+) => Promise<RpcPayload | undefined>;
+/** Value handled inside host RPC dispatch after ref deserialization. */
+export type DeserializedRpcValue =
+  | RpcPrimitive
+  | RpcBinary
+  | RemoteRef
+  | CallbackRef
+  | AbortSignalRef
+  | StreamPortRef
+  | CallbackFunction
+  | RemoteInstance
+  | AbortSignal
+  | Response
+  | DeserializedRpcRecord
+  | DeserializedRpcValue[]
+  | Map<RpcPayload, RpcPayload>
+  | Set<RpcPayload>;
+
+/** Pending host-to-guest request awaiting a callback return. */
+export type PendingCallback = {
+  resolve: (value: RpcPayload | undefined) => void;
+  reject: (reason?: Error | string | RpcPayload) => void;
+};
+
+const rpcPrimitiveSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.undefined(),
+]);
+
+/**
+ * Checks whether a runtime constructor exists globally and matches `value`.
+ * 전역 생성자가 존재하는지 확인하고 `value`가 인스턴스인지 검사함.
+ */
+function buildRpcBinarySchema(): z.ZodType<RpcBinary> {
+  const base: [z.ZodType<RpcBinary>, z.ZodType<RpcBinary>, ...z.ZodType<RpcBinary>[]] = [
+    z.instanceof(Uint8Array),
+    z.instanceof(ArrayBuffer),
+    z.instanceof(Blob),
+    z.instanceof(Date),
+    z.instanceof(RegExp),
+    z.instanceof(Error),
+  ];
+  if (typeof ReadableStream !== "undefined") {
+    base.push(z.instanceof(ReadableStream));
+  }
+  if (typeof WritableStream !== "undefined") {
+    base.push(z.instanceof(WritableStream));
+  }
+  if (typeof TransformStream !== "undefined") {
+    base.push(z.instanceof(TransformStream));
+  }
+  if (typeof MessagePort !== "undefined") {
+    base.push(z.instanceof(MessagePort));
+  }
+  if (typeof ImageBitmap !== "undefined") {
+    base.push(z.instanceof(ImageBitmap));
+  }
+  if (typeof OffscreenCanvas !== "undefined") {
+    base.push(z.instanceof(OffscreenCanvas));
+  }
+  return z.union(base);
+}
+
+const rpcBinarySchema = buildRpcBinarySchema();
+
+export const rpcPayloadSchema: z.ZodType<RpcPayload> = z.lazy(() =>
+  z.union([
+    rpcPrimitiveSchema,
+    rpcBinarySchema,
+    remoteRefSchema,
+    callbackRefSchema,
+    abortSignalRefSchema,
+    streamPortRefSchema,
+    z.array(rpcPayloadSchema),
+    z.map(rpcPayloadSchema, rpcPayloadSchema),
+    z.set(rpcPayloadSchema),
+    z.record(z.string(), rpcPayloadSchema),
+  ]),
+);
+
+export const streamPortControlSchema = z.strictObject({
+  cancel: z.boolean().optional(),
+  pull: z.boolean().optional(),
+});
+
+export const streamPortMessageSchema = z.strictObject({
+  done: z.boolean().optional(),
+  error: z.string().optional(),
+  value: rpcPayloadSchema.optional(),
+});
+
+export const callRootMessageSchema = z.strictObject({
   type: z.literal("CALL_ROOT"),
   reqId: z.string(),
   method: z.string(),
+  args: z.array(rpcPayloadSchema).optional(),
 });
 
-export const callInstanceMessageSchema = z.looseObject({
+export const callInstanceMessageSchema = z.strictObject({
   type: z.literal("CALL_INSTANCE"),
   reqId: z.string(),
   id: z.string(),
   method: z.string(),
+  args: z.array(rpcPayloadSchema).optional(),
 });
 
-export const callbackReturnMessageSchema = z.looseObject({
+export const callbackReturnMessageSchema = z.strictObject({
   type: z.literal("CALLBACK_RETURN"),
   reqId: z.string(),
   error: z.string().optional(),
+  result: rpcPayloadSchema.optional(),
 });
 
 export const releaseInstanceMessageSchema = z.strictObject({
@@ -101,39 +215,46 @@ export interface InvokeCallbackMessage {
   type: "INVOKE_CALLBACK";
   id: string;
   reqId: string;
-  args: RpcArg[];
+  args: RpcPayload[];
 }
+
+export type CallbackStreamsResponse = {
+  __type: "CALLBACK_STREAMS";
+  __specialType: "Response";
+  value: ReadableStream<Uint8Array> | StreamPortRef | null;
+  init: {
+    status: number;
+    statusText: string;
+    headers: [string, string][];
+  };
+};
+
+export type CallbackStreamsOther = {
+  __type: "CALLBACK_STREAMS";
+  __specialType: "none";
+  value: WritableStream<RpcPayload> | TransformStream<RpcPayload, RpcPayload>;
+};
+
+export type CallbackStreamsWrapper =
+  | CallbackStreamsResponse
+  | CallbackStreamsOther;
 
 export interface ResponseMessage {
   type: "RESPONSE";
   reqId: string;
-  result?: unknown;
+  result?: RpcPayload | CallbackStreamsWrapper;
   error?: string;
   databaseSnapshot?: boolean;
 }
 
-export const execResultSchema = z.looseObject({
+export const execResultSchema = z.strictObject({
   type: z.literal("EXEC_RESULT"),
   reqId: z.string(),
   error: z.string().optional(),
+  result: rpcPayloadSchema.optional(),
 });
 
 export type ExecResultMessage = z.infer<typeof execResultSchema>;
-
-/**
- * Extracts the `args` array from a validated `CALL_ROOT` or `CALL_INSTANCE` envelope.
- * 검증된 `CALL_ROOT` 또는 `CALL_INSTANCE` 메시지에서 `args` 배열을 추출함.
- *
- * @param message - Parsed RPC call message. 파싱된 RPC 호출 메시지.
- * @returns Call argument array, or an empty array when omitted. 호출 인자 배열, 생략된 경우 빈 배열.
- */
-export function readCallArgs(message: CallMessage): RpcArg[] {
-  const raw = message.args;
-  if (!Array.isArray(raw)) return [];
-  const args: RpcArg[] = [];
-  for (const item of raw) args.push(item);
-  return args;
-}
 
 /**
  * Creates a random identifier with the given prefix.
@@ -164,35 +285,34 @@ export function describeError(error: unknown, fallback: string): string {
 }
 
 /**
- * Reads an own property value, invoking getters while guarding thrown errors.
- * 게터를 안전하게 호출하며 자체 속성의 값을 읽음.
+ * Returns whether a value is a plain object literal with `Object.prototype`.
+ * 값이 `Object.prototype`을 가진 일반 객체 리터럴인지 확인함.
  *
- * @param value - Object whose own property is read. 자체 속성을 읽을 객체.
- * @param key - Own property key to read. 읽을 자체 속성 키.
- * @returns Property value, or undefined when absent. 속성 값, 없으면 undefined.
+ * @param value - Value to inspect. 검사할 값.
+ * @returns True when `value` is a plain object. 일반 객체이면 true.
  */
-function ownPropertyValue(value: object, key: string): unknown {
-  const descriptor = Object.getOwnPropertyDescriptor(value, key);
-  if (!descriptor) return undefined;
-  if (descriptor.get) return Reflect.apply(descriptor.get, value, []);
-  return descriptor.value;
+export function isPlainObjectValue(value: object): boolean {
+  return (
+    !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
+  );
 }
 
 /**
- * Returns entries for plain objects, or null for other values.
- * 일반 객체의 항목을 반환하고, 그 외 값이면 null을 반환함.
+ * Returns own enumerable entries when a `RpcPayload` is a plain record.
+ * `RpcPayload`가 일반 레코드일 때 자체 열거 가능 항목을 반환함.
  *
- * @param value - Value to inspect. 검사할 값.
- * @returns Key/value entries for a plain object, otherwise null. 일반 객체의 키/값 항목, 그 외이면 null.
+ * @param value - RPC payload to inspect. 검사할 RPC 페이로드.
+ * @returns Key/value entries for a plain record, otherwise null. 일반 레코드의 키/값 항목, 아니면 null.
  */
-export function plainObjectEntries(
-  value: unknown,
-): [string, RpcArg][] | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  if (Object.getPrototypeOf(value) !== Object.prototype) return null;
-  const entries: [string, RpcArg][] = [];
-  for (const key of Object.keys(value)) {
-    entries.push([key, ownPropertyValue(value, key)]);
+export function readRpcRecordEntries(
+  value: RpcPayload,
+): [string, RpcPayload][] | null {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    !isPlainObjectValue(value)
+  ) {
+    return null;
   }
-  return entries;
+  return Object.entries(value);
 }

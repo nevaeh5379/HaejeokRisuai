@@ -4,7 +4,6 @@ import {
   writeItemsConcurrently,
   type RestoredAssetBatch,
 } from "@risuai/backup-core/restore/batch";
-import { z } from "zod";
 import { forageStorage } from "../../../core/globalApi.svelte";
 import { NodeStorage } from "../../../storage/files/nodeStorage";
 
@@ -70,11 +69,9 @@ function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
 
 async function getLocalForageIdb(): Promise<ForageIdbInfo | null> {
   try {
-    const storage: object = forageStorage.realStorage;
-    if (!("ready" in storage)) return null;
-    const readyParsed = z.function().safeParse(storage.ready);
-    if (!readyParsed.success) return null;
-    await Reflect.apply(readyParsed.data, storage, []);
+    const storage = forageStorage.realStorage;
+    if (!("setDriver" in storage)) return null;
+    await storage.ready();
     if (!("_dbInfo" in storage)) return null;
     return parseForageIdbInfo(storage._dbInfo);
   } catch {

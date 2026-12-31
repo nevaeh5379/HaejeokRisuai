@@ -9,7 +9,7 @@ import {
   SafeMutationRecordArray,
   type PluginEventData,
 } from "./safeDom";
-import type { RpcArg } from "./rpcTypes";
+import type { DeserializedRpcValue } from "./rpcTypes";
 
 /** Union of every host class instance marked `REMOTE_REQUIRED`. */
 export type RemoteInstance =
@@ -86,11 +86,195 @@ export function extractRemoteInstance(value: unknown): RemoteInstance | null {
  * Parses a required `SafeElement` argument from RPC arguments.
  * RPC 인자에서 필수 `SafeElement` 인자를 꺼내 검증함.
  */
-function requireSafeElement(arg: RpcArg, name: string): SafeElement {
+function requireSafeElement(
+  arg: DeserializedRpcValue,
+  name: string,
+): SafeElement {
   if (!(arg instanceof SafeElement)) {
     throw new TypeError(`Expected SafeElement for ${name}`);
   }
   return arg;
+}
+
+/**
+ * Dispatches no-argument content and structure getters on `SafeElement`.
+ * `SafeElement`의 무인자 콘텐츠·구조 게터 메서드를 실행함.
+ */
+function dispatchElementContentGetters(
+  el: SafeElement,
+  method: string,
+): RemoteMethodResult {
+  switch (method) {
+    case "remove":
+      return { found: true, value: el.remove() };
+    case "focus":
+      return { found: true, value: el.focus() };
+    case "innerText":
+      return { found: true, value: el.innerText() };
+    case "textContent":
+      return { found: true, value: el.textContent() };
+    case "getStyleAttribute":
+      return { found: true, value: el.getStyleAttribute() };
+    case "getClassName":
+      return { found: true, value: el.getClassName() };
+    case "getChildren":
+      return { found: true, value: el.getChildren() };
+    case "getParent":
+      return { found: true, value: el.getParent() };
+    default:
+      return dispatchElementHtmlGetters(el, method);
+  }
+}
+
+/**
+ * Dispatches HTML serialization getters on `SafeElement`.
+ * `SafeElement`의 HTML 직렬화 게터 메서드를 실행함.
+ */
+function dispatchElementHtmlGetters(
+  el: SafeElement,
+  method: string,
+): RemoteMethodResult {
+  if (method === "getInnerHTML") {
+    return { found: true, value: el.getInnerHTML() };
+  }
+  if (method === "getOuterHTML") {
+    return { found: true, value: el.getOuterHTML() };
+  }
+  return { found: false };
+}
+
+/**
+ * Dispatches layout metric and node metadata getters on `SafeElement`.
+ * `SafeElement`의 레이아웃 치수 및 노드 메타데이터 게터 메서드를 실행함.
+ */
+function dispatchElementMetrics(
+  el: SafeElement,
+  method: string,
+  args: readonly DeserializedRpcValue[],
+): RemoteMethodResult {
+  switch (method) {
+    case "clientHeight":
+      return { found: true, value: el.clientHeight() };
+    case "clientWidth":
+      return { found: true, value: el.clientWidth() };
+    case "clientTop":
+      return { found: true, value: el.clientTop() };
+    case "clientLeft":
+      return { found: true, value: el.clientLeft() };
+    case "nodeName":
+      return { found: true, value: el.nodeName() };
+    case "nodeType":
+      return { found: true, value: el.nodeType() };
+    case "getClientRects":
+      return { found: true, value: el.getClientRects() };
+    case "getBoundingClientRect":
+      return { found: true, value: el.getBoundingClientRect() };
+    case "cloneNode":
+      return {
+        found: true,
+        value: el.cloneNode(optionalBooleanSchema.parse(args[0])),
+      };
+    default:
+      return { found: false };
+  }
+}
+
+/**
+ * Dispatches single-string setters and class mutators on `SafeElement`.
+ * `SafeElement`의 단일 문자열 세터 및 클래스 변경 메서드를 실행함.
+ */
+function dispatchElementSetters(
+  el: SafeElement,
+  method: string,
+  args: readonly DeserializedRpcValue[],
+): RemoteMethodResult {
+  switch (method) {
+    case "setTextContent":
+      return {
+        found: true,
+        value: el.setTextContent(stringArgSchema.parse(args[0])),
+      };
+    case "setInnerText":
+      return {
+        found: true,
+        value: el.setInnerText(stringArgSchema.parse(args[0])),
+      };
+    case "setStyleAttribute":
+      return {
+        found: true,
+        value: el.setStyleAttribute(stringArgSchema.parse(args[0])),
+      };
+    case "addClass":
+      return { found: true, value: el.addClass(stringArgSchema.parse(args[0])) };
+    case "removeClass":
+      return {
+        found: true,
+        value: el.removeClass(stringArgSchema.parse(args[0])),
+      };
+    case "setClassName":
+      return {
+        found: true,
+        value: el.setClassName(stringArgSchema.parse(args[0])),
+      };
+    case "setInnerHTML":
+      return {
+        found: true,
+        value: el.setInnerHTML(stringArgSchema.parse(args[0])),
+      };
+    case "setOuterHTML":
+      return {
+        found: true,
+        value: el.setOuterHTML(stringArgSchema.parse(args[0])),
+      };
+    default:
+      return { found: false };
+  }
+}
+
+/**
+ * Dispatches single-string query, match, attribute, and style getters on `SafeElement`.
+ * `SafeElement`의 단일 문자열 조회·매칭·속성·스타일 게터 메서드를 실행함.
+ */
+function dispatchElementQueries(
+  el: SafeElement,
+  method: string,
+  args: readonly DeserializedRpcValue[],
+): RemoteMethodResult {
+  switch (method) {
+    case "hasClass":
+      return { found: true, value: el.hasClass(stringArgSchema.parse(args[0])) };
+    case "querySelectorAll":
+      return {
+        found: true,
+        value: el.querySelectorAll(stringArgSchema.parse(args[0])),
+      };
+    case "querySelector":
+      return {
+        found: true,
+        value: el.querySelector(stringArgSchema.parse(args[0])),
+      };
+    case "getElementById":
+      return {
+        found: true,
+        value: el.getElementById(stringArgSchema.parse(args[0])),
+      };
+    case "getElementsByClassName":
+      return {
+        found: true,
+        value: el.getElementsByClassName(stringArgSchema.parse(args[0])),
+      };
+    case "matches":
+      return { found: true, value: el.matches(stringArgSchema.parse(args[0])) };
+    case "getAttribute":
+      return {
+        found: true,
+        value: el.getAttribute(stringArgSchema.parse(args[0])),
+      };
+    case "getStyle":
+      return { found: true, value: el.getStyle(stringArgSchema.parse(args[0])) };
+    default:
+      return { found: false };
+  }
 }
 
 /**
@@ -100,106 +284,121 @@ function requireSafeElement(arg: RpcArg, name: string): SafeElement {
 function dispatchElementBasic(
   el: SafeElement,
   method: string,
-  args: readonly RpcArg[],
+  args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
-  const handlers: Record<string, () => unknown> = {
-    remove: () => el.remove(),
-    focus: () => el.focus(),
-    innerText: () => el.innerText(),
-    textContent: () => el.textContent(),
-    getStyleAttribute: () => el.getStyleAttribute(),
-    getClassName: () => el.getClassName(),
-    getChildren: () => el.getChildren(),
-    getParent: () => el.getParent(),
-    getInnerHTML: () => el.getInnerHTML(),
-    getOuterHTML: () => el.getOuterHTML(),
-    clientHeight: () => el.clientHeight(),
-    clientWidth: () => el.clientWidth(),
-    clientTop: () => el.clientTop(),
-    clientLeft: () => el.clientLeft(),
-    nodeName: () => el.nodeName(),
-    nodeType: () => el.nodeType(),
-    getClientRects: () => el.getClientRects(),
-    getBoundingClientRect: () => el.getBoundingClientRect(),
-    cloneNode: () => el.cloneNode(optionalBooleanSchema.parse(args[0])),
-    setTextContent: () => el.setTextContent(stringArgSchema.parse(args[0])),
-    setInnerText: () => el.setInnerText(stringArgSchema.parse(args[0])),
-    setStyleAttribute: () =>
-      el.setStyleAttribute(stringArgSchema.parse(args[0])),
-    addClass: () => el.addClass(stringArgSchema.parse(args[0])),
-    removeClass: () => el.removeClass(stringArgSchema.parse(args[0])),
-    setClassName: () => el.setClassName(stringArgSchema.parse(args[0])),
-    hasClass: () => el.hasClass(stringArgSchema.parse(args[0])),
-    querySelectorAll: () =>
-      el.querySelectorAll(stringArgSchema.parse(args[0])),
-    querySelector: () => el.querySelector(stringArgSchema.parse(args[0])),
-    getElementById: () => el.getElementById(stringArgSchema.parse(args[0])),
-    getElementsByClassName: () =>
-      el.getElementsByClassName(stringArgSchema.parse(args[0])),
-    setInnerHTML: () => el.setInnerHTML(stringArgSchema.parse(args[0])),
-    setOuterHTML: () => el.setOuterHTML(stringArgSchema.parse(args[0])),
-    matches: () => el.matches(stringArgSchema.parse(args[0])),
-    getAttribute: () => el.getAttribute(stringArgSchema.parse(args[0])),
-    getStyle: () => el.getStyle(stringArgSchema.parse(args[0])),
-  };
-  if (!Object.hasOwn(handlers, method)) return { found: false };
-  return { found: true, value: handlers[method]() };
+  const getters = dispatchElementContentGetters(el, method);
+  if (getters.found) return getters;
+  const metrics = dispatchElementMetrics(el, method, args);
+  if (metrics.found) return metrics;
+  const setters = dispatchElementSetters(el, method, args);
+  if (setters.found) return setters;
+  return dispatchElementQueries(el, method, args);
 }
 
 /**
- * Dispatches DOM mutation, attribute/style, scroll, and event methods on `SafeElement`.
- * `SafeElement`의 DOM 변경, 속성/스타일, 스크롤, 이벤트 메서드를 실행함.
+ * Dispatches DOM node mutation methods on `SafeElement`.
+ * `SafeElement`의 DOM 노드 변경 메서드를 실행함.
+ */
+function dispatchElementMutations(
+  el: SafeElement,
+  method: string,
+  args: readonly DeserializedRpcValue[],
+): RemoteMethodResult {
+  switch (method) {
+    case "appendChild":
+      return {
+        found: true,
+        value: el.appendChild(requireSafeElement(args[0], "child")),
+      };
+    case "removeChild":
+      return {
+        found: true,
+        value: el.removeChild(requireSafeElement(args[0], "child")),
+      };
+    case "prepend":
+      return {
+        found: true,
+        value: el.prepend(requireSafeElement(args[0], "child")),
+      };
+    case "replaceWith":
+      return {
+        found: true,
+        value: el.replaceWith(requireSafeElement(args[0], "newElement")),
+      };
+    case "replaceChild":
+      return {
+        found: true,
+        value: el.replaceChild(
+          requireSafeElement(args[0], "newChild"),
+          requireSafeElement(args[1], "oldChild"),
+        ),
+      };
+    default:
+      return { found: false };
+  }
+}
+
+/**
+ * Dispatches DOM attribute/style, scroll, and event methods on `SafeElement`.
+ * `SafeElement`의 속성/스타일, 스크롤, 이벤트 메서드를 실행함.
  */
 function dispatchElementComplex(
   el: SafeElement,
   method: string,
-  args: readonly RpcArg[],
+  args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
-  const handlers: Record<string, () => unknown> = {
-    appendChild: () => el.appendChild(requireSafeElement(args[0], "child")),
-    removeChild: () => el.removeChild(requireSafeElement(args[0], "child")),
-    prepend: () => el.prepend(requireSafeElement(args[0], "child")),
-    replaceWith: () =>
-      el.replaceWith(requireSafeElement(args[0], "newElement")),
-    replaceChild: () =>
-      el.replaceChild(
-        requireSafeElement(args[0], "newChild"),
-        requireSafeElement(args[1], "oldChild"),
-      ),
-    setAttribute: () =>
-      el.setAttribute(
-        stringArgSchema.parse(args[0]),
-        stringArgSchema.parse(args[1]),
-      ),
-    setStyle: () =>
-      el.setStyle(
-        stringArgSchema.parse(args[0]),
-        stringArgSchema.parse(args[1]),
-      ),
-    scrollIntoView: () =>
-      el.scrollIntoView(scrollIntoViewOptionsSchema.parse(args[0])),
-    addEventListener: () => {
+  const mutation = dispatchElementMutations(el, method, args);
+  if (mutation.found) return mutation;
+  switch (method) {
+    case "setAttribute":
+      return {
+        found: true,
+        value: el.setAttribute(
+          stringArgSchema.parse(args[0]),
+          stringArgSchema.parse(args[1]),
+        ),
+      };
+    case "setStyle":
+      return {
+        found: true,
+        value: el.setStyle(
+          stringArgSchema.parse(args[0]),
+          stringArgSchema.parse(args[1]),
+        ),
+      };
+    case "scrollIntoView":
+      return {
+        found: true,
+        value: el.scrollIntoView(scrollIntoViewOptionsSchema.parse(args[0])),
+      };
+    case "addEventListener": {
       const listener = args[1];
       if (typeof listener !== "function") {
         throw new TypeError("Expected event listener function");
       }
-      return el.addEventListener(
-        stringArgSchema.parse(args[0]),
-        (event: PluginEventData) => {
-          void Reflect.apply(listener, undefined, [event]);
-        },
-        eventListenerOptionsSchema.parse(args[2]),
-      );
-    },
-    removeEventListener: () =>
-      el.removeEventListener(
-        stringArgSchema.parse(args[0]),
-        stringArgSchema.parse(args[1]),
-        eventListenerOptionsSchema.parse(args[2]),
-      ),
-  };
-  if (!Object.hasOwn(handlers, method)) return { found: false };
-  return { found: true, value: handlers[method]() };
+      return {
+        found: true,
+        value: el.addEventListener(
+          stringArgSchema.parse(args[0]),
+          (event: PluginEventData) => {
+            void listener(event);
+          },
+          eventListenerOptionsSchema.parse(args[2]),
+        ),
+      };
+    }
+    case "removeEventListener":
+      return {
+        found: true,
+        value: el.removeEventListener(
+          stringArgSchema.parse(args[0]),
+          stringArgSchema.parse(args[1]),
+          eventListenerOptionsSchema.parse(args[2]),
+        ),
+      };
+    default:
+      return { found: false };
+  }
 }
 
 /**
@@ -209,7 +408,7 @@ function dispatchElementComplex(
 function dispatchSafeDocument(
   doc: SafeDocument,
   method: string,
-  args: readonly RpcArg[],
+  args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
   if (method === "createElement") {
     return { found: true, value: doc.createElement(stringArgSchema.parse(args[0])) };
@@ -231,7 +430,7 @@ function dispatchSafeDocument(
 function dispatchSafeClassArray(
   arr: SafeElementArray | SafeMutationRecordArray,
   method: string,
-  args: readonly RpcArg[],
+  args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
   if (method === "length") return { found: true, value: arr.length() };
   if (method === "at") {
@@ -258,7 +457,7 @@ function dispatchSafeClassArray(
 function dispatchMutation(
   target: SafeMutationRecord | SafeMutationObserver,
   method: string,
-  args: readonly RpcArg[],
+  args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
   if (target instanceof SafeMutationRecord) {
     if (method === "getType") return { found: true, value: target.getType() };
@@ -291,17 +490,31 @@ function dispatchMutation(
 function dispatchLocalPluginStorage(
   storage: SafeLocalPluginStorage,
   method: string,
-  args: readonly RpcArg[],
+  args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
-  const handlers: Record<string, () => unknown> = {
-    getItem: () => storage.getItem(stringArgSchema.parse(args[0])),
-    setItem: () => storage.setItem(stringArgSchema.parse(args[0]), args[1]),
-    removeItem: () => storage.removeItem(stringArgSchema.parse(args[0])),
-    keys: () => storage.keys(),
-    clear: () => storage.clear(),
-  };
-  if (!Object.hasOwn(handlers, method)) return { found: false };
-  return { found: true, value: handlers[method]() };
+  switch (method) {
+    case "getItem":
+      return {
+        found: true,
+        value: storage.getItem(stringArgSchema.parse(args[0])),
+      };
+    case "setItem":
+      return {
+        found: true,
+        value: storage.setItem(stringArgSchema.parse(args[0]), args[1]),
+      };
+    case "removeItem":
+      return {
+        found: true,
+        value: storage.removeItem(stringArgSchema.parse(args[0])),
+      };
+    case "keys":
+      return { found: true, value: storage.keys() };
+    case "clear":
+      return { found: true, value: storage.clear() };
+    default:
+      return { found: false };
+  }
 }
 
 /**
@@ -316,7 +529,7 @@ function dispatchLocalPluginStorage(
 export function invokeRemoteInstanceMethod(
   instance: RemoteInstance,
   method: string,
-  args: readonly RpcArg[],
+  args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
   if (instance instanceof SafeDocument) {
     return dispatchSafeDocument(instance, method, args);

@@ -1,12 +1,9 @@
 import type { Kysely } from "kysely";
-import { z } from "zod";
-import type { loreBook } from "../../../shared/protocol/domain/database.ts";
 import type {
   LorebookFields,
   LorebookUpdate,
 } from "../../../shared/protocol/domain/lorebook.ts";
-import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
-import { loreBookSchema } from "../../common/domainSchemas.ts";
+import { normalizeGlobalLorebooks } from "../../common/settingNormalization.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -19,40 +16,6 @@ import {
 } from "./settingCore.ts";
 
 const LOREBOOK_SETTING_KEY = "loreBook";
-
-const rawGlobalLorebookSchema = z.strictObject({
-  name: z.string().optional(),
-  data: z.array(loreBookSchema).optional(),
-});
-
-/** One stored global lorebook header and its entries. */
-interface StoredGlobalLorebook {
-  name: string;
-  data: loreBook[];
-}
-
-/**
- * Normalizes persisted global lorebook entries from the `loreBook` setting array.
- * `loreBook` 설정 배열에서 저장된 전역 로어북 항목을 정규화한다.
- *
- * @param raw - Stored `loreBook` setting value. 저장된 `loreBook` 설정 값.
- * @returns Normalized global lorebooks. 정규화된 전역 로어북 목록.
- */
-function normalizeGlobalLorebooks(
-  raw: SettingFields["loreBook"] | undefined,
-): StoredGlobalLorebook[] {
-  if (!Array.isArray(raw)) return [];
-  const books: StoredGlobalLorebook[] = [];
-  for (const entry of raw) {
-    const parsed = rawGlobalLorebookSchema.safeParse(entry);
-    if (!parsed.success) continue;
-    books.push({
-      name: parsed.data.name ?? "",
-      data: parsed.data.data ?? [],
-    });
-  }
-  return books;
-}
 
 /**
  * Counts global lorebooks.

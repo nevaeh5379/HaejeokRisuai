@@ -13,6 +13,7 @@ import type {
   loreCacheSchema,
   risuModuleSchema,
 } from "../../shared/protocol/domain/moduleSchema.ts";
+import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import { settingFieldsSchema } from "../../shared/protocol/domain/settingSchema.ts";
 import { isValidUtf8 } from "../sqlite/kysely/binaryEncoding.ts";
 import type { RelationRows } from "./settingRelationTables.ts";
@@ -27,8 +28,11 @@ function canUseText(value: string): boolean {
   return !value.includes("\0") && isValidUtf8(value);
 }
 
-/** One root setting upsert handed to the projection. */
-type SettingUpsert = { key: string; value: unknown };
+/** One root setting value accepted by the projection. 투영기가 받는 루트 설정 값 타입. */
+type SettingValue = SettingFields[keyof SettingFields];
+
+/** One root setting upsert handed to the projection. 투영기에 전달되는 루트 설정 업서트 하나. */
+type SettingUpsert = { key: string; value: SettingValue | undefined };
 
 const OPENROUTER_RULE_TYPES = ["order", "only", "ignore"] as const;
 
@@ -594,13 +598,13 @@ function projectOpenrouterProvider(
 function bindProjector<T>(
   schema: z.ZodType<T>,
   project: (key: string, data: T, rows: RelationRows) => void,
-): (key: string, value: unknown, rows: RelationRows) => void {
+): (key: string, value: SettingValue | undefined, rows: RelationRows) => void {
   return (key, value, rows) => project(key, schema.parse(value), rows);
 }
 
 const PROJECTORS = new Map<
   string,
-  (key: string, value: unknown, rows: RelationRows) => void
+  (key: string, value: SettingValue | undefined, rows: RelationRows) => void
 >([
   [
     "personas",
@@ -667,7 +671,11 @@ const PROJECTORS = new Map<
   ],
 ]);
 
-function projectSetting(key: string, value: unknown, rows: RelationRows): void {
+function projectSetting(
+  key: string,
+  value: SettingValue | undefined,
+  rows: RelationRows,
+): void {
   if (ORDERED_TEXT_KEYS.has(key)) {
     projectOrderedText(key, orderedTextSchema.parse(value), rows);
     return;

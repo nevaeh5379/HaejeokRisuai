@@ -397,9 +397,9 @@ async function loadModuleSelections(
   return { character: moduleCharacter, chat: moduleChat };
 }
 
-const displayTriggerCandidateSchema = z.strictObject({
+const displayTriggerCandidateSchema = z.object({
   type: z.string().optional(),
-  effect: z.array(z.strictObject({ type: z.string().optional() })).optional(),
+  effect: z.array(z.object({ type: z.string().optional() })).optional(),
 });
 
 const displayTriggerObjectCache = new WeakMap<object, boolean>();

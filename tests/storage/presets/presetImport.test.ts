@@ -4,6 +4,43 @@ import {
   type ImportedPresetFile,
 } from "../../../frontend/ts/storage/presets/presetImport.ts";
 
+interface SillyTavernPresetFixture {
+  prompt_order: Array<{
+    order: Array<{ enabled: boolean; identifier: string }>;
+    extra_group_key: string;
+  }>;
+  prompts: Array<{
+    identifier: string;
+    content: string;
+    role: string;
+    extra?: number;
+  }>;
+  assistant_prefill: string;
+  temperature: number;
+  frequency_penalty: number;
+  presence_penalty: number;
+  top_p: number;
+  extra_third_party_key: { nested: boolean };
+}
+
+interface RisuPresetFixture {
+  name: string;
+  temperature: number;
+  maxResponse: number;
+  promptTemplate: null;
+}
+
+interface InvalidPresetFixture {
+  presetVersion: number;
+  parameters: string;
+}
+
+type PresetFixturePayload =
+  | typeof naiPresetJson
+  | SillyTavernPresetFixture
+  | RisuPresetFixture
+  | InvalidPresetFixture;
+
 /**
  * Builds an imported preset file containing JSON data.
  * JSON 데이터를 담은 가져온 프리셋 파일을 만듦.
@@ -12,7 +49,10 @@ import {
  * @param value - JSON-serializable payload. JSON 직렬화 가능한 페이로드.
  * @returns Imported preset file descriptor. 가져온 프리셋 파일 정보.
  */
-function jsonPresetFile(name: string, value: object): ImportedPresetFile {
+function jsonPresetFile(
+  name: string,
+  value: PresetFixturePayload,
+): ImportedPresetFile {
   return {
     name,
     data: new Uint8Array(Buffer.from(JSON.stringify(value), "utf-8")),

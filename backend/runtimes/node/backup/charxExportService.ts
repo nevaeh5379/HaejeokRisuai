@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { z } from "zod";
 import type {
   AssetReadResult,
   CharxExportBody,
@@ -105,20 +106,34 @@ function validatePreviewPath(source: string): string {
   return normalized;
 }
 
+const charxEntryNameSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((value) => !value.includes("\0"));
+
+const charxManifestEntrySchema = z.strictObject({
+  name: z.string().optional(),
+  source: z.string().optional(),
+  dataBase64: z.string().optional(),
+});
+
+const charxManifestSchema = z.strictObject({
+  entries: z.array(charxManifestEntrySchema).min(1),
+  filename: z.string().optional(),
+  previewSource: z.string().optional(),
+});
+
 /** Normalizes and validates a CharX entry name. CharX 항목 이름을 정규화하고 검증한다. */
 function normalizeEntryName(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > 4096 ||
-    value.includes("\0")
-  ) {
+  const parsed = charxEntryNameSchema.safeParse(value);
+  if (!parsed.success) {
     throw new Error("Invalid CharX entry name");
   }
-  const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "");
+  const normalized = parsed.data.replace(/\\/g, "/").replace(/^\/+/, "");
   const parts = normalized.split("/");
   if (parts.some((part) => !part || part === "." || part === "..")) {
-    throw new Error(`Invalid CharX entry path: ${value}`);
+    throw new Error(`Invalid CharX entry path: ${parsed.data}`);
   }
   return parts.join("/");
 }
@@ -136,16 +151,16 @@ function validateEntryForManifest(entry: CharxExportEntry): number {
 
 /** Validates the manifest shape and inline metadata size. 매니페스트 형태와 인라인 메타데이터 크기를 검증한다. */
 function validateManifest(body: CharxExportBody): void {
-  const requestedEntries = body.entries;
-  if (!Array.isArray(requestedEntries) || requestedEntries.length === 0) {
+  const parsed = charxManifestSchema.safeParse(body);
+  if (!parsed.success) {
     throw new Error("CharX entries must contain at least one file");
   }
   let inlineCharacters = 0;
-  for (const entry of requestedEntries) {
+  for (const entry of parsed.data.entries) {
     inlineCharacters += validateEntryForManifest(entry);
   }
-  if (body.previewSource !== undefined) {
-    validatePreviewPath(body.previewSource);
+  if (parsed.data.previewSource !== undefined) {
+    validatePreviewPath(parsed.data.previewSource);
   }
   if (inlineCharacters > 44 * 1024 * 1024) {
     throw new Error("CharX inline metadata exceeds 32MB");

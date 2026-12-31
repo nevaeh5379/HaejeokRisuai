@@ -1,3 +1,4 @@
+import { z } from "zod";
 import sendSound from "../../etc/send.mp3";
 import {
   completeNativeChatRequest,
@@ -321,12 +322,8 @@ function swAlreadyNotifiedChatResponse(
     };
     channel.port1.onmessage = (event) => {
       cleanup();
-      const data: unknown = event.data;
       resolve(
-        data !== null &&
-          typeof data === "object" &&
-          "shown" in data &&
-          data.shown === true,
+        z.object({ shown: z.literal(true) }).safeParse(event.data).success,
       );
     };
     try {

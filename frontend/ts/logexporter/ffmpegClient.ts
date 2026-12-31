@@ -83,26 +83,18 @@ self.onmessage = async (e) => {
 };
 `;
 
-/** Typed shape of a worker reply message. */
-interface WorkerReply {
-  id: number;
-  type: string;
-  ok: boolean;
-  error?: string;
-  ret?: number;
-  logs?: string;
-  data?: ArrayBuffer;
-}
-
 const WorkerReplySchema = z.strictObject({
   id: z.number(),
   type: z.string(),
   ok: z.boolean(),
-  error: z.string().optional().catch(undefined),
-  ret: z.number().optional().catch(undefined),
-  logs: z.string().optional().catch(undefined),
-  data: z.instanceof(ArrayBuffer).optional().catch(undefined),
+  error: z.string().optional(),
+  ret: z.number().optional(),
+  logs: z.string().optional(),
+  data: z.instanceof(ArrayBuffer).optional(),
 });
+
+/** Typed shape of a worker reply message. */
+type WorkerReply = z.infer<typeof WorkerReplySchema>;
 
 /** Validates an untrusted postMessage payload into a WorkerReply. */
 function parseWorkerReply(value: unknown): WorkerReply | null {

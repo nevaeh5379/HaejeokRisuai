@@ -753,17 +753,10 @@ type StrongBanBias = { [key: number]: number };
  * @returns Parsed bias, or `null` when invalid.
  * 구문 분석된 바이어스이며, 잘못되면 `null`.
  */
-function parseStrongBanCache(raw: string): StrongBanBias | null {
-  const parsed: unknown = JSON.parse(raw);
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    Array.isArray(parsed)
-  ) {
-    return null;
-  }
+const strongBanCacheSchema = z.record(z.string(), z.number().finite());
 
-  const validated = z.record(z.string(), z.number().finite()).safeParse(parsed);
+function parseStrongBanCache(raw: string): StrongBanBias | null {
+  const validated = strongBanCacheSchema.safeParse(JSON.parse(raw));
   if (!validated.success) return null;
   const bias: StrongBanBias = {};
   for (const [key, value] of Object.entries(validated.data)) {

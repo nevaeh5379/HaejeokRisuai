@@ -453,9 +453,9 @@ function buildSimpleSections(
       limiter: services.authenticatedLimiter,
       requireAuth: services.requireAuth,
       ensureVapidKeys: () => services.push.ensureVapidKeys(),
-      updateSubscription: (body: unknown) =>
+      updateSubscription: (body) =>
         services.push.updateSubscription(body),
-      removeSubscription: (body: unknown) =>
+      removeSubscription: (body) =>
         services.push.removeSubscription(body),
       close: () => services.push.close(),
     },

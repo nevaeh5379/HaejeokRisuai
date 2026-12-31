@@ -52,15 +52,11 @@ function shallowRecordEqual<T extends object | undefined>(
 ): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  for (const key of aKeys) {
-    if (
-      !Object.hasOwn(b, key) ||
-      Object.getOwnPropertyDescriptor(a, key)?.value !==
-        Object.getOwnPropertyDescriptor(b, key)?.value
-    ) {
+  const aEntries = Object.entries(a);
+  const bEntries = new Map(Object.entries(b));
+  if (aEntries.length !== bEntries.size) return false;
+  for (const [key, value] of aEntries) {
+    if (!bEntries.has(key) || bEntries.get(key) !== value) {
       return false;
     }
   }

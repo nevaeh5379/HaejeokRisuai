@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { setUsingSw } from "../core/globalApi.svelte";
 import { isCapacitor, isTauri } from "../core/platform";
 import { LoadingStatusState } from "../core/stores.svelte";
@@ -15,10 +16,16 @@ async function unregisterTauriServiceWorker(): Promise<void> {
   }
 }
 
-interface OpenChatMessage {
-  chatId: string;
-  characterId?: string;
-}
+const openChatMessageSchema = z.object({
+  type: z.literal("OPEN_CHAT"),
+  chatId: z.string(),
+  characterId: z.string().optional(),
+});
+
+type OpenChatMessage = Pick<
+  z.infer<typeof openChatMessageSchema>,
+  "chatId" | "characterId"
+>;
 
 /**
  * Extracts an `OPEN_CHAT` payload from an unknown service-worker message
@@ -27,13 +34,11 @@ interface OpenChatMessage {
  * `chatId` 필드를 런타임에 검증함.
  */
 function extractOpenChatMessage(data: unknown): OpenChatMessage | null {
-  if (data === null || typeof data !== "object") return null;
-  if (!("type" in data) || data.type !== "OPEN_CHAT") return null;
-  if (!("chatId" in data) || typeof data.chatId !== "string") return null;
-  const characterId = "characterId" in data ? data.characterId : undefined;
+  const parsed = openChatMessageSchema.safeParse(data);
+  if (!parsed.success) return null;
   return {
-    chatId: data.chatId,
-    characterId: typeof characterId === "string" ? characterId : undefined,
+    chatId: parsed.data.chatId,
+    characterId: parsed.data.characterId,
   };
 }
 

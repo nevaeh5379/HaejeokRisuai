@@ -90,37 +90,26 @@ export function readLegacyPresetFields(root: LegacyPresetFields): void {
   delete root.reasoningEffort;
 }
 
-/** Shallow copy: large aggregate character/asset data is never duplicated. */
-export function writeLegacyPresetFields(
-  root: LegacyPresetFields,
-): LegacyPresetFields;
 /**
- * Shallow-copies a runtime value and moves current preset keys to their legacy
- * aliases, returning non-object inputs or objects without preset keys unchanged.
- * 현재 프리셋 키를 레거시 별칭으로 옮기며 런타임 값을 얕게 복사하고,
- * 객체가 아닌 입력이나 프리셋 키가 없는 객체는 그대로 반환함.
+ * Shallow-copies an object and moves current preset keys to their legacy
+ * aliases, returning objects without preset keys unchanged.
+ * 현재 프리셋 키를 레거시 별칭으로 옮기며 객체를 얕게 복사하고,
+ * 프리셋 키가 없는 객체는 그대로 반환함.
+ *
+ * @param root - Object whose preset alias keys should be rewritten. 프리셋 별칭 키를 변환할 객체.
+ * @returns Original object when unchanged, or a shallow copy with legacy keys. 변경이 없으면 원본 객체, 아니면 레거시 키로 변환된 얕은 복사본.
  */
-export function writeLegacyPresetFields(root: unknown): unknown;
-export function writeLegacyPresetFields(root: unknown): unknown {
-  if (root === null || typeof root !== "object" || Array.isArray(root)) {
-    return root;
-  }
+export function writeLegacyPresetFields(root: object): object {
   const hasCurrentAlias = legacyPresetAliases.some(({ current }) =>
     Object.hasOwn(root, current),
   );
   if (!hasCurrentAlias) return root;
-  const entries: Array<[string, unknown]> = Object.entries(root);
+  const next = new Map(Object.entries(root));
   for (const { legacy, current } of legacyPresetAliases) {
-    const currentIndex = entries.findIndex(([key]) => key === current);
-    if (currentIndex < 0) continue;
-    const value = parseLegacyPresetAliasValue(
-      current,
-      entries[currentIndex][1],
-    );
-    entries.splice(currentIndex, 1);
-    const legacyIndex = entries.findIndex(([key]) => key === legacy);
-    if (legacyIndex >= 0) entries[legacyIndex] = [legacy, value];
-    else entries.push([legacy, value]);
+    if (!next.has(current)) continue;
+    const value = parseLegacyPresetAliasValue(current, next.get(current));
+    next.delete(current);
+    next.set(legacy, value);
   }
-  return Object.fromEntries(entries);
+  return Object.fromEntries(next);
 }

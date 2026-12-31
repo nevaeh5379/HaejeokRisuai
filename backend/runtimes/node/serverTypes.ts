@@ -83,7 +83,7 @@ export interface CharxExportJob {
 export interface ProxyStreamArgs {
   targetUrl: string;
   method: string;
-  headers?: unknown;
+  headers?: Record<string, string>;
   bodyBase64?: string;
   clientIp?: string;
   timeoutMs?: number;
@@ -91,7 +91,7 @@ export interface ProxyStreamArgs {
 }
 export interface UpstreamRequestArgs {
   method: string;
-  headers?: unknown;
+  headers?: Record<string, string>;
   bodyBuffer?: Buffer;
   timeoutMs: number;
   signal?: AbortSignal;

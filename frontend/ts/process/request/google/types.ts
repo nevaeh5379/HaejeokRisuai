@@ -7,7 +7,7 @@ export type GoogleFunctionCallPayload = {
 export type GoogleFunctionResponsePayload = {
   id?: string;
   name: string;
-  response: unknown;
+  response: string | { data: unknown };
 };
 
 export type GooglePartPayload = {

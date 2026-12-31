@@ -5,7 +5,6 @@ import {
   PLUGIN_ROOT_KEYS,
   PRESET_ROOT_KEYS,
 } from "./sqlDeferredSettings";
-import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
@@ -456,20 +455,26 @@ function wrapKvDomains(
 }
 
 /**
+ * Optional SQL storage extension exposing the most recent initialization error.
+ * 가장 최근 초기화 오류를 노출하는 선택적 SQL 저장소 확장 인터페이스.
+ */
+export interface SqlStorageWithInitError extends ISqlStorage {
+  getLastInitError?: () => string | Error | null | undefined;
+}
+
+/**
  * Attaches optional `getLastInitError` forwarding when exposed by the underlying backend.
  * 하위 백엔드가 `getLastInitError`를 노출하는 경우 선택적으로 전달 메서드를 연결함.
  */
 function withOptionalInitErrorReader(
-  inner: ISqlStorage,
+  inner: SqlStorageWithInitError,
   wrapped: ISqlStorage,
 ): ISqlStorage {
-  if (!("getLastInitError" in inner)) return wrapped;
-  const parsedErrorReader = z.function().safeParse(inner.getLastInitError);
-  if (!parsedErrorReader.success) return wrapped;
-  const readLastInitError = parsedErrorReader.data;
-  const result: ISqlStorage & { getLastInitError: () => unknown } = {
+  const readLastInitError = inner.getLastInitError;
+  if (typeof readLastInitError !== "function") return wrapped;
+  const result: SqlStorageWithInitError = {
     ...wrapped,
-    getLastInitError: (): unknown => Reflect.apply(readLastInitError, inner, []),
+    getLastInitError: () => readLastInitError.call(inner),
   };
   return result;
 }

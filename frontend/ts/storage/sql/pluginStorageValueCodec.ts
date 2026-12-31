@@ -96,9 +96,8 @@ export function decodePluginStorageRecord(
   record: object,
 ): object {
   return Object.fromEntries(
-    Object.entries(record).map(([key, value]): [string, unknown] => [
-      key,
-      decodePluginStorageValue(value),
-    ]),
+    Object.entries(record).map(
+      ([key, value]) => [key, decodePluginStorageValue(value)] as const,
+    ),
   );
 }

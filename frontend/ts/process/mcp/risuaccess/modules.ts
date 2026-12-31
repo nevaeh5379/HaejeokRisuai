@@ -17,9 +17,15 @@ import {
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import { MODULE_TOOLS } from "./moduleTools";
 import {
+  normalizeLorebookArgs,
+  normalizeRegexScriptArgs,
   parseModuleToolArgs,
+  type LorebookArgsInput,
+  type LorebookOptions,
   type ModuleInfoData,
   type ModuleToolArgs,
+  type RegexScriptArgsInput,
+  type RegexScriptOptions,
 } from "./toolArgs";
 
 const moduleNotFound = (id: string): RPCToolCallContent[] => [
@@ -56,71 +62,10 @@ type ModuleInfoOutput = {
   [key: string]: string | boolean | undefined;
 };
 
-type SetModuleLorebookOptions = {
-  content?: string;
-  keys?: string[];
-  newName?: string;
-  alwaysActive?: boolean;
-};
-
-type SetModuleRegexScriptOptions = {
-  newName?: string;
-  regexIn?: string;
-  regexOut?: string;
-  type?: string;
-  flag?: string;
-  ableFlag?: boolean;
-};
-
-type SetModuleLorebookArgs =
-  | [options: SetModuleLorebookOptions]
-  | [content?: string, keys?: string[], newName?: string, alwaysActive?: boolean];
-
-type SetModuleRegexScriptArgs =
-  | [options: SetModuleRegexScriptOptions]
-  | [
-      newName?: string,
-      regexIn?: string,
-      regexOut?: string,
-      type?: string,
-      flag?: string,
-      ableFlag?: boolean,
-    ];
-
-function normalizeModuleLorebookArgs(
-  args: SetModuleLorebookArgs,
-): SetModuleLorebookOptions {
-  const [first, second, third, fourth] = args;
-  if (first && typeof first === "object") return first;
-  let keys: string[] | undefined;
-  if (Array.isArray(second)) {
-    keys = [];
-    for (const item of second) {
-      if (typeof item === "string") keys.push(item);
-    }
-  }
-  return {
-    content: typeof first === "string" ? first : undefined,
-    keys: keys,
-    newName: typeof third === "string" ? third : undefined,
-    alwaysActive: typeof fourth === "boolean" ? fourth : undefined,
-  };
-}
-
-function normalizeModuleRegexScriptArgs(
-  args: SetModuleRegexScriptArgs,
-): SetModuleRegexScriptOptions {
-  const [first, second, third, fourth, fifth, sixth] = args;
-  if (first && typeof first === "object") return first;
-  return {
-    newName: typeof first === "string" ? first : undefined,
-    regexIn: typeof second === "string" ? second : undefined,
-    regexOut: typeof third === "string" ? third : undefined,
-    type: typeof fourth === "string" ? fourth : undefined,
-    flag: typeof fifth === "string" ? fifth : undefined,
-    ableFlag: typeof sixth === "boolean" ? sixth : undefined,
-  };
-}
+type SetModuleLorebookOptions = LorebookOptions;
+type SetModuleRegexScriptOptions = RegexScriptOptions;
+type SetModuleLorebookArgs = LorebookArgsInput;
+type SetModuleRegexScriptArgs = RegexScriptArgsInput;
 
 function clampPagination(
   count: number = 100,
@@ -542,7 +487,7 @@ export class ModuleHandler extends MCPToolHandler {
     name: string,
     ...args: SetModuleLorebookArgs
   ): Promise<RPCToolCallContent[]> {
-    const options = normalizeModuleLorebookArgs(args);
+    const options = normalizeLorebookArgs(args);
     const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
@@ -647,7 +592,7 @@ export class ModuleHandler extends MCPToolHandler {
     name: string,
     ...args: SetModuleRegexScriptArgs
   ): Promise<RPCToolCallContent[]> {
-    const options = normalizeModuleRegexScriptArgs(args);
+    const options = normalizeRegexScriptArgs(args);
     const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 

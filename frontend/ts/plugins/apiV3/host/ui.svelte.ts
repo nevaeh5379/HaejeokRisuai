@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { type PluginPermission } from "../pluginPermissionCache";
 import DOMPurify from "dompurify";
 import {
@@ -216,14 +217,33 @@ function registerButtonEntry(
  * @returns Interceptor ID, or `null` when permission is denied. 인터셉터 ID이거나,
  * 권한이 거부되면 `null`.
  */
-function parseInterceptorBody(value: unknown): object | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
+type InterceptorBodyValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | Uint8Array
+  | InterceptorBody
+  | InterceptorBodyValue[];
+export type InterceptorBody = { [key: string]: InterceptorBodyValue };
 
-type InterceptorBody = object;
+const interceptorBodyValueSchema: z.ZodType<InterceptorBodyValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.undefined(),
+    z.instanceof(Uint8Array),
+    z.array(interceptorBodyValueSchema),
+    interceptorBodySchema,
+  ]),
+);
+
+const interceptorBodySchema: z.ZodType<InterceptorBody> = z.lazy(() =>
+  z.record(z.string(), interceptorBodyValueSchema),
+);
 
 async function registerBodyIntercepterEntry(
   getPermission: UiPermissionChecker,
@@ -239,9 +259,9 @@ async function registerBodyIntercepterEntry(
   bodyIntercepterStore.push({
     id,
     callback: async (body, type) => {
-      const parsed = parseInterceptorBody(body);
-      if (parsed === null) return undefined;
-      return await callback(parsed, type);
+      const parsed = interceptorBodySchema.safeParse(body);
+      if (!parsed.success) return undefined;
+      return await callback(parsed.data, type);
     },
   });
   onUnload(() => {

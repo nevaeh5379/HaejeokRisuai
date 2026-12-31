@@ -50,6 +50,7 @@ import {
   type ProviderTransportData,
 } from "../../../../shared/protocol/providerExecution.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
+import { copyAllowedHeaders } from "../http/headerValues.ts";
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_ECHO_DELAY_MS = 3_600_000;
@@ -154,91 +155,116 @@ function defaultSleep(delayMs?: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 
+const echoPayloadSchema = z.object({
+  message: z.string(),
+  delayMs: z.number().int().min(0).max(MAX_ECHO_DELAY_MS).optional(),
+});
+
+const mistralPayloadSchema = z.object({
+  apiKey: z.string().max(16_384),
+  httpErrorPrefix: z.string().max(4096).optional(),
+});
+
+const googleTransportFieldsSchema = z.object({
+  modelId: z
+    .string()
+    .min(1)
+    .max(256)
+    .regex(/^[A-Za-z0-9._-]+$/),
+  apiKey: z.string().max(16_384),
+});
+
+const novelAITransportFieldsSchema = z.object({
+  variant: z.enum(["kayra", "clio"]),
+});
+
+const nanoGPTTransportFieldsSchema = z.object({
+  api: z.enum(["chat", "responses"]),
+  subscription: z.boolean(),
+});
+
+const ollamaTransportFieldsSchema = z.object({
+  api: z.enum(OLLAMA_ALLOWED_APIS),
+});
+
+/**
+ * Serializes a validated provider request body and enforces the 16 MiB limit.
+ * 검증된 제공자 요청 본문을 직렬화하고 16 MiB 한도를 검사한다.
+ */
+function serializeRequestBody(
+  body: NodeProviderExecutionPayload["body"],
+  providerName: string,
+): string {
+  if (!body) {
+    throw new TypeError(`${providerName} body must be an object`);
+  }
+  const serialized = JSON.stringify(body);
+  if (Buffer.byteLength(serialized) > MAX_BODY_BYTES) {
+    throw new RangeError(`${providerName} body exceeds 16 MiB`);
+  }
+  return serialized;
+}
+
 /**
  * Validates the Echo handler payload.
  * Echo 핸들러 페이로드를 검증하는 함수.
  *
- * @param payload - Untrusted provider payload. 신뢰할 수 없는 제공자 페이로드.
+ * @param payload - Typed provider payload. 타입화된 제공자 페이로드.
  * @returns Normalized Echo input. 정규화된 Echo 입력.
  * @throws For non-string messages or out-of-range delays. / 문자열이 아닌 메시지·범위 초과 지연 시.
  */
 function normalizeEchoPayload(
   payload: NodeProviderExecutionPayload,
 ): EchoPayload {
-  const message = payload.message;
-  if (typeof message !== "string") {
+  const parsed = echoPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue.path[0] === "delayMs") {
+      throw new RangeError(
+        "echo delayMs must be an integer from 0 to 3600000",
+      );
+    }
     throw new TypeError("echo message must be a string");
   }
-  const rawDelay = payload.delayMs ?? 0;
-  if (
-    !Number.isInteger(rawDelay) ||
-    rawDelay < 0 ||
-    rawDelay > MAX_ECHO_DELAY_MS
-  ) {
-    throw new RangeError(
-      "echo delayMs must be an integer from 0 to 3600000",
-    );
-  }
-  return { message, delayMs: rawDelay };
-}
-
-/**
- * Requires a non-array object payload field.
- * 배열이 아닌 객체 페이로드 필드를 요구하는 함수.
- *
- * @param value - Raw payload field. 원시 페이로드 필드.
- * @param providerName - Name used in error messages. 오류 메시지용 제공자 이름.
- * @param field - Field name. 필드 이름.
- * @returns The narrowed object. 좁혀진 객체.
- * @throws When the field is missing or not an object. / 필드가 없거나 객체가 아닐 시.
- */
-function requireObjectPayload(
-  value: unknown,
-  providerName: string,
-  field: string,
-): object {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(`${providerName} ${field} must be an object`);
-  }
-  return value;
+  return { message: parsed.data.message, delayMs: parsed.data.delayMs ?? 0 };
 }
 
 /**
  * Validates the Mistral handler payload and serializes its body.
  * Mistral 핸들러 페이로드를 검증하고 본문을 직렬화하는 함수.
  *
- * @param payload - Untrusted provider payload. 신뢰할 수 없는 제공자 페이로드.
+ * @param payload - Typed provider payload. 타입화된 제공자 페이로드.
  * @returns Normalized Mistral input. 정규화된 Mistral 입력.
  * @throws For invalid body, apiKey, prefix or oversized bodies. / 잘못된 본문·apiKey·접두사·크기 초과 시.
  */
 function normalizeMistralPayload(
   payload: NodeProviderExecutionPayload,
 ): MistralPayload {
-  const body = requireObjectPayload(payload.body, "mistral", "body");
-  const apiKey = payload.apiKey;
-  if (typeof apiKey !== "string" || apiKey.length > 16_384) {
+  const body = serializeRequestBody(payload.body, "mistral");
+  const parsed = mistralPayloadSchema.safeParse(payload);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue.path[0] === "httpErrorPrefix") {
+      throw new TypeError(
+        "mistral httpErrorPrefix must be a string up to 4096 characters",
+      );
+    }
     throw new TypeError(
       "mistral apiKey must be a string up to 16384 characters",
     );
   }
-  const httpErrorPrefix = payload.httpErrorPrefix ?? "";
-  if (httpErrorPrefix.length > 4096) {
-    throw new TypeError(
-      "mistral httpErrorPrefix must be a string up to 4096 characters",
-    );
-  }
-  const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized) > MAX_BODY_BYTES) {
-    throw new RangeError("mistral body exceeds 16 MiB");
-  }
-  return { body: serialized, apiKey, httpErrorPrefix };
+  return {
+    body,
+    apiKey: parsed.data.apiKey,
+    httpErrorPrefix: parsed.data.httpErrorPrefix ?? "",
+  };
 }
 
 /**
  * Validates a generic JSON transport payload and filters forbidden headers.
  * 일반 JSON 전송 페이로드를 검증하고 금지 헤더를 걸러내는 함수.
  *
- * @param payload - Untrusted provider payload. 신뢰할 수 없는 제공자 페이로드.
+ * @param payload - Typed provider payload. 타입화된 제공자 페이로드.
  * @param providerName - Name used in error messages. 오류 메시지용 제공자 이름.
  * @returns Serialized body and sanitized headers. 직렬화된 본문과 정제된 헤더.
  * @throws For invalid body, headers or oversized bodies. / 잘못된 본문·헤더·크기 초과 시.
@@ -247,145 +273,100 @@ function normalizeJsonTransportPayload(
   payload: JsonTransportSource,
   providerName: string,
 ): JsonTransportPayload {
-  const body = requireObjectPayload(payload.body, providerName, "body");
-  const headers = payload.headers;
-  if (!headers) {
+  const body = serializeRequestBody(payload.body, providerName);
+  if (!payload.headers) {
     throw new TypeError(`${providerName} headers must be an object`);
   }
-  const normalizedHeaders: Record<string, string> = {};
-  for (const [key, value] of Object.entries(headers)) {
-    if (FORBIDDEN_TRANSPORT_HEADERS.has(key.toLowerCase())) continue;
-    normalizedHeaders[key] = value;
-  }
-  const serialized = JSON.stringify(body);
-  if (Buffer.byteLength(serialized) > MAX_BODY_BYTES) {
-    throw new RangeError(`${providerName} body exceeds 16 MiB`);
-  }
-  return { body: serialized, headers: normalizedHeaders };
+  return {
+    body,
+    headers: copyAllowedHeaders(payload.headers, FORBIDDEN_TRANSPORT_HEADERS),
+  };
 }
 
 /**
  * Validates the Google transport payload.
  * Google 전송 페이로드를 검증하는 함수.
  *
- * @param payload - Untrusted provider payload. 신뢰할 수 없는 제공자 페이로드.
+ * @param payload - Typed provider payload. 타입화된 제공자 페이로드.
  * @returns Serialized body, headers and validated identifiers. 직렬화된 본문·헤더·검증된 식별자.
  */
 function normalizeGoogleTransportPayload(
   payload: NodeProviderTransportPayload,
 ): JsonTransportPayload & { modelId: string; apiKey: string } {
   const normalized = normalizeJsonTransportPayload(payload, "google");
-  const modelId = payload.modelId;
-  if (
-    typeof modelId !== "string" ||
-    modelId.length === 0 ||
-    modelId.length > 256 ||
-    !/^[A-Za-z0-9._-]+$/.test(modelId)
-  ) {
+  const parsed = googleTransportFieldsSchema.safeParse(payload);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue.path[0] === "apiKey") {
+      throw new TypeError(
+        "google apiKey must be a string up to 16384 characters",
+      );
+    }
     throw new TypeError(
       "google modelId must be a safe model identifier up to 256 characters",
     );
   }
-  const apiKey = payload.apiKey;
-  if (typeof apiKey !== "string" || apiKey.length > 16_384) {
-    throw new TypeError(
-      "google apiKey must be a string up to 16384 characters",
-    );
-  }
-  return { ...normalized, modelId, apiKey };
+  return { ...normalized, ...parsed.data };
 }
 
 /**
  * Validates the NovelAI transport payload.
  * NovelAI 전송 페이로드를 검증하는 함수.
  *
- * @param payload - Untrusted provider payload. 신뢰할 수 없는 제공자 페이로드.
+ * @param payload - Typed provider payload. 타입화된 제공자 페이로드.
  * @returns Serialized body, headers and validated variant. 직렬화된 본문·헤더·검증된 variant.
  */
 function normalizeNovelAITransportPayload(
   payload: NodeProviderTransportPayload,
 ): JsonTransportPayload & { variant: "kayra" | "clio" } {
   const normalized = normalizeJsonTransportPayload(payload, "novelai");
-  const variant = payload.variant;
-  if (variant === "kayra" || variant === "clio") {
-    return { ...normalized, variant };
+  const parsed = novelAITransportFieldsSchema.safeParse(payload);
+  if (!parsed.success) {
+    throw new TypeError("novelai variant must be kayra or clio");
   }
-  throw new TypeError("novelai variant must be kayra or clio");
-}
-
-/**
- * Parses the NanoGPT API discriminator without a predicate.
- * 단언 없이 NanoGPT API 판별자를 파싱하는 함수.
- *
- * @param value - Raw api field. 원시 api 필드.
- * @returns The allowed API, or null. 허용된 API 또는 null.
- */
-function parseNanoGPTApi(
-  value: NodeProviderTransportPayload["api"],
-): NanoGPTTransportApi | null {
-  if (value === "chat" || value === "responses") return value;
-  return null;
-}
-
-/**
- * Parses the Ollama Cloud API discriminator without a predicate.
- * 단언 없이 Ollama Cloud API 판별자를 파싱하는 함수.
- *
- * @param value - Raw api field. 원시 api 필드.
- * @returns The allowed API, or null. 허용된 API 또는 null.
- */
-function parseOllamaApi(
-  value: NodeProviderTransportPayload["api"],
-): OllamaCloudTransportApi | null {
-  for (const api of OLLAMA_ALLOWED_APIS) {
-    if (value === api) return api;
-  }
-  return null;
+  return { ...normalized, variant: parsed.data.variant };
 }
 
 /**
  * Validates the NanoGPT transport payload.
  * NanoGPT 전송 페이로드를 검증하는 함수.
  *
- * @param payload - Untrusted provider payload. 신뢰할 수 없는 제공자 페이로드.
+ * @param payload - Typed provider payload. 타입화된 제공자 페이로드.
  * @returns Serialized body, headers and validated transport options. 직렬화된 본문·헤더·검증된 전송 옵션.
  */
 function normalizeNanoGPTTransportPayload(
   payload: NodeProviderTransportPayload,
 ): JsonTransportPayload & { api: NanoGPTTransportApi; subscription: boolean } {
   const normalized = normalizeJsonTransportPayload(payload, "nanogpt");
-  const api = parseNanoGPTApi(payload.api);
-  if (api === null) {
+  const parsed = nanoGPTTransportFieldsSchema.safeParse(payload);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    if (issue.path[0] === "subscription") {
+      throw new TypeError("nanogpt subscription must be a boolean");
+    }
     throw new TypeError("nanogpt api must be chat or responses");
   }
-  const subscription = payload.subscription;
-  if (typeof subscription !== "boolean") {
-    throw new TypeError("nanogpt subscription must be a boolean");
-  }
-  return { ...normalized, api, subscription };
+  return { ...normalized, ...parsed.data };
 }
 
 /**
  * Validates the Ollama Cloud transport payload.
  * Ollama Cloud 전송 페이로드를 검증하는 함수.
  *
- * @param payload - Untrusted provider payload. 신뢰할 수 없는 제공자 페이로드.
+ * @param payload - Typed provider payload. 타입화된 제공자 페이로드.
  * @returns Serialized body, headers and validated API. 직렬화된 본문·헤더·검증된 API.
  */
 function normalizeOllamaTransportPayload(
   payload: NodeProviderTransportPayload,
 ): JsonTransportPayload & { api: OllamaCloudTransportApi } {
-  const normalized = normalizeJsonTransportPayload(
-    payload,
-    "ollama cloud",
-  );
-  const api = parseOllamaApi(payload.api);
-  if (api === null) {
+  const normalized = normalizeJsonTransportPayload(payload, "ollama cloud");
+  const parsed = ollamaTransportFieldsSchema.safeParse(payload);
+  if (!parsed.success) {
     throw new TypeError(
       "ollama cloud api must be native, openai-chat, responses, or anthropic",
     );
   }
-  return { ...normalized, api };
+  return { ...normalized, api: parsed.data.api };
 }
 
 /**

@@ -1,24 +1,25 @@
 /** Headless loader for persisted ComfyUI workflows and subgraph instances. */
-import { z } from "zod";
 import {
   ExecutableNodeDTO,
   type ExecutableLGraphNode,
   type ExecutionId,
 } from "./executableNodeDTO";
 import { LGraphEventMode } from "./globalEnums";
-import type {
-  InputSpec,
-  NamedWidgetValues,
-  NodeId,
-  ObjectInfo,
-  SerializedGraph,
-  SerializedLink,
-  SerializedNode,
-  SerializedNodeProperties,
-  SerializedWorkflow,
-  Slot,
-  SlotType,
-  Widget,
+import {
+  namedWidgetValuesSchema,
+  type InputSpec,
+  type NamedWidgetValues,
+  type NodeId,
+  type ObjectInfo,
+  type SerializedGraph,
+  type SerializedLink,
+  type SerializedLinkTuple,
+  type SerializedNode,
+  type SerializedNodeProperties,
+  type SerializedWorkflow,
+  type Slot,
+  type SlotType,
+  type Widget,
 } from "./types";
 import { widgetValueStore } from "./widgetValueStore";
 
@@ -31,7 +32,7 @@ export class WorkflowLink implements SerializedLink {
   type: SlotType;
   readonly originIsIoNode: boolean;
   constructor(
-    value: SerializedLink | [NodeId, NodeId, number, NodeId, number, SlotType],
+    value: SerializedLink | SerializedLinkTuple,
     graph: WorkflowGraph,
   ) {
     const data = Array.isArray(value)
@@ -69,16 +70,6 @@ type WidgetSources = {
 };
 
 type ObjectInfoEntry = NonNullable<ObjectInfo[string]>;
-
-const namedWidgetValuesSchema = z.record(
-  z.string(),
-  z.union([z.string(), z.number(), z.boolean(), z.null()]),
-);
-
-const proxyWidgetTargetSchema = z.tuple([
-  z.union([z.string(), z.number()]),
-  z.string(),
-]);
 
 /**
  * Saved widget metadata distinguishes value inputs from link-only sockets.
@@ -375,11 +366,9 @@ export class WorkflowNode {
     graph.owner = this;
     const proxy = this.properties.proxyWidgets;
     const values = this.source.widgets_values;
-    if (!Array.isArray(proxy) || !Array.isArray(values)) return;
+    if (!proxy || !Array.isArray(values)) return;
     for (let index = 0; index < proxy.length; index += 1) {
-      const parsed = proxyWidgetTargetSchema.safeParse(proxy[index]);
-      if (!parsed.success) continue;
-      const [nodeId, name] = parsed.data;
+      const [nodeId, name] = proxy[index];
       const value: unknown = values[index];
       if (String(nodeId) === "-1") {
         this.attachRootProxyWidget(graph, name, value);
@@ -432,9 +421,6 @@ export class WorkflowGraph {
     root?: WorkflowGraph,
     ancestors = new Set<string>(),
   ) {
-    if (!Array.isArray(source.nodes) || !Array.isArray(source.links)) {
-      throw new Error("Workflow nodes or links are missing.");
-    }
     this.id = source.id ?? `workflow-${this.instanceId}`;
     this.rootGraph = root ?? this;
     this.definitions = new Map(root?.definitions);

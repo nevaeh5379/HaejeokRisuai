@@ -504,7 +504,10 @@ async function handleClaudeStandardResponse(
   const { replacerURL, headers, body, arg, config, res } = options;
   if (!res.ok) return createClaudeHttpFailure(res.data);
   const parsed = anthropicMessageResponseSchema.safeParse(res.data);
-  const response = parsed.success ? parsed.data : {};
+  if (!parsed.success) {
+    return { type: "fail", result: JSON.stringify(res.data) };
+  }
+  const response = parsed.data;
   if (response.error) return createClaudeHttpFailure(response.error);
   const contents = response.content;
   if (!contents || contents.length === 0) {

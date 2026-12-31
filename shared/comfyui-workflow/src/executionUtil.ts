@@ -8,42 +8,38 @@ import {
   type ExecutionId,
 } from "./executableNodeDTO";
 import { LGraphEventMode } from "./globalEnums";
-import type {
-  ComfyApiWorkflow,
-  ComfyPromptInputValue,
-  ComfyPromptInputValues,
-  ComfyPromptWidgetValue,
-  SerializedWorkflow,
+import {
+  comfyWidgetEntrySchema,
+  type ComfyApiWorkflow,
+  type ComfyPromptInputValue,
+  type ComfyPromptInputValues,
+  type ComfyPromptWidgetValue,
+  type SerializedWorkflow,
 } from "./types";
 import { nodePackMetadata } from "./nodePackMetadata";
 import { compressWidgetInputSlots } from "./litegraphUtil";
 
-/**
- * Reads a candidate exported-widget-value wrapper: a non-array object that
- * carries a `__value__` property. Returns `null` for anything else.
- */
-function readWidgetValueWrapper(
-  value: unknown,
-): { __type__?: unknown; __value__?: unknown } | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  if (!("__value__" in value)) return null;
-  return value;
-}
+const curveWidgetWrapperSchema = z.object({
+  __type__: z.literal("CURVE"),
+  __value__: comfyWidgetEntrySchema,
+});
+const untypedWidgetWrapperSchema = z.object({
+  __value__: z.array(comfyWidgetEntrySchema),
+});
 
 /**
  * Inverse of the wrapping applied during Export (API). Curve values carry a
  * type marker and may be objects; untyped wrappers are reserved for arrays so
  * ordinary objects containing a `__value__` property pass through unchanged.
+ * Export (API) 시 적용된 래핑의 역연산. 커브 값은 타입 마커를 가지며 객체일 수 있고,
+ * 타입 없는 래퍼는 배열 전용이므로 `__value__` 속성을 가진 일반 객체는 그대로 통과함.
  */
 export function unwrapExportedWidgetValue(value: unknown): unknown {
-  const wrapper = readWidgetValueWrapper(value);
-  if (
-    wrapper &&
-    (wrapper.__type__ === "CURVE" || Array.isArray(wrapper.__value__))
-  ) {
-    return wrapper.__value__;
+  const curve = curveWidgetWrapperSchema.safeParse(value);
+  if (curve.success) return curve.data.__value__;
+  const wrapper = untypedWidgetWrapperSchema.safeParse(value);
+  if (wrapper.success) {
+    return wrapper.data.__value__;
   }
 
   return value;

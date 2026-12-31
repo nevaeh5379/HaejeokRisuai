@@ -1,5 +1,11 @@
-import { z } from "zod";
-import type { SnapshotOperation, SnapshotValue } from "./databaseTransfer";
+import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
+import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
+import type { LegacyCharacter } from "../legacyObjects";
+import type {
+  SnapshotNativeValue,
+  SnapshotOperation,
+  SnapshotValue,
+} from "./databaseTransfer";
 import {
   isPluginDatabaseKey,
   type PluginDatabaseFields,
@@ -13,6 +19,25 @@ type SnapshotSourceEntry = {
   read: () => unknown;
   asynchronous: boolean;
 };
+
+/**
+ * Returns the value when it is a supported native snapshot leaf, otherwise null.
+ * 값이 지원되는 네이티브 스냅샷 리프이면 그대로 반환하고, 아니면 null을 반환함.
+ */
+function readNativeSnapshotValue(value: object): SnapshotNativeValue | null {
+  if (
+    value instanceof Uint8Array ||
+    value instanceof ArrayBuffer ||
+    value instanceof Date ||
+    value instanceof RegExp ||
+    value instanceof Map ||
+    value instanceof Set ||
+    value instanceof ReadableStream
+  ) {
+    return value;
+  }
+  return null;
+}
 
 /**
  * Encodes database values into bounded snapshot operation batches.
@@ -132,7 +157,11 @@ class SnapshotEncoder {
     if (toJson.handled) {
       return this.encode(toJson.result, cloned, value, topLevel);
     }
-    return this.encodeNative(value, topLevel);
+    const nativeValue = readNativeSnapshotValue(value);
+    if (nativeValue !== null) {
+      return this.encodeNative(nativeValue, topLevel);
+    }
+    return [0, undefined];
   }
 
   /**
@@ -153,11 +182,19 @@ class SnapshotEncoder {
     ) {
       return { handled: false };
     }
-    if (!("toJSON" in value)) return { handled: false };
-    const parsed = z.function().safeParse(value.toJSON);
-    if (!parsed.success) return { handled: false };
-    const result: unknown = Reflect.apply(parsed.data, value, []);
-    return { handled: true, result };
+    if (!("toJSON" in value) || typeof value.toJSON !== "function") {
+      return { handled: false };
+    }
+    let captured: { handled: true; result: unknown } | { handled: false } = {
+      handled: false,
+    };
+    JSON.stringify(value, (_key: string, next: unknown): undefined => {
+      if (!captured.handled) {
+        captured = { handled: true, result: next };
+      }
+      return undefined;
+    });
+    return captured;
   }
 
   /**
@@ -226,7 +263,7 @@ class SnapshotEncoder {
    * @param topLevel - Whether the value is a root value. 루트 값인지 여부.
    * @returns Encoded reference to the native node. 네이티브 노드에 대한 인코딩된 참조.
    */
-  encodeNative(value: object, topLevel: boolean): SnapshotValue {
+  encodeNative(value: SnapshotNativeValue, topLevel: boolean): SnapshotValue {
     const id = this.#nextId++;
     this.#nativeOperations.push([
       topLevel ? "rootNative" : "native",
@@ -272,10 +309,10 @@ export class DatabaseSnapshotTransfer {
 export type DatabaseSnapshotSource = {
   database: Partial<PluginDatabaseFields>;
   allowedKeys: readonly string[];
-  loadPlugins: () => Promise<unknown>;
+  loadPlugins: () => Promise<RisuPlugin[]>;
   includeOnly?: string[] | "all";
-  loadCharacters?: () => Promise<unknown>;
-  loadModules?: () => Promise<unknown>;
+  loadCharacters?: () => Promise<LegacyCharacter[]>;
+  loadModules?: () => Promise<RisuModule[]>;
 };
 
 /**

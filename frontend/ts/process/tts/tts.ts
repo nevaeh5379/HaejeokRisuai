@@ -145,9 +145,9 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
  * @param data - Payload to describe. 설명할 페이로드.
  * @returns Decoded text. 디코드된 텍스트.
  */
-function decodeResponseText(data: unknown): string {
+function decodeResponseText(data: GlobalFetchResult["data"]): string {
   if (data instanceof Uint8Array) return new TextDecoder().decode(data);
-  return `${data}`;
+  return typeof data === "string" ? data : JSON.stringify(data);
 }
 
 /**

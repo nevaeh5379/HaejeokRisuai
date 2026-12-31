@@ -1,15 +1,37 @@
 import { z } from "zod";
 import type { JsonRPC } from "./mcplib";
 
-const rpcErrorSchema = z.looseObject({
+type JsonRpcPayload =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonRpcPayload[]
+  | { [key: string]: JsonRpcPayload };
+
+const jsonRpcPayloadSchema: z.ZodType<JsonRpcPayload> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonRpcPayloadSchema),
+    z.record(z.string(), jsonRpcPayloadSchema),
+  ]),
+);
+
+const rpcErrorSchema = z.object({
   code: z.number(),
   message: z.string(),
+  data: jsonRpcPayloadSchema.optional(),
 });
 
-const rpcMessageSchema = z.looseObject({
+const rpcMessageSchema = z.object({
   jsonrpc: z.literal("2.0"),
   id: z.union([z.string(), z.number()]).nullish(),
   method: z.string().nullish(),
+  params: jsonRpcPayloadSchema.optional(),
+  result: jsonRpcPayloadSchema.optional(),
   error: rpcErrorSchema.nullish(),
 });
 
@@ -21,7 +43,7 @@ function buildRpcError(
     code: value.code,
     message: value.message,
   };
-  if ("data" in value && value.data !== undefined) error.data = value.data;
+  if (value.data !== undefined) error.data = value.data;
   return error;
 }
 
@@ -29,8 +51,8 @@ function assignOptionalRpcPayloads(
   rpc: JsonRPC,
   data: z.infer<typeof rpcMessageSchema>,
 ): void {
-  if ("params" in data && data.params !== undefined) rpc.params = data.params;
-  if ("result" in data && data.result !== undefined) rpc.result = data.result;
+  if (data.params !== undefined) rpc.params = data.params;
+  if (data.result !== undefined) rpc.result = data.result;
   const error = buildRpcError(data.error);
   if (error !== undefined) rpc.error = error;
 }

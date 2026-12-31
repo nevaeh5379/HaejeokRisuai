@@ -326,28 +326,48 @@ export async function getGeneralJSONSchema(
   return stripExcludedSchemaKeys(parsed, new Set(excludes));
 }
 
+type ExtractJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ExtractJsonValue[]
+  | { [key: string]: ExtractJsonValue };
+
+const extractJsonValueSchema: z.ZodType<ExtractJsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(extractJsonValueSchema),
+    z.record(z.string(), extractJsonValueSchema),
+  ]),
+);
+
 function readJsonSegment(
-  value: unknown,
+  value: ExtractJsonValue,
   segment: string,
-): unknown {
+): ExtractJsonValue | undefined {
   if (Array.isArray(value)) {
     const index = Number(segment);
     if (!Number.isInteger(index) || index < 0 || index >= value.length) {
       return undefined;
     }
-    const item: unknown = value[index];
-    return item;
+    return value[index];
   }
   if (typeof value === "object" && value !== null && Object.hasOwn(value, segment)) {
-    const prop: unknown = Object.getOwnPropertyDescriptor(value, segment)?.value;
-    return prop;
+    return value[segment];
   }
   return undefined;
 }
 
-function traverseJsonSegments(parsed: unknown, format: string): string {
+function traverseJsonSegments(
+  parsed: ExtractJsonValue,
+  format: string,
+): string {
   const segments = format.split(".");
-  let current: unknown = parsed;
+  let current: ExtractJsonValue | undefined = parsed;
   for (const segment of segments) {
     if (current === undefined || current === null) return "";
     current = readJsonSegment(current, segment);
@@ -368,10 +388,11 @@ export function extractJSON(
     });
     const trimmed = data.trim();
     if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return data;
-    return traverseJsonSegments(
+    const parsed = extractJsonValueSchema.safeParse(
       JSON.parse(jsonOutputTrimmer(trimmed)),
-      parsedFormat,
     );
+    if (!parsed.success) return data;
+    return traverseJsonSegments(parsed.data, parsedFormat);
   } catch {
     return data;
   }

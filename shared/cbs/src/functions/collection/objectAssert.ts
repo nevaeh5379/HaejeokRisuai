@@ -18,9 +18,10 @@ export class ObjectAssertCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
-      const dict = ctx.parseDict(args[0]);
-      if (!dict[args[1]]) dict[args[1]] = args[2];
-
-      return JSON.stringify(dict);
-    }
+    const dict = ctx.parseDict(args[0]);
+    const entries = Object.entries(dict);
+    const existing = entries.find(([key]) => key === args[1]);
+    if (existing && existing[1]) return JSON.stringify(dict);
+    return JSON.stringify(Object.fromEntries([...entries, [args[1], args[2]]]));
+  }
 }

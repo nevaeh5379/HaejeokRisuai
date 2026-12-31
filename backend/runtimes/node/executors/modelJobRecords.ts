@@ -33,28 +33,31 @@ const modelJobRecordSchema = z.strictObject({
   sourceClientId: z.string().optional(),
 });
 
-/** Parses an untrusted sidecar entry into a durable record, or null if invalid. 외부 사이드카 항목을 내구성 레코드로 파싱한다 (유효하지 않으면 null). */
-export function parseModelJobRecord(
-  value: unknown,
-): DurableModelJobRecord | null {
-  const parsed = modelJobRecordSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const { targetOrigin, sourceClientId, ...rest } = parsed.data;
+const modelJobRecordsSchema = z.array(modelJobRecordSchema);
+
+/** Builds a normalized durable record from a validated sidecar schema value. 검증된 사이드카 스키마 값에서 정규화된 내구성 레코드를 만든다. */
+function toModelJobRecord(
+  data: z.infer<typeof modelJobRecordSchema>,
+): DurableModelJobRecord {
+  const { targetOrigin, sourceClientId, ...rest } = data;
   const record: DurableModelJobRecord = { ...rest };
   if (targetOrigin !== undefined) record.targetOrigin = targetOrigin;
   if (sourceClientId !== undefined) record.sourceClientId = sourceClientId;
   return record;
 }
 
-/** Parses the sidecar array, dropping invalid entries. 사이드카 배열을 파싱하고 유효하지 않은 항목을 제외한다. */
+/** Parses an untrusted sidecar entry into a durable record, or null if invalid. 외부 사이드카 항목을 내구성 레코드로 파싱한다 (유효하지 않으면 null). */
+export function parseModelJobRecord(
+  value: unknown,
+): DurableModelJobRecord | null {
+  const parsed = modelJobRecordSchema.safeParse(value);
+  return parsed.success ? toModelJobRecord(parsed.data) : null;
+}
+
+/** Parses the sidecar array via Zod, returning an empty list when invalid. Zod로 사이드카 배열을 파싱하며 유효하지 않으면 빈 목록을 반환한다. */
 export function parseModelJobRecords(value: unknown): DurableModelJobRecord[] {
-  if (!Array.isArray(value)) return [];
-  const records: DurableModelJobRecord[] = [];
-  for (const item of value) {
-    const record = parseModelJobRecord(item);
-    if (record) records.push(record);
-  }
-  return records;
+  const parsed = modelJobRecordsSchema.safeParse(value);
+  return parsed.success ? parsed.data.map(toModelJobRecord) : [];
 }
 
 /** Builds the initial durable record for a newly accepted model job. 새로 접수된 모델 잡의 초기 내구성 레코드를 생성한다. */

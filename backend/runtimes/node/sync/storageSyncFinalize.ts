@@ -15,6 +15,7 @@ import type {
   FinalizeSessionView,
 } from "./storageSyncShared.ts";
 import type { StorageSyncSqlValidationResult } from "./storageSyncSqlRecords.ts";
+import { errorWithRevisionSchema } from "../http/serverError.ts";
 
 class StorageSyncFinalizeError extends Error {
   readonly code: string;
@@ -257,19 +258,15 @@ class StorageSyncFinalizeGate {
 function targetChangedError(
   error: unknown,
 ): StorageSyncFinalizeError | null {
-  if (typeof error === "object" && error !== null && "revision" in error) {
-    const revision = error.revision;
-    if (typeof revision === "number" && Number.isSafeInteger(revision)) {
-      const wrapped = new StorageSyncFinalizeError(
-        `Storage sync target changed to revision ${revision} before commit`,
-        "target_changed",
-      );
-      wrapped.cause = error;
-      wrapped.currentRevision = revision;
-      return wrapped;
-    }
-  }
-  return null;
+  const parsed = errorWithRevisionSchema.safeParse(error);
+  if (!parsed.success) return null;
+  const wrapped = new StorageSyncFinalizeError(
+    `Storage sync target changed to revision ${parsed.data.revision} before commit`,
+    "target_changed",
+  );
+  wrapped.cause = error;
+  wrapped.currentRevision = parsed.data.revision;
+  return wrapped;
 }
 
 function describeError(error: unknown): string {

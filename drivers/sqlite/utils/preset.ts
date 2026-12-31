@@ -488,20 +488,21 @@ export async function applyPresetPatch(
   contentHash: string;
 }> {
   const base = parseStoredBotPresetData(existingData);
-  let nextData: object = { ...base };
-  Reflect.deleteProperty(nextData, "id");
+  const excluded = new Set(["id", ...patch.clearedKeys]);
+  let nextData: object = Object.fromEntries(
+    Object.entries(base).filter(([key]) => !excluded.has(key)),
+  );
 
   const columnUpdates: PresetColumnUpdates = {};
-
-  for (const key of patch.clearedKeys) {
-    Reflect.deleteProperty(nextData, key);
-    if (key === "image") {
-      columnUpdates.image = "";
-    }
+  if (patch.clearedKeys.includes("image")) {
+    columnUpdates.image = "";
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData = withProperty(nextData, key, value);
+    nextData = {
+      ...nextData,
+      [key]: value === undefined ? null : value,
+    };
     applyPresetColumnUpdate(columnUpdates, key, value);
   }
 

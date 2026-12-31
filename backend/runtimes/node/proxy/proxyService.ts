@@ -5,7 +5,10 @@ import type {
   ProxyStreamArgs,
   ProxyStreamJob,
 } from "../serverTypes.ts";
-import { normalizeAuthHeader } from "../http/headerValues.ts";
+import {
+  normalizeAuthHeader,
+  stringHeadersSchema,
+} from "../http/headerValues.ts";
 import { toServerError } from "../http/serverError.ts";
 
 const tokenClientDataSchema = z.strictObject({
@@ -49,11 +52,11 @@ export interface ProxyService {
   handleReverseProxy(request: Request, clientIp: string): Promise<Response>;
   handleHubProxy(request: Request): Promise<Response>;
   sanitizeTargetUrl(raw: unknown): string | null;
-  normalizeForwardHeaders(input: unknown): Record<string, string>;
+  normalizeForwardHeaders(input?: Record<string, string>): Record<string, string>;
   normalizeHeartbeatSec(heartbeatSec: number | undefined): number;
   createStreamJob(input: {
     heartbeatSec: number;
-    timeoutMs: unknown;
+    timeoutMs: number | string | undefined;
   }): ProxyStreamJob;
   runStreamJob(job: ProxyStreamJob, input: ProxyStreamArgs): void;
   abortStreamJob(jobId: string): void;
@@ -193,10 +196,16 @@ function reverseUrlParam(request: Request): string | null {
 
 function reverseRequestHeaders(request: Request): Record<string, string> {
   const header = request.headers.get("risu-header");
-  const rawHeader: unknown = header
-    ? JSON.parse(decodeURIComponent(normalizeAuthHeader(header)))
-    : Object.fromEntries(request.headers.entries());
-  return normalizeForwardHeaders(rawHeader);
+  if (!header) {
+    return normalizeForwardHeaders(
+      Object.fromEntries(request.headers.entries()),
+    );
+  }
+  const parsed = stringHeadersSchema.safeParse(
+    JSON.parse(decodeURIComponent(normalizeAuthHeader(header))),
+  );
+  if (!parsed.success) return {};
+  return normalizeForwardHeaders(parsed.data);
 }
 
 function applyServerAuth(

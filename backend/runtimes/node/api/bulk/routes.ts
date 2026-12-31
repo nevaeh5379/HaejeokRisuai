@@ -14,7 +14,7 @@ import {
   type BulkAssetStorage,
 } from "./bulkWriteProtocol.ts";
 
-const readBulkBodySchema = z.object({
+const readBulkBodySchema = z.strictObject({
   filePaths: z.array(z.string()).optional(),
   prefix: z.string().optional(),
   thumb: z.boolean().optional(),
@@ -249,14 +249,32 @@ async function streamPrefetched(
   }
 }
 
+/**
+ * Parses an optional JSON request body with `readBulkBodySchema`, treating an empty body as `{}`.
+ * 선택적 JSON 요청 본문을 `readBulkBodySchema`로 파싱하며 빈 본문은 `{}`로 취급한다.
+ */
+async function readBulkRequestBody(
+  c: Context,
+): Promise<ReadBulkBody | Response> {
+  const rawText = await c.req.text();
+  if (rawText.trim().length === 0) return {};
+  try {
+    const parsed = readBulkBodySchema.safeParse(JSON.parse(rawText));
+    if (!parsed.success) {
+      return c.json({ error: z.prettifyError(parsed.error) }, 400);
+    }
+    return parsed.data;
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+}
+
 async function handleReadBulk(
   deps: BulkRouteDependencies,
   c: Context,
 ): Promise<Response> {
-  const parsedBody = readBulkBodySchema.safeParse(
-    await c.req.json().catch(() => undefined),
-  );
-  const body = parsedBody.success ? parsedBody.data : {};
+  const body = await readBulkRequestBody(c);
+  if (body instanceof Response) return body;
   const options = readBulkOptions(c, body);
   if (!body.filePaths && !options.prefix) {
     return c.json(

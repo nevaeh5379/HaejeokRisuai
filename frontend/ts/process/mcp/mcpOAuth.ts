@@ -6,30 +6,29 @@ import type { MCPClient } from "./mcplib";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 
-const tokenResponseSchema = z.strictObject({
-  access_token: z.string().optional().catch(undefined),
-  refresh_token: z.string().optional().catch(undefined),
+const tokenResponseSchema = z.object({
+  access_token: z.string().nullish(),
+  refresh_token: z.string().nullish(),
 });
 
-const discoveryResponseSchema = z.strictObject({
-  authorization_endpoint: z.string().optional().catch(undefined),
-  token_endpoint: z.string().optional().catch(undefined),
-  registration_endpoint: z.string().optional().catch(undefined),
+const discoveryResponseSchema = z.object({
+  authorization_endpoint: z.string().nullish(),
+  token_endpoint: z.string().nullish(),
+  registration_endpoint: z.string().nullish(),
 });
 
-const registerClientResponseSchema = z.strictObject({
+const registerClientResponseSchema = z.object({
   client_id: z.string().min(1),
   client_secret: z.string().min(1),
 });
 
-const authHelperResponseSchema = z.strictObject({
+const authHelperResponseSchema = z.object({
   success: z.literal(true),
   payload: z
-    .strictObject({
-      code: z.string().optional().catch(undefined),
+    .object({
+      code: z.string().nullish(),
     })
-    .optional()
-    .catch(undefined),
+    .nullish(),
 });
 
 type DiscoveryUrls = {
@@ -56,8 +55,8 @@ async function tryRefreshToken(client: MCPClient): Promise<boolean> {
   });
   if (tokenResponse.status === 200) return false;
   const raw: unknown = await tokenResponse.json();
-  const parsed = tokenResponseSchema.safeParse(raw);
-  client.accessToken = parsed.success ? (parsed.data.access_token ?? null) : null;
+  const data = tokenResponseSchema.parse(raw);
+  client.accessToken = data.access_token ?? null;
   return true;
 }
 
@@ -76,8 +75,7 @@ async function discoverUrls(discoveryUrl: URL): Promise<DiscoveryUrls> {
   };
   if (oauthResponse.status !== 200) return defaults;
   const raw: unknown = await oauthResponse.json();
-  const parsed = discoveryResponseSchema.safeParse(raw);
-  const data = parsed.success ? parsed.data : {};
+  const data = discoveryResponseSchema.parse(raw);
   return {
     authorization_endpoint:
       data.authorization_endpoint ?? defaults.authorization_endpoint,
@@ -210,8 +208,7 @@ async function exchangeAuthorizationCode(
   }
 
   const raw: unknown = await tokenResponse.json();
-  const parsed = tokenResponseSchema.safeParse(raw);
-  const data = parsed.success ? parsed.data : {};
+  const data = tokenResponseSchema.parse(raw);
   const refreshToken = data.refresh_token ?? "";
   if (client.registerRefreshToken) {
     client.registerRefreshToken({

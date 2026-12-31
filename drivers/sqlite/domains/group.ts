@@ -2,9 +2,9 @@ import type { GroupCreate } from "../../../shared/protocol/domain/storageWrites.
 import { insertCharacterInTrx } from "../utils/insertRecords.ts";
 import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { type Insertable, type Selectable, sql, type Transaction, type Updateable } from "kysely";
+import { characterAttributeRowSchema } from "../../common/rowSchemas.ts";
 import {
   GroupChat,
-  groupChatDefault,
   type GroupChatFields,
   type GroupChatUpdate,
   validateGroupChatKeys,
@@ -13,22 +13,25 @@ import {
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
 import type { CharacterTables, CharactersTable, GroupMembersTable } from "../../../shared/protocol/tables/character.ts";
 import type { CharacterAttributeRow } from "../../common/relationalRows.ts";
-import { characterAttributeRowSchema } from "../../common/rowSchemas.ts";
-import { decodeJsonValue, encodeJsonValue } from "../../postgres/jsonCodec.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import {
-  CHARACTER_RELATIONS,
-  GROUP_BIGINT_COLUMNS,
   GROUP_FIELD_COLUMNS,
   GROUP_MEMBER_KEYS,
   GROUP_RELATION_KEYS,
+  CHARACTER_RELATIONS,
   containsNul,
   isGroupAttributeKey,
   parseCharacterRelatedRows,
   rebuildCharacter,
   type CharacterRelation,
 } from "../codecs/relationalCodec.ts";
+import {
+  applyGroupAttributeField,
+  applyGroupColumnField,
+  applyGroupMemberField,
+  type GroupReadRow,
+} from "../../common/codecs/groupProjection.ts";
 import { projectFields } from "../../common/fieldProjection.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
 import { groupChatFieldsBase } from "../../common/projectionBases.ts";
 import { Relation } from "../patch/character/relation.ts";
 import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
@@ -53,8 +56,6 @@ const GROUP_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
 /** Keyed lookup over the shared character relation constants. 공용 캐릭터 관계 상수의 키 조회 맵. */
 const GROUP_RELATION_INDEX: { [key: string]: CharacterRelation } =
   CHARACTER_RELATIONS;
-
-const VALID_GROUP_VIEW_SCREENS = new Set(["single", "multiple", "none", "emp"]);
 
 type GroupSharedRelationKey = (typeof GROUP_RELATION_KEYS)[number];
 
@@ -107,76 +108,73 @@ type GroupReadLoad = {
   members: Selectable<GroupMembersTable>[];
 };
 
-/** Selected `character.characters` row projected by a group read. 그룹 읽기에서 투영할 `character.characters` 행. */
-type GroupReadRow = Partial<Selectable<CharactersTable>>;
-
-function memberProjection(
-  key: keyof GroupChatFields,
-  members: Selectable<GroupMembersTable>[],
-): string[] | number[] | boolean[] {
-  if (key === "characterTalks") {
-    return members.map((m) =>
-      m.talk_weight === null ? 0 : Number(m.talk_weight),
-    );
-  }
-  if (key === "characterActive") {
-    return members.map((m) => m.active ?? true);
-  }
-  return members.map((m) => m.character_id);
-}
-
 /**
- * Projects a shared group relation field from loaded relation rows.
- * 로드된 관계 행에서 공용 그룹 관계 필드를 투영한다.
+ * Applies a shared group relation field from loaded relation rows onto `values`.
+ * 로드된 관계 행에서 공용 그룹 관계 필드를 `values`에 적용한다.
  */
-function relationProjection(
+function applyGroupRelationField(
+  values: GroupChatFields,
   row: GroupReadRow,
   relations: Partial<Record<GroupSharedRelationKey, GroupRelationRow[]>>,
   key: GroupSharedRelationKey,
-): GroupChatFields[keyof GroupChatFields] {
+): GroupChatFields {
   const rel = GROUP_RELATION_INDEX[key];
   const rows = relations[key] ?? [];
-  if (rows.length === 0) return groupChatDefault(key);
+  if (rows.length === 0) return values;
   const sorted = [...rows].sort(
     (a, b) => Number(a.position) - Number(b.position),
   );
-  return rebuildCharacter(
+  const rebuilt = rebuildCharacter(
     row,
     parseCharacterRelatedRows({ [rel.related]: sorted }),
-  )[key];
+  );
+  switch (key) {
+    case "alternateGreetings":
+      return { ...values, alternateGreetings: rebuilt.alternateGreetings };
+    case "emotionImages":
+      return rebuilt.emotionImages !== undefined
+        ? { ...values, emotionImages: rebuilt.emotionImages }
+        : values;
+    case "customscript":
+      return rebuilt.customscript !== undefined
+        ? { ...values, customscript: rebuilt.customscript }
+        : values;
+    case "globalLore":
+      return rebuilt.globalLore !== undefined
+        ? { ...values, globalLore: rebuilt.globalLore }
+        : values;
+  }
 }
 
-function projectGroupKey(
+function applyGroupKey(
+  values: GroupChatFields,
   key: keyof GroupChatFields,
   row: GroupReadRow,
   loaded: GroupReadLoad,
-): unknown {
+): GroupChatFields {
   if (GROUP_MEMBER_KEYS.has(key)) {
-    return memberProjection(key, loaded.members);
+    return applyGroupMemberField(values, key, loaded.members);
   }
-  const column = groupColumnOf(key);
-  if (column !== undefined) {
-    const raw = row[column];
-    if (raw != null) {
-      return GROUP_BIGINT_COLUMNS.has(column) ? Number(raw) : raw;
-    }
-    return groupChatDefault(key);
+  if (key === "chaId" || key === "type" || groupColumnOf(key) !== undefined) {
+    return applyGroupColumnField(values, key, row);
   }
   const relationKey = GROUP_RELATION_KEYS.find((candidate) => candidate === key);
   if (relationKey !== undefined) {
-    return relationProjection(row, loaded.relations, relationKey);
+    return applyGroupRelationField(values, row, loaded.relations, relationKey);
   }
   if (isGroupAttributeKey(key)) {
     const attribute = loaded.attributes.find((entry) => entry.key === key);
-    if (attribute !== undefined) return decodeJsonValue(attribute.value);
+    if (attribute !== undefined) {
+      return applyGroupAttributeField(values, attribute);
+    }
   }
-  return groupChatDefault(key);
+  return values;
 }
 
 /**
- * Projects requested group chat fields from a PostgreSQL row plus loaded
+ * Projects requested group chat fields from a SQLite row plus loaded
  * attributes, shared relations, and `character.group_members` rows.
- * PostgreSQL 행과 로드된 속성·공용 관계·`character.group_members` 행에서 요청된 그룹 채팅 필드를 투영한다.
+ * SQLite 행과 로드된 속성·공용 관계·`character.group_members` 행에서 요청된 그룹 채팅 필드를 투영한다.
  *
  * @param row - Selected columns from `character.characters`. `character.characters`에서 조회한 컬럼.
  * @param keys - Field keys to project. 투영할 필드 키 목록.
@@ -190,20 +188,7 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
 ): Pick<GroupChatFields, K> {
   let values = groupChatFieldsBase();
   for (const key of keys) {
-    let value: unknown = projectGroupKey(
-      key,
-      row,
-      loaded,
-    );
-    if (
-      key === "viewScreen" &&
-      (typeof value !== "string" || !VALID_GROUP_VIEW_SCREENS.has(value))
-    ) {
-      value = "none";
-    }
-    if (key === "chaId") value = row.id;
-    if (key === "type") value = "group";
-    values = withProperty(values, String(key), value);
+    values = applyGroupKey(values, key, row, loaded);
   }
   return projectFields(values, keys);
 }

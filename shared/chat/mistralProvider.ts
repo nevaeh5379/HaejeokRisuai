@@ -69,18 +69,18 @@ function formatMistralMessages(
   return result;
 }
 
-const mistralSuccessSchema = z.looseObject({
+const mistralSuccessSchema = z.object({
   choices: z.array(
-    z.looseObject({
-      message: z.looseObject({
+    z.object({
+      message: z.object({
         content: z.string().nullish(),
       }),
     }),
   ),
 });
 
-const mistralErrorSchema = z.looseObject({
-  error: z.looseObject({
+const mistralErrorSchema = z.object({
+  error: z.object({
     message: z.string(),
   }),
 });

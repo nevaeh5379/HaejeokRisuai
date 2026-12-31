@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { join, resolve } from "node:path";
+import { z } from "zod";
 import type { LocalBackupDatabaseStreamSession } from "../protocol/api.ts";
 import {
   MAX_FRAGMENT_RECORDS,
@@ -110,17 +111,14 @@ function isAllowedRecordType(type: string): boolean {
   return LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(type);
 }
 
+const errorCodeSchema = z.object({ code: z.string() });
+
 function translateRecordError(
   error: unknown,
 ): LocalBackupDatabaseStreamError {
   if (error instanceof LocalBackupDatabaseStreamError) return error;
-  const code =
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string"
-      ? error.code
-      : "invalid_record";
+  const parsed = errorCodeSchema.safeParse(error);
+  const code = parsed.success ? parsed.data.code : "invalid_record";
   return new LocalBackupDatabaseStreamError(
     error instanceof Error ? error.message : String(error),
     code,
@@ -320,9 +318,7 @@ export class LocalBackupDatabaseStreamStore<
     const fragmentIndex = Number(input.fragmentIndex);
     this.requireFragmentOrder(session, fragmentIndex);
 
-    const encodedRecords: readonly object[] = Array.isArray(input.records)
-      ? input.records
-      : [];
+    const encodedRecords = input.records ?? [];
     this.requireRecordBatchSize(encodedRecords);
 
     if (

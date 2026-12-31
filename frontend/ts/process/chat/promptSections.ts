@@ -17,10 +17,6 @@ import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 type Chat = ChatFields & { message: Message[] };
 
-function textOr(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
-}
-
 /**
  * Runtime preset and global settings needed to prepare prompt sections.
  * 프롬프트 구간 준비에 필요한 런타임 프리셋 및 전역 설정.
@@ -164,7 +160,7 @@ function buildLegacyMainPrompts(input: LegacyPromptInput) {
     "mainPrompt",
     runtime.preset.mainPrompt,
   );
-  const systemPrompt = textOr(currentChar.systemPrompt, "");
+  const systemPrompt = currentChar.systemPrompt;
   const mainPrompt =
     systemPrompt.replaceAll("{{original}}", baseMainPrompt) || baseMainPrompt;
   const promptPreprocess = generationOverride(
@@ -216,7 +212,7 @@ function buildLegacyGlobalNote(input: LegacyPromptInput) {
     "globalNote",
     runtime.preset.globalNote,
   );
-  const replaceGlobalNote = textOr(currentChar.replaceGlobalNote, "");
+  const replaceGlobalNote = currentChar.replaceGlobalNote;
   const globalNote =
     replaceGlobalNote.replaceAll("{{original}}", baseGlobalNote) ||
     baseGlobalNote;

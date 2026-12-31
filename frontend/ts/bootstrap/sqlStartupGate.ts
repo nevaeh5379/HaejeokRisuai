@@ -1,8 +1,10 @@
-import { z } from "zod";
 import { alertError } from "../gui/alert";
 import { isCapacitor, isNodeServer, isTauri } from "../core/platform";
 import { LoadingStatusState, sqlConfiguredStore } from "../core/stores.svelte";
-import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import {
+  getSqlStorage,
+  type SqlStorageWithInitError,
+} from "../storage/sql/sqlStorageFactory";
 import { setSqlRuntime } from "../storage/sql/sqlRuntime";
 import type { NodeSqlStorage } from "../storage/sql/nodeSqlAdmin";
 import {
@@ -11,11 +13,9 @@ import {
 } from "@risuai/storage-core/sqlStorage";
 import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
 
-function readNativeSqlInitError(storage: ISqlStorage): string | null {
-  if (!("getLastInitError" in storage)) return null;
-  const parsed = z.function().safeParse(storage.getLastInitError);
-  if (!parsed.success) return null;
-  const error: unknown = Reflect.apply(parsed.data, storage, []);
+function readNativeSqlInitError(storage: SqlStorageWithInitError): string | null {
+  if (typeof storage.getLastInitError !== "function") return null;
+  const error = storage.getLastInitError();
   if (!error) return null;
   return String(error);
 }

@@ -15,7 +15,7 @@ import {
   projectSettings,
   SETTING_RELATION_DEFINITIONS,
 } from "../codecs/settingRelations.ts";
-import { promptFieldsBase } from "../../common/projectionBases.ts";
+import { buildPromptFields } from "../../common/fieldProjection.ts";
 import { parseKnownSettingKeys } from "../../common/settingKeys.ts";
 import type {
   RelationDefinition,
@@ -444,11 +444,7 @@ export async function readPromptSettings(
   db: DbOrTrx,
 ): Promise<PromptFields> {
   const values = await readSettingsManyInTrx(db, PROMPT_SETTING_KEYS);
-  const empty = promptFieldsBase();
-  for (const key of Object.keys(empty)) {
-    Reflect.deleteProperty(empty, key);
-  }
-  return { ...empty, ...values };
+  return buildPromptFields(values);
 }
 
 /**

@@ -1,5 +1,4 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
-import { z } from "zod";
 
 import {
   compareStorageSyncAssetKeys,
@@ -19,6 +18,20 @@ export {
   type StorageSyncAssetManifestEntry,
   type StorageSyncAssetReader,
 } from "@risuai/storage-core/storageSyncAsset";
+
+/**
+ * Storage backend interface capable of bounded random-access asset reads.
+ * 범위 제한 랜덤 액세스 에셋 읽기를 지원하는 저장소 백엔드 인터페이스.
+ */
+export interface SyncAssetCapableStorage {
+  listSyncAssetKeys(prefix?: string): Promise<string[]>;
+  getSyncAssetSize(key: string): Promise<number>;
+  readSyncAssetChunk(
+    key: string,
+    offset: number,
+    length: number,
+  ): Promise<Uint8Array>;
+}
 
 function assertNonNegativeInteger(value: number, label: string): void {
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -40,98 +53,24 @@ function digestToHex(value: Uint8Array): string {
   return hex;
 }
 
-function invokeAssetMethod(
-  fn: unknown,
-  receiver: object,
-  args: readonly (string | number)[],
-): unknown {
-  if (typeof fn !== "function") {
-    throw new StorageSyncAssetReadError(
-      "This local asset backend cannot provide bounded reads. Migrate browser assets to OPFS before syncing.",
-      "bounded_asset_read_unsupported",
-    );
-  }
-  return Reflect.apply(fn, receiver, args);
-}
-
-function parseStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    throw new StorageSyncAssetReadError(
-      "Asset key listing returned an invalid value",
-      "invalid_asset_chunk",
-    );
-  }
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") {
-      throw new StorageSyncAssetReadError(
-        "Asset key listing returned an invalid value",
-        "invalid_asset_chunk",
-      );
-    }
-    result.push(item);
-  }
-  return result;
-}
-
-function parseAssetSize(value: unknown): number {
-  if (typeof value !== "number") {
-    throw new StorageSyncAssetReadError(
-      "Asset size returned an invalid value",
-      "invalid_asset_range",
-    );
-  }
-  return value;
-}
-
-function parseAssetChunk(value: unknown): Uint8Array {
-  if (!(value instanceof Uint8Array)) {
-    throw new StorageSyncAssetReadError(
-      "Asset chunk returned an invalid value",
-      "invalid_asset_chunk",
-    );
-  }
-  return value;
-}
-
+/**
+ * Wraps a storage backend that implements bounded sync asset reads into a
+ * {@link StorageSyncAssetReader}, throwing when the backend lacks support.
+ * 범위 제한 동기화 에셋 읽기를 구현한 저장소 백엔드를
+ * {@link StorageSyncAssetReader}로 감싸며, 미지원 백엔드면 오류를 발생시킴.
+ */
 export function createStorageSyncAssetReader(
-  storage: unknown,
+  storage: SyncAssetCapableStorage | LocalForage,
 ): StorageSyncAssetReader {
-  if (
-    storage !== null &&
-    typeof storage === "object" &&
-    "listSyncAssetKeys" in storage &&
-    "getSyncAssetSize" in storage &&
-    "readSyncAssetChunk" in storage
-  ) {
-    const listParsed = z.function().safeParse(storage.listSyncAssetKeys);
-    const sizeParsed = z.function().safeParse(storage.getSyncAssetSize);
-    const chunkParsed = z.function().safeParse(storage.readSyncAssetChunk);
-    if (listParsed.success && sizeParsed.success && chunkParsed.success) {
-      const listSyncAssetKeys = listParsed.data;
-      const getSyncAssetSize = sizeParsed.data;
-      const readSyncAssetChunk = chunkParsed.data;
-      return {
-        listKeys: async (prefix) =>
-          parseStringArray(
-            await invokeAssetMethod(listSyncAssetKeys, storage, [prefix]),
-          ),
-        getSize: async (key) =>
-          parseAssetSize(
-            await invokeAssetMethod(getSyncAssetSize, storage, [key]),
-          ),
-        readChunk: async (key, offset, length) => {
-          validateStorageSyncAssetChunkRange(offset, length);
-          return parseAssetChunk(
-            await invokeAssetMethod(readSyncAssetChunk, storage, [
-              key,
-              offset,
-              length,
-            ]),
-          );
-        },
-      };
-    }
+  if ("listSyncAssetKeys" in storage) {
+    return {
+      listKeys: (prefix) => storage.listSyncAssetKeys(prefix),
+      getSize: (key) => storage.getSyncAssetSize(key),
+      readChunk: (key, offset, length) => {
+        validateStorageSyncAssetChunkRange(offset, length);
+        return storage.readSyncAssetChunk(key, offset, length);
+      },
+    };
   }
 
   throw new StorageSyncAssetReadError(

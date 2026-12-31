@@ -4,20 +4,20 @@
  * v3 메모리 전략의 요약 선택 도우미: 예산 기반 중요·최근·유사·무작위 선택 및 유사도 순위 계산.
  */
 import { randomInt } from "node:crypto";
-import type { HypaAction, HypaChatMessage } from "./types.ts";
+import type { HypaAction, HypaActionReply, HypaChatMessage } from "./types.ts";
 import type { V3Data, V3RunState, V3Summary } from "./v3Flow.ts";
 import { rankDocuments } from "./vectorRanking.ts";
 import { summarizeV3 } from "./summarize.ts";
 
 /** Splits text by a plain or regex-like separator. 일반 또는 정규식 유사 구분자로 텍스트를 나누는 함수. */
-export function splitBySeparator(text: string, separator: unknown): string[] {
+export function splitBySeparator(text: string, separator: string): string[] {
   try {
-    const match = String(separator).match(/^\/(.+)\/([gimuy]*)$/);
-    return String(text).split(
-      match ? new RegExp(match[1], match[2]) : new RegExp(String(separator)),
+    const match = separator.match(/^\/(.+)\/([gimuy]*)$/);
+    return text.split(
+      match ? new RegExp(match[1], match[2]) : new RegExp(separator),
     );
   } catch {
-    return String(text).split("\n\n");
+    return text.split("\n\n");
   }
 }
 
@@ -193,7 +193,7 @@ function prepareV3SimilarQuery(
 async function* rankV3Similar(
   state: V3RunState,
   selected: V3Summary[],
-): AsyncGenerator<HypaAction, V3SimilarResult, unknown> {
+): AsyncGenerator<HypaAction, V3SimilarResult, HypaActionReply | undefined> {
   if (state.experimental) {
     return { ranked: await rankV3Experimental(state, selected), error: null };
   }
@@ -379,7 +379,7 @@ function buildV3MemoryText(selected: V3Summary[]): string {
 export async function* selectV3Memory(
   state: V3RunState,
   summaryCounts: number[],
-): AsyncGenerator<HypaAction, V3SelectionResult, unknown> {
+): AsyncGenerator<HypaAction, V3SelectionResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const core = selectV3ImportantRecent(state, summaryCounts);
   const similarSelected: V3Summary[] = [];

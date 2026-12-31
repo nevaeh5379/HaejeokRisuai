@@ -178,7 +178,7 @@ async function setSetting<K extends SettingKey>(
 export function getLabel(item: SettingItem): string {
   if (item.labelKey) {
     const localized = getMessageByKey(item.labelKey);
-    if (localized) return localized;
+    if (localized.length > 0) return localized;
   }
 
   return item.fallbackLabel ?? "";
@@ -204,22 +204,17 @@ export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown
   return undefined;
 }
 
-function parseBindPathObject(value: unknown): object | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
-
 function readOwnProperty(target: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(target, key)?.value;
+  if (!Object.hasOwn(target, key)) return undefined;
+  for (const [entryKey, entryValue] of Object.entries(target)) {
+    if (entryKey === key) return entryValue;
+  }
+  return undefined;
 }
 
 function setObjectField(target: object, key: string, value: unknown): object {
-  const entries: Array<[string, unknown]> = Object.entries(target);
-  const index = entries.findIndex(([entryKey]) => entryKey === key);
-  if (index >= 0) entries[index] = [key, value];
-  else entries.push([key, value]);
+  const entries = new Map(Object.entries(target));
+  entries.set(key, value);
   return Object.fromEntries(entries);
 }
 
@@ -229,12 +224,14 @@ function setNestedBindPathField(
   leaf: string,
   value: unknown,
 ): object {
-  const base = parseBindPathObject(target) ?? {};
+  const base =
+    target !== null && typeof target === "object" && !Array.isArray(target)
+      ? target
+      : {};
   if (parts.length === 0) {
     return setObjectField(base, leaf, value);
   }
-  const part = parts[0];
-  const rest = parts.slice(1);
+  const [part, ...rest] = parts;
   const child = setNestedBindPathField(
     readOwnProperty(base, part),
     rest,

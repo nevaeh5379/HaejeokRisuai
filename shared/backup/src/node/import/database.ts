@@ -1,4 +1,8 @@
-import { z } from "zod";
+import {
+  fieldValueSchema,
+  parseLegacyDatabaseView,
+  type LegacyDatabaseView,
+} from "../../format/plainObject.ts";
 import {
   hasUpstreamColdPluginPointers,
   restoreUpstreamPluginStorage,
@@ -42,15 +46,6 @@ export interface LocalBackupDatabasePreparationOptions {
   idFactory: () => string;
   onProgress?: (progress: LocalBackupDatabasePreparationProgress) => void;
 }
-
-/** Decoded legacy database shape; only the cold-storage slot needs a record view. */
-interface LegacyDatabaseWithColdStorage {
-  pluginCustomStorage?: object;
-}
-
-const legacyDatabaseWithColdStorageSchema = z.looseObject({
-  pluginCustomStorage: z.looseObject({}).optional(),
-});
 
 function decodeManifest(data: unknown): Manifest {
   const parsed: Manifest | null = Manifest.read(data);
@@ -152,7 +147,7 @@ async function tryStreamLegacyDatabase(
 
 async function restoreColdPluginStorage(
   plan: BackupImportPlan,
-  database: LegacyDatabaseWithColdStorage,
+  database: LegacyDatabaseView,
 ): Promise<void> {
   const pluginStorage = database.pluginCustomStorage;
   if (!hasUpstreamColdPluginPointers(pluginStorage)) {
@@ -165,26 +160,29 @@ async function restoreColdPluginStorage(
       entry.filePath,
     ]),
   );
-  database.pluginCustomStorage = await restoreUpstreamPluginStorage(
+  const restored = await restoreUpstreamPluginStorage(
     pluginStorage,
     async (key) => {
       const path = paths.get(key);
       if (!path) return undefined;
-      const value: unknown = JSON.parse(await fs.readFile(path, "utf8"));
-      return value;
+      return fieldValueSchema.parse(
+        JSON.parse(await fs.readFile(path, "utf8")),
+      );
     },
   );
+  database.database = { ...database.database, pluginCustomStorage: restored };
+  database.pluginCustomStorage = restored;
 }
 
 async function writeLegacyRecords(
-  database: LegacyDatabaseWithColdStorage,
+  database: LegacyDatabaseView,
   outputPath: string,
   options: LocalBackupDatabasePreparationOptions,
 ): Promise<number> {
   const stream = createNdjsonOutputStream(outputPath);
   let recordCount = 0;
   try {
-    for (const record of iterateLegacyBackupSqlRecords(database, {
+    for (const record of iterateLegacyBackupSqlRecords(database.database, {
       sourceRevision: 0,
       idFactory: options.idFactory,
     })) {
@@ -228,15 +226,14 @@ async function prepareLegacyDatabase(
     detail: "Decoding legacy compatibility format",
   });
 
-  const parsedDatabase = legacyDatabaseWithColdStorageSchema.safeParse(
+  const database = parseLegacyDatabaseView(
     decodeLegacyBackupDatabase(
       new Uint8Array(await fs.readFile(databaseEntry.filePath)),
     ),
   );
-  if (!parsedDatabase.success) {
+  if (!database) {
     throw new Error("Legacy backup database payload is invalid");
   }
-  const database: LegacyDatabaseWithColdStorage = parsedDatabase.data;
 
   await restoreColdPluginStorage(plan, database);
 

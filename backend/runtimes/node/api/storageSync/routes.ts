@@ -26,7 +26,10 @@ import {
 } from "../../sync/storageSyncFinalize.ts";
 import type { StorageSyncFinalizeResponse } from "../../sync/storageSyncService.ts";
 import { StorageSyncRecoveryError } from "../../sync/storageSyncRecovery.ts";
-import { toServerError } from "../../http/serverError.ts";
+import {
+  errorWithCodeSchema,
+  toServerError,
+} from "../../http/serverError.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import type { ServerError } from "../../serverTypes.ts";
 
@@ -211,10 +214,8 @@ async function readSession(
 }
 
 function readErrorCode(error: unknown): string {
-  return typeof error === "object" && error !== null && "code" in error &&
-    typeof error.code === "string"
-    ? error.code
-    : "storage_sync_error";
+  const parsed = errorWithCodeSchema.safeParse(error);
+  return parsed.success ? parsed.data.code : "storage_sync_error";
 }
 
 function readNumber(value: unknown): number | undefined {

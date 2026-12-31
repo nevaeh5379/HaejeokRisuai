@@ -119,7 +119,7 @@ export const hypaMemoListSchema = z
   .array(z.string().nullable())
   .default([])
   .transform((items) =>
-    items.flatMap((item) => (typeof item === "string" ? [item] : [])),
+    items.flatMap((item) => (item !== null ? [item] : [])),
   );
 
 /** One indexed chunk of a v2 summary. v2 요약의 인덱싱된 청크 하나. */
@@ -293,7 +293,11 @@ export interface HypaRunResult {
 /** Mutable session kept between start and continue calls. 시작과 이어 호출 사이에 유지되는 가변 세션. */
 export interface HypaSession {
   scope: string;
-  generator: AsyncGenerator<HypaAction, HypaRunResult, unknown>;
+  generator: AsyncGenerator<
+    HypaAction,
+    HypaRunResult,
+    HypaActionReply | undefined
+  >;
   lastAccess: number;
   actionId: string | null;
 }

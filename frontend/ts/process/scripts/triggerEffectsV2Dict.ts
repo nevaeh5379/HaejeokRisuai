@@ -4,6 +4,7 @@ import type { TriggerRuntime } from "./triggerRuntime";
 import {
   parseJsonObjectText,
   readJsonDictEntry,
+  type TriggerJsonItem,
 } from "./triggerJson";
 
 type EffectLike = Parameters<EffectHandlerEntry[1]>[2];
@@ -31,7 +32,10 @@ function handleClearDict(runtime: TriggerRuntime, effect: EffectLike): void {
   runtime.setVarText(effect.var, "{}");
 }
 
-function readDictVar(runtime: TriggerRuntime, effect: EffectLike): object | null {
+function readDictVar(
+  runtime: TriggerRuntime,
+  effect: EffectLike,
+): Record<string, TriggerJsonItem> | null {
   if (
     effect.type !== "v2GetDictVar" &&
     effect.type !== "v2SetDictVar" &&

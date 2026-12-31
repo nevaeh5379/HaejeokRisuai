@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { ndjsonResponse } from "../../../http/streamResponse.ts";
 import { getRemoteAddress } from "../../../http/clientAddress.ts";
+import { errorWithMessageSchema } from "../../../http/serverError.ts";
 import type { ISqlStorage } from "../../../../../../shared/storage/src/sqlStorage.ts";
 import type {
   BackupParams,
@@ -176,11 +177,8 @@ export type BackupRouteDependencies = {
 
 
 function errorMessage(error: unknown, fallback: string): string {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    const message: unknown = error.message;
-    if (message) return String(message);
-  }
-  return fallback;
+  const parsed = errorWithMessageSchema.safeParse(error);
+  return parsed.success ? parsed.data.message : fallback;
 }
 
 function supportedVendor(

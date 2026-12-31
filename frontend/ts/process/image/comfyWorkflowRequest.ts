@@ -17,25 +17,44 @@ const workflowNodeRefSchema = z.object({
 });
 type WorkflowNodeRef = z.infer<typeof workflowNodeRefSchema>;
 
-const workflowGraphSchema = z.object({
+type WorkflowGraphObject = {
+  id?: string;
+  nodes?: WorkflowNodeRef[];
+  definitions?: {
+    subgraphs?: WorkflowGraphObject[];
+  };
+};
+
+const workflowGraphSchema: z.ZodType<WorkflowGraphObject> = z.object({
   id: z.string().optional(),
   nodes: z.array(workflowNodeRefSchema).optional(),
   definitions: z
     .object({
-      subgraphs: z.array(z.looseObject({ id: z.string().optional() })).optional(),
+      get subgraphs() {
+        return z.array(workflowGraphSchema).optional();
+      },
     })
     .optional(),
 });
-type WorkflowGraphObject = z.infer<typeof workflowGraphSchema>;
 
-const comfyInputDefaultSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-  z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])),
-  z.looseObject({}),
-]);
+type ComfyInputDefaultValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ComfyInputDefaultValue[]
+  | { [key: string]: ComfyInputDefaultValue };
+
+const comfyInputDefaultSchema: z.ZodType<ComfyInputDefaultValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(comfyInputDefaultSchema),
+    z.record(z.string(), comfyInputDefaultSchema),
+  ]),
+);
 
 const inputSpecSchema = z.tuple([
   z.union([z.string(), z.array(z.string())]),
@@ -79,21 +98,16 @@ function responseShape(value: unknown): string {
 }
 
 function indexDefinitions(
-  graph: unknown,
-  seen: Set<object>,
+  graph: WorkflowGraphObject,
+  seen: Set<WorkflowGraphObject>,
   definitions: Map<string, WorkflowGraphObject>,
 ) {
-  if (typeof graph !== "object" || graph === null || seen.has(graph)) return;
-  const parsed = workflowGraphSchema.safeParse(graph);
-  if (!parsed.success) return;
+  if (seen.has(graph)) return;
   seen.add(graph);
-  const defs = parsed.data.definitions?.subgraphs;
+  const defs = graph.definitions?.subgraphs;
   if (!defs) return;
   for (const def of defs) {
-    const defParsed = workflowGraphSchema.safeParse(def);
-    if (defParsed.success && defParsed.data.id !== undefined) {
-      definitions.set(defParsed.data.id, defParsed.data);
-    }
+    if (def.id !== undefined) definitions.set(def.id, def);
     indexDefinitions(def, seen, definitions);
   }
 }
@@ -104,16 +118,14 @@ function isSkippedNode(node: WorkflowNodeRef): boolean {
 }
 
 function collect(
-  graph: unknown,
-  seen: Set<object>,
+  graph: WorkflowGraphObject,
+  seen: Set<WorkflowGraphObject>,
   required: Map<string, string>,
   definitions: Map<string, WorkflowGraphObject>,
 ) {
-  if (typeof graph !== "object" || graph === null || seen.has(graph)) return;
-  const parsed = workflowGraphSchema.safeParse(graph);
-  if (!parsed.success || !parsed.data.nodes) return;
+  if (seen.has(graph) || !graph.nodes) return;
   seen.add(graph);
-  for (const node of parsed.data.nodes) {
+  for (const node of graph.nodes) {
     if (node.type === undefined || isSkippedNode(node)) continue;
     const subgraph = definitions.get(node.type);
     if (subgraph) collect(subgraph, seen, required, definitions);
@@ -152,10 +164,13 @@ export async function fetchComfyWorkflowObjectInfo(
 ): Promise<ObjectInfo> {
   const required = new Map<string, string>();
   const definitions = new Map<string, WorkflowGraphObject>();
-  const seen = new Set<object>();
-  indexDefinitions(workflow, seen, definitions);
-  seen.clear();
-  collect(workflow, seen, required, definitions);
+  const parsedWorkflow = workflowGraphSchema.safeParse(workflow);
+  if (parsedWorkflow.success) {
+    const seen = new Set<WorkflowGraphObject>();
+    indexDefinitions(parsedWorkflow.data, seen, definitions);
+    seen.clear();
+    collect(parsedWorkflow.data, seen, required, definitions);
+  }
   const info: ObjectInfo = {};
   const context: ObjectInfoLoadContext = { getJson, createUrl };
   const pending = required.entries();

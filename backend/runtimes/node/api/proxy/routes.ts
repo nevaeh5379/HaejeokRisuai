@@ -8,7 +8,7 @@ import type {
   ProxyStreamJob,
 } from "../../serverTypes.ts";
 
-const proxyStreamBodySchema = z.object({
+const proxyStreamBodySchema = z.strictObject({
   url: z.string().optional(),
   method: z.string().optional(),
   bodyBase64: z.string().optional(),
@@ -16,6 +16,7 @@ const proxyStreamBodySchema = z.object({
   timeoutMs: z.union([z.number(), z.string()]).optional(),
   headers: z.record(z.string(), z.string()).optional(),
 });
+type ProxyStreamBody = z.infer<typeof proxyStreamBodySchema>;
 
 /** Dependencies for reverse, hub, and streaming proxy routes. */
 export interface ProxyRouteDependencies {
@@ -65,14 +66,32 @@ async function handleHubProxy(
   return deps.hubProxy(c.req.raw);
 }
 
+/**
+ * Parses an optional JSON request body with `proxyStreamBodySchema`, treating an empty body as `{}`.
+ * 선택적 JSON 요청 본문을 `proxyStreamBodySchema`로 파싱하며 빈 본문은 `{}`로 취급한다.
+ */
+async function readProxyStreamBody(
+  c: Context,
+): Promise<ProxyStreamBody | Response> {
+  const rawText = await c.req.text();
+  if (rawText.trim().length === 0) return {};
+  try {
+    const parsed = proxyStreamBodySchema.safeParse(JSON.parse(rawText));
+    if (!parsed.success) {
+      return c.json({ error: z.prettifyError(parsed.error) }, 400);
+    }
+    return parsed.data;
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+}
+
 async function createStreamJob(
   deps: ProxyRouteDependencies,
   c: Context,
 ) {
-  const parsedBody = proxyStreamBodySchema.safeParse(
-    await c.req.json().catch(() => undefined),
-  );
-  const body = parsedBody.success ? parsedBody.data : {};
+  const body = await readProxyStreamBody(c);
+  if (body instanceof Response) return body;
   const rawUrl = body.url ?? "";
   const url = deps.sanitizeTargetUrl(
     decodeURIComponent(encodeURIComponent(rawUrl)),

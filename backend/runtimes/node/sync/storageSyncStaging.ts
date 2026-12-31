@@ -26,10 +26,6 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
-function hasArrayShape(value: object): boolean {
-  return Array.isArray(value);
-}
-
 const assetStateSchema = z.enum(["pending", "receiving", "ready", "skipped"]);
 type AssetState = z.infer<typeof assetStateSchema>;
 
@@ -162,11 +158,16 @@ function parseManifestAsset(value: ManifestAssetInput): ManifestAsset | null {
   return parsed.success ? parsed.data : null;
 }
 
+const manifestAssetInputsSchema = z
+  .array(manifestAssetInputSchema)
+  .max(MAX_SYNC_ASSETS);
+
 /** Validates a raw asset manifest and computes asset ids and total size. 원본 에셋 매니페스트를 검증하고 에셋 id와 전체 크기를 계산한다. */
 function normalizeManifest(
   assets: readonly ManifestAssetInput[],
 ): ManifestAsset[] {
-  if (!hasArrayShape(assets) || assets.length > MAX_SYNC_ASSETS) {
+  const rawList = manifestAssetInputsSchema.safeParse(assets);
+  if (!rawList.success) {
     throw new StorageSyncAssetError(
       "Storage sync asset manifest is invalid or too large",
     );
@@ -175,7 +176,7 @@ function normalizeManifest(
   const seenKeys = new Set<string>();
   const normalized: ManifestAsset[] = [];
   let totalSize = 0;
-  for (const entry of assets) {
+  for (const entry of rawList.data) {
     const asset = parseManifestAsset(entry);
     if (!asset) {
       throw new StorageSyncAssetError(

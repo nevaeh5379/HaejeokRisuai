@@ -25,10 +25,7 @@ export function openDirectRestoreAsset(
     throw new Error("Asset restore entry size is invalid");
   }
 
-  const hexKey: unknown = keyToHex(key);
-  if (typeof hexKey !== "string") {
-    throw new Error("Asset restore key is invalid");
-  }
+  const hexKey = keyToHex(key);
   const writer = storage.createWriteStream(hexKey, {
     generateThumbnail: false,
   });

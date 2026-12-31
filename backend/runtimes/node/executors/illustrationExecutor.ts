@@ -36,6 +36,7 @@ import {
 } from "../../../../shared/protocol/src/imageGeneration.ts";
 import { loadImageGenerationSettings } from "./imageGenerationSettings.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
+import { errorWithCurrentRevisionSchema } from "../http/serverError.ts";
 import {
   parseTagRequest,
   runTagRequest,
@@ -235,9 +236,8 @@ const illustrationJobInputSchema = illustrationTargetSchema.extend({
   selectedImageId: z.string().optional(),
 });
 
-const retryBodySchema = z.looseObject({
-  action: illustrationActionSchema.optional(),
-});
+const retryBodySchema = illustrationJobInputSchema.partial();
+type RetryBody = z.infer<typeof retryBodySchema>;
 
 /**
  * Validates target IDs at the HTTP boundary and copies accepted fields.
@@ -277,8 +277,10 @@ interface PreparedSlotUpdate {
 
 /** Checks whether a commit failure carries a usable current revision. 커밋 실패에 사용 가능한 현재 리비전이 있는지 확인한다. */
 function isRevisionConflict(error: unknown): boolean {
-  if (!(error instanceof Error) || !("currentRevision" in error)) return false;
-  return Number.isSafeInteger(error.currentRevision);
+  return (
+    error instanceof Error &&
+    errorWithCurrentRevisionSchema.safeParse(error).success
+  );
 }
 
 /** Notifies progress only when the image or a non-busy status changes. 이미지 또는 비바쁨 상태가 변경된 경우에만 진행률을 알린다. */
@@ -639,7 +641,7 @@ async function getIllustrationJob(
  * Ensures the retry-route body carries an illustration action, defaulting to `"retry"`.
  * retry 라우트 본문에 삽화 액션을 보장하며 기본값은 `"retry"`로 설정한다.
  */
-function withRetryAction(body: unknown): object {
+function withRetryAction(body: unknown): RetryBody {
   const parsed = retryBodySchema.safeParse(body);
   if (!parsed.success) {
     return { action: "retry" };

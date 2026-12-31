@@ -38,11 +38,15 @@ const calls = new Set([
   "NativeChat.showNotification",
 ]);
 
-/** Reads an own data property without executing getters or walking prototypes. */
+/** Reads an own enumerable property without walking prototypes. */
 function readOwnValue(target: unknown, key: string): unknown {
-  if (!target || typeof target !== "object") return undefined;
-  const value: unknown = Object.getOwnPropertyDescriptor(target, key)?.value;
-  return value;
+  if (!target || typeof target !== "object" || !Object.hasOwn(target, key)) {
+    return undefined;
+  }
+  for (const [entryKey, entryValue] of Object.entries(target)) {
+    if (entryKey === key) return entryValue;
+  }
+  return undefined;
 }
 
 interface SizeState {
@@ -89,11 +93,7 @@ function visitArrayEntries(
   if (!Array.isArray(value)) return;
   state.array = Math.max(state.array, value.length);
   for (let index = 0; index < value.length && !state.limited; index++) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-    if (!descriptor) visitValue(state, undefined, depth + 1, ancestors);
-    else if ("value" in descriptor) {
-      visitValue(state, descriptor.value, depth + 1, ancestors);
-    } else state.limited = true;
+    visitValue(state, value[index], depth + 1, ancestors);
   }
 }
 
@@ -103,15 +103,9 @@ function visitObjectEntries(
   depth: number,
   ancestors: WeakSet<object>,
 ): void {
-  for (const key in value) {
+  for (const [, entry] of Object.entries(value)) {
     if (state.limited) break;
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (descriptor?.enumerable) {
-      // Don't execute a getter a second time for diagnostics.
-      if ("value" in descriptor) {
-        visitValue(state, descriptor.value, depth + 1, ancestors);
-      } else state.limited = true;
-    }
+    visitValue(state, entry, depth + 1, ancestors);
   }
 }
 
@@ -166,7 +160,7 @@ function bindStringChars(bind: unknown, sqlLength: number): number {
   if (!Array.isArray(bind)) return chars;
   const limit = Math.min(bind.length, SCAN_LIMIT);
   for (let index = 0; index < limit; index++) {
-    const value = readOwnValue(bind, String(index));
+    const value: unknown = bind[index];
     if (typeof value === "string") chars += value.length;
   }
   return chars;

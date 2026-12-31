@@ -1,25 +1,18 @@
 import { graphToPrompt } from "./executionUtil";
 import { WorkflowGraph } from "./graph";
-import type { ObjectInfo, SerializedGraph } from "./types";
+import {
+  serializedGraphSchema,
+  type ObjectInfo,
+  type SerializedGraph,
+} from "./types";
 export type { ObjectInfo } from "./types";
 
 /**
- * Parses untrusted workflow JSON into a {@link SerializedGraph}. Mirrors the
- * graph constructor's validation and error message for malformed input.
+ * Parses untrusted workflow JSON into a {@link SerializedGraph}.
+ * 신뢰할 수 없는 워크플로 JSON을 {@link SerializedGraph}로 파싱함.
  */
 function parseWorkflowGraph(value: unknown): SerializedGraph {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("nodes" in value) ||
-    !("links" in value) ||
-    !Array.isArray(value.nodes) ||
-    !Array.isArray(value.links)
-  ) {
-    throw new Error("Workflow nodes or links are missing.");
-  }
-  const parsed = { ...value, nodes: value.nodes, links: value.links };
-  return parsed;
+  return serializedGraphSchema.parse(value);
 }
 
 export async function workflowToPrompt(value: unknown, info: ObjectInfo) {

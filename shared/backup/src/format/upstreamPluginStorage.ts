@@ -1,17 +1,27 @@
 import { z } from "zod";
+import { fieldValueSchema, type FieldValue } from "./plainObject.ts";
 
 const coldPluginMapSchema = z.record(z.string(), z.string());
+const coldPluginPointerSchema = z.object({
+  _coldpluginIndex: z
+    .union([z.string(), z.number(), z.boolean(), z.instanceof(Object)])
+    .optional(),
+  _coldplugin: z
+    .union([z.string(), z.number(), z.boolean(), z.instanceof(Object)])
+    .optional(),
+});
 
-function assignJsonValue(
-  result: Array<[string, unknown]>,
+function assignFieldValue(
+  result: Map<string, FieldValue>,
   key: string,
   value: unknown,
   label: string,
 ): void {
-  if (value === undefined) {
+  const parsed = fieldValueSchema.safeParse(value);
+  if (!parsed.success) {
     throw new Error(`Invalid upstream plugin storage value: ${label}`);
   }
-  result.push([key, value]);
+  result.set(key, parsed.data);
 }
 
 /** One decoded row of the upstream plugin storage index. */
@@ -37,16 +47,16 @@ export function hasUpstreamColdPluginPointers(
   storage: object | undefined,
 ): boolean {
   if (!storage) return false;
+  const parsed = coldPluginPointerSchema.safeParse(storage);
+  if (!parsed.success) return false;
   return (
-    Boolean(
-      Object.getOwnPropertyDescriptor(storage, "_coldpluginIndex")?.value,
-    ) ||
-    Boolean(Object.getOwnPropertyDescriptor(storage, "_coldplugin")?.value)
+    Boolean(parsed.data._coldpluginIndex) ||
+    Boolean(parsed.data._coldplugin)
   );
 }
 
 async function applyIndexEntry(
-  result: Array<[string, unknown]>,
+  result: Map<string, FieldValue>,
   entry: z.infer<typeof rawPluginIndexEntrySchema>,
   readCold: (id: string) => Promise<unknown>,
 ): Promise<void> {
@@ -55,16 +65,16 @@ async function applyIndexEntry(
     if (value === undefined) {
       throw new Error(`Missing upstream plugin storage value: ${entry.l}`);
     }
-    assignJsonValue(result, entry.k, value, entry.l);
+    assignFieldValue(result, entry.k, value, entry.l);
     return;
   }
   if (entry.s !== undefined) {
-    assignJsonValue(result, entry.k, JSON.parse(entry.s), entry.k);
+    assignFieldValue(result, entry.k, JSON.parse(entry.s), entry.k);
   }
 }
 
 async function applyIndex(
-  result: Array<[string, unknown]>,
+  result: Map<string, FieldValue>,
   pointer: string,
   readCold: (id: string) => Promise<unknown>,
 ): Promise<void> {
@@ -78,28 +88,38 @@ async function applyIndex(
 }
 
 async function applyLegacyEntries(
-  result: Array<[string, unknown]>,
-  storage: object,
-  legacy: Record<string, string> | undefined,
+  result: Map<string, FieldValue>,
+  rawEntries: Map<string, FieldValue>,
+  legacy: Record<string, string>,
   readCold: (id: string) => Promise<unknown>,
 ): Promise<void> {
-  if (!legacy) return;
   for (const [key, id] of Object.entries(legacy)) {
-    if (result.some(([existingKey]) => existingKey === key) || Object.hasOwn(storage, key)) {
+    if (result.has(key) || rawEntries.has(key)) {
       continue;
     }
-    assignJsonValue(result, key, (await readCold(id)) ?? null, key);
+    assignFieldValue(result, key, (await readCold(id)) ?? null, key);
   }
 }
 
+function readOwnEntries(storage: object | undefined): Map<string, FieldValue> {
+  const entries = new Map<string, FieldValue>();
+  if (!storage) return entries;
+  for (const [key, rawValue] of Object.entries(storage)) {
+    const parsed = fieldValueSchema.optional().safeParse(rawValue);
+    if (parsed.success && parsed.data !== undefined) {
+      entries.set(key, parsed.data);
+    }
+  }
+  return entries;
+}
+
 function copyDirectEntries(
-  entries: Array<[string, unknown]>,
-  storage: object | undefined,
+  result: Map<string, FieldValue>,
+  rawEntries: Map<string, FieldValue>,
 ): void {
-  if (!storage) return;
-  for (const [key, value] of Object.entries(storage)) {
+  for (const [key, value] of rawEntries) {
     if (key !== "_coldpluginIndex" && key !== "_coldplugin") {
-      entries.push([key, value]);
+      result.set(key, value);
     }
   }
 }
@@ -109,29 +129,19 @@ export async function restoreUpstreamPluginStorage(
   storage: object | undefined,
   readCold: (id: string) => Promise<unknown>,
 ): Promise<object> {
-  const entries: Array<[string, unknown]> = [];
-  if (storage) {
-    const rawIndex: unknown = Object.getOwnPropertyDescriptor(
-      storage,
-      "_coldpluginIndex",
-    )?.value;
-    if (typeof rawIndex === "string") {
-      await applyIndex(entries, rawIndex, readCold);
-    }
-    const rawLegacyMap: unknown = Object.getOwnPropertyDescriptor(
-      storage,
-      "_coldplugin",
-    )?.value;
-    if (rawLegacyMap !== undefined) {
-      const parsedMap = coldPluginMapSchema.safeParse(rawLegacyMap);
-      if (parsedMap.success) {
-        await applyLegacyEntries(entries, storage, parsedMap.data, readCold);
-      }
+  const rawEntries = readOwnEntries(storage);
+  const result = new Map<string, FieldValue>();
+  const rawIndex = rawEntries.get("_coldpluginIndex");
+  if (typeof rawIndex === "string") {
+    await applyIndex(result, rawIndex, readCold);
+  }
+  const rawLegacyMap = rawEntries.get("_coldplugin");
+  if (rawLegacyMap !== undefined) {
+    const parsedMap = coldPluginMapSchema.safeParse(rawLegacyMap);
+    if (parsedMap.success) {
+      await applyLegacyEntries(result, rawEntries, parsedMap.data, readCold);
     }
   }
-  copyDirectEntries(entries, storage);
-
-  const result: object = Object.fromEntries(entries);
-  Reflect.setPrototypeOf(result, null);
-  return result;
+  copyDirectEntries(result, rawEntries);
+  return Object.fromEntries(result);
 }

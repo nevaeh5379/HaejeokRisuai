@@ -99,11 +99,11 @@ function deepEqualViews(a: unknown, b: unknown): boolean {
  * `true`.
  */
 function deepEqualRecords(a: object, b: object): boolean {
-  const entriesA: [string, unknown][] = Object.entries(a);
-  const entriesB: [string, unknown][] = Object.entries(b);
-  const valuesB = new Map(entriesB);
+  const entriesA = Object.entries(a);
+  const entriesB = Object.entries(b);
   for (const [key, valueA] of entriesA) {
-    if (!deepEqual(valueA, valuesB.get(key))) return false;
+    const match = entriesB.find(([entryKey]) => entryKey === key);
+    if (!deepEqual(valueA, match ? match[1] : undefined)) return false;
   }
   const keysA = new Set(entriesA.map(([key]) => key));
   for (const [key, valueB] of entriesB) {

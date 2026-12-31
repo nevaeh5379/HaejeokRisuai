@@ -47,7 +47,9 @@ import {
 } from "../http/realtimeEvents.ts";
 import {
   createPushNotificationManager,
+  type PushSubscriptionInput,
   type PushSubscriptionResult,
+  type RemoveSubscriptionInput,
 } from "../http/pushNotifications.ts";
 import { createHonoAuthMiddleware } from "../http/honoAuth.ts";
 import {
@@ -82,8 +84,8 @@ export interface PushService {
     generationId: string | null;
   }): Promise<{ sent: number }>;
   ensureVapidKeys(): Promise<{ publicKey: string }>;
-  updateSubscription(body: unknown): PushSubscriptionResult;
-  removeSubscription(body: unknown): PushSubscriptionResult;
+  updateSubscription(body: PushSubscriptionInput): PushSubscriptionResult;
+  removeSubscription(body: RemoveSubscriptionInput): PushSubscriptionResult;
   close(): Promise<void>;
 }
 

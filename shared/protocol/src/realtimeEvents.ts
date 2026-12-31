@@ -370,6 +370,52 @@ function parseFrame<K extends RealtimeEventName, TData>(
   return { event, data: parsed.data };
 }
 
+const realtimeEventEnvelopeSchema = z.discriminatedUnion("event", [
+  z.object({
+    event: z.literal("illustration-progress"),
+    data: illustrationProgressSchema,
+  }),
+  z.object({
+    event: z.literal("database-change"),
+    data: databaseChangeSchema,
+  }),
+  z.object({
+    event: z.literal("model-job"),
+    data: modelJobEventSchema,
+  }),
+  z.object({
+    event: z.literal("generation-state"),
+    data: generationStateSchema,
+  }),
+  z.object({
+    event: z.literal("local-backup-import-progress"),
+    data: localBackupSchema,
+  }),
+  z.object({
+    event: z.literal("ready"),
+    data: readyEventSchema,
+  }),
+  z.object({
+    event: z.literal("resync-required"),
+    data: resyncSchema,
+  }),
+]);
+
+/**
+ * Parses an untrusted realtime WebSocket envelope `{ event, data }` directly.
+ * 신뢰할 수 없는 실시간 WebSocket 엔벨로프 `{ event, data }`를 직접 해석한다.
+ *
+ * @param rawEnvelope - Parsed JSON envelope object. 파싱된 JSON 엔벨로프 객체.
+ * @returns Validated event frame, or null when unsupported or malformed. 검증된 이벤트 프레임 또는 지원되지 않거나 잘못된 경우 null.
+ */
+export function parseRealtimeEventEnvelope(
+  rawEnvelope: unknown,
+): RealtimeEventFrame | null {
+  const parsed = realtimeEventEnvelopeSchema.safeParse(rawEnvelope);
+  if (!parsed.success) return null;
+  return parsed.data;
+}
+
 /**
  * Parses an untrusted realtime event frame using the shared event schemas.
  * 공유 이벤트 스키마로 신뢰할 수 없는 실시간 이벤트 프레임을 해석한다.

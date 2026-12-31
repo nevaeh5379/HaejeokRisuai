@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type {
   HypaAction,
+  HypaActionReply,
   HypaCharacter,
   HypaChatMessage,
   HypaConfig,
@@ -25,7 +26,7 @@ type HypaMemoryRecord = z.infer<typeof legacyMemoryRecordSchema>;
 /** Signature of the plain token-count helper used inside the runs. 실행 내부에서 쓰는 평문 토큰 계산 도우미 시그니처. */
 type PlainCountFn = (
   text: string,
-) => AsyncGenerator<HypaAction, number, unknown>;
+) => AsyncGenerator<HypaAction, number, HypaActionReply | undefined>;
 
 /** Accumulator for one chunk-building pass. 청크 구성 한 패스의 누적 상태. */
 interface LegacyChunkAccumulator {
@@ -161,7 +162,7 @@ function resetChunk(chunk: LegacyChunkAccumulator): void {
 async function* summarizeSupaMemory(
   state: LegacySummarizeState,
   plainCount: PlainCountFn,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   let result: string;
   try {
@@ -181,7 +182,7 @@ async function* handleExhaustedChats(
   plainCount: PlainCountFn,
   beforeToken: number,
   pass: LegacyChunkPassState,
-): AsyncGenerator<HypaAction, "continue" | "break" | "error", unknown> {
+): AsyncGenerator<HypaAction, "continue" | "break" | "error", HypaActionReply | undefined> {
   await Promise.resolve();
   state.currentTokens = beforeToken;
   resetChunk(pass.chunk);
@@ -206,7 +207,7 @@ async function* runChunkPass(
   plainCount: PlainCountFn,
   beforeToken: number,
   pass: LegacyChunkPassState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   for (;;) {
     const cont = state.chats.at(pass.chunk.consumed);
@@ -238,7 +239,7 @@ async function* mergeChunkSummary(
   state: LegacySummarizeState,
   chunkText: string,
   plainCount: PlainCountFn,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   let result: string;
   try {
@@ -270,11 +271,11 @@ async function* mergeChunkSummary(
 /** Loops summarization until the chat fits the context window. 채팅이 컨텍스트 창에 맞을 때까지 요약 반복문. */
 async function* summarizeLegacyChats(
   state: LegacySummarizeState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   const plainCount: PlainCountFn = async function* (
     text: string,
-  ): AsyncGenerator<HypaAction, number, unknown> {
+  ): AsyncGenerator<HypaAction, number, HypaActionReply | undefined> {
     return (yield* tokenizeTexts([text]))[0];
   };
   while (state.currentTokens > state.maxContextTokens) {
@@ -390,7 +391,7 @@ function dedupeRetrieveChunks(
 /** Retrieves relevant past events for the hypa chunks. hypa 청크에 관한 관련 과거 사건을 검색하는 제너레이터. */
 async function* retrieveHypaResult(
   params: LegacyRetrievalParams,
-): AsyncGenerator<HypaAction, { text: string; tokens: number }, unknown> {
+): AsyncGenerator<HypaAction, { text: string; tokens: number }, HypaActionReply | undefined> {
   const chunks = dedupeRetrieveChunks(
     params.hypaChunks,
     params.config,
@@ -428,7 +429,7 @@ async function* retrieveHypaResult(
 export async function* runLegacy(
   request: HypaStartRequest,
   context: HypaExecutionContext,
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const chats = request.chats.map((chat) => ({ ...chat }));
   const config = request.config;

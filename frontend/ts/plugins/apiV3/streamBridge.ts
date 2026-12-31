@@ -1,10 +1,14 @@
+import type { SnapshotOperation } from "./databaseTransfer";
 import {
   describeError,
-  plainObjectEntries,
+  readRpcRecordEntries,
   streamPortControlSchema,
   streamPortMessageSchema,
   streamPortRefSchema,
-  type RpcArg,
+  type CallbackStreamsWrapper,
+  type ResponseMessage,
+  type RpcPayload,
+  type RpcRecord,
   type StreamPortRef,
 } from "./rpcTypes";
 
@@ -14,16 +18,24 @@ const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
+export type StreamResultValue = ResponseMessage["result"];
+
 export interface StreamPortResult {
-  result: unknown;
+  result: StreamResultValue;
   ports: MessagePort[];
   cleanups: (() => void)[];
 }
 
+type TransferableRoot =
+  | RpcPayload
+  | CallbackStreamsWrapper
+  | SnapshotOperation[]
+  | MessagePort[];
+
 interface StreamPortMessage {
   done?: boolean;
   error?: string;
-  value?: RpcArg;
+  value?: RpcPayload;
 }
 
 /**
@@ -58,14 +70,20 @@ function isTransferable(obj: object): boolean {
  * @param transferables - 전달 가능한 값을 받는 누적기.
  */
 function collectFromContainer(
-  obj: object,
+  obj: TransferableRoot,
   transferables: Transferable[],
 ): void {
   if (Array.isArray(obj)) {
     for (const item of obj) collectTransferables(item, transferables);
     return;
   }
-  const entries = plainObjectEntries(obj);
+  if (obj === null || typeof obj !== "object") return;
+  const wrapper = readCallbackStreamsWrapper(obj);
+  if (wrapper) {
+    if (wrapper.value) collectTransferables(wrapper.value, transferables);
+    return;
+  }
+  const entries = readRpcRecordEntries(obj);
   if (entries) {
     for (const [, value] of entries) collectTransferables(value, transferables);
   }
@@ -83,7 +101,7 @@ function collectFromContainer(
  * @returns 전달 가능한 값이 추가된 누적기.
  */
 export function collectTransferables(
-  obj: unknown,
+  obj: TransferableRoot,
   transferables: Transferable[] = [],
 ): Transferable[] {
   if (!obj || typeof obj !== "object") return transferables;
@@ -100,8 +118,8 @@ export function collectTransferables(
 }
 
 /**
- * Reads a stream-port protocol message using own-property checks.
- * 자체 속성 검사를 사용해 스트림 포트 프로토콜 메시지를 읽음.
+ * Reads a stream-port protocol message using strict schema validation.
+ * 엄격한 스키마 검증을 사용해 스트림 포트 프로토콜 메시지를 읽음.
  *
  * @param data - Port message payload.
  * @returns Parsed stream message, or null when malformed.
@@ -114,7 +132,7 @@ function readStreamPortMessage(data: unknown): StreamPortMessage | null {
   const result: StreamPortMessage = {};
   if (parsed.data.done === true) result.done = true;
   if (parsed.data.error !== undefined) result.error = parsed.data.error;
-  if ("value" in parsed.data) result.value = parsed.data.value;
+  if (parsed.data.value !== undefined) result.value = parsed.data.value;
   return result;
 }
 
@@ -128,7 +146,7 @@ function readStreamPortMessage(data: unknown): StreamPortMessage | null {
  * @returns 펌프가 비워지거나 끝나면 해결되는 Promise.
  */
 async function pumpStream(state: {
-  reader: ReadableStreamDefaultReader<RpcArg>;
+  reader: ReadableStreamDefaultReader<RpcPayload>;
   port: MessagePort;
   credits: number;
   reading: boolean;
@@ -181,17 +199,17 @@ async function pumpStream(state: {
  * @returns 스트림 포트 참조, 또는 원래 값.
  */
 function bridgeReadableStream(
-  value: unknown,
+  value: RpcPayload,
   ports: MessagePort[],
   cleanups: (() => void)[],
   activeCleanups: Set<() => void>,
-): unknown {
+): RpcPayload {
   if (!(value instanceof ReadableStream)) return value;
   const channel = new MessageChannel();
   ports.push(channel.port2);
   const reader = value.getReader();
   const state: {
-    reader: ReadableStreamDefaultReader<RpcArg>;
+    reader: ReadableStreamDefaultReader<RpcPayload>;
     port: MessagePort;
     credits: number;
     reading: boolean;
@@ -237,6 +255,53 @@ function bridgeReadableStream(
 }
 
 /**
+ * Returns a callback-stream wrapper when `value` matches that protocol envelope.
+ * `value`가 콜백 스트림 래퍼 프로토콜 봉투이면 그대로 반환함.
+ */
+function readCallbackStreamsWrapper(
+  value: StreamResultValue,
+): CallbackStreamsWrapper | null {
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    "__type" in value &&
+    value.__type === "CALLBACK_STREAMS"
+  ) {
+    return value;
+  }
+  return null;
+}
+
+/**
+ * Replaces a Response callback-stream wrapper's readable body with a stream-port ref.
+ * Response 콜백 스트림 래퍼의 읽기 스트림 본문을 스트림 포트 참조로 바꿈.
+ */
+function replaceCallbackStreamsWrapper(
+  wrapper: CallbackStreamsWrapper,
+  ports: MessagePort[],
+  cleanups: (() => void)[],
+  activeCleanups: Set<() => void>,
+): CallbackStreamsWrapper {
+  if (
+    wrapper.__specialType !== "Response" ||
+    !(wrapper.value instanceof ReadableStream)
+  ) {
+    return wrapper;
+  }
+  const bridged = bridgeReadableStream(
+    wrapper.value,
+    ports,
+    cleanups,
+    activeCleanups,
+  );
+  const portRef = streamPortRefSchema.safeParse(bridged);
+  return {
+    ...wrapper,
+    value: portRef.success ? portRef.data : wrapper.value,
+  };
+}
+
+/**
  * Replaces readable streams in a result with stream-port references.
  * 결과 안의 읽기 가능한 스트림을 스트림 포트 참조로 바꿈.
  *
@@ -248,27 +313,34 @@ function bridgeReadableStream(
  * @returns 변환된 결과와 포트, 정리 콜백.
  */
 export function replaceStreamsWithPorts(
-  obj: unknown,
+  obj: StreamResultValue,
   activeCleanups: Set<() => void>,
 ): StreamPortResult {
   const ports: MessagePort[] = [];
   const cleanups: (() => void)[] = [];
   if (!obj || typeof obj !== "object") return { result: obj, ports, cleanups };
-  const replace = (val: unknown): unknown =>
-    bridgeReadableStream(val, ports, cleanups, activeCleanups);
+  const wrapper = readCallbackStreamsWrapper(obj);
+  if (wrapper) {
+    const result = replaceCallbackStreamsWrapper(
+      wrapper,
+      ports,
+      cleanups,
+      activeCleanups,
+    );
+    return { result, ports, cleanups };
+  }
   if (obj instanceof ReadableStream) {
-    return { result: replace(obj), ports, cleanups };
+    const result = bridgeReadableStream(obj, ports, cleanups, activeCleanups);
+    return { result, ports, cleanups };
   }
-  const entries = plainObjectEntries(obj);
-  if (entries) {
-    const out: { [key: string]: RpcArg } = {};
-    for (const [key, value] of entries) {
-      if (BLOCKED_OBJECT_KEYS.has(key)) continue;
-      out[key] = replace(value);
-    }
-    return { result: out, ports, cleanups };
+  const entries = readRpcRecordEntries(obj);
+  if (!entries) return { result: obj, ports, cleanups };
+  const out: RpcRecord = {};
+  for (const [key, value] of entries) {
+    if (BLOCKED_OBJECT_KEYS.has(key)) continue;
+    out[key] = bridgeReadableStream(value, ports, cleanups, activeCleanups);
   }
-  return { result: obj, ports, cleanups };
+  return { result: out, ports, cleanups };
 }
 
 /**
@@ -307,10 +379,10 @@ function resolveStreamPort(
  * @returns 다시 만든 스트림, 또는 원래 값.
  */
 function reconstructStreamValue(
-  value: unknown,
+  value: RpcPayload,
   ports: readonly MessagePort[],
   activeCleanups: Set<() => void>,
-): unknown {
+): RpcPayload {
   const ref = streamPortRefSchema.safeParse(value);
   if (!ref.success) return value;
   const port = resolveStreamPort(ref.data, ports);
@@ -321,7 +393,7 @@ function reconstructStreamValue(
       cleanup = null;
     }
   };
-  return new ReadableStream({
+  return new ReadableStream<RpcPayload>({
     start(controller) {
       port.onmessage = (event: MessageEvent) => {
         const data = readStreamPortMessage(event.data);
@@ -369,17 +441,17 @@ function reconstructStreamValue(
  * @returns 스트림이 다시 만들어진 값.
  */
 export function reconstructStreamsFromPorts(
-  obj: unknown,
+  obj: RpcPayload | undefined,
   ports: readonly MessagePort[],
   activeCleanups: Set<() => void>,
-): unknown {
+): RpcPayload | undefined {
   if (!obj || typeof obj !== "object") return obj;
   if (streamPortRefSchema.safeParse(obj).success) {
     return reconstructStreamValue(obj, ports, activeCleanups);
   }
-  const entries = plainObjectEntries(obj);
+  const entries = readRpcRecordEntries(obj);
   if (!entries) return obj;
-  const out: { [key: string]: RpcArg } = {};
+  const out: RpcRecord = {};
   for (const [key, value] of entries) {
     if (BLOCKED_OBJECT_KEYS.has(key)) continue;
     out[key] = reconstructStreamValue(value, ports, activeCleanups);

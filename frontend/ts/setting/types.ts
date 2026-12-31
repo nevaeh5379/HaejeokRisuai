@@ -5,6 +5,7 @@
  * Settings are defined as data and rendered automatically by SettingRenderer.
  */
 
+import type { ZeroArgMessageKey } from "src/lang/dynamic";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 
@@ -60,7 +61,7 @@ export interface SelectOption {
   value: string;
   label?: string;
   /** i18n key for translation — takes precedence over label */
-  labelKey?: string;
+  labelKey?: ZeroArgMessageKey;
   /** Optional condition — when provided, the option is only shown if this returns true */
   condition?: (ctx: SettingContext) => boolean;
 }
@@ -72,7 +73,7 @@ export interface SegmentOption {
   value: string | number;
   label?: string;
   /** i18n key for translation — takes precedence over label */
-  labelKey?: string;
+  labelKey?: ZeroArgMessageKey;
   /** Optional condition — when provided, the option is only shown if this returns true */
   condition?: (ctx: SettingContext) => boolean;
 }
@@ -125,7 +126,7 @@ export interface SettingItem {
   type: SettingType;
 
   /** Language key for label (language.xxx) */
-  labelKey?: string;
+  labelKey?: ZeroArgMessageKey;
 
   /** Fallback label if language key doesn't exist */
   fallbackLabel?: string;

@@ -19,9 +19,8 @@ export class DictElementCbsFunction extends CbsFunction {
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
     const dict = ctx.parseDict(args[0]);
-    const raw: unknown = Object.hasOwn(dict, args[1])
-      ? Object.getOwnPropertyDescriptor(dict, args[1])?.value
-      : undefined;
+    const entry = Object.entries(dict).find(([key]) => key === args[1]);
+    const raw: unknown = entry?.[1];
     const element = raw ?? "null";
     return typeof element === "object"
       ? JSON.stringify(element)

@@ -56,7 +56,7 @@ function cleanSessions(): void {
 function createExecution(
   request: HypaStartRequest,
   context: HypaExecutionContext,
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   if (request.mode === "legacy") return runLegacy(request, context);
   if (request.mode === "v2") return runV2(request, context);
   return runV3(request, context);
@@ -66,7 +66,7 @@ function createExecution(
 async function advanceSession(
   id: string,
   session: HypaSession,
-  value: unknown,
+  value: HypaActionReply | undefined,
   first = false,
 ): Promise<HypaAdvanceResult> {
   session.lastAccess = Date.now();
@@ -112,7 +112,7 @@ async function start(
 async function resume(
   sessionId: string,
   actionId: string | undefined,
-  value: unknown,
+  value: HypaActionReply | undefined,
   context: HypaExecutionContext,
 ): Promise<HypaAdvanceResult> {
   const session = sessions.get(sessionId);

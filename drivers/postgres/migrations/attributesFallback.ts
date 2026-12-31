@@ -1,7 +1,8 @@
 import { sql, type Kysely, type Selectable, type Transaction, type Updateable } from "kysely";
 import { z } from "zod";
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
-import type { ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
+import type { CharacterFields } from "../../../shared/protocol/domain/character.ts";
+import type { ChatFields, ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
 import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
@@ -57,8 +58,13 @@ const GROUP_ARRAY_KEYS = new Set([
   "characterActive",
 ]);
 
+/** Concrete value stored in a legacy fallback attribute row. 레거시 폴백 속성 행에 저장되는 구체 값. */
+type FallbackAttrValue =
+  | NonNullable<ChatFields[keyof ChatFields]>
+  | NonNullable<CharacterFields[keyof CharacterFields]>;
+
 /** One legacy fallback attribute row read from `*.attributes`. `*.attributes`에서 읽은 레거시 폴백 속성 행. */
-type FallbackAttrRow = { key: string; value: unknown };
+type FallbackAttrRow = { key: string; value: FallbackAttrValue };
 
 const groupCharactersSchema = z.array(z.string());
 const groupTalksSchema = z.array(z.number());
@@ -158,8 +164,7 @@ function normalizeLegacyScriptState(
 ): ScriptStateMap | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const normalized: ScriptStateMap = {};
-  for (const key of Object.keys(raw)) {
-    const value: unknown = Object.getOwnPropertyDescriptor(raw, key)?.value;
+  for (const [key, value] of Object.entries(raw)) {
     normalized[key] = normalizeLegacyScriptStateValue(value);
   }
   return normalized;

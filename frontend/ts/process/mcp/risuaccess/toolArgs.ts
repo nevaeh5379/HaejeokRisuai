@@ -77,3 +77,79 @@ export function parseModuleToolArgs(args: unknown): ModuleToolArgs {
   }
   return moduleToolArgsSchema.parse(args);
 }
+
+const lorebookOptionsSchema = z.strictObject({
+  content: z.string().optional(),
+  keys: z.array(z.string()).optional(),
+  newName: z.string().optional(),
+  alwaysActive: z.boolean().optional(),
+});
+export type LorebookOptions = z.infer<typeof lorebookOptionsSchema>;
+
+const lorebookStringKeysSchema = z.array(z.string());
+
+export type LorebookArgsInput =
+  | [options: LorebookOptions]
+  | [content?: string, keys?: string[], newName?: string, alwaysActive?: boolean];
+
+/**
+ * Normalizes positional or object lorebook setter arguments into typed options.
+ * 위치 기반 또는 객체 형태의 로어북 설정 인자를 타입된 옵션으로 정규화함.
+ */
+export function normalizeLorebookArgs(
+  args: LorebookArgsInput,
+): LorebookOptions {
+  const [first, second, third, fourth] = args;
+  if (first && typeof first === "object") {
+    return lorebookOptionsSchema.parse(first);
+  }
+  const keys = lorebookStringKeysSchema.safeParse(second);
+  return lorebookOptionsSchema.parse({
+    content: typeof first === "string" ? first : undefined,
+    keys: keys.success ? keys.data : undefined,
+    newName: typeof third === "string" ? third : undefined,
+    alwaysActive: typeof fourth === "boolean" ? fourth : undefined,
+  });
+}
+
+const regexScriptOptionsSchema = z.strictObject({
+  newName: z.string().optional(),
+  regexIn: z.string().optional(),
+  regexOut: z.string().optional(),
+  type: z.string().optional(),
+  flag: z.string().optional(),
+  ableFlag: z.boolean().optional(),
+});
+export type RegexScriptOptions = z.infer<typeof regexScriptOptionsSchema>;
+
+export type RegexScriptArgsInput =
+  | [options: RegexScriptOptions]
+  | [
+      newName?: string,
+      regexIn?: string,
+      regexOut?: string,
+      type?: string,
+      flag?: string,
+      ableFlag?: boolean,
+    ];
+
+/**
+ * Normalizes positional or object regex-script setter arguments into typed options.
+ * 위치 기반 또는 객체 형태의 정규식 스크립트 설정 인자를 타입된 옵션으로 정규화함.
+ */
+export function normalizeRegexScriptArgs(
+  args: RegexScriptArgsInput,
+): RegexScriptOptions {
+  const [first, second, third, fourth, fifth, sixth] = args;
+  if (first && typeof first === "object") {
+    return regexScriptOptionsSchema.parse(first);
+  }
+  return regexScriptOptionsSchema.parse({
+    newName: typeof first === "string" ? first : undefined,
+    regexIn: typeof second === "string" ? second : undefined,
+    regexOut: typeof third === "string" ? third : undefined,
+    type: typeof fourth === "string" ? fourth : undefined,
+    flag: typeof fifth === "string" ? fifth : undefined,
+    ableFlag: typeof sixth === "boolean" ? sixth : undefined,
+  });
+}

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   hypaClientResponseSchema,
   type HypaAction,
+  type HypaActionReply,
   type HypaClientResponse,
   type HypaConfig,
 } from "./types.ts";
@@ -24,7 +25,9 @@ const SUPA_COMPLETION_MODELS: Record<string, string> = {
 };
 
 /** Parses a client action response with its boundary schema. 경계 스키마로 클라이언트 동작 응답을 파싱하는 함수. */
-function parseClientResponse(value: unknown): HypaClientResponse {
+function parseClientResponse(
+  value: HypaActionReply | undefined,
+): HypaClientResponse {
   return hypaClientResponseSchema.parse(value);
 }
 
@@ -40,7 +43,7 @@ function stripThoughtBlocks(text: string): string {
 export async function* summarizeTextWithClient(
   text: string,
   prompt: string,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   await Promise.resolve();
   const built = buildSummaryMessages(prompt, text);
   const result = yield {
@@ -101,7 +104,7 @@ async function directV2Summary(
 /** Runs the client distilbart summarization action. 클라이언트 distilbart 요약 동작을 실행하는 제너레이터. */
 async function* runDistilBart(
   text: string,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   await Promise.resolve();
   const result = yield { type: "distilbart", text };
   const response = parseClientResponse(result);
@@ -115,7 +118,7 @@ async function* runDistilBart(
 export async function* summarizeV2(
   text: string,
   config: HypaConfig,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   if (config.supaModelType === "distilbart") {
     return yield* runDistilBart(text);
   }
@@ -130,7 +133,7 @@ export async function* summarizeV2(
 export async function* summarizeLegacy(
   text: string,
   config: HypaConfig,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   if (config.supaModelType === "distilbart") {
     return yield* runDistilBart(text);
   }
@@ -152,7 +155,7 @@ export async function* summarizeV3(
     summarizationPrompt: string;
   },
   isResummarize = false,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   const configured = isResummarize
     ? settings.reSummarizationPrompt
     : settings.summarizationPrompt;

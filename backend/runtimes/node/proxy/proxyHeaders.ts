@@ -1,21 +1,18 @@
 import type { IncomingHttpHeaders } from "node:http";
+import { copyAllowedHeaders } from "../http/headerValues.ts";
 
-const REMOVED_REQUEST_HEADERS = [
+const REMOVED_REQUEST_HEADERS = new Set([
   "risu-auth",
   "risu-timeout-ms",
   "host",
   "connection",
   "content-length",
-] as const;
+]);
 
-export function normalizeForwardHeaders(input: unknown): Record<string, string> {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
-  const normalized: Record<string, string> = {};
-  for (const [key, value] of Object.entries(input)) {
-    if (typeof value === "string") normalized[key] = value;
-  }
-  for (const header of REMOVED_REQUEST_HEADERS) delete normalized[header];
-  return normalized;
+export function normalizeForwardHeaders(
+  input?: Record<string, string>,
+): Record<string, string> {
+  return copyAllowedHeaders(input, REMOVED_REQUEST_HEADERS);
 }
 
 export function normalizeProxyResponseHeaders(

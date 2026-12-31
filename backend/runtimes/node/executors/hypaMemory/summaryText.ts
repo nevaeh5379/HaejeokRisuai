@@ -15,8 +15,8 @@ export interface ChatMLParseResult {
 }
 
 /** Replaces inlay image markers with a placeholder. 인레이 이미지 마처를 자리표시자로 대체하는 함수. */
-export function sanitizeSummaryText(text: unknown): string {
-  return String(text).replace(INLAY_RE, "[Image]");
+export function sanitizeSummaryText(text: string): string {
+  return text.replace(INLAY_RE, "[Image]");
 }
 
 /** Removes `<Thoughts>` blocks, collecting their contents. `<Thoughts>` 블록을 제거하고 그 내용을 수집하는 함수. */
@@ -70,14 +70,14 @@ function parseChatMLRecord(raw: string): ChatMLMessage {
 }
 
 /** Parses a raw ChatML prompt, returning `null` when it is not ChatML. ChatML이 아닌 경우 `null`을 반환하는 원시 ChatML 파서. */
-export function parseChatMLRaw(data: unknown): ChatMLParseResult | null {
+export function parseChatMLRaw(data: string): ChatMLParseResult | null {
   const starter = "<|im_start|>";
-  const trimmed = String(data).trim();
+  const trimmed = data.trim();
   if (!trimmed.startsWith(starter)) return null;
   const messages = trimmed
     .split(starter)
     .filter(Boolean)
-    .map((raw) => parseChatMLRecord(String(raw)));
+    .map((raw) => parseChatMLRecord(raw));
   return { messages, parseContents: true };
 }
 

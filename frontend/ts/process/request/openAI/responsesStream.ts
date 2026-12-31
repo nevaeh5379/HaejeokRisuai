@@ -329,10 +329,9 @@ function readChunkText(chunk: StreamResponseChunk): string {
 function parseStoredResponsesCalls(
   raw: string | undefined,
 ): ResponseFunctionCallItem[] {
+  if (!raw) return [];
   try {
-    const result = responsesStoredCallsSchema.safeParse(
-      JSON.parse(raw || "{}") ?? {},
-    );
+    const result = responsesStoredCallsSchema.safeParse(JSON.parse(raw));
     return normalizeResponsesStoredCalls(result.success ? result.data : null);
   } catch {
     return [];

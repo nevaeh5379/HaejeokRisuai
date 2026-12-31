@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-const displayChatContentPartSchema = z.looseObject({
+const displayMultiModalSchema = z.strictObject({
+  type: z.enum(["image", "video", "audio", "signature"]),
+  base64: z.string(),
+  height: z.number().optional(),
+  width: z.number().optional(),
+});
+
+const displayChatContentPartSchema = z.object({
   type: z.string().optional(),
   text: z.string().optional(),
 });
@@ -9,17 +16,48 @@ const displayChatContentPartSchema = z.looseObject({
  * Schema for one chat request entry inspected or mutated by trigger IO effects.
  * 트리거 IO 이펙트가 조회·수정하는 채팅 요청 항목의 스키마.
  */
-export const displayChatEntrySchema = z.looseObject({
+export const displayChatEntrySchema = z.object({
   role: z.string().optional(),
   content: z
     .union([z.string(), z.array(displayChatContentPartSchema)])
     .optional(),
+  memo: z.string().optional(),
+  name: z.string().optional(),
+  removable: z.boolean().optional(),
+  attr: z.array(z.string()).optional(),
+  multimodals: z.array(displayMultiModalSchema).optional(),
+  thoughts: z.array(z.string()).optional(),
+  cachePoint: z.boolean().optional(),
 });
 export type DisplayChatEntry = z.infer<typeof displayChatEntrySchema>;
 
-type OpaqueBox = { value: unknown };
+/**
+ * Value stored inside user-authored trigger JSON arrays and dictionaries.
+ * 사용자 작성 트리거 JSON 배열 및 딕셔너리 내부에 저장되는 값.
+ */
+export type TriggerJsonItem =
+  | string
+  | number
+  | boolean
+  | null
+  | TriggerJsonItem[]
+  | { [key: string]: TriggerJsonItem };
 
-function formatJsonItem(value: unknown): string {
+const triggerJsonItemSchema: z.ZodType<TriggerJsonItem> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(triggerJsonItemSchema),
+    z.record(z.string(), triggerJsonItemSchema),
+  ]),
+);
+
+const triggerJsonArraySchema = z.array(triggerJsonItemSchema);
+const triggerJsonDictSchema = z.record(z.string(), triggerJsonItemSchema);
+
+function formatJsonItem(value: TriggerJsonItem | undefined): string {
   if (value === undefined || value === null) return "null";
   if (typeof value === "string") return value;
   return typeof value === "object" ? JSON.stringify(value) : String(value);
@@ -30,10 +68,10 @@ function formatJsonItem(value: unknown): string {
  * 불투명한 사용자 작성 JSON 배열 트리거 변수를 위한 가변 배열 컨테이너.
  */
 export class TriggerJsonArray {
-  private readonly items: OpaqueBox[];
+  private readonly items: TriggerJsonItem[];
 
-  constructor(boxes: OpaqueBox[]) {
-    this.items = boxes;
+  constructor(items: TriggerJsonItem[]) {
+    this.items = items;
   }
 
   get length(): number {
@@ -48,7 +86,7 @@ export class TriggerJsonArray {
    * @returns Formatted element string or `"null"`. 포맷된 문자열 또는 `"null"`.
    */
   atString(index: number): string {
-    return formatJsonItem(this.items[index]?.value);
+    return formatJsonItem(this.items.at(index));
   }
 
   /**
@@ -59,7 +97,7 @@ export class TriggerJsonArray {
    * @param value - String value to store. 저장할 문자열 값.
    */
   set(index: number, value: string): void {
-    this.items[index] = { value };
+    this.items[index] = value;
   }
 
   /**
@@ -69,7 +107,7 @@ export class TriggerJsonArray {
    * @param value - String value to append. 추가할 문자열 값.
    */
   push(value: string): void {
-    this.items.push({ value });
+    this.items.push(value);
   }
 
   /**
@@ -79,7 +117,7 @@ export class TriggerJsonArray {
    * @returns Formatted element string or `"null"`. 포맷된 문자열 또는 `"null"`.
    */
   popString(): string {
-    return formatJsonItem(this.items.pop()?.value);
+    return formatJsonItem(this.items.pop());
   }
 
   /**
@@ -89,7 +127,7 @@ export class TriggerJsonArray {
    * @returns Formatted element string or `"null"`. 포맷된 문자열 또는 `"null"`.
    */
   shiftString(): string {
-    return formatJsonItem(this.items.shift()?.value);
+    return formatJsonItem(this.items.shift());
   }
 
   /**
@@ -99,7 +137,7 @@ export class TriggerJsonArray {
    * @param value - String value to prepend. 추가할 문자열 값.
    */
   unshift(value: string): void {
-    this.items.unshift({ value });
+    this.items.unshift(value);
   }
 
   /**
@@ -111,11 +149,7 @@ export class TriggerJsonArray {
    * @param values - String items to insert. 삽입할 문자열 항목.
    */
   splice(start: number, deleteCount: number, ...values: string[]): void {
-    this.items.splice(
-      start,
-      deleteCount,
-      ...values.map((value): OpaqueBox => ({ value })),
-    );
+    this.items.splice(start, deleteCount, ...values);
   }
 
   /**
@@ -138,7 +172,7 @@ export class TriggerJsonArray {
    * @returns Matching index or `-1`. 일치 인덱스 또는 `-1`.
    */
   indexOf(value: string): number {
-    return this.items.findIndex((box) => box.value === value);
+    return this.items.indexOf(value);
   }
 
   /**
@@ -149,7 +183,7 @@ export class TriggerJsonArray {
    * @returns Joined string. 연결된 문자열.
    */
   join(separator?: string): string {
-    return this.items.map((box) => box.value).join(separator);
+    return this.items.join(separator);
   }
 
   /**
@@ -159,7 +193,7 @@ export class TriggerJsonArray {
    * @returns Serialized JSON array string. 직렬화된 JSON 배열 문자열.
    */
   stringify(): string {
-    return JSON.stringify(this.items.map((box) => box.value));
+    return JSON.stringify(this.items);
   }
 }
 
@@ -201,12 +235,9 @@ export function parseJsonLengthText(text: string): number {
  */
 export function parseJsonArrayText(text: string): TriggerJsonArray | null {
   const parsed = parseJsonRaw(text);
-  if (!parsed.ok || !Array.isArray(parsed.value)) return null;
-  const boxes: OpaqueBox[] = [];
-  for (const item of parsed.value) {
-    boxes.push({ value: item });
-  }
-  return new TriggerJsonArray(boxes);
+  if (!parsed.ok) return null;
+  const arr = triggerJsonArraySchema.safeParse(parsed.value);
+  return arr.success ? new TriggerJsonArray(arr.data) : null;
 }
 
 /**
@@ -216,17 +247,13 @@ export function parseJsonArrayText(text: string): TriggerJsonArray | null {
  * @param text - Raw JSON text. 원시 JSON 텍스트.
  * @returns Parsed plain object or `null`. 파싱된 객체 또는 `null`.
  */
-export function parseJsonObjectText(text: string): object | null {
+export function parseJsonObjectText(
+  text: string,
+): Record<string, TriggerJsonItem> | null {
   const parsed = parseJsonRaw(text);
-  if (
-    !parsed.ok ||
-    parsed.value === null ||
-    typeof parsed.value !== "object" ||
-    Array.isArray(parsed.value)
-  ) {
-    return null;
-  }
-  return parsed.value;
+  if (!parsed.ok) return null;
+  const dict = triggerJsonDictSchema.safeParse(parsed.value);
+  return dict.success ? dict.data : null;
 }
 
 /**
@@ -265,7 +292,7 @@ export function parseJsonIncludesText(
 }
 
 export function getArrayItem<T>(
-  items: ArrayLike<T>,
+  items: readonly T[],
   index: number,
 ): T | undefined {
   return items[index];
@@ -286,10 +313,12 @@ export function getRecordItem<T>(
  * @param key - Property key to read. 읽을 속성 키.
  * @returns Stringified property value or `"null"`. 문자열화된 값 또는 `"null"`.
  */
-export function readJsonDictEntry(record: object, key: string): string {
-  const descriptor = Object.getOwnPropertyDescriptor(record, key);
-  if (!descriptor || descriptor.value === undefined) return "null";
-  return String(descriptor.value);
+export function readJsonDictEntry(
+  record: Record<string, TriggerJsonItem>,
+  key: string,
+): string {
+  if (!Object.hasOwn(record, key)) return "null";
+  return String(record[key]);
 }
 
 export function getStringItem(

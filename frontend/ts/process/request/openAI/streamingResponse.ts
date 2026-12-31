@@ -328,10 +328,9 @@ export function getTranStream(
 }
 
 function parseStoredToolCalls(raw: string | undefined): ToolCall[] {
+  if (!raw) return [];
   try {
-    const result = storedToolCallsSchema.safeParse(
-      JSON.parse(raw || "{}") ?? {},
-    );
+    const result = storedToolCallsSchema.safeParse(JSON.parse(raw));
     return normalizeStoredToolCalls(result.success ? result.data : null);
   } catch {
     return [];

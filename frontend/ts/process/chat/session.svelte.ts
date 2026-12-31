@@ -54,10 +54,6 @@ import { toLegacyCharacter } from "../../plugins/legacyObjects";
 
 type Chat = ChatFields & { message: Message[] };
 
-function textOr(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
-}
-
 async function listPresetSummaries(storage?: ISqlStorage) {
   const sql = storage ?? (await getSqlStorage());
   const total = await sql.preset.count();
@@ -72,10 +68,10 @@ async function listPresetSummaries(storage?: ISqlStorage) {
   return rows.map((row) => ({
     id: row.id,
     position: row.position,
-    name: textOr(row.name, ""),
-    image: textOr(row.image, ""),
-    apiType: textOr(row.apiType, ""),
-    aiModel: textOr(row.aiModel, ""),
+    name: row.name,
+    image: row.image ?? "",
+    apiType: row.apiType,
+    aiModel: row.aiModel,
     hash: "",
   }));
 }
@@ -104,8 +100,8 @@ async function loadActivePreset(storage?: ISqlStorage) {
   );
   return {
     id: targetId,
-    name: textOr(name, ""),
-    image: textOr(image, ""),
+    name: name,
+    image: image ?? "",
     settings,
   };
 }
@@ -308,13 +304,13 @@ function buildPromptInfo(
       return [{ key: toggleValue, value: selected ?? "" }];
     }
     if (toggle.type === "text") {
-      return [{ key: toggleValue, value: textOr(raw, "") }];
+      return [{ key: toggleValue, value: raw }];
     }
 
     return raw === "1" ? [{ key: toggleValue, value: "ON" }] : [];
   });
   return {
-    promptName: textOr(preset.name, ""),
+    promptName: preset.name,
     promptToggles,
   };
 }
@@ -524,10 +520,7 @@ async function buildReadySession(
     {
       character: currentChar,
       chat: currentChat,
-      templateDefaultVariables: textOr(
-        preset.settings.templateDefaultVariables,
-        "",
-      ),
+      templateDefaultVariables: preset.settings.templateDefaultVariables,
     },
   );
   const chatTargetWithNote = await runCurrentChatVariables(

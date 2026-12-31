@@ -6,13 +6,12 @@ import type {
   PersonaUpdate,
 } from "../../../shared/protocol/domain/persona.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { risuPersonaSchema } from "../../common/domainSchemas.ts";
 import { projectFields } from "../../common/fieldProjection.ts";
+import { normalizePersonaList } from "../../common/settingNormalization.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
   deleteSettingInTrx,
-  entryText,
   normalizePagination,
   readSettingInTrx,
   readSettingsManyInTrx,
@@ -22,37 +21,6 @@ import {
 
 const ACTIVE_PERSONA_SETTING_KEY = "activePersonaId";
 const PERSONAS_SETTING_KEY = "personas";
-
-/** Id of one persona entry, falling back to its list index. */
-function personaId(entry: object, idx: number): string {
-  const id = entryText(entry, "id");
-  return id !== undefined && id.length > 0 ? id : `persona-${idx}`;
-}
-
-function normalizePersonaList(raw: unknown): RisuPersona[] {
-  if (!Array.isArray(raw)) return [];
-  const personas: RisuPersona[] = [];
-  for (let idx = 0; idx < raw.length; idx++) {
-    const entry: unknown = raw[idx];
-    if (
-      entry === null ||
-      typeof entry !== "object" ||
-      Array.isArray(entry)
-    ) {
-      continue;
-    }
-    personas.push(
-      risuPersonaSchema.parse({
-        ...entry,
-        id: personaId(entry, idx),
-        name: entryText(entry, "name") ?? "",
-        personaPrompt: entryText(entry, "personaPrompt") ?? "",
-        icon: entryText(entry, "icon") ?? "",
-      }),
-    );
-  }
-  return personas;
-}
 
 function toPersonaFields(item: RisuPersona, position: number): PersonaFields {
   return {

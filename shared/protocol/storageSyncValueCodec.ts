@@ -64,14 +64,19 @@ function specialValue(tag: StorageSyncSpecialTag): number | undefined {
 
 function decodeTaggedObject(raw: unknown): object | null {
   if (!Array.isArray(raw)) return null;
-  const decoded: Array<[string, unknown]> = [];
+  const keys: string[] = [];
   for (const entry of raw) {
     if (!Array.isArray(entry) || entry.length !== 2) return null;
     const key: unknown = entry[0];
     if (typeof key !== "string") return null;
-    decoded.push([key, decodeStorageSyncValue(entry[1])]);
+    keys.push(key);
   }
-  return Object.fromEntries(decoded);
+  return Object.fromEntries(
+    raw.map((entry, index) => [
+      keys[index],
+      decodeStorageSyncValue(Array.isArray(entry) ? entry[1] : undefined),
+    ]),
+  );
 }
 
 function decodePlainObject(value: object): object {

@@ -3,20 +3,19 @@ import { isTauri as detectTauri } from "@tauri-apps/api/core";
 import * as tauriOs from "@tauri-apps/plugin-os";
 import { z } from "zod";
 
-const ChromeWebViewHostSchema = z.object({
-  chrome: z.object({
-    webview: z.union([z.object({}), z.literal(true)]),
-  }),
-});
+declare global {
+  interface Window {
+    chrome?: {
+      webview?: object | boolean;
+    };
+    __TAURI_INTERNALS__?: {
+      invoke?: (cmd: string, args?: object) => Promise<void>;
+    };
+  }
+}
 
 const NodeServerGlobalSchema = z.object({
   __NODE__: z.literal(true),
-});
-
-const TauriInternalsSchema = z.object({
-  __TAURI_INTERNALS__: z.object({
-    invoke: z.function(),
-  }),
 });
 
 type UserAgentDataLike = {
@@ -54,7 +53,8 @@ const browserNavigator: BrowserNavigator =
  */
 function isWindowsWebViewHost(): boolean {
   if (typeof window === "undefined") return false;
-  return ChromeWebViewHostSchema.safeParse(window).success;
+  const webview = window.chrome?.webview;
+  return webview === true || (Boolean(webview) && typeof webview === "object");
 }
 
 export const isTauri: boolean = detectTauri() || isWindowsWebViewHost();
@@ -104,7 +104,7 @@ export const isFirefox: boolean =
 export function isTauriRuntimeReady(): boolean {
   if (!isTauri) return true;
   if (typeof window === "undefined") return false;
-  return TauriInternalsSchema.safeParse(window).success;
+  return typeof window.__TAURI_INTERNALS__?.invoke === "function";
 }
 
 export async function waitForTauriRuntimeReady(

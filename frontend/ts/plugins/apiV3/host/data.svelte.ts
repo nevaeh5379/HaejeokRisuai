@@ -1,7 +1,7 @@
+import { z } from "zod";
 import {
   allowedDbKeys,
   type PluginDatabase,
-  type PluginDatabaseKey,
 } from "./databaseTypes";
 import {
   loadBatchedPluginDatabaseFields,
@@ -293,27 +293,7 @@ export async function getPluginDatabase(
   });
 }
 
-/**
- * Validates that a runtime value is an array of strings.
- * 런타임 값이 문자열 배열인지 검증함.
- *
- * @param value - Runtime value to validate. 검증할 런타임 값.
- * @param key - Database key, for error messages. 오류 메시지에 사용할 데이터베이스 키.
- * @returns Validated string array. 검증된 문자열 배열.
- */
-function parseStringArray(value: unknown, key: PluginDatabaseKey): string[] {
-  if (!Array.isArray(value)) {
-    throw new TypeError(`Plugin database ${key} must be an array`);
-  }
-  const result: string[] = [];
-  for (const entry of value) {
-    if (typeof entry !== "string") {
-      throw new TypeError("Module IDs must be strings");
-    }
-    result.push(entry);
-  }
-  return result;
-}
+const stringArraySchema = z.array(z.string());
 
 /**
  * Applies one preset database field, skipping absent values.
@@ -507,7 +487,7 @@ async function applyEnabledModulesDatabaseField(
   value: PluginDatabase,
   storage: ISqlStorage,
 ): Promise<void> {
-  const modules = parseStringArray(value.enabledModules, "enabledModules");
+  const modules = stringArraySchema.parse(value.enabledModules);
   await storage.setting.set("enabledModules", [...new Set(modules)]);
 }
 
@@ -663,8 +643,6 @@ export async function setPluginDatabase(
   value: PluginDatabase,
   lite = false,
 ): Promise<void> {
-  const untypedValue: unknown = value;
-  if (!untypedValue || typeof untypedValue !== "object") return;
   logger.debug("setting plugin database: {keys}", {
     keys: Object.keys(value).join(", "),
   });

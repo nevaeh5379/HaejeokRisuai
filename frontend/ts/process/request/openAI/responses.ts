@@ -117,7 +117,7 @@ function incompleteReason(data: {
 }
 
 async function handleResponsesFunctionCalls(
-  data: ReturnType<typeof parseResponsesData>["parsed"],
+  data: NonNullable<ReturnType<typeof parseResponsesData>["parsed"]>,
   calls: ResponseFunctionCallItem[],
   options: ResponsesHttpOptions,
   requestRetrys: number,
@@ -142,12 +142,12 @@ async function handleResponsesFunctionCalls(
   return resRec;
 }
 
-async function interpretResponsesHttpData(
+async function formatParsedResponsesData(
+  data: NonNullable<ReturnType<typeof parseResponsesData>["parsed"]>,
   rawData: unknown,
   options: ResponsesHttpOptions,
   requestRetrys: number,
 ): Promise<requestDataResponse> {
-  const { parsed: data } = parseResponsesData(rawData);
   const { arg } = options;
   if (data.status === "failed" || data.error) {
     return { type: "fail", result: JSON.stringify(data.error ?? rawData) };
@@ -176,6 +176,23 @@ async function interpretResponsesHttpData(
     };
   }
   return { type: "success", result };
+}
+
+async function interpretResponsesHttpData(
+  rawData: unknown,
+  options: ResponsesHttpOptions,
+  requestRetrys: number,
+): Promise<requestDataResponse> {
+  const parsed = parseResponsesData(rawData);
+  if (!parsed.valid) {
+    return { type: "fail", result: JSON.stringify(rawData) };
+  }
+  return await formatParsedResponsesData(
+    parsed.parsed,
+    rawData,
+    options,
+    requestRetrys,
+  );
 }
 
 async function requestHTTPResponsesAPI(

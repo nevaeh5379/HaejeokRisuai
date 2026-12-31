@@ -27,20 +27,9 @@ export interface PortableDatabaseStreamRestoreCapable {
 }
 
 export function hasPortableDatabaseStreamRestore(
-  storage: unknown,
+  storage: Partial<PortableDatabaseStreamRestoreCapable> | null | undefined,
 ): boolean {
-  if (typeof storage !== "object" || storage === null) return false;
-  let current: object | null = storage;
-  while (current !== null && current !== Object.prototype) {
-    const desc = Object.getOwnPropertyDescriptor(
-      current,
-      "beginPortableDatabaseStreamRestore",
-    );
-    if (desc) return typeof desc.value === "function";
-    const proto: unknown = Object.getPrototypeOf(current);
-    current = proto !== null && typeof proto === "object" ? proto : null;
-  }
-  return false;
+  return typeof storage?.beginPortableDatabaseStreamRestore === "function";
 }
 
 const RECORD_TYPES: PortableDatabaseStreamPersistedRecord["type"][] = [

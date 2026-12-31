@@ -3,30 +3,22 @@ import { alertError } from "src/ts/gui/alert";
 import { importPlugin } from "../plugins.svelte";
 import { sleep } from "src/ts/util/util";
 
-const getFileMethodSchema = z.function({
-  input: [],
-  output: z.promise(z.instanceof(File)),
-});
-
-interface PluginFileHandle {
-  getFile: () => Promise<File>;
+interface OpenFilePickerOptions {
+  types?: Array<{
+    description?: string;
+    accept: { [mimeType: string]: string[] };
+  }>;
 }
 
-/**
- * Extracts a validated `getFile` handle from a File System Access API entry.
- * 파일 시스템 액세스 API 항목에서 검증된 `getFile` 핸들을 추출함.
- */
-function readPluginFileHandle(entry: unknown): PluginFileHandle | null {
-  if (entry === null || typeof entry !== "object" || !("getFile" in entry)) {
-    return null;
+declare global {
+  interface Window {
+    showOpenFilePicker?: (
+      options?: OpenFilePickerOptions,
+    ) => Promise<FileSystemFileHandle[]>;
   }
-  const parsed = getFileMethodSchema.safeParse(entry.getFile);
-  if (!parsed.success) return null;
-  const getFile = parsed.data;
-  return {
-    getFile: () => Reflect.apply(getFile, entry, []),
-  };
 }
+
+const fileHandleSchema = z.instanceof(FileSystemFileHandle);
 
 /**
  * Returns a picker for plugin files, or `null` when the File System Access
@@ -36,27 +28,26 @@ function readPluginFileHandle(entry: unknown): PluginFileHandle | null {
  *
  * @returns Picker function, or `null` when unsupported. 선택기 함수, 미지원 시 `null`.
  */
-function getPluginFilePicker(): (() => Promise<PluginFileHandle | null>) | null {
-  if (!("showOpenFilePicker" in window)) return null;
-  const candidate = z.function().safeParse(window.showOpenFilePicker);
-  if (!candidate.success) return null;
-  const showOpenFilePicker = candidate.data;
+function getPluginFilePicker():
+  | (() => Promise<FileSystemFileHandle | null>)
+  | null {
+  const showOpenFilePicker = window.showOpenFilePicker;
+  if (typeof showOpenFilePicker !== "function") return null;
   return async () => {
-    const resolved: unknown = await Reflect.apply(showOpenFilePicker, window, [
-      {
-        types: [
-          {
-            description: "JavaScript or TypeScript Plugin File",
-            accept: {
-              "text/typescript": [".ts"],
-              "application/javascript": [".js"],
-            },
+    const handles = await showOpenFilePicker({
+      types: [
+        {
+          description: "JavaScript or TypeScript Plugin File",
+          accept: {
+            "text/typescript": [".ts"],
+            "application/javascript": [".js"],
           },
-        ],
-      },
-    ]);
-    if (!Array.isArray(resolved) || resolved.length === 0) return null;
-    return readPluginFileHandle(resolved[0]);
+        },
+      ],
+    });
+    if (handles.length === 0) return null;
+    const parsed = fileHandleSchema.safeParse(handles[0]);
+    return parsed.success ? parsed.data : null;
   };
 }
 
@@ -69,7 +60,7 @@ export async function hotReloadPluginFiles() {
     return;
   }
 
-  let fileHandle: PluginFileHandle;
+  let fileHandle: FileSystemFileHandle;
   try {
     const picked = await pickFile();
     if (!picked) return;

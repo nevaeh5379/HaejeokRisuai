@@ -73,5 +73,4 @@ export {
   trimNonLatin,
   getLanguageCodes,
   getVersionString,
-  toGetter,
 } from "./globalApi/utils/misc";

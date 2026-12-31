@@ -276,7 +276,10 @@ export function parseJsonText(raw: string): unknown {
  * @returns The property value, or `undefined` when absent. 속성 값 또는 없으면 `undefined`.
  */
 export function readSqlRowProperty(row: SqlRow, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(row, key)?.value;
+  for (const [entryKey, value] of Object.entries(row)) {
+    if (entryKey === key) return value;
+  }
+  return undefined;
 }
 
 /**

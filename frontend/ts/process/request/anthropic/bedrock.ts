@@ -77,7 +77,10 @@ async function formatBedrockResponse(
   jsonSchema: string,
 ): Promise<requestDataResponse> {
   const parsed = anthropicMessageResponseSchema.safeParse(data);
-  const response = parsed.success ? parsed.data : {};
+  if (!parsed.success) {
+    return { type: "fail", result: JSON.stringify(data) };
+  }
+  const response = parsed.data;
   if (response.error) {
     return { type: "fail", result: JSON.stringify(response.error) };
   }

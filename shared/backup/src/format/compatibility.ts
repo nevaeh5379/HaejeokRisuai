@@ -65,7 +65,7 @@ type LegacyBranchLike = {
   useLocallySetGlobalVariables?: boolean | null;
 };
 
-type LegacyBranchStateLike = {
+export type LegacyBranchStateLike = {
   activeBranchId?: string;
   baseMessageIndex: number;
   branches?: LegacyBranchLike[];
@@ -298,10 +298,7 @@ function resolveBookmarkTarget(
 
 function remapBookmarks(chat: LegacyChatLike, idMap: Map<string, string>) {
   if (!Array.isArray(chat.bookmarks)) return;
-  const names =
-    chat.bookmarkNames && typeof chat.bookmarkNames === "object"
-      ? chat.bookmarkNames
-      : {};
+  const names = chat.bookmarkNames ?? {};
 
   const next: LegacyBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {
@@ -318,7 +315,7 @@ function applyScriptStateField(
   branch: LegacyBranchLike,
   cloneValue: CloneValue,
 ): void {
-  if (!Object.prototype.hasOwnProperty.call(branch, "scriptstate")) return;
+  if (!Object.hasOwn(branch, "scriptstate")) return;
   if (branch.scriptstate == null) delete chat.scriptstate;
   else chat.scriptstate = cloneValue(branch.scriptstate);
 }
@@ -328,7 +325,7 @@ function applyGlobalVariablesField(
   branch: LegacyBranchLike,
   cloneValue: CloneValue,
 ): void {
-  if (!Object.prototype.hasOwnProperty.call(branch, "GLGlobalVariables")) {
+  if (!Object.hasOwn(branch, "GLGlobalVariables")) {
     return;
   }
   if (branch.GLGlobalVariables == null) delete chat.GLGlobalVariables;
@@ -339,12 +336,7 @@ function applyLocalVariablesField(
   chat: LegacyChatLike,
   branch: LegacyBranchLike,
 ): void {
-  if (
-    !Object.prototype.hasOwnProperty.call(
-      branch,
-      "useLocallySetGlobalVariables",
-    )
-  ) {
+  if (!Object.hasOwn(branch, "useLocallySetGlobalVariables")) {
     return;
   }
   if (branch.useLocallySetGlobalVariables == null) {
@@ -359,7 +351,7 @@ function applyBranchScriptState(
   branch: LegacyBranchLike | undefined,
   cloneValue: CloneValue,
 ) {
-  if (!branch || typeof branch !== "object") return;
+  if (!branch) return;
   if (chat.branchState?.activeBranchId === branch.id) return;
   applyScriptStateField(chat, branch, cloneValue);
   applyGlobalVariablesField(chat, branch, cloneValue);
@@ -526,7 +518,7 @@ function makeLegacyCompatibleDatabase<T extends object>(
   coldStorageValues: ColdStorageValueMap = new Map(),
   options: CompatibilityOptions = {},
 ): T {
-  if (typeof database !== "object" || Array.isArray(database)) return database;
+  if (Array.isArray(database)) return database;
   const portable = { ...database };
   const view: LegacyDatabaseView = portable;
   if (Array.isArray(view.characters)) {

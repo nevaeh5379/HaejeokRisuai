@@ -111,7 +111,10 @@ function quoteQualifiedIdentifier(name: string): string {
  */
 function readRowColumn(row: AuditRowSnapshot | null, column: string): unknown {
   if (row === null) return undefined;
-  return Object.getOwnPropertyDescriptor(row, column)?.value;
+  for (const [key, value] of Object.entries(row)) {
+    if (key === column) return value;
+  }
+  return undefined;
 }
 
 function toIsoString(value: Date | string): string {

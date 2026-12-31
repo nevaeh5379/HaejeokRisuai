@@ -134,8 +134,9 @@ export async function insertModuleInTrx(
     })
     .execute();
 
-  const payload: object = { ...data, id: moduleId };
-  Reflect.deleteProperty(payload, "position");
+  const { position: omittedPosition, ...rest } = data;
+  void omittedPosition;
+  const payload = { ...rest, id: moduleId };
   await replaceModuleValuesInTrx(trx, moduleId, payload);
 }
 

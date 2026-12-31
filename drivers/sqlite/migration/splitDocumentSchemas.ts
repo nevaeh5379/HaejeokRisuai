@@ -14,32 +14,7 @@ import type {
   CharacterSplitData,
   MessageSplitInput,
 } from "../../common/codecs/relationalCodecFields.ts";
-
-/** Removes top-level nullish keys from a legacy document object. 레거시 문서 객체에서 최상위 널 키를 제거한다. */
-function stripNullishEntries(value: object): object {
-  return Object.fromEntries(
-    Object.entries(value).filter(([, entry]) => entry != null),
-  );
-}
-
-/**
- * Wraps an object schema so nullish top-level keys are stripped before validation.
- * 검증 전에 최상위 널 키를 제거하도록 객체 스키마를 감싼다.
- *
- * @param schema - Object schema to wrap. 감쌀 객체 스키마.
- * @returns Preprocessed object schema. 전처리된 객체 스키마.
- */
-function preprocessedObject<T extends z.ZodType>(schema: T) {
-  return z.preprocess(
-    (value) =>
-      typeof value === "object" &&
-      value !== null &&
-      !Array.isArray(value)
-        ? stripNullishEntries(value)
-        : value,
-    schema,
-  );
-}
+import { withStrippedNullish as preprocessedObject } from "./stripNullish.ts";
 
 const legacyChatFolderSchema = preprocessedObject(
   z.strictObject({

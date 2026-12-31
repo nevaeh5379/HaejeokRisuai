@@ -22,7 +22,7 @@ export interface DriverConfigField {
   label: string;
   type: "string" | "number" | "boolean" | "secret" | "select";
   required?: boolean;
-  default?: unknown;
+  default?: DriverConfigValue;
   placeholder?: string;
   description?: string;
   options?: Array<{ label: string; value: string }>;

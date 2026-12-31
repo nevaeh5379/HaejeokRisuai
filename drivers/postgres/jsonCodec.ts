@@ -109,6 +109,15 @@ function decodeTextWrapper(value: object): string | null {
   return decoded.includes("\0") ? decoded : null;
 }
 
+function decodeEntryPair(rawPair: unknown) {
+  if (!Array.isArray(rawPair) || rawPair.length !== 2) return null;
+  const parsedKey = encodedKeySchema.safeParse(rawPair[0]);
+  if (!parsedKey.success) return null;
+  const key = decodeJsonValue(parsedKey.data);
+  if (typeof key !== "string") return null;
+  return [key, decodeJsonValue(rawPair[1])] as const;
+}
+
 function decodeObjectEntries(value: object): object | null {
   const ownEntries = Object.entries(value);
   if (ownEntries.length !== 1 || ownEntries[0][0] !== OBJECT_ENTRIES_TAG) {
@@ -116,16 +125,9 @@ function decodeObjectEntries(value: object): object | null {
   }
   const rawList: unknown = ownEntries[0][1];
   if (!Array.isArray(rawList)) return null;
-  const decodedEntries: Array<[string, unknown]> = [];
-  for (const rawPair of rawList) {
-    if (!Array.isArray(rawPair) || rawPair.length !== 2) return null;
-    const parsedKey = encodedKeySchema.safeParse(rawPair[0]);
-    if (!parsedKey.success) return null;
-    const key = decodeJsonValue(parsedKey.data);
-    if (typeof key !== "string") return null;
-    decodedEntries.push([key, decodeJsonValue(rawPair[1])]);
-  }
-  return Object.fromEntries(decodedEntries);
+  const decodedEntries = rawList.map(decodeEntryPair);
+  if (decodedEntries.includes(null)) return null;
+  return Object.fromEntries(decodedEntries.filter((entry) => entry !== null));
 }
 
 function decodeJsonObject(value: object): object {

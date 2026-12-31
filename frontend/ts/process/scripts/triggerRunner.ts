@@ -69,14 +69,14 @@ const triggerScriptSchema = z.strictObject({
   type: z.enum(["start", "manual", "output", "input", "display", "request"]),
   conditions: z.array(triggerConditionSchema),
   effect: z.array(triggerEffectSchema),
-  lowLevelAccess: z.boolean().optional().catch(undefined),
-  subModel: z.string().optional().catch(undefined),
-  sourceModuleId: z.string().optional().catch(undefined),
-  sandboxGroupId: z.string().optional().catch(undefined),
-  sandboxGroupName: z.string().optional().catch(undefined),
-  sandboxInstanceId: z.string().optional().catch(undefined),
-  sandboxOwnerModuleIds: z.array(z.string()).optional().catch(undefined),
-  sandboxModuleIds: z.array(z.string()).optional().catch(undefined),
+  lowLevelAccess: z.boolean().optional(),
+  subModel: z.string().optional(),
+  sourceModuleId: z.string().optional(),
+  sandboxGroupId: z.string().optional(),
+  sandboxGroupName: z.string().optional(),
+  sandboxInstanceId: z.string().optional(),
+  sandboxOwnerModuleIds: z.array(z.string()).optional(),
+  sandboxModuleIds: z.array(z.string()).optional(),
 });
 
 type ParsedTriggerScript = z.infer<typeof triggerScriptSchema>;
