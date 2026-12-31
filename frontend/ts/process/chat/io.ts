@@ -14,7 +14,10 @@ import { toLegacyChat } from "../../plugins/legacyObjects";
 import { materializeChatNote } from "../../chat/authorNote";
 import { safeStructuredClone } from "../../util/polyfill";
 import { getUserName, selectSingleFile } from "../../util/util";
-import { parseLoreBookArray } from "../modules/moduleParsing";
+import {
+  normalizeLoreBook,
+  rawLoreBookSchema,
+} from "../modules/moduleParsing";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
@@ -82,6 +85,7 @@ const importedMessageSchema = importedMessageEntrySchema.transform(
 const importedChatShape = {
   name: z.string().optional(),
   note: z.string().optional(),
+  localLore: z.array(rawLoreBookSchema).optional(),
   fmIndex: z.number().optional(),
   message: z.array(importedMessageSchema).optional(),
 };
@@ -94,7 +98,7 @@ function toImportedChatPayload(
   return {
     name: chat.name ?? "Imported Chat",
     note: chat.note ?? "",
-    localLore: parseLoreBookArray(chat.localLore) ?? [],
+    localLore: (chat.localLore ?? []).map(normalizeLoreBook),
     fmIndex: chat.fmIndex ?? -1,
     message: chat.message ?? [],
   };

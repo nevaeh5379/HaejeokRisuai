@@ -10,9 +10,7 @@ import type {
   loreBook,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
-import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
 
-const bytesSchema = z.instanceof(Uint8Array);
 const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
   "__proto__",
   "constructor",
@@ -21,7 +19,8 @@ const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
 
 const stringArraySchema = z.array(z.string());
 
-const rawLoreBookSchema = z.strictObject({
+/** Zod schema for an imported lorebook entry. 가져온 로어북 항목의 Zod 스키마. */
+export const rawLoreBookSchema = z.object({
   key: z.string().optional(),
   secondkey: z.string().optional(),
   insertorder: z.number().optional(),
@@ -31,14 +30,14 @@ const rawLoreBookSchema = z.strictObject({
   alwaysActive: z.boolean().optional(),
   selective: z.boolean().optional(),
   extentions: z
-    .strictObject({
+    .object({
       risu_case_sensitive: z.boolean().optional(),
     })
     .optional(),
   loreCache: z
-    .strictObject({
+    .object({
       key: z.string().optional(),
-      data: z.unknown().optional(),
+      data: stringArraySchema.optional(),
     })
     .optional(),
   activationPercent: z.number().optional(),
@@ -48,7 +47,8 @@ const rawLoreBookSchema = z.strictObject({
   folder: z.string().optional(),
 });
 
-const rawCustomScriptSchema = z.strictObject({
+/** Zod schema for an imported custom regex script. 가져온 커스텀 정규식 스크립트의 Zod 스키마. */
+export const rawCustomScriptSchema = z.object({
   comment: z.string().optional(),
   in: z.string().optional(),
   out: z.string().optional(),
@@ -57,7 +57,8 @@ const rawCustomScriptSchema = z.strictObject({
   ableFlag: z.boolean().optional(),
 });
 
-const rawTriggerScriptSchema = z.strictObject({
+/** Zod schema for an imported trigger script entry. 가져온 트리거 스크립트 항목의 Zod 스키마. */
+export const rawTriggerScriptSchema = z.object({
   comment: z.string().optional(),
   type: z.string().optional(),
   conditions: z.array(triggerConditionSchema).optional(),
@@ -72,7 +73,7 @@ const rawTriggerScriptSchema = z.strictObject({
   sandboxModuleIds: stringArraySchema.optional(),
 });
 
-const rawModuleRequestRuleSchema = z.strictObject({
+const rawModuleRequestRuleSchema = z.object({
   enabled: z.boolean(),
   phrases: stringArraySchema,
   sourceModuleId: z.string().optional(),
@@ -81,13 +82,14 @@ const rawModuleRequestRuleSchema = z.strictObject({
   matchMode: z.enum(["any", "all", "all_request"]).optional(),
 });
 
-const rawMcpModuleSchema = z.strictObject({
+const rawMcpModuleSchema = z.object({
   url: z.string(),
 });
 
 const rawAssetTupleSchema = z.tuple([z.string(), z.string(), z.string()]);
 
-const rawRisuModuleSchema = z.strictObject({
+/** Zod schema for an imported Risu module payload. 가져온 Risu 모듈 페이로드의 Zod 스키마. */
+export const rawRisuModuleSchema = z.object({
   name: z.string().min(1),
   id: z.string().min(1),
   description: z.string().optional(),
@@ -108,13 +110,14 @@ const rawRisuModuleSchema = z.strictObject({
   subModel: z.string().optional(),
 });
 
-const rawExternalLorebookEntrySchema = z.strictObject({
-  key: z.unknown().optional(),
-  keys: z.unknown().optional(),
-  keywords: z.unknown().optional(),
-  secondary_keys: z.unknown().optional(),
+/** Zod schema for one external lorebook entry (e.g. SillyTavern/NovelAI). 외부 로어북 항목 하나의 Zod 스키마. */
+export const rawExternalLorebookEntrySchema = z.object({
+  key: stringArraySchema.optional(),
+  keys: stringArraySchema.optional(),
+  keywords: stringArraySchema.optional(),
+  secondary_keys: stringArraySchema.optional(),
   contextConfig: z
-    .strictObject({
+    .object({
       budgetPriority: z.number().optional(),
     })
     .optional(),
@@ -131,14 +134,22 @@ const rawExternalLorebookEntrySchema = z.strictObject({
   selective: z.boolean().optional(),
 });
 
-function readStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item === "string") result.push(item);
-  }
-  return result;
-}
+/** Parsed raw lorebook entry. 파싱된 원시 로어북 항목. */
+export type RawLoreBook = z.infer<typeof rawLoreBookSchema>;
+
+/** Parsed raw custom script entry. 파싱된 원시 커스텀 스크립트 항목. */
+export type RawCustomScript = z.infer<typeof rawCustomScriptSchema>;
+
+/** Parsed raw trigger script entry. 파싱된 원시 트리거 스크립트 항목. */
+export type RawTriggerScript = z.infer<typeof rawTriggerScriptSchema>;
+
+/** Parsed raw Risu module entry. 파싱된 원시 Risu 모듈 항목. */
+export type RawRisuModule = z.infer<typeof rawRisuModuleSchema>;
+
+/** Parsed raw external lorebook entry. 파싱된 원시 외부 로어북 항목. */
+export type RawExternalLorebookEntry = z.infer<
+  typeof rawExternalLorebookEntrySchema
+>;
 
 function firstNonEmptyString(...values: (string | undefined)[]): string {
   for (const value of values) {
@@ -176,24 +187,21 @@ function parseLoreMode(value: string | undefined): loreBook["mode"] {
 
 function applyOptionalLoreBookNestedFields(
   entry: loreBook,
-  obj: z.infer<typeof rawLoreBookSchema>,
+  obj: RawLoreBook,
 ): void {
   if (obj.extentions?.risu_case_sensitive !== undefined) {
     entry.extentions = {
       risu_case_sensitive: obj.extentions.risu_case_sensitive,
     };
   }
-  if (obj.loreCache?.key !== undefined) {
-    const cacheData = readStringArray(obj.loreCache.data);
-    if (cacheData !== undefined) {
-      entry.loreCache = { key: obj.loreCache.key, data: cacheData };
-    }
+  if (obj.loreCache?.key !== undefined && obj.loreCache.data !== undefined) {
+    entry.loreCache = { key: obj.loreCache.key, data: obj.loreCache.data };
   }
 }
 
 function applyOptionalLoreBookFields(
   entry: loreBook,
-  obj: z.infer<typeof rawLoreBookSchema>,
+  obj: RawLoreBook,
 ): void {
   applyOptionalLoreBookNestedFields(entry, obj);
   if (obj.activationPercent !== undefined) {
@@ -205,7 +213,14 @@ function applyOptionalLoreBookFields(
   if (obj.folder !== undefined) entry.folder = obj.folder;
 }
 
-function normalizeLoreBook(obj: z.infer<typeof rawLoreBookSchema>): loreBook {
+/**
+ * Normalizes a parsed raw lorebook entry into a domain `loreBook`.
+ * 파싱된 원시 로어북 항목을 도메인 `loreBook`으로 정규화한다.
+ *
+ * @param obj - Parsed raw lorebook entry. 파싱된 원시 로어북 항목.
+ * @returns Normalized lorebook entry. 정규화된 로어북 항목.
+ */
+export function normalizeLoreBook(obj: RawLoreBook): loreBook {
   const entry: loreBook = {
     key: obj.key ?? "",
     secondkey: obj.secondkey ?? "",
@@ -220,24 +235,14 @@ function normalizeLoreBook(obj: z.infer<typeof rawLoreBookSchema>): loreBook {
   return entry;
 }
 
-function parseLoreBook(value: unknown): loreBook | null {
-  const parsed = rawLoreBookSchema.safeParse(value);
-  return parsed.success ? normalizeLoreBook(parsed.data) : null;
-}
-
-export function parseLoreBookArray(value: unknown): loreBook[] | null {
-  if (!Array.isArray(value)) return null;
-  const result: loreBook[] = [];
-  for (const item of value) {
-    const entry = parseLoreBook(item);
-    if (entry) result.push(entry);
-  }
-  return result;
-}
-
-function normalizeCustomScript(
-  obj: z.infer<typeof rawCustomScriptSchema>,
-): customscript {
+/**
+ * Normalizes a parsed raw custom script into a domain `customscript`.
+ * 파싱된 원시 커스텀 스크립트를 도메인 `customscript`로 정규화한다.
+ *
+ * @param obj - Parsed raw custom script. 파싱된 원시 커스텀 스크립트.
+ * @returns Normalized custom script. 정규화된 커스텀 스크립트.
+ */
+export function normalizeCustomScript(obj: RawCustomScript): customscript {
   const script: customscript = {
     comment: obj.comment ?? "",
     in: obj.in ?? "",
@@ -249,26 +254,9 @@ function normalizeCustomScript(
   return script;
 }
 
-function parseCustomScript(value: unknown): customscript | null {
-  const parsed = rawCustomScriptSchema.safeParse(value);
-  return parsed.success ? normalizeCustomScript(parsed.data) : null;
-}
-
-export function parseCustomScriptArray(
-  value: unknown,
-): customscript[] | null {
-  if (!Array.isArray(value)) return null;
-  const result: customscript[] = [];
-  for (const item of value) {
-    const script = parseCustomScript(item);
-    if (script) result.push(script);
-  }
-  return result;
-}
-
 function applyOptionalTriggerFields(
   trigger: triggerscript,
-  obj: z.infer<typeof rawTriggerScriptSchema>,
+  obj: RawTriggerScript,
 ): void {
   if (obj.lowLevelAccess !== undefined) {
     trigger.lowLevelAccess = obj.lowLevelAccess;
@@ -294,9 +282,7 @@ function applyOptionalTriggerFields(
   }
 }
 
-function parseTriggerScriptFromRaw(
-  obj: z.infer<typeof rawTriggerScriptSchema>,
-): triggerscript {
+function normalizeTriggerScript(obj: RawTriggerScript): triggerscript {
   const trigger: triggerscript = {
     comment: obj.comment ?? "",
     type: parseTriggerType(obj.type),
@@ -307,32 +293,16 @@ function parseTriggerScriptFromRaw(
   return trigger;
 }
 
-export function parseTriggerScriptValue(
-  value: unknown,
+function parseRawTriggerEntry(
+  value: string | RawTriggerScript,
 ): triggerscript | null {
-  let source = value;
-  if (typeof value === "string") {
-    try {
-      source = JSON.parse(value);
-    } catch {
-      return null;
-    }
+  if (typeof value !== "string") return normalizeTriggerScript(value);
+  try {
+    const parsed = rawTriggerScriptSchema.safeParse(JSON.parse(value));
+    return parsed.success ? normalizeTriggerScript(parsed.data) : null;
+  } catch {
+    return null;
   }
-  const parsed = rawTriggerScriptSchema.safeParse(source);
-  if (!parsed.success) return null;
-  return parseTriggerScriptFromRaw(parsed.data);
-}
-
-export function parseTriggerScriptArray(
-  value: unknown,
-): triggerscript[] | null {
-  if (!Array.isArray(value)) return null;
-  const result: triggerscript[] = [];
-  for (const item of value) {
-    const trigger = parseTriggerScriptValue(item);
-    if (trigger) result.push(trigger);
-  }
-  return result;
 }
 
 function normalizeModuleRequestRule(
@@ -350,17 +320,21 @@ function normalizeModuleRequestRule(
 
 function assignOptionalModuleCollections(
   module: RisuModule,
-  obj: z.infer<typeof rawRisuModuleSchema>,
+  obj: RawRisuModule,
 ): void {
   if (obj.lorebook) {
-    module.lorebook = obj.lorebook.map((item) => normalizeLoreBook(item));
+    module.lorebook = obj.lorebook.map(normalizeLoreBook);
   }
   if (obj.regex) {
-    module.regex = obj.regex.map((item) => normalizeCustomScript(item));
+    module.regex = obj.regex.map(normalizeCustomScript);
   }
   if (obj.trigger) {
-    const triggers = parseTriggerScriptArray(obj.trigger);
-    if (triggers) module.trigger = triggers;
+    const triggers: triggerscript[] = [];
+    for (const item of obj.trigger) {
+      const trigger = parseRawTriggerEntry(item);
+      if (trigger) triggers.push(trigger);
+    }
+    module.trigger = triggers;
   }
   if (obj.assets) module.assets = obj.assets;
   if (obj.mcp) module.mcp = { url: obj.mcp.url };
@@ -373,7 +347,7 @@ function assignOptionalModuleCollections(
 
 function assignOptionalModuleMetadata(
   module: RisuModule,
-  obj: z.infer<typeof rawRisuModuleSchema>,
+  obj: RawRisuModule,
 ): void {
   if (obj.cjs !== undefined) module.cjs = obj.cjs;
   if (obj.lowLevelAccess !== undefined) {
@@ -392,10 +366,14 @@ function assignOptionalModuleMetadata(
   if (obj.subModel !== undefined) module.subModel = obj.subModel;
 }
 
-export function parseRisuModule(value: unknown): RisuModule | null {
-  const parsed = rawRisuModuleSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const obj = parsed.data;
+/**
+ * Normalizes a parsed raw Risu module into a domain `RisuModule`.
+ * 파싱된 원시 Risu 모듈을 도메인 `RisuModule`로 정규화한다.
+ *
+ * @param obj - Parsed raw module. 파싱된 원시 모듈.
+ * @returns Normalized Risu module. 정규화된 Risu 모듈.
+ */
+export function normalizeRisuModule(obj: RawRisuModule): RisuModule {
   const module: RisuModule = {
     name: obj.name,
     description: obj.description ?? "",
@@ -404,10 +382,6 @@ export function parseRisuModule(value: unknown): RisuModule | null {
   assignOptionalModuleCollections(module, obj);
   assignOptionalModuleMetadata(module, obj);
   return module;
-}
-
-export function readJsonStringArray(value: unknown): string[] | undefined {
-  return readStringArray(value);
 }
 
 function firstJoinedKeys(
@@ -421,56 +395,37 @@ function firstJoinedKeys(
   return "";
 }
 
-function parseExternalLorebookEntry(
-  obj: z.infer<typeof rawExternalLorebookEntrySchema>,
-): loreBook {
-  const keyArray = readStringArray(obj.key);
-  const keysArray = readStringArray(obj.keys);
-  const keywordsArray = readStringArray(obj.keywords);
-  const secondaryKeys = readStringArray(obj.secondary_keys);
+function convertExternalLorebookEntry(obj: RawExternalLorebookEntry): loreBook {
   const insertorder =
     obj.order ?? obj.priority ?? obj.contextConfig?.budgetPriority ?? 0;
   const comment = firstNonEmptyString(obj.comment, obj.name, obj.displayName);
   const content = firstNonEmptyString(obj.content, obj.entry, obj.text);
   return {
-    key: firstJoinedKeys(keyArray, keysArray, keywordsArray),
+    key: firstJoinedKeys(obj.key, obj.keys, obj.keywords),
     insertorder,
     comment,
     content,
     mode: "normal",
     alwaysActive: obj.constant ?? obj.forceActivation ?? false,
-    secondkey: secondaryKeys ? secondaryKeys.join(", ") : "",
+    secondkey: obj.secondary_keys ? obj.secondary_keys.join(", ") : "",
     selective: obj.selective ?? false,
   };
 }
 
-export function convertExternalLorebookValue(
-  value: unknown,
-): loreBook[] | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+/**
+ * Converts a parsed map of external lorebook entries into domain `loreBook[]`.
+ * 파싱된 외부 로어북 항목 맵을 도메인 `loreBook[]`로 변환한다.
+ *
+ * @param entries - Parsed external lorebook entry map. 파싱된 외부 로어북 항목 맵.
+ * @returns Converted lorebook entries. 변환된 로어북 항목 목록.
+ */
+export function convertExternalLorebookEntries(
+  entries: Record<string, RawExternalLorebookEntry>,
+): loreBook[] {
   const lore: loreBook[] = [];
-  for (const [key, entryValue] of Object.entries(value)) {
+  for (const [key, entry] of Object.entries(entries)) {
     if (BLOCKED_OBJECT_KEYS.has(key)) continue;
-    const parsed = rawExternalLorebookEntrySchema.safeParse(entryValue);
-    if (parsed.success) lore.push(parseExternalLorebookEntry(parsed.data));
+    lore.push(convertExternalLorebookEntry(entry));
   }
   return lore;
-}
-
-export async function decodeRPackToBytes(
-  data: Uint8Array,
-): Promise<Uint8Array> {
-  const decoded: unknown = await decodeRPack(data);
-  const parsed = bytesSchema.safeParse(decoded);
-  if (!parsed.success) throw new Error("Invalid encoded module data");
-  return parsed.data;
-}
-
-export async function encodeRPackToBytes(
-  data: Uint8Array,
-): Promise<Uint8Array> {
-  const encoded: unknown = await encodeRPack(data);
-  const parsed = bytesSchema.safeParse(encoded);
-  if (!parsed.success) throw new Error("Invalid encoded module data");
-  return parsed.data;
 }

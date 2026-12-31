@@ -1,4 +1,3 @@
-import { z } from "zod";
 import * as m from "src/paraglide/messages";
 import { alertModuleSelect, alertNormal } from "../../gui/alert";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -29,7 +28,6 @@ import type {
   RisuModule,
   ResolvedModuleSandbox,
 } from "../../../../shared/protocol/domain/modules.ts";
-import { parseTriggerScriptValue, readJsonStringArray } from "./moduleParsing";
 import {
   listModuleCatalog,
   loadModuleById,
@@ -169,24 +167,17 @@ function deduplicateModuleById(modules: RisuModule[]) {
   return newModules;
 }
 
-const moduleChatFieldsSchema = z.strictObject({
-  modules: z.unknown().optional(),
-  bindedPersona: z.string().optional().catch(undefined),
-});
-
 function resolveCurrentChat(
   character: ModuleCharacter | undefined,
   chat: ModuleChat | undefined,
 ): ModuleChat | undefined {
   if (chat) return chat;
   if (!character || !("chats" in character)) return undefined;
-  const rawChat: unknown = character.chats.at(character.chatPage);
-  if (!rawChat) return undefined;
-  const parsed = moduleChatFieldsSchema.safeParse(rawChat);
-  if (!parsed.success) return { modules: undefined, bindedPersona: undefined };
+  const activeChat = character.chats.at(character.chatPage);
+  if (!activeChat || !("message" in activeChat)) return undefined;
   return {
-    modules: readJsonStringArray(parsed.data.modules),
-    bindedPersona: parsed.data.bindedPersona,
+    modules: activeChat.modules,
+    bindedPersona: activeChat.bindedPersona,
   };
 }
 
@@ -445,10 +436,6 @@ export async function getModuleAssets(
   return collectModuleAssets(modules);
 }
 
-function normalizeModuleTrigger(value: unknown): triggerscript | null {
-  return parseTriggerScriptValue(value);
-}
-
 async function resolveSandboxes(
   modules: RisuModule[],
   overrideIds: string[] | undefined,
@@ -512,11 +499,12 @@ function buildSharedTriggers(
   context: SharedTriggerContext,
 ): triggerscript[] {
   if (!module.trigger) return [];
-  return module.trigger.flatMap((value) => {
-    const trigger = normalizeModuleTrigger(value);
-    if (!trigger) return [];
-    trigger.sourceModuleId = module.id;
-    trigger.lowLevelAccess = module.lowLevelAccess;
+  return module.trigger.map((value) => {
+    const trigger: triggerscript = {
+      ...value,
+      sourceModuleId: module.id,
+      lowLevelAccess: module.lowLevelAccess,
+    };
     if (context.enableModuleSubModel && module.subModel) {
       trigger.subModel = module.subModel;
     }
@@ -526,7 +514,7 @@ function buildSharedTriggers(
     if (context.bundled) {
       trigger.sandboxModuleIds = [module.id, ...context.sharedLoreIds];
     }
-    return [trigger];
+    return trigger;
   });
 }
 
@@ -587,22 +575,16 @@ function buildSandboxMemberTriggers(
   sandboxModuleIds: string[],
 ): triggerscript[] {
   if (!member.module.trigger) return [];
-  return member.module.trigger.flatMap((value) => {
-    const trigger = normalizeModuleTrigger(value);
-    if (!trigger) return [];
-    return [
-      {
-        ...trigger,
-        sourceModuleId: member.module.id,
-        lowLevelAccess: member.module.lowLevelAccess,
-        subModel: group.subModel,
-        sandboxGroupId: group.id,
-        sandboxGroupName: group.name,
-        sandboxInstanceId: member.instanceId,
-        sandboxModuleIds,
-      },
-    ];
-  });
+  return member.module.trigger.map((trigger) => ({
+    ...trigger,
+    sourceModuleId: member.module.id,
+    lowLevelAccess: member.module.lowLevelAccess,
+    subModel: group.subModel,
+    sandboxGroupId: group.id,
+    sandboxGroupName: group.name,
+    sandboxInstanceId: member.instanceId,
+    sandboxModuleIds,
+  }));
 }
 
 function collectSandboxTriggers(
@@ -774,13 +756,9 @@ function buildModuleCharacterPatch(
   const customscript = module.regex
     ? [...currentChar.customscript, ...module.regex]
     : [...currentChar.customscript];
-  const triggerscript = [...currentChar.triggerscript];
-  if (module.trigger) {
-    for (const value of module.trigger) {
-      const trigger = normalizeModuleTrigger(value);
-      if (trigger) triggerscript.push(trigger);
-    }
-  }
+  const triggerscript = module.trigger
+    ? [...currentChar.triggerscript, ...module.trigger]
+    : [...currentChar.triggerscript];
   return { globalLore, customscript, triggerscript };
 }
 

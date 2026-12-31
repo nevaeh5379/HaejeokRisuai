@@ -4,7 +4,7 @@ import {
 } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { z } from "zod";
-import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js.js";
+import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js";
 
 import type { TranslatorPreset } from "../../../shared/protocol/domain/translatorPresets.ts";
 

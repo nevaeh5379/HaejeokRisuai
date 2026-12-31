@@ -45,7 +45,6 @@ import {
   type TriggerResult,
   type TriggerRunArg,
 } from "./triggerRuntime";
-import { optionalString } from "./triggerJson";
 import type { ScriptParserContext } from "./scriptExecution";
 
 type TriggerStorage = Awaited<ReturnType<typeof getSqlStorage>>;
@@ -237,7 +236,7 @@ async function loadPresetTemplateVariables(
     targetPresetId,
     "templateDefaultVariables",
   );
-  return optionalString(fields.templateDefaultVariables) ?? "";
+  return fields.templateDefaultVariables;
 }
 
 function updateIndent(effect: triggerEffect, runtime: TriggerRuntime): void {
@@ -371,7 +370,7 @@ async function loadAuthorNoteState(
 }> {
   const noteSource = NoteSource.get(chat);
   let sharedNote: AuthorNote | null = null;
-  let authorNoteContent = optionalString(chat.note) ?? "";
+  let authorNoteContent = chat.note;
   if (noteSource.mode === "global") {
     const cached = await getCachedAuthorNote(noteSource.noteId);
     sharedNote = cached.note;

@@ -2,8 +2,8 @@ import { calcString, substituteCalcVars } from "../../cbs";
 import type { EffectHandlerEntry } from "./triggerEffectTypes";
 import type { TriggerRuntime } from "./triggerRuntime";
 import {
-  getOptionalJsonItem,
   parseJsonObjectText,
+  readJsonDictEntry,
 } from "./triggerJson";
 
 type EffectLike = Parameters<EffectHandlerEntry[1]>[2];
@@ -55,12 +55,7 @@ function handleGetDictVar(runtime: TriggerRuntime, effect: EffectLike): void {
     return;
   }
   const key = runtime.resolveValue(effect.key, effect.keyType);
-  runtime.setVarText(
-    effect.outputVar,
-    getOptionalJsonItem(dict, key) === undefined
-      ? "null"
-      : String(getOptionalJsonItem(dict, key)),
-  );
+  runtime.setVarText(effect.outputVar, readJsonDictEntry(dict, key));
 }
 
 function handleSetDictVar(runtime: TriggerRuntime, effect: EffectLike): void {

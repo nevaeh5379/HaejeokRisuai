@@ -26,13 +26,17 @@ import {
 import { exportCharacterCard } from "../../character/cards/export";
 import { importCharacterProcess } from "../../character/cards/import";
 import { safeStructuredClone } from "../../util/polyfill";
+import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
 import {
-  convertExternalLorebookValue,
-  decodeRPackToBytes,
-  encodeRPackToBytes,
-  parseCustomScriptArray,
-  parseLoreBookArray,
-  parseRisuModule,
+  convertExternalLorebookEntries,
+  normalizeCustomScript,
+  normalizeLoreBook,
+  normalizeRisuModule,
+  rawCustomScriptSchema,
+  rawExternalLorebookEntrySchema,
+  rawLoreBookSchema,
+  rawRisuModuleSchema,
+  type RawRisuModule,
 } from "./moduleParsing";
 import { installModule, loadModuleById } from "./moduleStorage";
 
@@ -40,20 +44,47 @@ const MAX_CONCURRENT_ASSET_SAVES = 10;
 const RETRY_DELAY_MS = 5000;
 const MAX_RETRIES = 3;
 
-const moduleFileMainSchema = z.strictObject({
+const moduleFileMainSchema = z.object({
   type: z.literal("risuModule"),
-  module: z.unknown(),
+  module: rawRisuModuleSchema,
 });
 
-const importedModuleJsonSchema = z.strictObject({
-  type: z.string().optional(),
-  name: z.string().optional(),
-  description: z.string().optional(),
-  id: z.string().optional(),
-  lowLevelAccess: z.boolean().optional(),
-  data: z.unknown().optional(),
-  entries: z.unknown().optional(),
-});
+const importedRisuModuleSchema = rawRisuModuleSchema
+  .extend({ type: z.literal("risuModule") })
+  .transform((data) => ({ kind: "risuModule" as const, data }));
+
+const importedRisuLorebookSchema = z
+  .object({
+    type: z.literal("risu"),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    data: z.array(rawLoreBookSchema),
+  })
+  .transform((data) => ({ kind: "risuLorebook" as const, data }));
+
+const importedRegexModuleSchema = z
+  .object({
+    type: z.literal("regex"),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    data: z.array(rawCustomScriptSchema),
+  })
+  .transform((data) => ({ kind: "regex" as const, data }));
+
+const importedExternalLorebookSchema = z
+  .object({
+    name: z.string().optional(),
+    description: z.string().optional(),
+    entries: z.record(z.string(), rawExternalLorebookEntrySchema),
+  })
+  .transform((data) => ({ kind: "externalLorebook" as const, data }));
+
+const importedModuleJsonSchema = z.union([
+  importedRisuModuleSchema,
+  importedRisuLorebookSchema,
+  importedRegexModuleSchema,
+  importedExternalLorebookSchema,
+]);
 type ImportedModuleJson = z.infer<typeof importedModuleJsonSchema>;
 
 type AssetTask = {
@@ -129,7 +160,7 @@ async function writeLegacyModuleMain(
   clonedModule.assets = (clonedModule.assets ?? []).map(
     (asset): [string, string, string] => [asset[0], "", asset[2]],
   );
-  const mainbuf = await encodeRPackToBytes(
+  const mainbuf = await encodeRPack(
     Buffer.from(
       JSON.stringify(
         {
@@ -161,7 +192,7 @@ async function appendLegacyAssets(
       msg: `Loading... (Adding Assets ${i} / ${assets.length})`,
     });
     const rData = await readImage(asset[1]);
-    const encoded = await encodeRPackToBytes(
+    const encoded = await encodeRPack(
       Buffer.from(await compressImage(rData)),
     );
     writer.writeLength(encoded.length);
@@ -235,7 +266,7 @@ async function saveModuleAsset(
   counters: AssetCounters,
 ): Promise<boolean> {
   try {
-    const decoded = await decodeRPackToBytes(task.data);
+    const decoded = await decodeRPack(task.data);
     const asset = module.assets?.at(task.index);
     if (!asset) {
       throw new Error(`Missing asset metadata for index ${task.index}`);
@@ -279,12 +310,6 @@ async function runAssetTasks(
   return failed;
 }
 
-function parseModuleFileMain(mainRaw: unknown): RisuModule | null {
-  const parsed = moduleFileMainSchema.safeParse(mainRaw);
-  if (!parsed.success) return null;
-  return parseRisuModule(parsed.data.module);
-}
-
 export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
   const cursor = createBufferCursor(buf);
 
@@ -302,15 +327,15 @@ export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
 
   const mainLen = cursor.readLength();
   const mainData = cursor.readData(mainLen);
-  const mainRaw: unknown = JSON.parse(
-    Buffer.from(await decodeRPackToBytes(mainData)).toString(),
+  const parsedMain = moduleFileMainSchema.safeParse(
+    JSON.parse(Buffer.from(await decodeRPack(mainData)).toString()),
   );
-  const module = parseModuleFileMain(mainRaw);
-  if (!module) {
+  if (!parsedMain.success) {
     console.error("Invalid module type");
     void alertError(m.errors_noData());
     return;
   }
+  const module = normalizeRisuModule(parsedMain.data.module);
 
   const counters: AssetCounters = {
     completed: 0,
@@ -381,45 +406,36 @@ async function importRisumModule(fileData: Uint8Array): Promise<void> {
 }
 
 function createImportedLorebookModule(
-  data: ImportedModuleJson,
+  meta: { name?: string; description?: string },
   lorebook: loreBook[],
   fallbackDescription: string,
 ): RisuModule {
   return {
-    name: data.name || "Imported Lorebook",
-    description: data.description || fallbackDescription,
+    name: meta.name || "Imported Lorebook",
+    description: meta.description || fallbackDescription,
     lorebook: lorebook,
     id: v4(),
   };
 }
 
 async function importRisuModuleData(
-  data: ImportedModuleJson,
+  data: RawRisuModule,
 ): Promise<"handled" | false> {
-  if (!data.name || !data.id) {
-    void alertError(m.errors_noData());
-    return "handled";
-  }
   if (data.lowLevelAccess) {
     const conf = await alertConfirm(m.lowLevelAccessConfirm());
     if (!conf) return false;
   }
-  const module = parseRisuModule({ ...data, id: v4() });
-  if (!module) {
-    void alertError(m.errors_noData());
-    return "handled";
-  }
-  await installModule(module);
+  await installModule(normalizeRisuModule({ ...data, id: v4() }));
   return "handled";
 }
 
 async function importLorebookData(
-  data: ImportedModuleJson,
+  meta: { name?: string; description?: string },
   lorebook: loreBook[],
   fallbackDescription: string,
 ): Promise<"handled"> {
   const module = createImportedLorebookModule(
-    data,
+    meta,
     lorebook,
     fallbackDescription,
   );
@@ -427,46 +443,35 @@ async function importLorebookData(
   return "handled";
 }
 
-async function importRegexData(data: ImportedModuleJson): Promise<"handled"> {
-  const regex = parseCustomScriptArray(data.data) ?? [];
-  const module: RisuModule = {
-    name: data.name || "Imported Regex",
-    description: data.description || "Converted from risu regex",
-    regex: regex,
-    id: v4(),
-  };
-  await installModule(module);
-  return "handled";
-}
-
 async function handleJsonImportedModule(
   importData: ImportedModuleJson,
-): Promise<"handled" | "unhandled" | false> {
-  if (importData.type === "risuModule") {
-    return await importRisuModuleData(importData);
+): Promise<"handled" | false> {
+  switch (importData.kind) {
+    case "risuModule":
+      return await importRisuModuleData(importData.data);
+    case "risuLorebook":
+      return await importLorebookData(
+        importData.data,
+        importData.data.data.map(normalizeLoreBook),
+        "Converted from risu lorebook",
+      );
+    case "externalLorebook":
+      return await importLorebookData(
+        importData.data,
+        convertExternalLorebookEntries(importData.data.entries),
+        "Converted from external lorebook",
+      );
+    case "regex": {
+      const module: RisuModule = {
+        name: importData.data.name || "Imported Regex",
+        description: importData.data.description || "Converted from risu regex",
+        regex: importData.data.data.map(normalizeCustomScript),
+        id: v4(),
+      };
+      await installModule(module);
+      return "handled";
+    }
   }
-  // importData.type === 'risu' in conflict with HypaV3 preset exports
-  // difference: record vs. array
-  if (importData.type === "risu" && Array.isArray(importData.data)) {
-    const lores = parseLoreBookArray(importData.data) ?? [];
-    return await importLorebookData(
-      importData,
-      lores,
-      "Converted from risu lorebook",
-    );
-  }
-  if (importData.entries) {
-    const lores = convertExternalLorebookValue(importData.entries) ?? [];
-    return await importLorebookData(
-      importData,
-      lores,
-      "Converted from external lorebook",
-    );
-  }
-  if (importData.type === "regex" && importData.data) {
-    return await importRegexData(importData);
-  }
-  return "unhandled";
 }
 
 async function importJsonModuleFile(
@@ -474,8 +479,9 @@ async function importJsonModuleFile(
 ): Promise<false | undefined> {
   let importData: ImportedModuleJson | null = null;
   try {
-    const raw: unknown = JSON.parse(Buffer.from(fileData).toString());
-    const parsed = importedModuleJsonSchema.safeParse(raw);
+    const parsed = importedModuleJsonSchema.safeParse(
+      JSON.parse(Buffer.from(fileData).toString()),
+    );
     if (parsed.success) importData = parsed.data;
   } catch (error) {
     console.error(error);
@@ -483,7 +489,7 @@ async function importJsonModuleFile(
   if (importData) {
     const result = await handleJsonImportedModule(importData);
     if (result === false) return false;
-    if (result === "handled") return;
+    return;
   }
   alertNormal(m.errors_noData());
   return;
