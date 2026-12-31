@@ -7,27 +7,19 @@ import {
   PRESET_SETTING_KEYS,
   presetSchema,
 } from "@risuai/protocol/domain/presetSchema.ts";
-import type {
-  PresetUpdate,
-} from "@risuai/protocol/domain/preset.ts";
+import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type {
   BotPresetSummary,
   ISqlStorage,
   StoredBotPreset,
 } from "@risuai/storage-core/sqlStorage";
-import {
-  encode as encodeMsgpack,
-} from "msgpackr/index-no-eval";
+import { encode as encodeMsgpack } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { encodeRPack } from "../../rpack/rpack_js";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 import {
-  buildDefaultImportedPreset,
-  buildNaiPreset,
-  buildStPreset,
-  isNaiPreset,
-  isStPreset,
-  readImportedPreset,
+  parseImportedPreset,
+  type ImportedPreset,
   type ImportedPresetFile,
 } from "./presetImport";
 
@@ -42,12 +34,12 @@ function omitPresetId<T extends { id?: string }>(value: T): Omit<T, "id"> {
 }
 
 /**
- * Builds a new preset payload with a fresh name and saves it at the end.
- * 새 이름을 가진 새 프리셋 페이로드를 만들어 끝에 저장함.
+ * Saves an imported preset payload at the end of the preset list.
+ * 가져온 프리셋 페이로드를 프리셋 목록 끝에 저장함.
+ *
+ * @param preset - Parsed imported preset payload. 파싱된 가져온 프리셋 페이로드.
  */
-async function saveImportedPreset(
-  preset: Partial<botPreset> & { id?: string; name?: string },
-): Promise<void> {
+async function saveImportedPreset(preset: ImportedPreset): Promise<void> {
   const summaries = await listPresetSummaries();
   await savePresetToStorage(preset, summaries.length);
 }
@@ -119,7 +111,7 @@ async function activatePresetById(
 }
 
 async function savePresetToStorage(
-  preset: Partial<botPreset> & { id?: string; name?: string },
+  preset: ImportedPreset,
   position?: number,
   storage?: ISqlStorage,
 ): Promise<string> {
@@ -231,20 +223,17 @@ export async function downloadPreset(
   };
 }
 
-export async function importPreset(
-  f: ImportedPresetFile | null = null,
-) {
-  const file = f ?? (await selectSingleFile(["json", "preset", "risupreset", "risup"]));
+/**
+ * Selects and imports a preset file into storage.
+ * 프리셋 파일을 선택해 저장소로 가져옴.
+ *
+ * @param f - Optional preset file override. 선택적 프리셋 파일 지정.
+ */
+export async function importPreset(f: ImportedPresetFile | null = null) {
+  const file =
+    f ?? (await selectSingleFile(["json", "preset", "risupreset", "risup"]));
   if (!file) return;
 
-  const raw = await readImportedPreset(file);
-  if (isNaiPreset(raw)) {
-    await saveImportedPreset(buildNaiPreset(raw));
-    return;
-  }
-  if (isStPreset(raw)) {
-    await saveImportedPreset(buildStPreset(raw));
-    return;
-  }
-  await saveImportedPreset(buildDefaultImportedPreset(raw));
+  const preset = await parseImportedPreset(file);
+  await saveImportedPreset(preset);
 }
