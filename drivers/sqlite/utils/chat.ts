@@ -23,8 +23,9 @@ import { z } from "zod";
 import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { chatFieldsBase } from "../../common/projectionBases.ts";
 import { messageSchema } from "../../common/domainSchemas.ts";
+import { chatAttributeValueRowSchema } from "../../common/rowSchemas.ts";
 import type {
-  AttributeRow,
+  ChatAttributeValueRow,
   ChatBookmarkRow,
   ChatMemoryRow,
   ChatModuleRow,
@@ -35,7 +36,7 @@ import type {
 import { typedKeys } from "./keys.ts";
 
 export type ChatRebuildRelations = {
-  attributes?: readonly AttributeRow[];
+  attributes?: readonly ChatAttributeValueRow[];
   bookmarks?: readonly ChatBookmarkRow[];
   lore?: readonly object[];
   memory?: readonly ChatMemoryRow[];
@@ -78,10 +79,10 @@ const btwSessionSchema = z.strictObject({
 });
 
 function readRawAttribute<K extends keyof ChatFields>(
-  rows: readonly AttributeRow[] | undefined,
+  rows: readonly ChatAttributeValueRow[] | undefined,
   key: K,
 ): unknown {
-  let match: AttributeRow | undefined;
+  let match: ChatAttributeValueRow | undefined;
   for (const row of rows ?? []) {
     if (row.key === key) match = row;
   }
@@ -89,7 +90,7 @@ function readRawAttribute<K extends keyof ChatFields>(
 }
 
 function readAttribute<K extends keyof ChatFields>(
-  rows: readonly AttributeRow[] | undefined,
+  rows: readonly ChatAttributeValueRow[] | undefined,
   key: K,
   schema: z.ZodType<NonNullable<ChatFields[K]>>,
 ): ChatFields[K] | undefined {
@@ -180,15 +181,19 @@ function scriptStateValue(
 }
 
 /** `chat.attributes` rows, dropping keyless entries. 키가 없는 항목을 제외한 `chat.attributes` 행. */
-function snapshotAttributes(items: readonly SqlRow[]): AttributeRow[] {
-  const rows: AttributeRow[] = [];
+function snapshotAttributes(
+  items: readonly SqlRow[],
+): ChatAttributeValueRow[] {
+  const rows: ChatAttributeValueRow[] = [];
   for (const item of items) {
     const key = rowText(item, "key");
     if (key === undefined) continue;
-    rows.push({
-      key,
-      value: ownField(item, "value") ?? null,
-    });
+    rows.push(
+      chatAttributeValueRowSchema.parse({
+        key,
+        value: ownField(item, "value"),
+      }),
+    );
   }
   return rows;
 }

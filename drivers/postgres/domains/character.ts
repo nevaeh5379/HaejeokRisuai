@@ -14,7 +14,8 @@ import type {
   SqlCharacterListItem,
 } from "../../../shared/storage/src/sqlStorage.ts";
 import type { CharacterTables, CharactersTable } from "../../../shared/protocol/tables/character.ts";
-import type { AttributeRow } from "../../common/relationalRows.ts";
+import type { CharacterAttributeRow } from "../../common/relationalRows.ts";
+import { characterAttributeRowSchema } from "../../common/rowSchemas.ts";
 import { characterPatch } from "../patch/character/index.ts";
 import type { Rows as CharacterAttributePatchRows } from "../patch/character/attributes.ts";
 import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
@@ -54,20 +55,6 @@ type CharacterRelationTable =
 
 /** Selected row of any character relation table. 캐릭터 관계 테이블의 조회 행. */
 type CharacterRelationRow = Selectable<CharacterTables[CharacterRelationTable]>;
-
-/**
- * Converts loaded attribute rows into the key/value record expected by the character read decoder.
- * 로드된 속성 행을 캐릭터 읽기 디코더가 기대하는 키/값 레코드로 변환한다.
- *
- * @param rows - Attribute rows loaded for one character. 한 캐릭터에 대해 로드된 속성 행.
- * @returns Attribute key/value record for decoding. 디코딩용 속성 키/값 레코드.
- */
-function attributeRecordOf(rows: readonly AttributeRow[] | undefined): object {
-  const entries = (rows ?? []).map(
-    (row): [string, AttributeRow["value"]] => [row.key, row.value],
-  );
-  return Object.fromEntries(entries);
-}
 
 /** Column, relation, and attribute keys requested by one read projection. 단일 읽기 투영이 요청한 컬럼·관계·속성 키. */
 type CharacterKeyPlan = {
@@ -114,8 +101,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async readCharacterAttributesMany(
     ids: readonly string[],
     keys: readonly (keyof CharacterFields)[],
-  ): Promise<Map<string, AttributeRow[]>> {
-    const map = new Map<string, AttributeRow[]>();
+  ): Promise<Map<string, CharacterAttributeRow[]>> {
+    const map = new Map<string, CharacterAttributeRow[]>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("character.attributes")
@@ -125,7 +112,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       .execute();
     for (const row of rows) {
       const entry = map.get(row.character_id) ?? [];
-      entry.push({ key: row.key, value: row.value });
+      entry.push(characterAttributeRowSchema.parse(row));
       map.set(row.character_id, entry);
     }
     return map;
@@ -492,12 +479,11 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     const values = decodeCharacterReadRow(
       {
         ...row,
-        ...relationsByChar.get(id),
         id,
         kind: "character",
-        __attributes: attributeRecordOf(attributesByChar.get(id)),
-        __revision: 0,
       },
+      relationsByChar.get(id) ?? {},
+      attributesByChar.get(id) ?? [],
       unique,
     );
     characterLog.debug("character.read done", {
@@ -552,12 +538,11 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       const values = decodeCharacterReadRow(
         {
           ...row,
-          ...relationsByChar.get(chaId),
           id: chaId,
           kind: "character",
-          __attributes: attributeRecordOf(attributesByChar.get(chaId)),
-          __revision: 0,
         },
+        relationsByChar.get(chaId) ?? {},
+        attributesByChar.get(chaId) ?? [],
         unique,
       );
       return structuredClone({ ...values, chaId });

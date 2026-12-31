@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
+import { z } from "zod";
+import { illustrationSchema } from "../../../shared/protocol/src/illustration.ts";
 import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { encodeUtf16LeBase64 } from "../../../drivers/sqlite/kysely/binaryEncoding.ts";
 import {
@@ -663,12 +665,12 @@ function seedLargeAndEdgeLegacySettings(
 }
 
 /**
- * Seeds extension nodes for one large message exceeding `EXTENSION_NODE_PAGE_SIZE`.
- * `EXTENSION_NODE_PAGE_SIZE`를 초과하는 단일 대형 메시지의 확장 노드를 시드한다.
+ * Seeds extension nodes with one illustration whose `imageIds` list exceeds `EXTENSION_NODE_PAGE_SIZE`.
+ * `imageIds` 목록이 `EXTENSION_NODE_PAGE_SIZE`를 초과하는 일러스트레이션 확장 노드를 시드한다.
  *
  * @param insertMsgNode - Prepared insert statement. 준비된 삽입 문장.
  * @param msgId - Target message ID. 대상 메시지 ID.
- * @param count - Number of numeric array items to insert. 삽입할 숫자 배열 항목 수.
+ * @param count - Number of illustration image IDs to insert. 삽입할 일러스트레이션 이미지 ID 수.
  */
 function seedBigMessageNodes(
   insertMsgNode: ReturnType<DatabaseSync["prepare"]>,
@@ -676,9 +678,18 @@ function seedBigMessageNodes(
   count: number,
 ): void {
   insertMsgNode.run("chat-big", msgId, 0, null, 0, null, "object", null, null, null);
-  insertMsgNode.run("chat-big", msgId, 1, 0, 0, "bigArr", "array", null, null, null);
+  insertMsgNode.run("chat-big", msgId, 1, 0, 0, "illustrations", "array", null, null, null);
+  insertMsgNode.run("chat-big", msgId, 2, 1, 0, null, "object", null, null, null);
+  insertMsgNode.run("chat-big", msgId, 3, 2, 0, "id", "string", "ill-0", null, null);
+  insertMsgNode.run("chat-big", msgId, 4, 2, 1, "token", "string", "token-0", null, null);
+  insertMsgNode.run("chat-big", msgId, 5, 2, 2, "status", "string", "complete", null, null);
+  insertMsgNode.run("chat-big", msgId, 6, 2, 3, "version", "number", null, 1, null);
+  insertMsgNode.run("chat-big", msgId, 7, 2, 4, "sourceHash", "string", "hash-0", null, null);
+  insertMsgNode.run("chat-big", msgId, 8, 2, 5, "executor", "string", "app", null, null);
+  insertMsgNode.run("chat-big", msgId, 9, 2, 6, "runId", "string", "run-0", null, null);
+  insertMsgNode.run("chat-big", msgId, 10, 2, 7, "imageIds", "array", null, null, null);
   for (let i = 0; i < count; i++) {
-    insertMsgNode.run("chat-big", msgId, i + 2, 1, i, null, "number", null, i, null);
+    insertMsgNode.run("chat-big", msgId, i + 11, 10, i, null, "string", `image-${i}`, null, null);
   }
 }
 
@@ -755,7 +766,7 @@ function seedLargeChatAndMessagesV3(
  * @param dbPath - SQLite file path. SQLite 파일 경로.
  * @param chatNodeCount - Expected `lastSelectedSummaries` length. 기대하는 `lastSelectedSummaries` 길이.
  * @param messageCount - Expected message count. 기대하는 메시지 수.
- * @param bigMessageNodeCount - Expected `bigArr` length on message 30. 30번 메시지의 기대 `bigArr` 길이.
+ * @param bigMessageNodeCount - Expected `imageIds` length on message 30. 30번 메시지의 기대 `imageIds` 길이.
  */
 async function assertLargeChatAndMessagesV3(
   dbPath: string,
@@ -786,15 +797,15 @@ async function assertLargeChatAndMessagesV3(
 
     const attrRows = await executor.query(
       "SELECT value FROM chat__message_attributes WHERE chat_id = ? AND message_id = ? AND key = ?",
-      ["chat-big", "m-030", "bigArr"],
+      ["chat-big", "m-030", "illustrations"],
     );
     expect(attrRows).toHaveLength(1);
     const rawValue = attrRows[0]?.value;
-    const bigArr: unknown =
+    const decodedValue =
       typeof rawValue === "string" ? JSON.parse(rawValue) : rawValue;
-    expect(Array.isArray(bigArr) ? bigArr.length : -1).toBe(
-      bigMessageNodeCount,
-    );
+    const illustrations = z.array(illustrationSchema).parse(decodedValue);
+    expect(illustrations).toHaveLength(1);
+    expect(illustrations[0]?.imageIds).toHaveLength(bigMessageNodeCount);
   } finally {
     await storage.close();
   }

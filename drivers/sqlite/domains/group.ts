@@ -12,11 +12,18 @@ import {
 } from "../../../shared/protocol/domain/groupChat.ts";
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
 import type { CharacterTables, CharactersTable, GroupMembersTable } from "../../../shared/protocol/tables/character.ts";
-import type { AttributeRow } from "../../common/relationalRows.ts";
+import type { CharacterAttributeRow } from "../../common/relationalRows.ts";
+import { characterAttributeRowSchema } from "../../common/rowSchemas.ts";
 import { decodeJsonValue, encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import {
   CHARACTER_RELATIONS,
+  GROUP_BIGINT_COLUMNS,
+  GROUP_FIELD_COLUMNS,
+  GROUP_MEMBER_KEYS,
+  GROUP_RELATION_KEYS,
   containsNul,
+  isGroupAttributeKey,
+  parseCharacterRelatedRows,
   rebuildCharacter,
   type CharacterRelation,
 } from "../codecs/relationalCodec.ts";
@@ -39,32 +46,6 @@ import { writeBatch,
 
 const groupLog = namespaceLogger("group");
 
-const GROUP_FIELD_COLUMNS = {
-  name: "name",
-  image: "image",
-  firstMessage: "first_message",
-  creatorNotes: "creator_notes",
-  nickname: "nickname",
-  viewScreen: "view_screen",
-  firstMsgIndex: "first_message_index",
-  defaultVariables: "default_variables",
-  backgroundHTML: "background_html",
-  backgroundCSS: "background_css",
-  lastInteraction: "last_interaction_time",
-  trashTime: "trash_time",
-} as const satisfies Partial<Record<keyof GroupChatFields, keyof CharactersTable>>;
-
-const GROUP_BIGINT_COLUMNS = new Set<string>([
-  "last_interaction_time",
-  "trash_time",
-]);
-
-const GROUP_MEMBER_KEYS = new Set<keyof GroupChatFields>([
-  "characters",
-  "characterTalks",
-  "characterActive",
-]);
-
 /** Keyed lookup over the group column schema constant. 그룹 컬럼 스키마 상수의 키 조회 맵. */
 const GROUP_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
   GROUP_FIELD_COLUMNS;
@@ -75,19 +56,7 @@ const GROUP_RELATION_INDEX: { [key: string]: CharacterRelation } =
 
 const VALID_GROUP_VIEW_SCREENS = new Set(["single", "multiple", "none", "emp"]);
 
-type GroupSharedRelationKey =
-  | "alternateGreetings"
-  | "emotionImages"
-  | "customscript"
-  | "globalLore";
-
-const GROUP_RELATION_KEYS: readonly GroupSharedRelationKey[] = [
-  "alternateGreetings",
-  "emotionImages",
-  "customscript",
-  "globalLore",
-];
-const GROUP_RELATION_KEY_SET = new Set<string>(GROUP_RELATION_KEYS);
+type GroupSharedRelationKey = (typeof GROUP_RELATION_KEYS)[number];
 
 /** One member of `CHARACTER_RELATIONS` for a shared group relation key. 공용 그룹 관계 키에 대한 `CHARACTER_RELATIONS` 멤버. */
 type GroupRelationSpec =
@@ -105,16 +74,6 @@ function groupColumnOf(
   return Object.hasOwn(GROUP_COLUMN_INDEX, key)
     ? GROUP_COLUMN_INDEX[key]
     : undefined;
-}
-
-function isGroupAttributeKey(key: keyof GroupChatFields): boolean {
-  return (
-    key !== "chaId" &&
-    key !== "type" &&
-    groupColumnOf(key) === undefined &&
-    !GROUP_RELATION_KEY_SET.has(key) &&
-    !GROUP_MEMBER_KEYS.has(key)
-  );
 }
 
 function setPropertyValue<T extends object>(
@@ -135,7 +94,7 @@ function setNullableColumn(
 
 /** Row payload loaded for one group projection. 단일 그룹 투영을 위해 로드한 행 페이로드. */
 type GroupReadLoad = {
-  attributes: readonly AttributeRow[];
+  attributes: readonly CharacterAttributeRow[];
   relations: Partial<Record<GroupSharedRelationKey, GroupRelationRow[]>>;
   members: Selectable<GroupMembersTable>[];
 };
@@ -169,7 +128,10 @@ function relationProjection(
   const sorted = [...rows].sort(
     (a, b) => Number(a.position) - Number(b.position),
   );
-  return rebuildCharacter(row, { [rel.related]: sorted })[key];
+  return rebuildCharacter(
+    row,
+    parseCharacterRelatedRows({ [rel.related]: sorted }),
+  )[key];
 }
 
 function projectGroupKey(
@@ -248,8 +210,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   private async readAttributesMany(
     ids: readonly string[],
     keys: readonly (keyof GroupChatFields)[],
-  ): Promise<Map<string, AttributeRow[]>> {
-    const map = new Map<string, AttributeRow[]>();
+  ): Promise<Map<string, CharacterAttributeRow[]>> {
+    const map = new Map<string, CharacterAttributeRow[]>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("character.attributes")
@@ -259,7 +221,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       .execute();
     for (const row of rows) {
       const entry = map.get(row.character_id) ?? [];
-      entry.push({ key: row.key, value: row.value });
+      entry.push(characterAttributeRowSchema.parse(row));
       map.set(row.character_id, entry);
     }
     return map;

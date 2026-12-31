@@ -1,5 +1,6 @@
 import { type Transaction } from "kysely";
 import type { PostgresDatabase } from "../kysely/type.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import { splitCharacter, splitChat } from "../codecs/relationalCodec.ts";
 
 import { insertBatched } from "../domains/shared.ts";
@@ -48,7 +49,7 @@ export async function insertCharacterInTrx(
       split.attributes.map((r) => ({
         character_id: id,
         key: r.key,
-        value: JSON.stringify(r.value),
+        value: JSON.stringify(encodeJsonValue(r.value)),
       })),
     );
   }
@@ -100,7 +101,7 @@ export async function insertChatInTrx(
       split.attributes.map((r) => ({
         chat_id: id,
         key: r.key,
-        value: JSON.stringify(r.value),
+        value: JSON.stringify(encodeJsonValue(r.value)),
       })),
     );
   }

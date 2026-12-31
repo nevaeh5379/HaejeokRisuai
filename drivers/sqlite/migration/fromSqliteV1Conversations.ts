@@ -11,6 +11,11 @@ import {
   splitChat,
   splitMessage,
 } from "../codecs/relationalCodec.ts";
+import {
+  parseCharacterDocument,
+  parseChatDocument,
+  parseMessageDocument,
+} from "./splitDocumentSchemas.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import {
   legacyCharacterBaseSchema,
@@ -127,7 +132,10 @@ export async function migrateSqliteV1Characters(
     const split = splitCharacter({
       id: row.id,
       position: normalizeLegacyPosition(row.position),
-      data: buildCharacterDocument(row, tags),
+      data: parseCharacterDocument(
+        buildCharacterDocument(row, tags),
+        row.kind === "group" ? "group" : "character",
+      ),
     });
     await writeCharacterSplit(trx, row.id, split);
     migratedIds.add(row.id);
@@ -188,7 +196,7 @@ export async function migrateSqliteV1Chats(
       id: row.id,
       characterId: row.character_id,
       position: normalizeLegacyPosition(row.position),
-      data: merged,
+      data: parseChatDocument(merged),
     });
     await writeChatSplit(trx, row.id, split);
     migratedChatIds.add(row.id);
@@ -275,7 +283,7 @@ async function migrateMessagePage(
       id: message.id,
       chatId,
       position: normalizeLegacyPosition(message.position),
-      data: buildMessageDocument(message),
+      data: parseMessageDocument(buildMessageDocument(message)),
     });
     pushSplitMessageRows(buffers, chatId, split, nowIso);
     await flushMessageBatchBuffersIfLarge(trx, buffers);

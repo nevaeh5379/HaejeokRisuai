@@ -8,11 +8,24 @@ import type {
 import type { loreBook } from "../../../shared/protocol/domain/database.ts";
 import type { ChatFields } from "../../../shared/protocol/domain/chat.ts";
 import type {
+  GroupChatFields,
+  GroupChatUpdate,
+} from "../../../shared/protocol/domain/groupChat.ts";
+import type { MessageFields } from "../../../shared/protocol/domain/message.ts";
+import type {
+  CharacterCreate,
+  ChatCreate,
+  GroupCreate,
+} from "../../../shared/protocol/domain/storageWrites.ts";
+import type {
   CharactersTable,
   CharacterTables,
 } from "../../../shared/protocol/tables/character.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
-import type { CharacterRelationName } from "../../common/relationalRows.ts";
+import type {
+  CharacterCoreRow,
+  CharacterRelationName,
+} from "../relationalRows.ts";
 
 /** Field mappings are compile-time schema constants. 컴파일 타임 스키마 상수 필드 매핑. */
 export const CHARACTER_FIELD_COLUMNS = {
@@ -81,24 +94,73 @@ const SHALLOW_CHARACTER_SCALARS = {
 export { SHALLOW_CHARACTER_SCALARS };
 
 /** Column index over every character field. 모든 캐릭터 필드의 컬럼 인덱스. */
-const CHARACTER_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
+const CHARACTER_COLUMN_INDEX: { [key: string]: keyof CharacterCoreRow } =
   CHARACTER_FIELD_COLUMNS;
-const SHALLOW_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
+const SHALLOW_COLUMN_INDEX: { [key: string]: keyof CharacterCoreRow } =
   SHALLOW_CHARACTER_SCALARS;
 
 /** Scalar map for the legacy splitter: exported columns plus `chat_page`. 레거시 스플리터의 스칼라 맵(내보낸 컬럼과 `chat_page`). */
-const CHARACTER_SCALARS_INDEX: { [key: string]: keyof CharactersTable } = {
+const CHARACTER_SCALARS_INDEX: { [key: string]: keyof CharacterCoreRow } = {
   ...CHARACTER_COLUMN_INDEX,
   chatPage: "chat_page",
 };
 
 export { CHARACTER_SCALARS_INDEX };
 
+/**
+ * Returns the scalar field-to-column map used by the character splitter.
+ * 캐릭터 스플리터가 사용하는 스칼라 필드-컬럼 맵을 반환한다.
+ *
+ * @param shallow - Whether to return the shallow projection map. 얕은 투영 맵을 반환할지 여부.
+ * @returns Field-to-column mapping. 필드-컬럼 매핑.
+ */
 export function characterScalars(shallow: boolean): {
-  [key: string]: keyof CharactersTable;
+  [key: string]: keyof CharacterCoreRow;
 } {
   return shallow ? SHALLOW_COLUMN_INDEX : CHARACTER_SCALARS_INDEX;
 }
+
+/** Group scalar field mappings for the legacy character splitter. 레거시 캐릭터 스플리터의 그룹 스칼라 필드 매핑. */
+export const GROUP_FIELD_COLUMNS = {
+  name: "name",
+  image: "image",
+  firstMessage: "first_message",
+  creatorNotes: "creator_notes",
+  nickname: "nickname",
+  viewScreen: "view_screen",
+  firstMsgIndex: "first_message_index",
+  defaultVariables: "default_variables",
+  backgroundHTML: "background_html",
+  backgroundCSS: "background_css",
+  lastInteraction: "last_interaction_time",
+  trashTime: "trash_time",
+} as const satisfies Partial<
+  Record<keyof GroupChatFields, keyof CharactersTable>
+>;
+
+/** Group columns read back as numbers instead of bigint strings. bigint 문자열 대신 숫자로 읽는 그룹 컬럼. */
+export const GROUP_BIGINT_COLUMNS: ReadonlySet<string> = new Set([
+  "last_interaction_time",
+  "trash_time",
+]);
+
+const GROUP_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
+  GROUP_FIELD_COLUMNS;
+
+/** Group member array fields stored in `character.group_members`. `character.group_members`에 저장되는 그룹 멤버 배열 필드. */
+export const GROUP_MEMBER_KEYS = new Set<keyof GroupChatFields>([
+  "characters",
+  "characterTalks",
+  "characterActive",
+]);
+
+/** Shared character relations reused by group chats. 그룹 채팅이 재사용하는 공용 캐릭터 관계. */
+export const GROUP_RELATION_KEYS = [
+  "alternateGreetings",
+  "emotionImages",
+  "customscript",
+  "globalLore",
+] as const satisfies readonly (keyof GroupChatFields)[];
 
 /** Chat scalar field mappings for the legacy chat splitter. 레거시 채팅 스플리터의 스칼라 필드 매핑. */
 export const CHAT_SCALARS = {
@@ -133,7 +195,7 @@ export type ChatFieldLocation =
 
 /** Storage location of a chat field and its default value when absent. 채팅 필드의 저장 위치와 없을 때 반환할 기본값. */
 export type ChatFieldStorage = ChatFieldLocation & {
-  readonly fallback?: () => unknown;
+  readonly fallback?: () => object | string | number | boolean | null;
 };
 
 /**
@@ -225,12 +287,14 @@ const CHARACTER_RELATION_INDEX: { [key: string]: CharacterRelation } =
 
 export function characterColumn(
   key: keyof CharacterFields,
-): string | undefined {
+): keyof CharactersTable | undefined {
   return characterColumnByName(key);
 }
 
 /** Looks up a character column name by runtime field key. 런타임 필드 키로 캐릭터 컬럼 이름을 조회한다. */
-export function characterColumnByName(key: string): string | undefined {
+export function characterColumnByName(
+  key: string,
+): keyof CharactersTable | undefined {
   return Object.hasOwn(CHARACTER_COLUMN_INDEX, key)
     ? CHARACTER_COLUMN_INDEX[key]
     : undefined;
@@ -272,11 +336,58 @@ export function isCharacterAttributeKeyByName(key: string): boolean {
   );
 }
 
+/** Returns the group column for a group chat field, or `undefined` when not a column. 런타임 그룹 필드 키에 대응하는 컬럼 이름을 조회한다. */
+export function groupColumnOf(
+  key: keyof GroupChatFields,
+): keyof CharactersTable | undefined {
+  return groupColumnByName(key);
+}
+
+/** Runtime-keyed variant of {@link groupColumnOf}. {@link groupColumnOf}의 런타임 키 버전. */
+export function groupColumnByName(
+  key: string,
+): keyof CharactersTable | undefined {
+  return Object.hasOwn(GROUP_COLUMN_INDEX, key)
+    ? GROUP_COLUMN_INDEX[key]
+    : undefined;
+}
+
+/**
+ * Returns `true` for group chat fields stored in `character.attributes`.
+ * `character.attributes`에 저장되는 그룹 채팅 속성 필드이면 `true`를 반환한다.
+ */
+export function isGroupAttributeKey(key: keyof GroupChatFields): boolean {
+  return (
+    key !== "chaId" &&
+    key !== "type" &&
+    groupColumnOf(key) === undefined &&
+    !GROUP_MEMBER_KEYS.has(key) &&
+    !(Object.hasOwn(CHARACTER_RELATIONS, key))
+  );
+}
+
+/** Shared character/group fields with the union of both value kinds. 두 값 종류의 유니온을 가진 공용 캐릭터·그룹 필드. */
+type SharedCharacterGroupFields = {
+  [K in keyof CharacterFields & keyof GroupChatFields]?:
+    | CharacterFields[K]
+    | GroupChatFields[K];
+};
+
+/** Combined character document accepted by the legacy splitter. 레거시 스플리터가 받는 결합 캐릭터 문서. */
+export type CharacterSplitData =
+  Omit<Partial<CharacterFields>, keyof GroupChatFields> &
+    Omit<Partial<GroupChatFields>, keyof CharacterFields> &
+    SharedCharacterGroupFields &
+    Pick<CharacterCreate, "chatFolders"> &
+    Pick<GroupCreate, "chatFolders"> & {
+      chatPage?: number;
+    };
+
 /** Input row of the legacy character splitter. 레거시 캐릭터 스플리터 입력 행. */
 export interface CharacterSplitInput {
   id: string;
   position: number;
-  data: unknown;
+  data: CharacterSplitData;
 }
 
 /** Input row of the legacy chat splitter. 레거시 채팅 스플리터 입력 행. */
@@ -284,7 +395,7 @@ export interface ChatSplitInput {
   id: string;
   characterId: string;
   position: number;
-  data: unknown;
+  data: ChatCreate | Partial<ChatFields>;
 }
 
 /** Input row of the legacy message splitter. 레거시 메시지 스플리터 입력 행. */
@@ -292,9 +403,10 @@ export interface MessageSplitInput {
   id: string;
   chatId: string;
   position: number;
-  data: unknown;
+  data: Partial<MessageFields>;
 }
 
 /** Re-exported from the character domain. 캐릭터 도메인에서 재내보낸다. */
 export type { CharacterUpdate };
+export type { GroupChatUpdate };
 export type { loreBook };

@@ -9,9 +9,10 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import type { Illustration } from "../../../shared/protocol/src/illustration.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { encodeJsonValue } from "../jsonCodec.ts";
 import { splitMessage } from "../relationalCodec.ts";
 import type {
-  AttributeRow,
+  MessageAttributeValueRow,
   MessageGenerationRow,
   MessagePromptSplit,
 } from "../../common/relationalRows.ts";
@@ -172,7 +173,7 @@ async function upsertMessageAttributes(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
   messageId: string,
-  attributes: readonly AttributeRow[],
+  attributes: readonly MessageAttributeValueRow[],
 ): Promise<void> {
   if (attributes.length === 0) {
     await trx
@@ -191,7 +192,7 @@ async function upsertMessageAttributes(
         chat_id: chatId,
         message_id: messageId,
         key: a.key,
-        value: sql<Illustration[]>`${JSON.stringify(a.value)}::jsonb`,
+        value: sql<Illustration[]>`${JSON.stringify(encodeJsonValue(a.value))}::jsonb`,
       })),
     )
     .onConflict((oc) =>

@@ -71,7 +71,7 @@ export async function insertCharacterInTrx(
       split.attributes.map((r) => ({
         character_id: id,
         key: r.key,
-        value: JSON.stringify(r.value),
+        value: JSON.stringify(encodeJsonValue(r.value)),
       })),
     );
   }
@@ -133,7 +133,7 @@ export async function insertChatInTrx(
       split.attributes.map((r) => ({
         chat_id: id,
         key: r.key,
-        value: JSON.stringify(r.value),
+        value: JSON.stringify(encodeJsonValue(r.value)),
       })),
     );
   }

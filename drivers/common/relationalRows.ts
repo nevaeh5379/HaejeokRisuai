@@ -1,6 +1,18 @@
 
 
 import type { OpenAIChat } from "../../shared/chat/types.ts";
+import type { CharacterFields } from "../../shared/protocol/domain/character.ts";
+import type { ChatFields } from "../../shared/protocol/domain/chat.ts";
+import type { GroupChatFields } from "../../shared/protocol/domain/groupChat.ts";
+import type { CharacterTables } from "../../shared/protocol/tables/character.ts";
+import type { ChatTables } from "../../shared/protocol/tables/chat.ts";
+import type { ColdTables } from "../../shared/protocol/tables/cold.ts";
+import type {
+  CHARACTER_FIELD_COLUMNS,
+  CHARACTER_RELATIONS,
+  CHAT_FIELD_STORAGE,
+  GROUP_FIELD_COLUMNS,
+} from "./codecs/relationalCodecFields.ts";
 import type {
   ChatMemoryPayload,
   LoreCachePayload,
@@ -129,11 +141,69 @@ export type SettingValueRow = {
   [TType in SettingValueType]: SettingValueRowOf<TType>;
 }[SettingValueType];
 
-/**
- * Attribute row of a character, chat, archive or message. The owner id column
- * is attached by the writer, so it is absent from the split output.
- */
-export type AttributeRow = { key: string; value: unknown };
+export type CharacterAttributeKey = Exclude<
+  keyof CharacterFields,
+  | keyof typeof CHARACTER_FIELD_COLUMNS
+  | keyof typeof CHARACTER_RELATIONS
+  | "chaId"
+  | "type"
+>;
+export type GroupAttributeKey = Exclude<
+  keyof GroupChatFields,
+  | keyof typeof GROUP_FIELD_COLUMNS
+  | keyof typeof CHARACTER_RELATIONS
+  | "chaId"
+  | "type"
+  | "characters"
+  | "characterTalks"
+  | "characterActive"
+>;
+export type ChatAttributeKey = {
+  [K in keyof typeof CHAT_FIELD_STORAGE]: (typeof CHAT_FIELD_STORAGE)[K]["kind"] extends "attribute"
+    ? K
+    : never;
+}[keyof typeof CHAT_FIELD_STORAGE];
+
+/** Attribute row of a character or group without its owner column. 소유자 컬럼이 없는 캐릭터·그룹 속성 행. */
+export type CharacterAttributeValueRow =
+  | {
+      [K in CharacterAttributeKey]: {
+        key: K;
+        value: NonNullable<CharacterFields[K]>;
+      };
+    }[CharacterAttributeKey]
+  | {
+      [K in GroupAttributeKey]: {
+        key: K;
+        value: NonNullable<GroupChatFields[K]>;
+      };
+    }[GroupAttributeKey];
+
+/** Row of `character.attributes`. */
+export type CharacterAttributeRow = CharacterAttributeValueRow &
+  Pick<CharacterTables["character.attributes"], "character_id">;
+
+/** Attribute row of a chat without its owner column. 소유자 컬럼이 없는 채팅 속성 행. */
+export type ChatAttributeValueRow = {
+  [K in ChatAttributeKey & keyof ChatFields]: {
+    key: K;
+    value: NonNullable<ChatFields[K]>;
+  };
+}[ChatAttributeKey & keyof ChatFields];
+
+/** Row of `chat.attributes`. */
+export type ChatAttributeRow = ChatAttributeValueRow &
+  Pick<ChatTables["chat.attributes"], "chat_id">;
+
+/** Attribute row of a message without its owner columns. 소유자 컬럼이 없는 메시지 속성 행. */
+export type MessageAttributeValueRow = {
+  key: "illustrations";
+  value: ChatTables["chat.message_attributes"]["value"];
+};
+
+/** Row of `chat.message_attributes`. */
+export type MessageAttributeRow = MessageAttributeValueRow &
+  Pick<ChatTables["chat.message_attributes"], "chat_id" | "message_id">;
 
 /** Row of `character.characters`; absent scalars stay unset for the writer. */
 export type CharacterCoreRow = {
@@ -172,12 +242,6 @@ export type CharacterCoreRow = {
   trash_time?: number | null;
 };
 
-/** Row of `character.attributes`. */
-export type CharacterAttributeRow = {
-  character_id: string;
-  key: string;
-  value: unknown;
-};
 
 /** Row of `character.tags`. */
 export type CharacterTagRow = {
@@ -324,12 +388,6 @@ export type ChatCoreRow = {
   last_message_time?: number | null;
 };
 
-/** Row of `chat.attributes`. */
-export type ChatAttributeRow = {
-  chat_id: string;
-  key: string;
-  value: unknown;
-};
 
 /** Row of `chat.suggestions`. */
 export type ChatSuggestionRow = {
@@ -377,7 +435,7 @@ export type MessageCoreRow = {
   position: number;
   role: "user" | "char";
   content_text: string | null;
-  content_binary: Buffer | null;
+  content_binary: Uint8Array | null;
   saying_character_id: string | null;
   sent_time: number | null;
   sender_name: string | null;
@@ -386,13 +444,6 @@ export type MessageCoreRow = {
   is_comment: boolean | null;
 };
 
-/** Row of `chat.message_attributes`. */
-export type MessageAttributeRow = {
-  chat_id: string;
-  message_id: string;
-  key: string;
-  value: unknown;
-};
 
 /** Row of `chat.message_generation`. */
 export type MessageGenerationRow = {
@@ -436,7 +487,7 @@ export type MessagePromptItemRow = {
 /** Rows produced by `splitCharacter`, one entry per character relation. */
 export type CharacterSplit = {
   core: CharacterCoreRow;
-  attributes: AttributeRow[];
+  attributes: CharacterAttributeValueRow[];
   tags: CharacterTagRow[];
   greetings: CharacterGreetingRow[];
   biases: CharacterBiasRow[];
@@ -456,7 +507,7 @@ export type CharacterRelationName = Exclude<keyof CharacterSplit, "core">;
 /** Rows produced by `splitChat`, one entry per chat relation. */
 export type ChatSplit = {
   core: ChatCoreRow;
-  attributes: AttributeRow[];
+  attributes: ChatAttributeValueRow[];
   suggestions: ChatSuggestionRow[];
   modules: ChatModuleRow[];
   scriptState: ChatScriptStateRow[];
@@ -478,7 +529,7 @@ export type MessagePromptSplit = {
 /** Rows produced by `splitMessage`. */
 export type MessageSplit = {
   core: MessageCoreRow;
-  attributes: AttributeRow[];
+  attributes: MessageAttributeValueRow[];
   generation: MessageGenerationRow | null;
   prompt: MessagePromptSplit | null;
 };
@@ -531,8 +582,8 @@ export type AuditLogEntryRow = {
   revision_id: number | string;
   table_name: string;
   operation: string;
-  before_row: unknown;
-  after_row: unknown;
+  before_row: SqlStorageRow | null;
+  after_row: SqlStorageRow | null;
   recorded_at: string | Date;
 };
 
@@ -542,8 +593,8 @@ export type RevisionDiffEntry = {
   revisionId: number;
   tableName: string;
   operation: string;
-  beforeRow: unknown;
-  afterRow: unknown;
+  beforeRow: SqlStorageRow | null;
+  afterRow: SqlStorageRow | null;
   recordedAt: string | Date;
 };
 
@@ -662,8 +713,8 @@ export type ExplorerColumnRow = {
 
 /** Paging options of the branch message loaders. */
 export type BranchPageOptions = {
-  before?: unknown;
-  limit?: unknown;
+  before?: number;
+  limit?: number;
   mode?: string;
 };
 
@@ -723,12 +774,6 @@ export type CreateChatBranchInput = {
 /** Options of `loadPlugins`. */
 export type LoadPluginsOptions = { pluginId?: string | null };
 
-/** Module row accepted by the module value writer. */
-export type ModuleValueUpsert = { id: string; data: unknown };
-
-/** Module record queued for the module tables. */
-export type ModuleEntry = { id: string; position: number; data: unknown };
-
 /** `system.module_records` listing row. */
 export type ModuleRecordRow = { module_id: string; position: number | string };
 
@@ -748,17 +793,11 @@ export type SyncProgressEvent = {
 
 export type SyncProgressCallback = (event: SyncProgressEvent) => void;
 
-/** Options of `sync`; the legacy form passes the progress callback directly. */
-export type SyncOptions<TClient = unknown> = {
-  onProgress?: SyncProgressCallback;
-  externalTransaction?: ExternalSyncTransaction<TClient>;
-};
-
 /**
  * Transaction context reused when the storage-sync importer already owns the
  * transaction. `client` is the vendor connection type, so this stays generic.
  */
-export type ExternalSyncTransaction<TClient = unknown> = {
+export type ExternalSyncTransaction<TClient> = {
   client: TClient;
   currentRevision: number;
   nextRevision: number;
@@ -773,12 +812,6 @@ export type StorageSyncFinalizeContext = {
   revisionId: number;
   previousRevisionId: number | null;
   databaseInitialized: boolean;
-};
-
-/** Legacy `chat.attributes.branchState` payload plus the current branch count. */
-export type LegacyBranchStateRow = {
-  branch_count: number | string | null;
-  branch_state: unknown;
 };
 
 /** `system.storage_meta` singleton row. */
@@ -871,7 +904,7 @@ export type ColdMessageRow = {
   original_message_id: string | null;
   role: "user" | "char";
   content_text: string | null;
-  content_binary: Buffer | null;
+  content_binary: Uint8Array | null;
   saying_character_id: string | null;
   sent_time: number | string | null;
   sender_name: string | null;
@@ -882,7 +915,7 @@ export type ColdMessageRow = {
 
 /** Every table `loadColdStorage` reads back, with its exact row shape. */
 export type ColdTableRows = {
-  "cold.archive_attributes": (AttributeRow & { archive_id: string })[];
+  "cold.archive_attributes": ColdTables["cold.archive_attributes"][];
   "cold.field_presence": ColdFieldPresenceRow[];
   "cold.character_tags": ColdCharacterRowOf<CharacterTagRow>[];
   "cold.character_greetings": ColdCharacterRowOf<CharacterGreetingRow>[];
@@ -899,7 +932,8 @@ export type ColdTableRows = {
   "cold.character_assets": ColdCharacterRowOf<CharacterAssetRow>[];
   "cold.character_lore_entries": ColdCharacterRowOf<CharacterLoreRow>[];
   "cold.chats": ColdChatRow[];
-  "cold.chat_attributes": ColdChatRowOf<AttributeRow>[];
+  "cold.chat_attributes": (ColdChatRowOf<ChatAttributeValueRow> &
+    ColdTables["cold.chat_attributes"])[];
   "cold.chat_suggestions": ColdChatRowOf<ChatSuggestionRow>[];
   "cold.chat_modules": ColdChatRowOf<ChatModuleRow>[];
   "cold.chat_script_state": ColdChatRowOf<ChatScriptStateRow>[];
@@ -907,7 +941,8 @@ export type ColdTableRows = {
   "cold.chat_memory": ColdChatRowOf<ChatMemoryRow>[];
   "cold.chat_lore_entries": ColdChatRowOf<ChatLoreRow>[];
   "cold.messages": ColdMessageRow[];
-  "cold.message_attributes": ColdMessageRowOf<AttributeRow>[];
+  "cold.message_attributes": (ColdMessageRowOf<MessageAttributeValueRow> &
+    ColdTables["cold.message_attributes"])[];
   "cold.message_generation": ColdMessageRowOf<MessageGenerationRow>[];
   "cold.message_prompt_info": ColdMessageRowOf<MessagePromptInfoRow>[];
   "cold.message_prompt_toggles": ColdMessageRowOf<MessagePromptToggleRow>[];

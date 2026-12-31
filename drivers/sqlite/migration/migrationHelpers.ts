@@ -9,7 +9,7 @@ import type {
   splitChat,
   splitMessage,
 } from "../codecs/relationalCodec.ts";
-import { nullableNumber } from "../codecs/relationalCodecCore.ts";
+import { nullableNumber } from "../../common/codecs/relationalCodecCore.ts";
 import { splitSetting } from "../codecs/settingsCodec.ts";
 import { safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
@@ -546,7 +546,7 @@ export async function writeCharacterSplit(
       split.attributes.map((row) => ({
         character_id: characterId,
         key: row.key,
-        value: JSON.stringify(row.value),
+        value: JSON.stringify(encodeJsonValue(row.value)),
       })),
     );
   }
@@ -610,7 +610,7 @@ export async function writeChatSplit(
       split.attributes.map((attr) => ({
         chat_id: chatId,
         key: attr.key,
-        value: JSON.stringify(attr.value),
+        value: JSON.stringify(encodeJsonValue(attr.value)),
       })),
     );
   }
@@ -713,7 +713,7 @@ export function pushSplitMessageRows(
       chat_id: chatId,
       message_id: split.core.id,
       key: attr.key,
-      value: JSON.stringify(attr.value),
+      value: JSON.stringify(encodeJsonValue(attr.value)),
     };
     buffers.attrRows.push(attrRow);
     buffers.estimatedBytes += estimateInsertRowBytes(attrRow);

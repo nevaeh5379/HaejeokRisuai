@@ -9,9 +9,10 @@ import type {
   SqlMessagePage,
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import { splitMessage } from "../codecs/relationalCodec.ts";
 import type {
-  AttributeRow,
+  MessageAttributeValueRow,
   MessageGenerationRow,
   MessagePromptSplit,
 } from "../../common/relationalRows.ts";
@@ -174,7 +175,7 @@ async function upsertMessageAttributes(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
   messageId: string,
-  attributes: readonly AttributeRow[],
+  attributes: readonly MessageAttributeValueRow[],
 ): Promise<void> {
   if (attributes.length === 0) {
     await trx
@@ -196,7 +197,7 @@ async function upsertMessageAttributes(
           chat_id: chatId,
           message_id: messageId,
           key: a.key,
-          value: JSON.stringify(a.value),
+          value: JSON.stringify(encodeJsonValue(a.value)),
         })),
       )
       .onConflict((oc) =>
@@ -500,7 +501,7 @@ function collectBulkMessageWriteBatches(
         chat_id: input.chatId,
         message_id: core.id,
         key: attr.key,
-        value: JSON.stringify(attr.value),
+        value: JSON.stringify(encodeJsonValue(attr.value)),
       });
     }
     if (split.generation) {

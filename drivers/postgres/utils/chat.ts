@@ -22,8 +22,9 @@ import {
   messageSchema,
 } from "../../common/domainSchemas.ts";
 import { storedLoreRowSchema } from "../../common/relationalCodecSchemas.ts";
+import { chatAttributeRowSchema } from "../../common/rowSchemas.ts";
 import type {
-  AttributeRow,
+  ChatAttributeValueRow,
   ChatBookmarkRow,
   ChatMemoryRow,
   ChatModuleRow,
@@ -33,7 +34,7 @@ import type {
 import { typedKeys } from "./keys.ts";
 
 export type ChatRebuildRelations = {
-  attributes?: readonly AttributeRow[];
+  attributes?: readonly ChatAttributeValueRow[];
   bookmarks?: readonly ChatBookmarkRow[];
   lore?: readonly object[];
   memory?: readonly ChatMemoryRow[];
@@ -72,10 +73,10 @@ const btwSessionSchema = z.strictObject({
 });
 
 function readRawAttribute<K extends keyof ChatFields>(
-  rows: readonly AttributeRow[] | undefined,
+  rows: readonly ChatAttributeValueRow[] | undefined,
   key: K,
 ): unknown {
-  let match: AttributeRow | undefined;
+  let match: ChatAttributeValueRow | undefined;
   for (const row of rows ?? []) {
     if (row.key === key) match = row;
   }
@@ -83,7 +84,7 @@ function readRawAttribute<K extends keyof ChatFields>(
 }
 
 function readAttribute<K extends keyof ChatFields>(
-  rows: readonly AttributeRow[] | undefined,
+  rows: readonly ChatAttributeValueRow[] | undefined,
   key: K,
   schema: z.ZodType<NonNullable<ChatFields[K]>>,
 ): ChatFields[K] | undefined {
@@ -117,13 +118,6 @@ function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
   if (decoded === undefined) return undefined;
   return schema.parse(decoded);
 }
-
-const snapshotAttributeSchema = z.strictObject({
-  chat_id: z.string().nullish(),
-  key: z.string(),
-  value: z.unknown().optional(),
-});
-type SnapshotAttribute = z.infer<typeof snapshotAttributeSchema>;
 
 const snapshotBookmarkSchema = z.strictObject({
   chat_id: z.string().nullish(),
@@ -188,17 +182,6 @@ function scriptStateValue(
     default:
       return item.boolean_value ?? false;
   }
-}
-
-/**
- * Maps snapshot attribute rows to their runtime shape.
- * 스냅샷 속성 행을 런타임 형태로 변환한다.
- */
-function snapshotAttributes(items: readonly SnapshotAttribute[]): AttributeRow[] {
-  return items.map((item) => ({
-    key: item.key,
-    value: item.value ?? null,
-  }));
 }
 
 /**
@@ -291,7 +274,7 @@ const chatSnapshotRowSchema = z.strictObject({
 
 const chatSnapshotRelationsSchema = z.strictObject({
   activeBranchId: z.string().nullish(),
-  attributes: z.array(snapshotAttributeSchema).optional(),
+  attributes: z.array(chatAttributeRowSchema).optional(),
   bookmarks: z.array(snapshotBookmarkSchema).optional(),
   lore: z.array(storedLoreRowSchema).optional(),
   memory: z.array(snapshotMemorySchema).optional(),
@@ -373,7 +356,7 @@ function chatSnapshotRelations(
   const relations: ChatRebuildRelations = {};
   const activeBranchId = source.activeBranchId ?? undefined;
   if (activeBranchId !== undefined) relations.activeBranchId = activeBranchId;
-  relations.attributes = snapshotAttributes(source.attributes ?? []);
+  relations.attributes = source.attributes ?? [];
   relations.bookmarks = snapshotBookmarks(source.bookmarks ?? []);
   relations.lore = source.lore ?? [];
   relations.memory = snapshotMemory(source.memory ?? []);

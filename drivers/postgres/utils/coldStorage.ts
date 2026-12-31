@@ -243,7 +243,7 @@ async function mirrorColdMessage(
     id: msgId,
     chatId: archiveId,
     position,
-    data: message,
+    data: { chatId: message.chatId ?? undefined },
   });
   const core = split.core;
   await sql`

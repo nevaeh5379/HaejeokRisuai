@@ -3,50 +3,35 @@
 
 import { z } from "zod";
 import {
-  rawMessageSourceSchema,
-  rawPromptInfoSchema,
-  type RawMessageSource,
-} from "../common/relationalCodecSchemas.ts";
-import type {
-  AttributeRow,
-  MessageCoreRow,
-  MessageGenerationRow,
-  MessagePromptSplit,
-  MessagePromptToggleRow,
-  MessageSplit,
-} from "../common/relationalRows.ts";
-import {
   storedMessageRelatedSchema,
   type StoredGenerationRow,
   type StoredMessageRelated,
   type StoredPromptInfoRow,
   type StoredPromptItemRow,
   type StoredPromptToggleRow,
-} from "../common/messageRelationSchemas.ts";
-import { openAIChatSchema } from "../common/domainSchemas.ts";
+} from "../messageRelationSchemas.ts";
+import { openAIChatSchema } from "../domainSchemas.ts";
 import type {
   Message,
   MessageGenerationInfo,
   MessagePresetInfo,
-} from "../../shared/protocol/domain/legacy/chat.ts";
-import type { Illustration } from "../../shared/protocol/src/illustration.ts";
-import { encodeJsonValue } from "./jsonCodec.ts";
+} from "../../../shared/protocol/domain/legacy/chat.ts";
+import type { MessageFields } from "../../../shared/protocol/domain/message.ts";
+import type { Illustration } from "../../../shared/protocol/src/illustration.ts";
 import {
-  applyAttributes,
-  containsNul,
-  decodeJson,
-  itemField,
-  itemText,
-  itemTextOrNull,
-  nullableBoolean,
-  nullableNumber,
-  relatedList,
-  remainingAttributeRows,
-  markConsumed,
-  requireNumber,
-  requireText,
-  splitSource,
-} from "./relationalCodecCore.ts";
+  decodeUtf16LeBytes,
+  encodeUtf16LeBytes,
+} from "../../sqlite/kysely/binaryEncoding.ts";
+import type {
+  MessageAttributeValueRow,
+  MessageCoreRow,
+  MessageGenerationRow,
+  MessagePromptSplit,
+  MessagePromptToggleRow,
+  MessageSplit,
+} from "../relationalRows.ts";
+import { messageAttributeRows } from "./attributeRows.ts";
+import { containsNul, orNull } from "./relationalCodecCore.ts";
 import type { MessageSplitInput } from "./relationalCodecFields.ts";
 
 /** Stored `disabled` scope column values. */
@@ -61,31 +46,6 @@ export type MessageCoreSplitRow = Omit<MessageCoreRow, "disabled_scope"> & {
 export type MessageSplitResult = Omit<MessageSplit, "core"> & {
   core: MessageCoreSplitRow;
 };
-
-const CONSUMED_KEYS = [
-  "role",
-  "data",
-  "saying",
-  "time",
-  "name",
-  "otherUser",
-  "disabled",
-  "isComment",
-  "generationInfo",
-  "promptInfo",
-];
-
-const RAW_MESSAGE_KEYS: ReadonlySet<string> = new Set(
-  Object.keys(rawMessageSourceSchema.shape),
-);
-
-function pickMessageFields(source: object): object {
-  const entries: Array<[string, unknown]> = [];
-  for (const [key, value] of Object.entries(source)) {
-    if (RAW_MESSAGE_KEYS.has(key)) entries.push([key, value]);
-  }
-  return Object.fromEntries(entries);
-}
 
 const storedMessageRowSchema = z.strictObject({
   id: z.string(),
@@ -125,180 +85,136 @@ type RebuiltMessage = Omit<Message, "promptInfo"> & {
 type LegacyStageTiming = NonNullable<MessageGenerationInfo["stageTiming"]>;
 
 /**
- * Validates a nullable text column value, throwing when non-string.
- * nullable 텍스트 컬럼 값을 검증하며 문자열이 아니면 예외를 던진다.
+ * Rejects NUL characters in optional message metadata text and returns the stored column value.
+ * 선택적 메시지 메타데이터 텍스트의 NUL 문자를 거부하고 저장 컬럼 값을 반환한다.
  */
-function nullableTextField(value: unknown, key: string): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string") return value;
-  throw new Error(`Expected text field "${key}"`);
+function metadataText(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  if (value.includes("\0")) throw new Error("includes \\0.");
+  return value;
 }
 
-function disabledScope(value: unknown): DisabledScope | null {
+/** Maps the runtime disabled flag to its stored scope column value. 런타임 비활성 플래그를 저장 스코프 컬럼 값으로 매핑한다. */
+function disabledScope(
+  value: MessageFields["disabled"] | undefined,
+): DisabledScope | null {
   if (value === undefined) return null;
   if (value === false) return "false";
   if (value === true) return "true";
-  if (value === "allBefore") return "allBefore";
-  throw new Error(`Unsupported message disabled scope: ${String(value)}`);
+  return "allBefore";
 }
 
-function messageContentText(value: unknown): string {
-  if (typeof value === "string") return value;
-  return String(value ?? "");
-}
-
-function safeText(
-  value: unknown,
-  property: string,
-  attributes: AttributeRow[],
-  consumed: Set<string>,
-): string | null {
-  consumed.add(property);
-  if (typeof value === "string" && value.includes("\0")) {
-    attributes.push({ key: property, value: encodeJsonValue(value) });
-    return null;
-  }
-  return nullableTextField(value, property);
-}
-
-function messageCoreRow(
-  row: object,
-  source: RawMessageSource,
-  attributes: AttributeRow[],
-  consumed: Set<string>,
-): MessageCoreSplitRow {
-  const content = messageContentText(source.data);
+/** Builds the core `chat.messages` row columns from typed message fields. 타입된 메시지 필드에서 핵심 `chat.messages` 행 컬럼을 생성한다. */
+function messageCoreRow(row: MessageSplitInput): MessageCoreSplitRow {
+  const data = row.data;
+  const content = data.data ?? "";
   const hasNul = content.includes("\0");
   return {
-    chat_id: requireText(row, "chatId"),
-    id: requireText(row, "id"),
-    position: requireNumber(row, "position"),
-    role: source.role === "char" ? "char" : "user",
+    chat_id: row.chatId,
+    id: row.id,
+    position: row.position,
+    role: data.role === "char" ? "char" : "user",
     content_text: hasNul ? null : content,
-    content_binary: hasNul ? Buffer.from(content, "utf16le") : null,
-    saying_character_id: safeText(source.saying, "saying", attributes, consumed),
-    sent_time: nullableNumber(source.time),
-    sender_name: safeText(source.name, "name", attributes, consumed),
-    other_user: nullableBoolean(source.otherUser),
-    disabled_scope: disabledScope(source.disabled),
-    is_comment: nullableBoolean(source.isComment),
+    content_binary: hasNul ? encodeUtf16LeBytes(content) : null,
+    saying_character_id: metadataText(data.saying),
+    sent_time: data.time ?? null,
+    sender_name: metadataText(data.name),
+    other_user: data.otherUser ?? null,
+    disabled_scope: disabledScope(data.disabled),
+    is_comment: data.isComment ?? null,
   };
 }
 
-function generationRow(
-  row: object,
-  source: RawMessageSource,
-  attributes: AttributeRow[],
-  consumed: Set<string>,
-): MessageGenerationRow | null {
-  const raw = source.generationInfo;
-  consumed.add("generationInfo");
-  if (!raw) return null;
-  if (containsNul(raw)) {
-    attributes.push({
-      key: "generationInfo",
-      value: encodeJsonValue(raw) ?? null,
-    });
-    return null;
-  }
+/** Builds the optional generation row, rejecting NUL characters in its metadata. 선택적 생성 행을 만들고 메타데이터의 NUL 문자를 거부한다. */
+function generationRow(row: MessageSplitInput): MessageGenerationRow | null {
+  const raw = row.data.generationInfo;
+  if (raw === undefined) return null;
+  if (containsNul(raw)) throw new Error("includes \\0.");
   const timing = raw.stageTiming;
   return {
-    chat_id: requireText(row, "chatId"),
-    message_id: requireText(row, "id"),
-    model: nullableTextField(raw.model, "model"),
-    generation_id: nullableTextField(raw.generationId, "generationId"),
-    input_tokens: nullableNumber(raw.inputTokens),
-    output_tokens: nullableNumber(raw.outputTokens),
-    max_context: nullableNumber(raw.maxContext),
-    stage1_time: nullableNumber(timing?.stage1),
-    stage2_time: nullableNumber(timing?.stage2),
-    stage3_time: nullableNumber(timing?.stage3),
-    stage4_time: nullableNumber(timing?.stage4),
+    chat_id: row.chatId,
+    message_id: row.id,
+    model: orNull(raw.model),
+    generation_id: orNull(raw.generationId),
+    input_tokens: orNull(raw.inputTokens),
+    output_tokens: orNull(raw.outputTokens),
+    max_context: orNull(raw.maxContext),
+    stage1_time: orNull(timing?.stage1),
+    stage2_time: orNull(timing?.stage2),
+    stage3_time: orNull(timing?.stage3),
+    stage4_time: orNull(timing?.stage4),
   };
 }
 
+/** Builds one prompt-toggle row from a typed toggle entry. 타입된 토글 항목에서 프롬프트 토글 행 하나를 생성한다. */
 function toggleRow(
   chatId: string,
   messageId: string,
-  item: unknown,
+  item: { key: string; value: string },
   position: number,
 ): MessagePromptToggleRow {
   return {
     chat_id: chatId,
     message_id: messageId,
     position,
-    toggle_key: itemText(item, "key"),
-    toggle_value: itemTextOrNull(item, "value"),
+    toggle_key: item.key,
+    toggle_value: item.value,
   };
 }
 
-function promptSplit(
-  row: object,
-  source: RawMessageSource,
-  attributes: AttributeRow[],
-  consumed: Set<string>,
-): MessagePromptSplit | null {
-  const raw = source.promptInfo;
-  consumed.add("promptInfo");
-  const info = containsNul(raw) ? null : raw;
-  if (raw && info === null) {
-    attributes.push({ key: "promptInfo", value: encodeJsonValue(raw) ?? null });
-    return null;
-  }
-  const parsedInfo = rawPromptInfoSchema.safeParse(info);
-  if (!parsedInfo.success) return null;
-  const promptData = parsedInfo.data;
-  const chatId = requireText(row, "chatId");
-  const messageId = requireText(row, "id");
-  const promptName = itemField(promptData, "promptName");
+/** Builds the optional prompt split rows, rejecting NUL characters in the prompt metadata. 선택적 프롬프트 분리 행을 만들고 프롬프트 메타데이터의 NUL 문자를 거부한다. */
+function promptSplit(row: MessageSplitInput): MessagePromptSplit | null {
+  const raw = row.data.promptInfo;
+  if (raw === undefined) return null;
+  if (containsNul(raw)) throw new Error("includes \\0.");
+  const toggles = raw.promptToggles ?? [];
+  const items = raw.promptText ?? [];
   return {
     info: {
-      chat_id: chatId,
-      message_id: messageId,
-      prompt_name: nullableTextField(promptName, "promptName"),
+      chat_id: row.chatId,
+      message_id: row.id,
+      prompt_name: raw.promptName ?? null,
     },
-    toggles: relatedList(promptData, "promptToggles").map((item, position) =>
-      toggleRow(chatId, messageId, item, position),
+    toggles: toggles.map((item, position) =>
+      toggleRow(row.chatId, row.id, item, position),
     ),
-    items: relatedList(promptData, "promptText").map((item, position) => ({
-      chat_id: chatId,
-      message_id: messageId,
+    items: items.map((item, position) => ({
+      chat_id: row.chatId,
+      message_id: row.id,
       position,
       payload: openAIChatSchema.parse(item),
     })),
   };
 }
 
-/** Splits one message document into its relational rows. */
+/** Splits one message document into its relational rows. 메시지 문서 하나를 관계형 행으로 분해한다. */
 export function splitMessage(row: MessageSplitInput): MessageSplitResult {
-  const source = splitSource(row.data);
-  const parsed = rawMessageSourceSchema.parse(pickMessageFields(source));
-  const attributes: AttributeRow[] = [];
-  const consumed = new Set<string>();
-  const core = messageCoreRow(row, parsed, attributes, consumed);
-  const generation = generationRow(row, parsed, attributes, consumed);
-  const prompt = promptSplit(row, parsed, attributes, consumed);
-  markConsumed(consumed, CONSUMED_KEYS);
+  const attributes: MessageAttributeValueRow[] = messageAttributeRows(row.data);
   return {
-    core,
-    attributes: [...attributes, ...remainingAttributeRows(source, consumed)],
-    generation,
-    prompt,
+    core: messageCoreRow(row),
+    attributes,
+    generation: generationRow(row),
+    prompt: promptSplit(row),
   };
 }
 
 // ---------------------------------------------------------------- rebuild
 
+/** Decodes message content from the binary UTF-16LE column or the text column. 바이너리 UTF-16LE 컬럼 또는 텍스트 컬럼에서 메시지 본문을 디코딩한다. */
 function messageContent(row: StoredMessageRow): string {
   const binary = row.content_binary;
   if (binary instanceof Uint8Array) {
-    return Buffer.from(binary).toString("utf16le");
+    return decodeUtf16LeBytes(binary);
   }
   const text = row.content_text;
   return text === null || text === undefined ? "" : text;
 }
 
-function applySimpleColumns(message: RebuiltMessage, row: StoredMessageRow): void {
+/** Applies simple scalar message columns onto the rebuilt message. 단순 스칼라 메시지 컬럼을 재조립 메시지에 적용한다. */
+function applySimpleColumns(
+  message: RebuiltMessage,
+  row: StoredMessageRow,
+): void {
   if (row.saying_character_id != null) {
     message.saying = row.saying_character_id;
   }
@@ -308,7 +224,11 @@ function applySimpleColumns(message: RebuiltMessage, row: StoredMessageRow): voi
   if (row.is_comment != null) message.isComment = Boolean(row.is_comment);
 }
 
-function applyDisabledScope(message: RebuiltMessage, row: StoredMessageRow): void {
+/** Applies the stored disabled scope onto the rebuilt message. 저장된 비활성 스코프를 재조립 메시지에 적용한다. */
+function applyDisabledScope(
+  message: RebuiltMessage,
+  row: StoredMessageRow,
+): void {
   const scope = row.disabled_scope;
   if (scope === null || scope === undefined) return;
   if (scope === "false") {
@@ -320,6 +240,7 @@ function applyDisabledScope(message: RebuiltMessage, row: StoredMessageRow): voi
   }
 }
 
+/** Builds the summary fields of the generation metadata row. 생성 메타데이터 행의 요약 필드를 만든다. */
 function generationSummary(
   generation: StoredGenerationRow,
 ): MessageGenerationInfo {
@@ -340,6 +261,7 @@ function generationSummary(
   return info;
 }
 
+/** Builds the stage timing fields of the generation metadata row. 생성 메타데이터 행의 단계 타이밍 필드를 만든다. */
 function generationTiming(
   generation: StoredGenerationRow,
 ): LegacyStageTiming | undefined {
@@ -351,6 +273,7 @@ function generationTiming(
   return Object.keys(timing).length ? timing : undefined;
 }
 
+/** Applies generation metadata rows onto the rebuilt message. 생성 메타데이터 행을 재조립 메시지에 적용한다. */
 function applyGenerationInfo(
   message: RebuiltMessage,
   generation: StoredGenerationRow | null | undefined,
@@ -362,6 +285,7 @@ function applyGenerationInfo(
   message.generationInfo = info;
 }
 
+/** Applies prompt info, toggle, and item rows onto the rebuilt message. 프롬프트 정보·토글·항목 행을 재조립 메시지에 적용한다. */
 function applyPromptInfo(
   message: RebuiltMessage,
   promptInfo: StoredPromptInfoRow | null | undefined,
@@ -383,14 +307,20 @@ function applyPromptInfo(
     }));
   }
   if (promptItems && promptItems.length > 0) {
-    prompt.promptText = promptItems.map((item) =>
-      openAIChatSchema.parse(decodeJson(item.payload)),
-    );
+    prompt.promptText = promptItems.map((item) => item.payload);
   }
   message.promptInfo = prompt;
 }
 
-/** Reassembles one message from its core row and relation rows. */
+/** Extracts message illustrations from the concrete message attribute rows. 구체 메시지 속성 행에서 메시지 일러스트레이션을 추출한다. */
+function messageIllustrations(
+  attributes: StoredMessageRelated["attributes"],
+): Illustration[] {
+  const row = attributes?.[0];
+  return row ? row.value : [];
+}
+
+/** Reassembles one message from its core row and relation rows. 핵심 행과 관계 행에서 메시지 하나를 재조립한다. */
 export function rebuildMessage(
   row: object,
   related: StoredMessageRelated = {},
@@ -399,7 +329,7 @@ export function rebuildMessage(
   const parsedRelated = storedMessageRelatedSchema.parse(related);
   const message: RebuiltMessage = {
     chatId: parsedRow.id,
-    illustrations: [],
+    illustrations: messageIllustrations(parsedRelated.attributes),
     role: parsedRow.role,
     data: messageContent(parsedRow),
     saying: "",
@@ -420,7 +350,6 @@ export function rebuildMessage(
     parsedRelated.promptToggles,
     parsedRelated.promptItems,
   );
-  const result = applyAttributes(message, parsedRelated.attributes);
-  result.chatId = parsedRow.id;
-  return result;
+  message.chatId = parsedRow.id;
+  return message;
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { illustrationSchema } from "../../shared/protocol/src/illustration.ts";
 import { openAIChatSchema } from "./domainSchemas.ts";
 
 const storedGenerationSchema = z.strictObject({
@@ -52,8 +53,8 @@ const storedMessageAttributeSchema = z.strictObject({
   chat_id: z.string().optional(),
   message_id: z.string().optional(),
   archive_id: z.string().optional(),
-  key: z.string(),
-  value: z.unknown(),
+  key: z.literal("illustrations"),
+  value: z.array(illustrationSchema),
 });
 
 /**
