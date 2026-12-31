@@ -45,8 +45,6 @@ const openAIToolCallSchema = z.strictObject({
   function: openAIToolCallFnSchema.optional(),
 });
 
-const openAIToolCallLikeSchema = openAIToolCallSchema;
-
 const openAIToolCallsResponseSchema = z.strictObject({
   choices: z.array(
     z.strictObject({
@@ -59,17 +57,19 @@ const openAIToolCallsResponseSchema = z.strictObject({
   ),
 });
 
-const openAIReasoningResponseSchema = z.strictObject({
+const openAIReasoningResponseSchema = z.looseObject({
   choices: z
     .array(
       z
-        .strictObject({
-          reasoning_content: z.unknown().optional(),
+        .looseObject({
+          reasoning_content: z.string().nullish(),
           message: z
-            .strictObject({
-              content: z.unknown().optional(),
-              reasoning_content: z.unknown().optional(),
-              reasoning: z.unknown().optional(),
+            .looseObject({
+              content: z
+                .union([z.string(), z.array(z.looseObject({})), z.null()])
+                .optional(),
+              reasoning_content: z.string().nullish(),
+              reasoning: z.string().nullish(),
             })
             .optional(),
         })
@@ -78,40 +78,33 @@ const openAIReasoningResponseSchema = z.strictObject({
     .optional(),
 });
 
-function readToolCallLike(value: unknown): OpenAIToolCallLike | null {
-  const parsed = openAIToolCallLikeSchema.safeParse(value);
-  if (!parsed.success) return null;
-
-  const result: OpenAIToolCallLike = {};
-  if (parsed.data.id !== undefined) result.id = parsed.data.id;
-  if (parsed.data.type !== undefined) result.type = parsed.data.type;
-
-  if (parsed.data.function !== undefined) {
+function toOpenAIToolCallLike(
+  toolCall: z.infer<typeof openAIToolCallSchema>,
+): OpenAIToolCallLike {
+  const like: OpenAIToolCallLike = {};
+  if (toolCall.id !== undefined) like.id = toolCall.id;
+  if (toolCall.type !== undefined) like.type = toolCall.type;
+  if (toolCall.function !== undefined) {
     const fnResult: { name?: string | null; arguments?: string } = {};
-    if (parsed.data.function.name !== undefined) {
-      fnResult.name = parsed.data.function.name;
+    if (toolCall.function.name !== undefined) {
+      fnResult.name = toolCall.function.name;
     }
-    if (parsed.data.function.arguments !== undefined) {
-      fnResult.arguments = parsed.data.function.arguments;
+    if (toolCall.function.arguments !== undefined) {
+      fnResult.arguments = toolCall.function.arguments;
     }
-    result.function = fnResult;
+    like.function = fnResult;
   }
-
-  return result;
+  return like;
 }
 
 function collectOpenAIToolCalls(data: unknown): OpenAIToolCallLike[] {
-  const collected: OpenAIToolCallLike[] = [];
   const parsed = openAIToolCallsResponseSchema.safeParse(data);
-  if (!parsed.success) return collected;
+  if (!parsed.success) return [];
 
+  const collected: OpenAIToolCallLike[] = [];
   for (const choice of parsed.data.choices) {
-    const toolCalls = choice.message?.tool_calls;
-    if (!toolCalls || toolCalls.length === 0) continue;
-
-    for (const toolCall of toolCalls) {
-      const like = readToolCallLike(toolCall);
-      if (like) collected.push(like);
+    for (const toolCall of choice.message?.tool_calls ?? []) {
+      collected.push(toOpenAIToolCallLike(toolCall));
     }
   }
   return collected;
@@ -228,9 +221,13 @@ const OPENAI_MODEL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   "gpt4o1-mini": "o1-mini",
 });
 
+export type OpenAIProviderContentPart =
+  | { type: "text"; text: string }
+  | { type: "image" | "image_url"; image_url: { url: string; detail: string } };
+
 export interface OpenAIProviderMessage {
   role: string;
-  content: unknown;
+  content: string | OpenAIProviderContentPart[];
   name?: string;
   memo?: string;
   removable?: boolean;
@@ -240,7 +237,7 @@ export interface OpenAIProviderMessage {
   cachePoint?: boolean;
   prefix?: boolean;
   reasoning_content?: string;
-  tool_calls?: unknown;
+  tool_calls?: OpenAIToolCallLike[];
 }
 
 export interface OpenAINormalizeOptions {
@@ -724,7 +721,7 @@ function readFirstChoice(data: unknown) {
   return parsed.data.choices?.[0];
 }
 
-function wrapThoughts(text: unknown, result: string): string {
+function wrapThoughts(text: string, result: string): string {
   return `${THOUGHTS_WRAPPER}\n${text}\n</Thoughts>\n${result}`;
 }
 
@@ -748,7 +745,7 @@ function extractDeepSeekReasoning(result: string): {
 function applyDeepSeekReasoningOutput(
   result: string,
   enabled: boolean | undefined,
-  reasoningContentField: unknown,
+  reasoningContentField: string | null | undefined,
 ): string {
   if (!enabled || reasoningContentField) return result;
   const extracted = extractDeepSeekReasoning(result);
@@ -766,8 +763,8 @@ function applyDeepSeekReasoningOutput(
  */
 function wrapReasoningFields(
   result: string,
-  reasoningContentField: unknown,
-  openRouterReasoning: unknown,
+  reasoningContentField: string | null | undefined,
+  openRouterReasoning: string | null | undefined,
 ): string {
   let next = result;
   if (reasoningContentField && !next.startsWith(THOUGHTS_WRAPPER)) {

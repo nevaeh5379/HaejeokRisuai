@@ -194,16 +194,11 @@ function assignParsedSetting<K extends keyof IllustrationSettings>(
 export function parseIllustrationSettings(
   value: unknown,
 ): Partial<IllustrationSettings> | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
-  }
+  const raw = z.looseObject({}).safeParse(value);
+  if (!raw.success) return undefined;
   const result: Partial<IllustrationSettings> = {};
   for (const key of ILLUSTRATION_SETTING_KEYS) {
-    assignParsedSetting(
-      result,
-      key,
-      Object.getOwnPropertyDescriptor(value, key)?.value,
-    );
+    assignParsedSetting(result, key, raw.data[key]);
   }
   return result;
 }
@@ -585,7 +580,7 @@ export const illustrationTagRequestSchema = z.strictObject({
   url: z.string(),
   headers: z.record(z.string(), z.string()),
   /** Submodel HTTP body, serialized as JSON on the wire. */
-  body: z.unknown(),
+  body: z.looseObject({}),
 });
 export type IllustrationTagRequest = z.infer<
   typeof illustrationTagRequestSchema

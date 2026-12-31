@@ -1,16 +1,20 @@
 import { z } from "zod";
 import type { ChatFailureResponse, ChatSuccessResponse } from "./types.ts";
 
+import type { OpenAIProviderContentPart } from "./openAIProvider.ts";
+
+export type MistralMessageContent = string | OpenAIProviderContentPart[];
+
 export interface MistralMessage {
   role: string;
-  content: unknown;
+  content: MistralMessageContent;
 }
 
 const DEFAULT_MISTRAL_API_URL = "https://api.mistral.ai/v1/chat/completions";
 
 interface MistralFormattedMessage {
   role: string;
-  content: unknown;
+  content: MistralMessageContent;
 }
 
 function formatFirstMistralMessage(
@@ -65,18 +69,18 @@ function formatMistralMessages(
   return result;
 }
 
-const mistralSuccessSchema = z.strictObject({
+const mistralSuccessSchema = z.looseObject({
   choices: z.array(
-    z.strictObject({
-      message: z.strictObject({
-        content: z.unknown().optional(),
+    z.looseObject({
+      message: z.looseObject({
+        content: z.string().nullish(),
       }),
     }),
   ),
 });
 
-const mistralErrorSchema = z.strictObject({
-  error: z.strictObject({
+const mistralErrorSchema = z.looseObject({
+  error: z.looseObject({
     message: z.string(),
   }),
 });
@@ -85,9 +89,7 @@ function readMistralSuccessContent(data: unknown): string | null {
   const parsed = mistralSuccessSchema.safeParse(data);
   if (!parsed.success || parsed.data.choices.length === 0) return null;
 
-  const content = parsed.data.choices[0].message.content;
-  if (content === undefined || content === null) return "";
-  return typeof content === "string" ? content : String(content);
+  return parsed.data.choices[0].message.content ?? "";
 }
 
 function readMistralErrorMessage(data: unknown): string {

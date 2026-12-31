@@ -10,42 +10,51 @@ export const COMFY_WORKFLOW_LIST_PATH =
 const SKIPPED_NODE_TYPES = ["PrimitiveNode", "Reroute", "Note", "MarkdownNote"];
 
 
-const workflowNodeRefSchema = z.strictObject({
+const workflowNodeRefSchema = z.object({
   id: z.union([z.string(), z.number()]).optional(),
   type: z.string().optional(),
   mode: z.number().optional(),
 });
 type WorkflowNodeRef = z.infer<typeof workflowNodeRefSchema>;
 
-const workflowGraphSchema = z.strictObject({
+const workflowGraphSchema = z.object({
   id: z.string().optional(),
   nodes: z.array(workflowNodeRefSchema).optional(),
   definitions: z
-    .strictObject({
-      subgraphs: z.array(z.strictObject({ id: z.string().optional() })).optional(),
+    .object({
+      subgraphs: z.array(z.looseObject({ id: z.string().optional() })).optional(),
     })
     .optional(),
 });
 type WorkflowGraphObject = z.infer<typeof workflowGraphSchema>;
 
+const comfyInputDefaultSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])),
+  z.looseObject({}),
+]);
+
 const inputSpecSchema = z.tuple([
   z.union([z.string(), z.array(z.string())]),
   z
-    .strictObject({
+    .object({
       forceInput: z.boolean().optional(),
-      default: z.unknown().optional(),
+      default: comfyInputDefaultSchema.optional(),
       control_after_generate: z.union([z.boolean(), z.string()]).optional(),
     })
     .optional(),
 ]);
 
-const objectInfoEntrySchema = z.strictObject({
-  input: z.strictObject({
+const objectInfoEntrySchema = z.object({
+  input: z.object({
     required: z.record(z.string(), inputSpecSchema).optional(),
     optional: z.record(z.string(), inputSpecSchema).optional(),
   }),
   input_order: z
-    .strictObject({
+    .object({
       required: z.array(z.string()).optional(),
       optional: z.array(z.string()).optional(),
     })
@@ -54,7 +63,11 @@ const objectInfoEntrySchema = z.strictObject({
 
 const objectInfoResponseSchema = z.record(z.string(), objectInfoEntrySchema);
 
-const workflowListPathSchema = z.strictObject({ path: z.string() });
+const workflowListEntrySchema = z.union([
+  z.string(),
+  z.array(z.string()).min(1),
+  z.object({ path: z.string() }),
+]);
 
 function responseShape(value: unknown): string {
   if (value === null) return "null";
@@ -67,11 +80,12 @@ function responseShape(value: unknown): string {
 
 function indexDefinitions(
   graph: unknown,
-  seen: Set<unknown>,
+  seen: Set<object>,
   definitions: Map<string, WorkflowGraphObject>,
 ) {
+  if (typeof graph !== "object" || graph === null || seen.has(graph)) return;
   const parsed = workflowGraphSchema.safeParse(graph);
-  if (!parsed.success || seen.has(graph)) return;
+  if (!parsed.success) return;
   seen.add(graph);
   const defs = parsed.data.definitions?.subgraphs;
   if (!defs) return;
@@ -91,14 +105,13 @@ function isSkippedNode(node: WorkflowNodeRef): boolean {
 
 function collect(
   graph: unknown,
-  seen: Set<unknown>,
+  seen: Set<object>,
   required: Map<string, string>,
   definitions: Map<string, WorkflowGraphObject>,
 ) {
+  if (typeof graph !== "object" || graph === null || seen.has(graph)) return;
   const parsed = workflowGraphSchema.safeParse(graph);
-  if (!parsed.success || seen.has(graph) || !parsed.data.nodes) {
-    return;
-  }
+  if (!parsed.success || !parsed.data.nodes) return;
   seen.add(graph);
   for (const node of parsed.data.nodes) {
     if (node.type === undefined || isSkippedNode(node)) continue;
@@ -139,7 +152,7 @@ export async function fetchComfyWorkflowObjectInfo(
 ): Promise<ObjectInfo> {
   const required = new Map<string, string>();
   const definitions = new Map<string, WorkflowGraphObject>();
-  const seen = new Set<unknown>();
+  const seen = new Set<object>();
   indexDefinitions(workflow, seen, definitions);
   seen.clear();
   collect(workflow, seen, required, definitions);
@@ -176,19 +189,17 @@ export async function fetchComfyWorkflowObjectInfo(
 
 /** Decode one ComfyUI userdata list entry into its relative path. */
 function resolveListEntryPath(entry: unknown): string | null {
-  if (typeof entry === "string") return entry;
-  if (
-    Array.isArray(entry) &&
-    entry.length > 0 &&
-    entry.every((part) => typeof part === "string")
-  ) {
+  const parsed = workflowListEntrySchema.safeParse(entry);
+  if (!parsed.success) return null;
+  if (typeof parsed.data === "string") return parsed.data;
+  if (Array.isArray(parsed.data)) {
     // ComfyUI split mode returns [relativePath, ...relativePath.split('/')].
-    const parts = entry.slice(1).join("/");
-    return entry[0] === parts ? entry[0] : entry.join("/");
+    const parts = parsed.data.slice(1).join("/");
+    return parsed.data[0] === parts
+      ? parsed.data[0]
+      : parsed.data.join("/");
   }
-  const parsed = workflowListPathSchema.safeParse(entry);
-  if (parsed.success) return parsed.data.path;
-  return null;
+  return parsed.data.path;
 }
 
 /** Decode the three list formats provided by ComfyUI's userdata API. */

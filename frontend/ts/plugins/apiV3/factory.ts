@@ -6,26 +6,31 @@ import {
   reconstructStreamsFromPorts,
 } from "./streamBridge";
 import {
+  abortSignalRefSchema,
+  callbackRefSchema,
   createRandomId,
   describeError,
-  invokeMethod,
-  isRemoteRequired,
-  parseAbortSignalRef,
-  parseCallbackRef,
-  parseExecResult,
-  parseRemoteRef,
-  parseRpcMessage,
+  execResultSchema,
+  incomingRpcMessageSchema,
   plainObjectEntries,
+  readCallArgs,
+  remoteRefSchema,
   type AbortSignalMessage,
-  type ApiArgument,
   type CallbackFunction,
   type CallbackReturnMessage,
   type CallMessage,
-  type DynamicValue,
   type InvokeCallbackMessage,
   type PendingCallback,
   type ResponseMessage,
+  type RpcArg,
 } from "./rpcTypes";
+import {
+  extractRemoteInstance,
+  invokeRemoteInstanceMethod,
+  type RemoteInstance,
+} from "./remoteDispatch";
+import { invokeRootMethod } from "./rootDispatch";
+import type { PluginV3Api } from "./v3.svelte";
 
 /**
  * Builds the HTML document loaded into a plugin iframe.
@@ -70,11 +75,11 @@ function buildIframeHtml(
 
 export class SandboxHost {
   private iframe!: HTMLIFrameElement;
-  private apiFactory: object;
+  private apiFactory: PluginV3Api;
   private nonce = crypto.randomUUID();
   private csp = `connect-src 'none'; script-src 'nonce-${this.nonce}' 'wasm-unsafe-eval'; frame-src 'none'; object-src 'none'; style-src * 'unsafe-inline'; default-src 'none'; img-src * data: blob:; font-src * data: blob:; media-src * data: blob:; base-uri 'none';`;
 
-  private instanceRegistry = new Map<string, object>();
+  private instanceRegistry = new Map<string, RemoteInstance>();
   private abortControllers = new Map<string, AbortController>();
   private messageHandlerRef: ((event: MessageEvent) => void) | null = null;
   private callbackWrapperCache = new Map<string, CallbackFunction>();
@@ -86,7 +91,7 @@ export class SandboxHost {
   // active stream would wait forever once the iframe is gone.
   private activeStreamCleanups = new Set<() => void>();
 
-  constructor(apiFactory: object) {
+  constructor(apiFactory: PluginV3Api) {
     this.apiFactory = apiFactory;
   }
 
@@ -95,11 +100,11 @@ export class SandboxHost {
       const reqId = createRandomId("exec_");
       const handler = (event: MessageEvent) => {
         if (event.source !== this.iframe.contentWindow) return;
-        const data = parseExecResult(event.data);
-        if (!data || data.reqId !== reqId) return;
+        const parsed = execResultSchema.safeParse(event.data);
+        if (!parsed.success || parsed.data.reqId !== reqId) return;
         window.removeEventListener("message", handler);
-        if (data.error) reject(new Error(data.error));
-        else resolve(data.result);
+        if (parsed.data.error) reject(new Error(parsed.data.error));
+        else resolve(parsed.data.result);
       };
       window.addEventListener("message", handler);
       this.iframe.contentWindow?.postMessage(
@@ -114,14 +119,10 @@ export class SandboxHost {
   }
 
   private serialize(val: unknown): unknown {
-    if (
-      val &&
-      typeof val === "object" &&
-      !Array.isArray(val) &&
-      isRemoteRequired(val)
-    ) {
+    const remoteInstance = extractRemoteInstance(val);
+    if (remoteInstance) {
       const id = createRandomId("ref_");
-      this.instanceRegistry.set(id, val);
+      this.instanceRegistry.set(id, remoteInstance);
       return { __type: "REMOTE_REF" as const, id };
     }
     if (val instanceof Response) {
@@ -146,7 +147,7 @@ export class SandboxHost {
     return val;
   }
 
-  private sanitizeCallbackArg(arg: ApiArgument): ApiArgument {
+  private sanitizeCallbackArg(arg: RpcArg): RpcArg {
     if (!(arg instanceof AbortSignal)) return arg;
     const abortId = createRandomId("abort_");
     const ref = {
@@ -198,15 +199,15 @@ export class SandboxHost {
   }
 
   private abortRefReplacement(
-    value: DynamicValue,
+    value: RpcArg,
     usedAbortIds: string[] | undefined,
-  ): { handled: boolean; value: DynamicValue } {
-    const abortRef = parseAbortSignalRef(value);
-    if (!abortRef) return { handled: false, value };
+  ): { handled: boolean; value: RpcArg } {
+    const abortRef = abortSignalRefSchema.safeParse(value);
+    if (!abortRef.success) return { handled: false, value };
     const controller = new AbortController();
-    if (abortRef.aborted) controller.abort();
-    else this.abortControllers.set(abortRef.abortId, controller);
-    usedAbortIds?.push(abortRef.abortId);
+    if (abortRef.data.aborted) controller.abort();
+    else this.abortControllers.set(abortRef.data.abortId, controller);
+    usedAbortIds?.push(abortRef.data.abortId);
     return { handled: true, value: controller.signal };
   }
 
@@ -216,7 +217,7 @@ export class SandboxHost {
   ): unknown {
     const entries = plainObjectEntries(arg);
     if (!entries) return arg;
-    let out: { [key: string]: DynamicValue } | null = null;
+    let out: { [key: string]: RpcArg } | null = null;
     for (let index = 0; index < entries.length; index++) {
       const [key, value] = entries[index];
       const replacement = this.abortRefReplacement(value, usedAbortIds);
@@ -236,23 +237,23 @@ export class SandboxHost {
   }
 
   private deserializeSingleArg(
-    arg: ApiArgument,
+    arg: RpcArg,
     usedAbortIds: string[] | undefined,
-  ): ApiArgument {
-    const callbackRef = parseCallbackRef(arg);
-    if (callbackRef) return this.resolveCallbackRef(callbackRef.id);
-    const remoteRef = parseRemoteRef(arg);
-    if (remoteRef) {
-      const instance = this.instanceRegistry.get(remoteRef.id);
+  ): RpcArg {
+    const callbackRef = callbackRefSchema.safeParse(arg);
+    if (callbackRef.success) return this.resolveCallbackRef(callbackRef.data.id);
+    const remoteRef = remoteRefSchema.safeParse(arg);
+    if (remoteRef.success) {
+      const instance = this.instanceRegistry.get(remoteRef.data.id);
       if (instance) return instance;
     }
     return this.convertAbortRefsInPlainObject(arg, usedAbortIds);
   }
 
   private deserializeArgs(
-    args: ApiArgument[],
+    args: RpcArg[],
     usedAbortIds?: string[],
-  ): ApiArgument[] {
+  ): RpcArg[] {
     return args.map((arg) => this.deserializeSingleArg(arg, usedAbortIds));
   }
 
@@ -326,15 +327,15 @@ export class SandboxHost {
     data: CallMessage,
     usedAbortIds: string[],
   ): unknown {
-    const args = this.deserializeArgs(data.args, usedAbortIds);
+    const args = this.deserializeArgs(readCallArgs(data), usedAbortIds);
     if (data.type === "CALL_ROOT") {
-      const call = invokeMethod(this.apiFactory, data.method, args);
+      const call = invokeRootMethod(this.apiFactory, data.method, args);
       if (!call.found) throw new Error(`API method ${data.method} not found`);
       return call.value;
     }
     const instance = this.instanceRegistry.get(data.id);
     if (!instance) throw new Error("Instance not found or released");
-    const call = invokeMethod(instance, data.method, args);
+    const call = invokeRemoteInstanceMethod(instance, data.method, args);
     if (!call.found) {
       throw new Error(`Method ${data.method} missing on instance`);
     }
@@ -462,8 +463,9 @@ export class SandboxHost {
 
   private async dispatchMessage(event: MessageEvent): Promise<void> {
     if (event.source !== this.iframe.contentWindow) return;
-    const data = parseRpcMessage(event.data);
-    if (!data) return;
+    const parsed = incomingRpcMessageSchema.safeParse(event.data);
+    if (!parsed.success) return;
+    const data = parsed.data;
     if (data.type === "CALLBACK_RETURN") {
       this.handleCallbackReturn(data, event.ports);
       return;

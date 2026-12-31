@@ -10,7 +10,7 @@ type TrackedEventListener = {
 };
 const pluginEventListeners: TrackedEventListener[] = [];
 
-type PluginEventData = {
+export type PluginEventData = {
   type: string;
   clientX?: number;
   clientY?: number;
@@ -134,7 +134,7 @@ function invokePluginDomCallback<T>(
   }
 }
 
-class SafeElement {
+export class SafeElement {
   #element: HTMLElement;
   #eventTarget: EventTarget; // Differs from #element for SafeDocument
   __classType = "REMOTE_REQUIRED" as const;
@@ -252,7 +252,7 @@ class SafeElement {
     this.#element.childNodes.forEach((node) => {
       if (node instanceof HTMLElement) children.push(new SafeElement(node));
     });
-    return new SafeClassArray<SafeElement>(children);
+    return new SafeElementArray(children);
   }
   public getParent(): SafeElement | null {
     if (this.#element.parentElement) {
@@ -291,7 +291,7 @@ class SafeElement {
     nodeList.forEach((node) => {
       if (node instanceof HTMLElement) elements.push(new SafeElement(node));
     });
-    return new SafeClassArray<SafeElement>(elements);
+    return new SafeElementArray(elements);
   }
   public querySelector(selector: string): SafeElement | null {
     const element = this.#element.querySelector(selector);
@@ -471,7 +471,7 @@ type SafeMutationRecordObject = {
   addedNodes: SafeElement[];
 };
 
-class SafeClassArray<T> {
+export class SafeClassArray<T> {
   #items: T[];
   __classType = "REMOTE_REQUIRED" as const;
   constructor(items: T[] = []) {
@@ -488,15 +488,19 @@ class SafeClassArray<T> {
   }
 }
 
-class SafeMutationRecord {
+export class SafeElementArray extends SafeClassArray<SafeElement> {}
+
+export class SafeMutationRecordArray extends SafeClassArray<SafeMutationRecord> {}
+
+export class SafeMutationRecord {
   __classType = "REMOTE_REQUIRED" as const;
   #type: string;
   #target: SafeElement;
-  #addedNodes: SafeClassArray<SafeElement>;
+  #addedNodes: SafeElementArray;
   constructor(type: string, target: SafeElement, addedNodes: SafeElement[]) {
     this.#type = type;
     this.#target = target;
-    this.#addedNodes = new SafeClassArray<SafeElement>(addedNodes);
+    this.#addedNodes = new SafeElementArray(addedNodes);
   }
   getType(): string {
     return this.#type;
@@ -542,7 +546,7 @@ export class SafeMutationObserver {
         },
       );
 
-      const safeClassed = new SafeClassArray<SafeMutationRecord>([]);
+      const safeClassed = new SafeMutationRecordArray([]);
       for (const record of safeMutations) {
         safeClassed.push(
           new SafeMutationRecord(record.type, record.target, record.addedNodes),

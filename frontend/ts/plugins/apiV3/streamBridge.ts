@@ -1,8 +1,10 @@
 import {
   describeError,
-  parseStreamPortRef,
   plainObjectEntries,
-  type DynamicValue,
+  streamPortControlSchema,
+  streamPortMessageSchema,
+  streamPortRefSchema,
+  type RpcArg,
   type StreamPortRef,
 } from "./rpcTypes";
 
@@ -21,7 +23,7 @@ export interface StreamPortResult {
 interface StreamPortMessage {
   done?: boolean;
   error?: string;
-  value?: DynamicValue;
+  value?: RpcArg;
 }
 
 /**
@@ -107,17 +109,13 @@ export function collectTransferables(
  * @returns 파싱된 스트림 메시지, 잘못되면 null.
  */
 function readStreamPortMessage(data: unknown): StreamPortMessage | null {
-  if (!data || typeof data !== "object") return null;
-  const parsed: StreamPortMessage = {};
-  const descriptorDone = Object.getOwnPropertyDescriptor(data, "done");
-  if (descriptorDone?.value === true) parsed.done = true;
-  const descriptorError = Object.getOwnPropertyDescriptor(data, "error");
-  if (typeof descriptorError?.value === "string") {
-    parsed.error = descriptorError.value;
-  }
-  const descriptorValue = Object.getOwnPropertyDescriptor(data, "value");
-  if (descriptorValue) parsed.value = descriptorValue.value;
-  return parsed;
+  const parsed = streamPortMessageSchema.safeParse(data);
+  if (!parsed.success) return null;
+  const result: StreamPortMessage = {};
+  if (parsed.data.done === true) result.done = true;
+  if (parsed.data.error !== undefined) result.error = parsed.data.error;
+  if ("value" in parsed.data) result.value = parsed.data.value;
+  return result;
 }
 
 /**
@@ -130,7 +128,7 @@ function readStreamPortMessage(data: unknown): StreamPortMessage | null {
  * @returns 펌프가 비워지거나 끝나면 해결되는 Promise.
  */
 async function pumpStream(state: {
-  reader: ReadableStreamDefaultReader<DynamicValue>;
+  reader: ReadableStreamDefaultReader<RpcArg>;
   port: MessagePort;
   credits: number;
   reading: boolean;
@@ -193,7 +191,7 @@ function bridgeReadableStream(
   ports.push(channel.port2);
   const reader = value.getReader();
   const state: {
-    reader: ReadableStreamDefaultReader<DynamicValue>;
+    reader: ReadableStreamDefaultReader<RpcArg>;
     port: MessagePort;
     credits: number;
     reading: boolean;
@@ -221,16 +219,16 @@ function bridgeReadableStream(
   activeCleanups.add(cleanup);
   cleanups.push(cleanup);
   channel.port1.onmessage = (event: MessageEvent) => {
-    const payload: DynamicValue = event.data;
-    if (!payload || typeof payload !== "object") return;
-    if (Object.getOwnPropertyDescriptor(payload, "cancel")?.value === true) {
+    const parsed = streamPortControlSchema.safeParse(event.data);
+    if (!parsed.success) return;
+    if (parsed.data.cancel === true) {
       void reader.cancel().catch(() => {
         return;
       });
       state.finish();
       return;
     }
-    if (Object.getOwnPropertyDescriptor(payload, "pull")?.value === true) {
+    if (parsed.data.pull === true) {
       state.credits += 1;
       void pumpStream(state);
     }
@@ -263,7 +261,7 @@ export function replaceStreamsWithPorts(
   }
   const entries = plainObjectEntries(obj);
   if (entries) {
-    const out: { [key: string]: DynamicValue } = {};
+    const out: { [key: string]: RpcArg } = {};
     for (const [key, value] of entries) {
       if (BLOCKED_OBJECT_KEYS.has(key)) continue;
       out[key] = replace(value);
@@ -313,9 +311,9 @@ function reconstructStreamValue(
   ports: readonly MessagePort[],
   activeCleanups: Set<() => void>,
 ): unknown {
-  const ref = parseStreamPortRef(value);
-  if (!ref) return value;
-  const port = resolveStreamPort(ref, ports);
+  const ref = streamPortRefSchema.safeParse(value);
+  if (!ref.success) return value;
+  const port = resolveStreamPort(ref.data, ports);
   let cleanup: (() => void) | null = null;
   const unregister = (): void => {
     if (cleanup) {
@@ -376,12 +374,12 @@ export function reconstructStreamsFromPorts(
   activeCleanups: Set<() => void>,
 ): unknown {
   if (!obj || typeof obj !== "object") return obj;
-  if (parseStreamPortRef(obj)) {
+  if (streamPortRefSchema.safeParse(obj).success) {
     return reconstructStreamValue(obj, ports, activeCleanups);
   }
   const entries = plainObjectEntries(obj);
   if (!entries) return obj;
-  const out: { [key: string]: DynamicValue } = {};
+  const out: { [key: string]: RpcArg } = {};
   for (const [key, value] of entries) {
     if (BLOCKED_OBJECT_KEYS.has(key)) continue;
     out[key] = reconstructStreamValue(value, ports, activeCleanups);

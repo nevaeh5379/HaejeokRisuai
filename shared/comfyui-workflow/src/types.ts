@@ -28,17 +28,22 @@ export type ComfyPromptInputValues = Record<
  * 이 패키지에서 읽는 필드만 선언하며, 임의의 ComfyUI/플러그인 속성은 직렬화된 JSON 스냅샷에 그대로 유지됨.
  */
 export interface SerializedNodeProperties {
-  proxyWidgets?: unknown;
-  cnr_id?: unknown;
-  aux_id?: unknown;
-  ver?: unknown;
+  proxyWidgets?: readonly (readonly [NodeId, string])[];
+  cnr_id?: string;
+  aux_id?: string;
+  ver?: string;
 }
+
+export type ComfyInputDefaultValue =
+  | ComfyWidgetValue
+  | readonly ComfyWidgetValue[]
+  | object;
 
 export type InputSpec = [
   string | string[],
   {
     forceInput?: boolean;
-    default?: unknown;
+    default?: ComfyInputDefaultValue;
     control_after_generate?: boolean | string;
   }?,
 ];
@@ -87,7 +92,7 @@ export interface SerializedGraph {
   outputNode?: { id: NodeId };
   // Subgraph definitions carry object-form links (see {@link ExportedSubgraph}).
   definitions?: { subgraphs?: ExportedSubgraph[] };
-  extra?: unknown;
+  extra?: object;
 }
 export interface SerializedLink {
   id: NodeId;

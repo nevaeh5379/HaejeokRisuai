@@ -933,6 +933,8 @@ const makeRisuaiAPIV3 = (
   };
 };
 
+export type PluginV3Api = ReturnType<typeof makeRisuaiAPIV3>;
+
 type V3PluginInstance = {
   name: string;
   host: SandboxHost;

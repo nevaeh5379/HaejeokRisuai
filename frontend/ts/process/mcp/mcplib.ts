@@ -3,6 +3,7 @@ import { fetchNative } from "../../core/globalApi.svelte";
 import { z } from "zod";
 import { performOAuthLogin } from "./mcpOAuth.ts";
 import { parseRpcFromText, parseRpcMessage } from "./mcpParsing.ts";
+import type { MCPToolCallContext } from "./mcp.ts";
 import {
   mcpPromptSchema,
   mcpServerInfoSchema,
@@ -68,7 +69,7 @@ export abstract class MCPToolHandler {
   abstract handle(
     toolName: string,
     args: unknown,
-    context?: unknown,
+    context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[] | null>;
 }
 
@@ -747,7 +748,7 @@ export class MCPClient {
   async callTool(
     toolName: string,
     args: unknown,
-    context?: unknown,
+    context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     void context;
     await this.checkHandshake();

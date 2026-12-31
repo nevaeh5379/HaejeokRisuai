@@ -2,18 +2,18 @@ export type { ObjectInfo } from "../../../../shared/comfyui-workflow";
 import type { ObjectInfo } from "../../../../shared/comfyui-workflow";
 import { z } from "zod";
 
-const topLevelWorkflowEnvelopeSchema = z.strictObject({
-  nodes: z.unknown().optional(),
-  prompt: z.unknown().optional(),
+const topLevelWorkflowEnvelopeSchema = z.looseObject({
+  nodes: z.array(z.looseObject({})).optional(),
+  prompt: z.looseObject({}).optional(),
 });
 
-const workflowTitleMetaSchema = z.strictObject({
+const workflowTitleMetaSchema = z.looseObject({
   title: z.string().optional(),
 });
 
-const workflowNodeSchema = z.strictObject({
+const workflowNodeSchema = z.looseObject({
   class_type: z.string(),
-  inputs: z.unknown(),
+  inputs: z.looseObject({}),
   _meta: workflowTitleMetaSchema.optional(),
 });
 
@@ -47,10 +47,7 @@ export function readApiWorkflow(value: unknown): ApiWorkflow | undefined {
   const topLevel = topLevelWorkflowEnvelopeSchema.safeParse(value);
   if (!topLevel.success) throw new Error("Workflow JSON must be an object.");
   if (Array.isArray(topLevel.data.nodes)) return undefined;
-  const promptSource = topLevelWorkflowEnvelopeSchema.safeParse(
-    topLevel.data.prompt,
-  );
-  const prompt = promptSource.success ? promptSource.data : topLevel.data;
+  const prompt = topLevel.data.prompt ?? topLevel.data;
   const workflow = apiWorkflowSchema.safeParse(prompt);
   if (
     !workflow.success ||

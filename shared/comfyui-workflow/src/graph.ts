@@ -62,9 +62,6 @@ export class WorkflowLink implements SerializedLink {
   }
 }
 
-/** Parsed `proxyWidgets` entry: target node id and widget name. */
-type ProxyWidgetTarget = { nodeId: NodeId; name: string };
-
 /** Saved widget value sources: positional array and/or named map. */
 type WidgetSources = {
   values: SerializedNode["widgets_values"];
@@ -78,15 +75,10 @@ const namedWidgetValuesSchema = z.record(
   z.union([z.string(), z.number(), z.boolean(), z.null()]),
 );
 
-/** Parses one untrusted `proxyWidgets` entry; malformed entries are skipped. */
-function parseProxyTarget(target: unknown): ProxyWidgetTarget | null {
-  if (!Array.isArray(target) || target.length < 2) return null;
-  const nodeId: unknown = target[0];
-  const name: unknown = target[1];
-  if (typeof nodeId !== "string" && typeof nodeId !== "number") return null;
-  if (typeof name !== "string") return null;
-  return { nodeId, name };
-}
+const proxyWidgetTargetSchema = z.tuple([
+  z.union([z.string(), z.number()]),
+  z.string(),
+]);
 
 /**
  * Saved widget metadata distinguishes value inputs from link-only sockets.
@@ -124,7 +116,7 @@ function resolveWidgetValue(
 ): unknown {
   const { named, values } = sources;
   if (named && Object.hasOwn(named, name)) {
-    return Object.getOwnPropertyDescriptor(named, name)?.value;
+    return named[name];
   }
   if (Array.isArray(values)) {
     const positional: unknown = values[index];
@@ -385,14 +377,14 @@ export class WorkflowNode {
     const values = this.source.widgets_values;
     if (!Array.isArray(proxy) || !Array.isArray(values)) return;
     for (let index = 0; index < proxy.length; index += 1) {
-      const target: unknown = proxy[index];
-      const parsed = parseProxyTarget(target);
-      if (!parsed) continue;
+      const parsed = proxyWidgetTargetSchema.safeParse(proxy[index]);
+      if (!parsed.success) continue;
+      const [nodeId, name] = parsed.data;
       const value: unknown = values[index];
-      if (String(parsed.nodeId) === "-1") {
-        this.attachRootProxyWidget(graph, parsed.name, value);
+      if (String(nodeId) === "-1") {
+        this.attachRootProxyWidget(graph, name, value);
       } else {
-        applyProxyWidgetValue(graph, parsed.nodeId, parsed.name, value);
+        applyProxyWidgetValue(graph, nodeId, name, value);
       }
     }
   }

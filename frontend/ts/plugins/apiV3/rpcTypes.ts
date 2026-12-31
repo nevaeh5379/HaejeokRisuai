@@ -4,24 +4,10 @@ const errorMessageSchema = z.strictObject({
   message: z.string().min(1),
 });
 
-const remoteRequiredSchema = z.strictObject({
-  __classType: z.literal("REMOTE_REQUIRED"),
-});
-
-const BLOCKED_METHOD_NAMES: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
-/** Untyped value crossing the sandbox boundary. */
-export type ApiArgument = unknown;
-/** Untyped value stored in a dynamically-keyed object. */
-export type DynamicValue = unknown;
-/** Host API method invoked by name from the guest. */
-export type ApiMethod = (...args: ApiArgument[]) => unknown;
-/** Callback function invoked by the guest through the host. */
-export type CallbackFunction = (...args: ApiArgument[]) => Promise<unknown>;
+/** Opaque value crossing the Plugin V3 sandbox RPC boundary. */
+export type RpcArg = unknown;
+/** Callback function invoked by the host into the plugin guest. */
+export type CallbackFunction = (...args: RpcArg[]) => Promise<unknown>;
 /** Pending host-to-guest request awaiting a callback return. */
 export type PendingCallback = {
   resolve: (value: unknown) => void;
@@ -49,30 +35,37 @@ export const streamPortRefSchema = z.strictObject({
   portIndex: z.number().int().nonnegative(),
 });
 
+export const streamPortControlSchema = z.looseObject({
+  cancel: z.boolean().optional(),
+  pull: z.boolean().optional(),
+});
+
+export const streamPortMessageSchema = z.looseObject({
+  done: z.boolean().optional(),
+  error: z.string().optional(),
+});
+
 export type RemoteRef = z.infer<typeof remoteRefSchema>;
 export type CallbackRef = z.infer<typeof callbackRefSchema>;
 export type AbortSignalRef = z.infer<typeof abortSignalRefSchema>;
 export type StreamPortRef = z.infer<typeof streamPortRefSchema>;
 
-export const callRootMessageSchema = z.strictObject({
+export const callRootMessageSchema = z.looseObject({
   type: z.literal("CALL_ROOT"),
   reqId: z.string(),
   method: z.string(),
-  args: z.array(z.unknown()).default([]),
 });
 
-export const callInstanceMessageSchema = z.strictObject({
+export const callInstanceMessageSchema = z.looseObject({
   type: z.literal("CALL_INSTANCE"),
   reqId: z.string(),
   id: z.string(),
   method: z.string(),
-  args: z.array(z.unknown()).default([]),
 });
 
-export const callbackReturnMessageSchema = z.strictObject({
+export const callbackReturnMessageSchema = z.looseObject({
   type: z.literal("CALLBACK_RETURN"),
   reqId: z.string(),
-  result: z.unknown().optional(),
   error: z.string().optional(),
 });
 
@@ -108,7 +101,7 @@ export interface InvokeCallbackMessage {
   type: "INVOKE_CALLBACK";
   id: string;
   reqId: string;
-  args: ApiArgument[];
+  args: RpcArg[];
 }
 
 export interface ResponseMessage {
@@ -119,18 +112,28 @@ export interface ResponseMessage {
   databaseSnapshot?: boolean;
 }
 
-export const execResultSchema = z.strictObject({
+export const execResultSchema = z.looseObject({
   type: z.literal("EXEC_RESULT"),
   reqId: z.string(),
-  result: z.unknown().optional(),
   error: z.string().optional(),
 });
 
 export type ExecResultMessage = z.infer<typeof execResultSchema>;
 
-export type MethodCallResult =
-  | { found: true; value: unknown }
-  | { found: false };
+/**
+ * Extracts the `args` array from a validated `CALL_ROOT` or `CALL_INSTANCE` envelope.
+ * 검증된 `CALL_ROOT` 또는 `CALL_INSTANCE` 메시지에서 `args` 배열을 추출함.
+ *
+ * @param message - Parsed RPC call message. 파싱된 RPC 호출 메시지.
+ * @returns Call argument array, or an empty array when omitted. 호출 인자 배열, 생략된 경우 빈 배열.
+ */
+export function readCallArgs(message: CallMessage): RpcArg[] {
+  const raw = message.args;
+  if (!Array.isArray(raw)) return [];
+  const args: RpcArg[] = [];
+  for (const item of raw) args.push(item);
+  return args;
+}
 
 /**
  * Creates a random identifier with the given prefix.
@@ -184,133 +187,12 @@ function ownPropertyValue(value: object, key: string): unknown {
  */
 export function plainObjectEntries(
   value: unknown,
-): [string, DynamicValue][] | null {
+): [string, RpcArg][] | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   if (Object.getPrototypeOf(value) !== Object.prototype) return null;
-  const entries: [string, DynamicValue][] = [];
+  const entries: [string, RpcArg][] = [];
   for (const key of Object.keys(value)) {
     entries.push([key, ownPropertyValue(value, key)]);
   }
   return entries;
-}
-
-/**
- * Parses a callback reference marker, or returns null.
- * 콜백 참조 마커를 파싱하고, 해당이 아니면 null을 반환함.
- *
- * @param value - Value to parse. 파싱할 값.
- * @returns Parsed callback reference, or null. 파싱된 콜백 참조, 해당이 아니면 null.
- */
-export function parseCallbackRef(value: unknown): CallbackRef | null {
-  const parsed = callbackRefSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * Parses a remote-instance reference marker, or returns null.
- * 원격 인스턴스 참조 마커를 파싱하고, 해당이 아니면 null을 반환함.
- *
- * @param value - Value to parse. 파싱할 값.
- * @returns Parsed remote reference, or null. 파싱된 원격 참조, 해당이 아니면 null.
- */
-export function parseRemoteRef(value: unknown): RemoteRef | null {
-  const parsed = remoteRefSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * Parses an abort-signal reference marker, or returns null.
- * AbortSignal 참조 마커를 파싱하고, 해당이 아니면 null을 반환함.
- *
- * @param value - Value to parse. 파싱할 값.
- * @returns Parsed abort-signal reference, or null. 파싱된 AbortSignal 참조, 해당이 아니면 null.
- */
-export function parseAbortSignalRef(value: unknown): AbortSignalRef | null {
-  const parsed = abortSignalRefSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * Parses a stream-port reference marker, or returns null.
- * 스트림 포트 참조 마커를 파싱하고, 해당이 아니면 null을 반환함.
- *
- * @param value - Value to parse. 파싱할 값.
- * @returns Parsed stream-port reference, or null. 파싱된 스트림 포트 참조, 해당이 아니면 null.
- */
-export function parseStreamPortRef(value: unknown): StreamPortRef | null {
-  const parsed = streamPortRefSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * Checks whether a value is a host class instance requiring a remote ref.
- * 값이 원격 참조가 필요한 호스트 클래스 인스턴스인지 확인함.
- *
- * @param value - Value to inspect. 검사할 값.
- * @returns True when the value is marked `REMOTE_REQUIRED`. `REMOTE_REQUIRED` 표시가 있으면 true.
- */
-export function isRemoteRequired(value: unknown): boolean {
-  return remoteRequiredSchema.safeParse(value).success;
-}
-
-/**
- * Reads a method property from a host object without traversing onto `Object.prototype`.
- * `Object.prototype`으로 올라가지 않고 호스트 객체에서 메서드 속성을 읽는다.
- */
-function readOwnOrInheritedMethod(target: object, name: string): unknown {
-  let current: object | null = target;
-  while (current !== null && current !== Object.prototype) {
-    const desc = Object.getOwnPropertyDescriptor(current, name);
-    if (desc) return desc.value;
-    const proto: unknown = Object.getPrototypeOf(current);
-    current = proto !== null && typeof proto === "object" ? proto : null;
-  }
-  return undefined;
-}
-
-/**
- * Invokes a named function property on a host object.
- * 호스트 객체의 이름 있는 함수 속성을 호출함.
- *
- * @param target - Object whose method is invoked. 메서드를 호출할 객체.
- * @param name - Method name to invoke. 호출할 메서드 이름.
- * @param args - Arguments forwarded to the method. 메서드로 전달할 인자.
- * @returns Found flag together with the return value, or not-found. 찾음 여부와 반환 값을 함께 반환하며, 없으면 찾지 못함.
- */
-export function invokeMethod(
-  target: object,
-  name: string,
-  args: ApiArgument[],
-): MethodCallResult {
-  if (BLOCKED_METHOD_NAMES.has(name)) return { found: false };
-  const parsed = z.function().safeParse(readOwnOrInheritedMethod(target, name));
-  if (!parsed.success) return { found: false };
-  const value: unknown = Reflect.apply(parsed.data, target, args);
-  return { found: true, value };
-}
-
-/**
- * Parses an incoming RPC message from untrusted postMessage data using a strict
- * discriminated union schema.
- * 엄격한 판별 유니언 스키마를 사용해 신뢰할 수 없는 postMessage 데이터에서
- * 들어오는 RPC 메시지를 파싱함.
- *
- * @param value - Untrusted message payload. 신뢰할 수 없는 메시지 페이로드.
- * @returns Parsed incoming RPC message, or null when malformed. 파싱된 수신 RPC 메시지, 잘못되면 null.
- */
-export function parseRpcMessage(value: unknown): IncomingRpcMessage | null {
-  const parsed = incomingRpcMessageSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * Parses an iframe execution-result message, or returns null.
- * iframe 실행 결과 메시지를 파싱하고, 해당이 아니면 null을 반환함.
- *
- * @param value - Untrusted message payload. 신뢰할 수 없는 메시지 페이로드.
- * @returns Parsed execution result, or null. 파싱된 실행 결과, 해당이 아니면 null.
- */
-export function parseExecResult(value: unknown): ExecResultMessage | null {
-  const parsed = execResultSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
 }

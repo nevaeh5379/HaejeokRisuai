@@ -601,15 +601,12 @@ export type ImageGenerationRequestOptions = z.infer<
   typeof imageGenerationRequestOptionsSchema
 >;
 
-export const imageGenerationFetchResponseSchema = z.strictObject({
-  ok: z.boolean(),
-  data: z.unknown(),
-  status: z.number().optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-});
-export type ImageGenerationFetchResponse = z.infer<
-  typeof imageGenerationFetchResponseSchema
->;
+export interface ImageGenerationFetchResponse {
+  ok: boolean;
+  data: ImageGenerationResponseData;
+  status?: number;
+  headers?: Record<string, string>;
+}
 
 /**
  * Supplies platform-specific HTTP, reference-image and ZIP processing to the provider core.
@@ -780,8 +777,8 @@ function createStatusPreservingFetchJson(
 }
 
 /** Retain validation identifiers only; details/extra_info can contain prompt values. */
-function parseIdentifier(value: unknown): string | null {
-  return typeof value === "string" &&
+function parseIdentifier(value: string | undefined): string | null {
+  return value !== undefined &&
     /^[a-zA-Z_][a-zA-Z0-9_]{0,79}$/.test(value)
     ? value
     : null;
