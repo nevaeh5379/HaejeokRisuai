@@ -19,7 +19,9 @@ export interface StorageTrpcContext {
   ) => void;
 }
 
-const t = initTRPC.context<StorageTrpcContext>().create();
+const t = initTRPC.context<StorageTrpcContext>().create({
+  allowOutsideOfServer: true,
+});
 
 /**
  * Reads the current storage revision without throwing if the backend is uninitialized.

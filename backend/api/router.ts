@@ -1,5 +1,6 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { z } from "zod";
+import { STORAGE_TRPC_ENDPOINT } from "../../shared/protocol/domain/storageWrites.ts";
 import type { RealtimeDatabaseChangeEvent } from "../../shared/protocol/src/realtimeEvents.ts";
 import type {
   DriverConfig,
@@ -9,8 +10,7 @@ import type {
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
 import { storageTrpcRouter } from "./trpc/router.ts";
 
-/** Base HTTP path where the storage tRPC router is mounted. 저장소 tRPC 라우터가 마운트되는 기본 HTTP 경로. */
-export const STORAGE_TRPC_ENDPOINT = "/api/v1/trpc";
+export { STORAGE_TRPC_ENDPOINT };
 
 /**
  * Runtime dependencies for the platform-agnostic backend API router.

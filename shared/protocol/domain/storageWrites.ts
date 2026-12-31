@@ -4,6 +4,9 @@ import type { GroupChatUpdate } from "./groupChat.ts";
 import type { ChatUpdate } from "./chat.ts";
 import type { MessageFields } from "./message.ts";
 
+/** Base HTTP path where the storage tRPC router is mounted. 저장소 tRPC 라우터가 마운트되는 기본 HTTP 경로. */
+export const STORAGE_TRPC_ENDPOINT = "/api/v1/trpc";
+
 type CharacterOrder = {
   position?: number;
   chatFolders?: {

@@ -7,7 +7,7 @@ import {
   type TRPCWebSocketClient,
 } from "@trpc/client";
 import type { StorageTrpcRouter } from "../../../backend/api/trpc/router.ts";
-import { STORAGE_TRPC_ENDPOINT } from "../../../backend/api/router.ts";
+import { STORAGE_TRPC_ENDPOINT } from "../../../shared/protocol/domain/storageWrites.ts";
 import type { FetchTransport } from "../transport.ts";
 
 /** Typed tRPC client bound to {@link StorageTrpcRouter}. {@link StorageTrpcRouter}에 바인딩된 타입 지정 tRPC 클라이언트. */
