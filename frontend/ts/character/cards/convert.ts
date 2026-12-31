@@ -9,46 +9,25 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type {
   charBookEntry,
   CharacterBook,
-  CharacterCardV2Risu,
-  OldTavernChar,
-} from "./types";
-
-/** Result of converting an optional character book. 선택적 캐릭터북 변환 결과. */
-type CharbookConversion = {
-  lorebook: loreBook[];
-  loresettings: loreSettings | undefined;
-  loreExt: charBookExtensions | undefined;
-};
+  LegacyCard,
+} from "./importTypes";
 
 /**
- * Converts the optional character book attached to an off-spec card.
- * 오프 스펙 카드에 첨부된 선택적 캐릭터북을 변환함.
+ * Converts an off-spec legacy character card into a legacy character object.
+ * 오프 스펙 레거시 캐릭터 카드를 레거시 캐릭터 객체로 변환함.
+ *
+ * @param charaData - Parsed legacy card. 파싱된 레거시 카드.
+ * @param imgp - Optional saved image asset id. 선택적 저장 이미지 에셋 id.
+ * @returns Legacy character object. 레거시 캐릭터 객체.
  */
-function convertOptionalCharbook(
-  charbook: CharacterBook | null | undefined,
-): CharbookConversion {
-  const empty: CharbookConversion = {
-    lorebook: [],
-    loresettings: undefined,
-    loreExt: undefined,
-  };
-  if (!charbook) return empty;
-  return convertCharbook({ ...empty, charbook });
-}
-
 export function convertOffSpecCards(
-  charaData: OldTavernChar | CharacterCardV2Risu,
+  charaData: LegacyCard,
   imgp: string | undefined = undefined,
 ): character {
-  const data = charaData.spec_version === "2.0" ? charaData.data : charaData;
-  const charbook =
-    charaData.spec_version === "2.0" ? charaData.data.character_book : null;
-  const converted = convertOptionalCharbook(charbook);
-
   return {
-    name: data.name,
-    firstMessage: data.first_mes,
-    desc: data.description,
+    name: charaData.name ?? "",
+    firstMessage: charaData.first_mes ?? "",
+    desc: charaData.description ?? "",
     notes: "",
     chats: [
       {
@@ -62,34 +41,28 @@ export function convertOffSpecCards(
     image: imgp,
     emotionImages: [],
     bias: [],
-    globalLore: converted.lorebook,
+    globalLore: [],
     viewScreen: "none",
     chaId: uuidv4(),
     sdData: defaultSdDataFunc(),
     utilityBot: false,
     customscript: [],
-    exampleMessage: data.mes_example,
+    exampleMessage: charaData.mes_example ?? "",
     creatorNotes: "",
-    systemPrompt:
-      charaData.spec_version === "2.0"
-        ? charaData.data.system_prompt
-        : "",
-    postHistoryInstructions:
-      charaData.spec_version === "2.0"
-        ? charaData.data.post_history_instructions
-        : "",
+    systemPrompt: "",
+    postHistoryInstructions: "",
     alternateGreetings: [],
     tags: [],
     creator: "",
     characterVersion: "",
-    personality: data.personality,
-    scenario: data.scenario,
+    personality: charaData.personality ?? "",
+    scenario: charaData.scenario ?? "",
     firstMsgIndex: -1,
     replaceGlobalNote: "",
     triggerscript: [],
     additionalText: "",
-    loreExt: converted.loreExt,
-    loreSettings: converted.loresettings,
+    loreExt: undefined,
+    loreSettings: undefined,
     chatFolders: [],
   };
 }
@@ -98,7 +71,7 @@ export function convertOffSpecCards(
  * Narrows a raw entry mode string to the known lorebook mode union.
  * 원시 모드 문자열을 잘 알려진 loreBook 모드 유니온으로 좁힙니다.
  */
-function toLoreMode(mode: string | undefined): loreBook["mode"] {
+function toLoreMode(mode: string | null | undefined): loreBook["mode"] {
   if (mode === "multiple") return "multiple";
   if (mode === "constant") return "constant";
   if (mode === "normal") return "normal";
@@ -234,7 +207,7 @@ function buildLoreBookEntry(book: charBookEntry, content: string): loreBook {
     activationPercent: book.extensions.risu_activationPercent,
     loreCache: book.extensions.risu_loreCache,
     useRegex: book.use_regex ?? false,
-    folder: book.folder,
+    folder: book.folder ?? undefined,
   };
 }
 

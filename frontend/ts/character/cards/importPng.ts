@@ -15,13 +15,13 @@ import { convertOffSpecCards } from "./convert";
 import { importCardSpec } from "./importCardSpec";
 import { getLastCharacterIndex, setImportProgress } from "./importShared";
 import {
-  parseJsonText,
-  parseRccCardMetadata,
-  toLegacyCard,
-} from "./importParse";
-import { normalizeCardInput } from "./importNormalize";
-import type { ImportAssetDict, ImportProcessFile } from "./importTypes";
-import type { RccCardMetaData } from "./types";
+  importedCardSchema,
+  rccCardMetaDataSchema,
+  specCardSchema,
+  type ImportAssetDict,
+  type ImportProcessFile,
+  type RccCardMetaData,
+} from "./importTypes";
 
 /** Upper bound of a buffered PNG text chunk, in bytes. 버퍼링되는 PNG 텍스트 청크의 상한(바이트). */
 const MAX_CHUNK_TEXT_LENGTH = 5 * 1024 * 1024;
@@ -148,7 +148,7 @@ async function readPngChunks(
  */
 function parseRccMetaData(base64Text: string): RccCardMetaData {
   const text = Buffer.from(base64Text, "base64").toString("utf-8");
-  return parseRccCardMetadata(text);
+  return rccCardMetaDataSchema.parse(JSON.parse(text));
 }
 
 /**
@@ -166,24 +166,15 @@ async function importRccWithPassword(
   password: string,
   img: Uint8Array,
   assets: ImportAssetDict,
-): Promise<number | null> {
-  try {
-    const decrypted = await decryptBuffer(encrypted, password);
-    const normalized = normalizeCardInput({
-      kind: "json",
-      json: parseJsonText(Buffer.from(decrypted).toString("utf-8")),
-    });
-    if (
-      normalized &&
-      (await importCardSpec(normalized, { img, assetDict: assets }))
-    ) {
-      return await getLastCharacterIndex();
-    }
-    throw new Error("Error while importing");
-  } catch {
-    void alertError(m.errors_wrongPassword());
-    return null;
+): Promise<number> {
+  const decrypted = await decryptBuffer(encrypted, password);
+  const card = specCardSchema.parse(
+    JSON.parse(Buffer.from(decrypted).toString("utf-8")),
+  );
+  if (await importCardSpec(card, { img, assetDict: assets })) {
+    return await getLastCharacterIndex();
   }
+  throw new Error("Error while importing");
 }
 
 /**
@@ -193,28 +184,22 @@ async function importRccWithPassword(
  * @param encrypted - Encrypted card bytes. 암호화된 카드 바이트.
  * @param img - Card image. 카드 이미지.
  * @param assets - Asset dictionary. 에셋 사전.
- * @returns New index, null on error, undefined when not imported. 새 인덱스, 오류 시 null, 가져오지 않았으면 undefined.
+ * @returns New index, or undefined when not imported. 새 인덱스 또는 가져오지 않았으면 undefined.
  */
 async function importRccPublic(
   encrypted: Buffer,
   img: Uint8Array,
   assets: ImportAssetDict,
-): Promise<number | null | undefined> {
+): Promise<number | undefined> {
   const decrypted = await decryptBuffer(encrypted, "RISU_NONE");
-  try {
-    const normalized = normalizeCardInput({
-      kind: "json",
-      json: parseJsonText(Buffer.from(decrypted).toString("utf-8")),
-    });
-    if (
-      normalized &&
-      (await importCardSpec(normalized, { img, assetDict: assets }))
-    ) {
-      return await getLastCharacterIndex();
-    }
-  } catch {
-    void alertError(m.errors_noData());
-    return null;
+  const parsed = importedCardSchema.parse(
+    JSON.parse(Buffer.from(decrypted).toString("utf-8")),
+  );
+  if (
+    "data" in parsed &&
+    (await importCardSpec(parsed, { img, assetDict: assets }))
+  ) {
+    return await getLastCharacterIndex();
   }
   return undefined;
 }
@@ -270,14 +255,13 @@ async function importPngCharaData(
   assets: ImportAssetDict,
 ): Promise<number | null> {
   const text = Buffer.from(charaText, "base64").toString("utf-8");
-  const json = parseJsonText(text);
-  const normalized = normalizeCardInput({ kind: "json", json });
-  if (normalized) {
-    await importCardSpec(normalized, { img, assetDict: assets });
+  const parsed = importedCardSchema.parse(JSON.parse(text));
+  if ("data" in parsed) {
+    await importCardSpec(parsed, { img, assetDict: assets });
     return await getLastCharacterIndex();
   }
   const imgp = await saveAsset(img);
-  await createCharacterFromLegacy(convertOffSpecCards(toLegacyCard(json), imgp));
+  await createCharacterFromLegacy(convertOffSpecCards(parsed, imgp));
   alertNormal(m.importedCharacter());
   return await getLastCharacterIndex();
 }

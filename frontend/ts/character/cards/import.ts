@@ -5,24 +5,32 @@ import { checkCharOrder } from "../order";
 import { createCharacterFromLegacy } from "../../plugins/legacyStorageBridge";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { convertOffSpecCards } from "./convert";
-import {
-  hasLegacyCardFields,
-  parseJsonText,
-  toLegacyCard,
-} from "./importParse";
-import { normalizeCardInput } from "./importNormalize";
 import { importCardSpec } from "./importCardSpec";
 import { importCharxFile } from "./importCharx";
 import { importPngFile } from "./importPng";
 import { getLastCharacterIndex } from "./importShared";
 import { runCharacterUrlImport } from "./urlImport";
-import type { CharacterCardV3 } from "@risuai/ccardlib";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import type { CharacterCardV2Risu } from "./types";
-import type {
-  CardSpecPublicOptions,
-  ImportProcessFile,
+import {
+  importedCardSchema,
+  type ImportProcessFile,
+  type LegacyCard,
 } from "./importTypes";
+
+/**
+ * Checks whether a legacy card carries the required v1 gate fields.
+ * 레거시 카드에 필수 v1 게이트 필드가 있는지 확인함.
+ *
+ * @param card - Parsed legacy card. 파싱된 레거시 카드.
+ * @returns True when legacy gate fields are present. 레거시 게이트 필드가 있으면 true.
+ */
+function hasLegacyCardFields(card: LegacyCard): boolean {
+  return Boolean(
+    (card.char_name || card.name) &&
+      (card.char_persona || card.description) &&
+      (card.char_greeting || card.first_mes),
+  );
+}
 
 /**
  * Imports a `.json` character file argument.
@@ -38,14 +46,15 @@ async function importJsonFile(f: ImportProcessFile): Promise<number | null> {
     f.data instanceof Uint8Array
       ? f.data
       : new Uint8Array(await f.data.arrayBuffer());
-  const json = parseJsonText(Buffer.from(data).toString("utf-8"));
-  const normalized = normalizeCardInput({ kind: "json", json });
-  if (normalized && (await importCardSpec(normalized, {}))) {
-    return await getLastCharacterIndex();
-  }
-
-  if (hasLegacyCardFields(json)) {
-    await createCharacterFromLegacy(convertOffSpecCards(toLegacyCard(json)));
+  const parsed = importedCardSchema.parse(
+    JSON.parse(Buffer.from(data).toString("utf-8")),
+  );
+  if ("data" in parsed) {
+    if (await importCardSpec(parsed, {})) {
+      return await getLastCharacterIndex();
+    }
+  } else if (hasLegacyCardFields(parsed)) {
+    await createCharacterFromLegacy(convertOffSpecCards(parsed));
     alertNormal(m.importedCharacter());
     return null;
   }
@@ -204,47 +213,4 @@ export async function enqueueFiles(paths: string[]) {
  */
 export async function characterURLImport() {
   return await runCharacterUrlImport();
-}
-
-/**
- * Imports a spec character card into storage.
- * 스펙 캐릭터 카드를 저장소에 가져옵니다.
- *
- * @param card - Spec card. 스펙 카드.
- * @param img - Optional card image. 선택적 카드 이미지.
- * @param mode - Import mode. 가져오기 모드.
- * @param options - Extra options. 추가 옵션.
- * @returns The character when requested, otherwise the success flag. 요청 시 캐릭터, 그 외에는 성공 여부.
- */
-export async function importCharacterCardSpec(
-  card: CharacterCardV2Risu | CharacterCardV3,
-  img?: Uint8Array,
-  mode?: "hub" | "normal",
-  options?: CardSpecPublicOptions & { returnValue: true },
-): Promise<character | false>;
-export async function importCharacterCardSpec(
-  card: CharacterCardV2Risu | CharacterCardV3,
-  img?: Uint8Array,
-  mode?: "hub" | "normal",
-  options?: CardSpecPublicOptions,
-): Promise<boolean>;
-export async function importCharacterCardSpec(
-  card: CharacterCardV2Risu | CharacterCardV3,
-  img?: Uint8Array,
-  mode: "hub" | "normal" = "normal",
-  options?: CardSpecPublicOptions,
-): Promise<character | boolean> {
-  const normalized = normalizeCardInput(
-    card.spec === "chara_card_v2"
-      ? { kind: "v2", card }
-      : { kind: "v3", card },
-  );
-  if (!normalized) return false;
-  return await importCardSpec(normalized, {
-    img,
-    mode,
-    assetDict: options?.assetDict,
-    overrideLorebook: options?.overrideLorebook,
-    returnValue: options?.returnValue ?? false,
-  });
 }

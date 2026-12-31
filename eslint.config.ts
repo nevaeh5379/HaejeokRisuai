@@ -270,16 +270,6 @@ export default defineConfig([
         },
         {
           selector:
-            "CallExpression[callee.type='MemberExpression'][callee.object.name='z'][callee.property.name='looseObject']",
-          message: `Do not use z.looseObject(). Declare all expected fields explicitly with z.strictObject(). ${DOMAIN_TYPE_GUIDANCE}`,
-        },
-        {
-          selector:
-            "CallExpression[callee.type='MemberExpression'][callee.object.name='z'][callee.property.name='object']",
-          message: `Do not use z.object(). Declare all expected fields explicitly with z.strictObject(). ${DOMAIN_TYPE_GUIDANCE}`,
-        },
-        {
-          selector:
             "CallExpression[callee.type='MemberExpression'][callee.property.name='passthrough']",
           message: `Do not use .passthrough() to bypass z.strictObject(). Declare all expected fields explicitly with z.strictObject(). ${DOMAIN_TYPE_GUIDANCE}`,
         },

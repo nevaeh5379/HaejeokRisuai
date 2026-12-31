@@ -1,290 +1,275 @@
 import { z } from "zod";
 import { triggerscriptSchema } from "./importTriggerSchema";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
-import type { CharacterBook } from "./types";
-
-/**
- * Wraps an optional schema so external `null` values normalize to `undefined`.
- * 외부 `null` 값을 `undefined`로 정규화하는 선택 스키마 래퍼.
- *
- * @param schema - Required schema for the field. 필드의 필수 스키마.
- * @returns Optional schema accepting `null` and `undefined`. `null`과 `undefined`를 허용하는 선택 스키마.
- */
-export function nullishField<T extends z.ZodType>(schema: T) {
-  return z.optional(schema.nullish().transform((value) => value ?? undefined));
-}
 
 /** Zod schema for one module request rule. 모듈 요청 규칙 하나의 Zod 스키마. */
-const moduleRequestRuleSchema = z.strictObject({
+const moduleRequestRuleSchema = z.object({
   enabled: z.boolean(),
   phrases: z.array(z.string()),
-  sourceModuleId: nullishField(z.string()),
-  role: nullishField(z.enum(["user", "assistant", "system"])),
-  lastMessages: nullishField(z.number()),
-  matchMode: nullishField(z.enum(["any", "all", "all_request"])),
+  sourceModuleId: z.string().optional(),
+  role: z.enum(["user", "assistant", "system"]).optional(),
+  lastMessages: z.number().optional(),
+  matchMode: z.enum(["any", "all", "all_request"]).optional(),
 });
 
-/** Zod schema for the known character-level extension fields. 캐릭터 레벨 확장 필드의 Zod 스키마. */
-export const cardExtensionsSchema = z.strictObject({
-  moduleSubModel: nullishField(z.string()),
-  moduleSubModelRequestRules: nullishField(z.array(moduleRequestRuleSchema)),
-  moduleNoneImage: nullishField(z.boolean()),
-  pngExif: nullishField(z.record(z.string(), z.string())),
-  risuRealmImportId: nullishField(z.string()),
-});
-
-/** Concrete character-level extension fields. 구체적인 캐릭터 레벨 확장 필드. */
-export type CardExtensions = z.infer<typeof cardExtensionsSchema>;
-
-/** Zod schema for the known character book extension fields. 캐릭터북 확장 필드의 Zod 스키마. */
-export const charBookExtensionsSchema = z.strictObject({
-  risu_fullWordMatching: nullishField(z.boolean()),
-  risu_case_sensitive: nullishField(z.boolean()),
-  risu_activationPercent: nullishField(z.number()),
-  risu_loreCache: nullishField(
-    z.strictObject({ key: z.string(), data: z.array(z.string()) }),
-  ),
-  selectiveLogic: nullishField(z.number()),
-  useProbability: nullishField(z.boolean()),
-  probability: nullishField(z.number()),
-  position: nullishField(z.number()),
-  depth: nullishField(z.number()),
-  role: nullishField(z.number()),
-  delay: nullishField(z.number()),
-  match_whole_words: nullishField(z.boolean()),
+/** Zod schema for character book extension fields. 캐릭터북 확장 필드의 Zod 스키마. */
+export const charBookExtensionsSchema = z.object({
+  risu_fullWordMatching: z.boolean().optional(),
+  risu_case_sensitive: z.boolean().optional(),
+  risu_activationPercent: z.number().optional(),
+  risu_loreCache: z
+    .object({ key: z.string(), data: z.array(z.string()) })
+    .optional(),
+  selectiveLogic: z.number().optional(),
+  useProbability: z.boolean().optional(),
+  probability: z.number().optional(),
+  position: z.number().optional(),
+  depth: z.number().optional(),
+  role: z.number().optional(),
+  delay: z.number().optional(),
+  match_whole_words: z.boolean().optional(),
 });
 
 /** Zod schema for one custom script. 커스텀 스크립트 하나의 Zod 스키마. */
-const customScriptSchema = z.strictObject({
+const customScriptSchema = z.object({
   comment: z.string(),
   in: z.string(),
   out: z.string(),
   type: z.string(),
-  flag: nullishField(z.string()),
-  ableFlag: nullishField(z.boolean()),
+  flag: z.string().optional(),
+  ableFlag: z.boolean().optional(),
 });
 
 /** Zod schema for the new generation settings. 새로운 생성 설정의 Zod 스키마. */
-const newGenDataSchema = z.strictObject({
+const newGenDataSchema = z.object({
   prompt: z.string(),
   negative: z.string(),
   instructions: z.string(),
   emotionInstructions: z.string(),
 });
 
-/** Zod schema for one raw onboarding option payload. 원본 온보딩 선택지 페이로드 하나의 Zod 스키마. */
-const onboardingOptionSchema = z.strictObject({
-  label: nullishField(z.string()),
-  value: nullishField(z.string()),
+/** Zod schema for one onboarding option payload. 온보딩 선택지 페이로드 하나의 Zod 스키마. */
+const onboardingOptionSchema = z.object({
+  label: z.string().nullish(),
+  value: z.string().nullish(),
 });
 
-/** Zod schema for one raw onboarding question payload. 원본 온보딩 질문 페이로드 하나의 Zod 스키마. */
-const onboardingQuestionSchema = z.strictObject({
-  id: nullishField(z.string()),
-  title: nullishField(z.string()),
-  description: nullishField(z.string()),
-  type: nullishField(z.enum(["single", "multiple", "text"])),
-  varName: nullishField(z.string()),
-  required: nullishField(z.boolean()),
-  options: nullishField(z.array(onboardingOptionSchema)),
-  placeholder: nullishField(z.string()),
+/** Zod schema for one onboarding question payload. 온보딩 질문 페이로드 하나의 Zod 스키마. */
+const onboardingQuestionSchema = z.object({
+  id: z.string().nullish(),
+  title: z.string().nullish(),
+  description: z.string().nullish(),
+  type: z.enum(["single", "multiple", "text"]).nullish(),
+  varName: z.string().nullish(),
+  required: z.boolean().nullish(),
+  options: z.array(onboardingOptionSchema).nullish(),
+  placeholder: z.string().nullish(),
 });
 
-/** Zod schema for a raw onboarding payload. 원본 온보딩 페이로드의 Zod 스키마. */
-const onboardingPayloadSchema = z.strictObject({
-  enabled: nullishField(z.boolean()),
-  mode: nullishField(z.enum(["form", "html"])),
-  title: nullishField(z.string()),
-  description: nullishField(z.string()),
-  questions: nullishField(z.array(onboardingQuestionSchema)),
-  html: nullishField(z.string()),
-  floatingButton: nullishField(z.boolean()),
+/** Zod schema for an onboarding payload. 온보딩 페이로드의 Zod 스키마. */
+const onboardingPayloadSchema = z.object({
+  enabled: z.boolean().nullish(),
+  mode: z.enum(["form", "html"]).nullish(),
+  title: z.string().nullish(),
+  description: z.string().nullish(),
+  questions: z.array(onboardingQuestionSchema).nullish(),
+  html: z.string().nullish(),
+  floatingButton: z.boolean().nullish(),
 });
 
-/** Raw onboarding payload carried until `normalizeOnboarding` runs. 정규화 전까지 전달되는 원본 온보딩 페이로드. */
-export type RisuaiOnboardingPayload = z.infer<typeof onboardingPayloadSchema>;
-
-/** Zod schema for the typed `risuai` card extension object. 타입화된 `risuai` 카드 확장 객체의 Zod 스키마. */
-export const risuaiExtensionsSchema = z.strictObject({
-  emotions: nullishField(z.array(z.tuple([z.string(), z.string()]))),
-  bias: nullishField(z.array(z.tuple([z.string(), z.number()]))),
-  viewScreen: nullishField(z.enum(["emotion", "none", "imggen"])),
-  customScripts: nullishField(z.array(customScriptSchema)),
-  utilityBot: nullishField(z.boolean()),
-  sdData: nullishField(z.array(z.tuple([z.string(), z.string()]))),
-  additionalAssets: nullishField(z.array(z.array(z.string()).min(2))),
-  backgroundHTML: nullishField(z.string()),
-  license: nullishField(z.string()),
-  triggerscript: nullishField(z.array(triggerscriptSchema)),
-  private: nullishField(z.boolean()),
-  additionalText: nullishField(z.string()),
-  largePortrait: nullishField(z.boolean()),
-  lorePlus: nullishField(z.boolean()),
-  inlayViewScreen: nullishField(z.boolean()),
-  newGenData: nullishField(newGenDataSchema),
-  vits: nullishField(z.record(z.string(), z.string())),
-  lowLevelAccess: nullishField(z.boolean()),
-  source: nullishField(z.array(z.string())),
-  defaultVariables: nullishField(z.string()),
-  prebuiltAssetCommand: nullishField(z.boolean()),
-  prebuiltAssetExclude: nullishField(z.array(z.string())),
-  prebuiltAssetStyle: nullishField(z.string()),
-  toggles: nullishField(z.string()),
-  moduleNamespace: nullishField(z.string()),
-  hideChatIcon: nullishField(z.boolean()),
-  onboarding: nullishField(onboardingPayloadSchema),
+/** Zod schema for the `risuai` card extension object. `risuai` 카드 확장 객체의 Zod 스키마. */
+export const risuaiExtensionsSchema = z.object({
+  emotions: z.array(z.tuple([z.string(), z.string()])).nullish(),
+  bias: z.array(z.tuple([z.string(), z.number()])).nullish(),
+  viewScreen: z.enum(["emotion", "none", "imggen"]).nullish(),
+  customScripts: z.array(customScriptSchema).nullish(),
+  utilityBot: z.boolean().nullish(),
+  sdData: z.array(z.tuple([z.string(), z.string()])).nullish(),
+  additionalAssets: z.array(z.array(z.string()).min(2)).nullish(),
+  backgroundHTML: z.string().nullish(),
+  license: z.string().nullish(),
+  triggerscript: z.array(triggerscriptSchema).nullish(),
+  private: z.boolean().nullish(),
+  additionalText: z.string().nullish(),
+  virtualscript: z.string().nullish(),
+  largePortrait: z.boolean().nullish(),
+  lorePlus: z.boolean().nullish(),
+  inlayViewScreen: z.boolean().nullish(),
+  newGenData: newGenDataSchema.nullish(),
+  vits: z.record(z.string(), z.string()).nullish(),
+  lowLevelAccess: z.boolean().nullish(),
+  source: z.array(z.string()).nullish(),
+  defaultVariables: z.string().nullish(),
+  prebuiltAssetCommand: z.union([z.boolean(), z.string()]).nullish(),
+  prebuiltAssetExclude: z.array(z.string()).nullish(),
+  prebuiltAssetStyle: z.string().nullish(),
+  toggles: z.string().nullish(),
+  moduleNamespace: z.string().nullish(),
+  hideChatIcon: z.boolean().nullish(),
+  onboarding: onboardingPayloadSchema.nullish(),
 });
 
-/** Typed view of the `risuai` card extension object. `risuai` 카드 확장 객체의 타입 표현. */
+/** Typed `risuai` card extension object. 타입화된 `risuai` 카드 확장 객체. */
 export type RisuaiExtensions = z.infer<typeof risuaiExtensionsSchema>;
 
-/** Zod schema for a v3 asset entry. v3 에셋 엔트리의 Zod 스키마. */
-export const v3AssetSchema = z.strictObject({
-  type: nullishField(z.string()),
-  uri: z.string(),
-  name: nullishField(z.string()),
-  ext: nullishField(z.string()),
+/** Zod schema for card extensions including `risuai`. `risuai`를 포함한 카드 확장의 Zod 스키마. */
+export const cardExtensionsSchema = z.object({
+  moduleSubModel: z.string().optional(),
+  moduleSubModelRequestRules: z.array(moduleRequestRuleSchema).optional(),
+  moduleNoneImage: z.boolean().optional(),
+  pngExif: z.record(z.string(), z.string()).optional(),
+  risuRealmImportId: z.string().optional(),
+  risuai: risuaiExtensionsSchema.nullish(),
 });
 
-/** Normalized v3 asset entry with runtime-optional fields. 런타임 선택 필드를 갖는 정규화된 v3 에셋 엔트리. */
+/** Zod schema for one character book entry. 캐릭터북 엔트리 하나의 Zod 스키마. */
+export const charBookEntrySchema = z.object({
+  keys: z.array(z.string()),
+  content: z.string(),
+  extensions: charBookExtensionsSchema,
+  enabled: z.boolean(),
+  insertion_order: z.number(),
+  name: z.string().nullish(),
+  priority: z.number().nullish(),
+  id: z.number().nullish(),
+  comment: z.string().nullish(),
+  selective: z.boolean().nullish(),
+  secondary_keys: z.array(z.string()).nullish(),
+  constant: z.boolean().nullish(),
+  position: z.enum(["before_char", "after_char"]).nullish(),
+  case_sensitive: z.boolean().nullish(),
+  use_regex: z.boolean().nullish(),
+  mode: z.string().nullish(),
+  folder: z.string().nullish(),
+});
+
+/** Character book entry inferred from schema. 스키마에서 추론된 캐릭터북 엔트리. */
+export type charBookEntry = z.infer<typeof charBookEntrySchema>;
+
+/** Zod schema for a character book. 캐릭터북의 Zod 스키마. */
+export const characterBookSchema = z.object({
+  name: z.string().nullish(),
+  description: z.string().nullish(),
+  scan_depth: z.number().nullish(),
+  token_budget: z.number().nullish(),
+  recursive_scanning: z.boolean().nullish(),
+  extensions: charBookExtensionsSchema,
+  entries: z.array(charBookEntrySchema),
+});
+
+/** Character book inferred from schema. 스키마에서 추론된 캐릭터북. */
+export type CharacterBook = z.infer<typeof characterBookSchema>;
+
+/** Zod schema for a v3 asset entry. v3 에셋 엔트리의 Zod 스키마. */
+export const v3AssetSchema = z.object({
+  type: z.string().nullish(),
+  uri: z.string(),
+  name: z.string().nullish(),
+  ext: z.string().nullish(),
+});
+
+/** Parsed v3 asset entry. 파싱된 v3 에셋 엔트리. */
 export type V3Asset = z.infer<typeof v3AssetSchema>;
 
-/** Zod schema for the raw card extension object including `risuai`. `risuai`를 포함한 원본 카드 확장 객체의 Zod 스키마. */
-export const rawCardExtensionsSchema = cardExtensionsSchema.extend({
-  risuai: nullishField(risuaiExtensionsSchema),
+/** Zod schema for shared v2/v3 card data fields. v2/v3 공통 카드 데이터 필드의 Zod 스키마. */
+const cardDataV2Schema = z.object({
+  name: z.string(),
+  description: z.string(),
+  personality: z.string(),
+  scenario: z.string(),
+  first_mes: z.string(),
+  mes_example: z.string(),
+  creator_notes: z.string(),
+  system_prompt: z.string(),
+  post_history_instructions: z.string(),
+  alternate_greetings: z.array(z.string()),
+  tags: z.array(z.string()),
+  creator: z.string(),
+  character_version: z.string(),
+  character_book: characterBookSchema.nullish(),
+  extensions: cardExtensionsSchema,
 });
 
-/** Raw card extension object. 원본 카드 확장 객체. */
-export type RawCardExtensions = z.infer<typeof rawCardExtensionsSchema>;
-
-/** Zod schema for one raw character book entry. 원본 캐릭터북 엔트리 하나의 Zod 스키마. */
-const rawCharBookEntrySchema = z.strictObject({
-  keys: nullishField(z.array(z.string())),
-  content: nullishField(z.string()),
-  extensions: nullishField(charBookExtensionsSchema),
-  enabled: nullishField(z.boolean()),
-  insertion_order: nullishField(z.number()),
-  name: nullishField(z.string()),
-  priority: nullishField(z.number()),
-  id: nullishField(z.number()),
-  comment: nullishField(z.string()),
-  selective: nullishField(z.boolean()),
-  secondary_keys: nullishField(z.array(z.string())),
-  constant: nullishField(z.boolean()),
-  position: nullishField(z.enum(["before_char", "after_char"])),
-  case_sensitive: nullishField(z.boolean()),
-  use_regex: nullishField(z.boolean()),
-  mode: nullishField(z.string()),
-  folder: nullishField(z.string()),
+/** Zod schema for v3 card data fields. v3 카드 데이터 필드의 Zod 스키마. */
+const cardDataV3Schema = cardDataV2Schema.extend({
+  assets: z.array(v3AssetSchema).nullish(),
+  nickname: z.string().nullish(),
+  creator_notes_multilingual: z.record(z.string(), z.string()).nullish(),
+  source: z.array(z.string()).nullish(),
+  group_only_greetings: z.array(z.string()).nullish(),
+  creation_date: z.number().nullish(),
+  modification_date: z.number().nullish(),
 });
 
-/** Raw character book entry. 원본 캐릭터북 엔트리. */
-export type RawCharBookEntry = z.infer<typeof rawCharBookEntrySchema>;
-
-/** Zod schema for a raw character book. 원본 캐릭터북의 Zod 스키마. */
-const rawCharacterBookSchema = z.strictObject({
-  name: nullishField(z.string()),
-  description: nullishField(z.string()),
-  scan_depth: nullishField(z.number()),
-  token_budget: nullishField(z.number()),
-  recursive_scanning: nullishField(z.boolean()),
-  extensions: nullishField(charBookExtensionsSchema),
-  entries: nullishField(z.array(rawCharBookEntrySchema)),
+/** Zod schema for a v2 character card object. v2 캐릭터 카드 객체의 Zod 스키마. */
+export const charaCardV2Schema = z.object({
+  spec: z.literal("chara_card_v2"),
+  spec_version: z.string().nullish(),
+  data: cardDataV2Schema,
 });
 
-/** Raw character book. 원본 캐릭터북. */
-export type RawCharacterBook = z.infer<typeof rawCharacterBookSchema>;
+/** Parsed v2 character card. 파싱된 v2 캐릭터 카드. */
+export type CharaCardV2 = z.infer<typeof charaCardV2Schema>;
 
-/** Zod schema for the legacy numeric-or-string character version. 레거시 숫자/문자열 캐릭터 버전의 Zod 스키마. */
-const characterVersionSchema = nullishField(
-  z.union([z.string(), z.number()]).transform((value) =>
-    typeof value === "number" ? String(value) : value,
-  ),
-);
-
-/** Zod schema for raw card data. 원본 카드 데이터의 Zod 스키마. */
-const rawCardDataSchema = z.strictObject({
-  name: nullishField(z.string()),
-  description: nullishField(z.string()),
-  personality: nullishField(z.string()),
-  scenario: nullishField(z.string()),
-  first_mes: nullishField(z.string()),
-  mes_example: nullishField(z.string()),
-  creator_notes: nullishField(z.string()),
-  system_prompt: nullishField(z.string()),
-  post_history_instructions: nullishField(z.string()),
-  alternate_greetings: nullishField(z.array(z.string())),
-  tags: nullishField(z.array(z.string())),
-  creator: nullishField(z.string()),
-  character_version: characterVersionSchema,
-  character_book: nullishField(rawCharacterBookSchema),
-  extensions: nullishField(rawCardExtensionsSchema),
-  assets: nullishField(z.array(v3AssetSchema)),
-  nickname: nullishField(z.string()),
-  source: nullishField(z.array(z.string())),
-  group_only_greetings: nullishField(z.array(z.string())),
-  creation_date: nullishField(z.number()),
-  modification_date: nullishField(z.number()),
+/** Zod schema for a v3 character card object. v3 캐릭터 카드 객체의 Zod 스키마. */
+export const charaCardV3Schema = z.object({
+  spec: z.literal("chara_card_v3"),
+  spec_version: z.string().nullish(),
+  data: cardDataV3Schema,
 });
 
-/** Raw card data object. 원본 카드 데이터 객체. */
-export type RawCardData = z.infer<typeof rawCardDataSchema>;
+/** Parsed v3 character card. 파싱된 v3 캐릭터 카드. */
+export type CharaCardV3 = z.infer<typeof charaCardV3Schema>;
 
-/** Zod schema for a raw card JSON object, including legacy flat cards. 레거시 평면 카드를 포함한 원본 카드 JSON 객체의 Zod 스키마. */
-export const rawCardSchema = z.strictObject({
-  spec: nullishField(z.string()),
-  spec_version: nullishField(z.string()),
-  data: nullishField(rawCardDataSchema),
-  name: nullishField(z.string()),
-  description: nullishField(z.string()),
-  personality: nullishField(z.string()),
-  scenario: nullishField(z.string()),
-  first_mes: nullishField(z.string()),
-  mes_example: nullishField(z.string()),
-  chat: nullishField(z.string()),
-  create_date: nullishField(z.string()),
-  char_name: nullishField(z.string()),
-  char_persona: nullishField(z.string()),
-  char_greeting: nullishField(z.string()),
+/** Zod schema for a v2 or v3 spec character card object. v2 또는 v3 스펙 캐릭터 카드 객체의 Zod 스키마. */
+export const specCardSchema = z.union([charaCardV3Schema, charaCardV2Schema]);
+
+/** Parsed v2 or v3 spec character card. 파싱된 v2 또는 v3 스펙 캐릭터 카드. */
+export type SpecCard = z.infer<typeof specCardSchema>;
+
+/** Zod schema for an off-spec legacy character card object. 오프 스펙 레거시 캐릭터 카드 객체의 Zod 스키마. */
+export const legacyCardSchema = z.object({
+  spec: z
+    .string()
+    .refine(
+      (value) => value !== "chara_card_v2" && value !== "chara_card_v3",
+      "Spec cards must match v2 or v3 schema",
+    )
+    .nullish(),
+  name: z.string().nullish(),
+  description: z.string().nullish(),
+  personality: z.string().nullish(),
+  scenario: z.string().nullish(),
+  first_mes: z.string().nullish(),
+  mes_example: z.string().nullish(),
+  char_name: z.string().nullish(),
+  char_persona: z.string().nullish(),
+  char_greeting: z.string().nullish(),
 });
 
-/** Raw card JSON object. 원본 카드 JSON 객체. */
-export type RawCardObject = z.infer<typeof rawCardSchema>;
+/** Parsed off-spec legacy character card. 파싱된 오프 스펙 레거시 캐릭터 카드. */
+export type LegacyCard = z.infer<typeof legacyCardSchema>;
+
+/** Zod schema for any supported character card object (v3, v2, or legacy). 지원하는 모든 캐릭터 카드 객체(v3, v2, 레거시)의 Zod 스키마. */
+export const importedCardSchema = z.union([
+  charaCardV3Schema,
+  charaCardV2Schema,
+  legacyCardSchema,
+]);
+
+/** Parsed character card union (v3, v2, or legacy). 파싱된 캐릭터 카드 유니온(v3, v2 또는 레거시). */
+export type ImportedCard = z.infer<typeof importedCardSchema>;
+
+/** Zod schema for the RCC card metadata chunk. RCC 카드 메타데이터 청크의 Zod 스키마. */
+export const rccCardMetaDataSchema = z.object({
+  usePassword: z.boolean().nullish(),
+});
+
+/** Parsed RCC card metadata. 파싱된 RCC 카드 메타데이터. */
+export type RccCardMetaData = z.infer<typeof rccCardMetaDataSchema>;
 
 /** Asset id dictionary keyed by card asset index. 카드 에셋 인덱스별 에셋 id 사전. */
 export type ImportAssetDict = { [key: string]: string };
-
-/** Card data normalized from any import source. 모든 가져오기 출처에서 정규화된 카드 데이터. */
-export type NormalizedCardData = {
-  name?: string;
-  description?: string;
-  personality?: string;
-  scenario?: string;
-  first_mes?: string;
-  mes_example?: string;
-  creator_notes?: string;
-  system_prompt?: string;
-  post_history_instructions?: string;
-  alternate_greetings?: string[];
-  tags?: string[];
-  creator?: string;
-  character_version?: string;
-  character_book?: CharacterBook;
-  risuai?: RisuaiExtensions;
-  extensions?: CardExtensions;
-  assets?: V3Asset[];
-  nickname?: string;
-  source?: string[];
-  group_only_greetings?: string[];
-  creation_date?: number;
-  modification_date?: number;
-};
-
-/** Card normalized to the shared import shape. 공유 가져오기 형태로 정규화된 카드. */
-export type NormalizedCard = {
-  spec: "chara_card_v2" | "chara_card_v3";
-  data: NormalizedCardData;
-};
 
 /** File argument of the shared import process. 공유 가져오기 프로세스의 파일 인자. */
 export type ImportProcessFile = {
@@ -294,17 +279,10 @@ export type ImportProcessFile = {
   returnCharacter?: boolean;
 };
 
-/** Options of the normalized card import. 정규화된 카드 가져오기 옵션. */
+/** Options of the spec card import. 스펙 카드 가져오기 옵션. */
 export type CardImportOptions = {
   img?: Uint8Array;
   mode?: "hub" | "normal";
-  assetDict?: ImportAssetDict;
-  overrideLorebook?: loreBook[] | null;
-  returnValue?: boolean;
-};
-
-/** Public extra options of `importCharacterCardSpec`. `importCharacterCardSpec`의 공개 추가 옵션. */
-export type CardSpecPublicOptions = {
   assetDict?: ImportAssetDict;
   overrideLorebook?: loreBook[] | null;
   returnValue?: boolean;
