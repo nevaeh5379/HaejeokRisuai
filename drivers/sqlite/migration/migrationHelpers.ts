@@ -1,6 +1,6 @@
 import { sql, type Insertable, type Transaction } from "kysely";
 import { z } from "zod";
-import { messageGenerationInfoSchema } from "../../../shared/protocol/domain/recordSchemas.ts";
+import { sqliteV1MessageGenerationInfoSchema } from "./legacyV1RecordSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { withProperty } from "../../common/fieldProjection.ts";
 import { canUseText, encodeJsonValue } from "../../postgres/jsonCodec.ts";
@@ -664,8 +664,8 @@ export function applyGenerationInfo(
   ) {
     return;
   }
-  const parsed = messageGenerationInfoSchema.safeParse(existing);
-  const generationInfo: SqlRow = { ...(parsed.success && parsed.data ? parsed.data : {}) };
+  const parsed = sqliteV1MessageGenerationInfoSchema.safeParse(existing);
+  const generationInfo: SqlRow = { ...(parsed.success ? parsed.data : {}) };
   if (overrides.model !== null) generationInfo.model = overrides.model;
   if (overrides.inputTokens !== null) generationInfo.inputTokens = overrides.inputTokens;
   if (overrides.outputTokens !== null) generationInfo.outputTokens = overrides.outputTokens;

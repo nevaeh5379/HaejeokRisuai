@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
 import { storedModulePayloadSchema } from "../../../shared/protocol/domain/moduleSchema.ts";
-import { pluginDataSchema } from "../../../shared/protocol/domain/recordSchemas.ts";
+import { sqliteV1PluginDataSchema } from "./legacyV1RecordSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { encodeScript } from "../../postgres/jsonCodec.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
@@ -346,9 +346,9 @@ export async function migrateSqliteV1Plugins(
       })
       .execute();
 
-    const parsedResult = pluginDataSchema
-      .partial()
-      .safeParse(parseJsonText(row.data_json));
+    const parsedResult = sqliteV1PluginDataSchema.safeParse(
+      parseJsonText(row.data_json),
+    );
     const parsed: SqlRow = parsedResult.success ? parsedResult.data : {};
     await insertChunked(
       trx,

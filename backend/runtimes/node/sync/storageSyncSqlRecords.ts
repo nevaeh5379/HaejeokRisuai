@@ -64,7 +64,7 @@ const authorNoteSettingsRecordSchema = z.strictObject({
 const settingRecordSchema = z.strictObject({
   type: z.literal("setting"),
   key: boundedStringSchema,
-  value: settingValueSchema.nullish(),
+  value: settingValueSchema.optional(),
 });
 
 const pluginStorageRecordSchema = z.strictObject({
@@ -76,7 +76,7 @@ const pluginStorageRecordSchema = z.strictObject({
 const coldStorageRecordSchema = z.strictObject({
   type: z.literal("cold-storage"),
   key: boundedStringSchema,
-  value: z.string().nullish(),
+  value: z.string().optional(),
 });
 
 const moduleRecordSchema = z.strictObject({

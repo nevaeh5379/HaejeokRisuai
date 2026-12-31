@@ -8,11 +8,31 @@ import {
   loreBookSchema,
   loreCacheSchema,
   moduleRequestRuleSchema,
+  storedModulePayloadSchema,
 } from "./moduleSchema.ts";
 import { pluginSchema } from "./databaseValueSchemas.ts";
+import { presetSchema } from "./presetSchema.ts";
 import { triggerscriptSchema } from "./triggerSchema.ts";
-import { moduleDataSchema, presetDataSchema } from "./recordSchemas.ts";
 import { settingKeySchema, settingValueSchema } from "./settingSchema.ts";
+
+/** Persisted module record payload reused across restore, backup, and sync schemas. 복원·백업·동기화 스키마에서 공용으로 사용하는 저장 모듈 레코드 페이로드. */
+export const moduleDataSchema = storedModulePayloadSchema;
+
+/** Persisted preset record payload reused across restore, backup, and sync schemas. 복원·백업·동기화 스키마에서 공용으로 사용하는 저장 프리셋 레코드 페이로드. */
+export const presetDataSchema = z.strictObject({
+  ...presetSchema.partial().shape,
+  id: z.string().optional(),
+  position: z.number().optional(),
+  name: z.string().optional(),
+  image: z.string().optional(),
+  openAIKey: z.string().optional(),
+  forceReplaceUrl2: z.string().optional(),
+});
+
+/** Persisted plugin metadata payload without its script body. 스크립트 본문을 제외한 저장 플러그인 메타데이터 페이로드. */
+export const pluginDataSchema = pluginSchema
+  .omit({ script: true })
+  .extend({ id: z.string().optional(), position: z.number().optional() });
 
 const multiModalSchema = z.strictObject({
   type: z.enum(["image", "video", "audio", "signature"]),
@@ -86,7 +106,7 @@ export const hypaV3DataSchema: z.ZodType<SerializableHypaV3Data> = z.strictObjec
     .optional(),
 });
 
-const messageGenerationInfoSchema = z.strictObject({
+export const messageGenerationInfoSchema = z.strictObject({
   model: z.string().optional(),
   generationId: z.string().optional(),
   inputTokens: z.number().optional(),
@@ -102,7 +122,7 @@ const messageGenerationInfoSchema = z.strictObject({
     .optional(),
 });
 
-const messagePresetInfoSchema = z.strictObject({
+export const messagePresetInfoSchema = z.strictObject({
   promptName: z.string().optional(),
   promptToggles: z.array(z.strictObject({ key: z.string(), value: z.string() })).optional(),
   promptText: z.array(openAIChatSchema).optional(),
@@ -406,7 +426,7 @@ export const groupChatUpdateObjectSchema = z.strictObject({
   lastInteraction: z.number().optional(),
 });
 
-const btwSessionSchema = z.strictObject({
+export const btwSessionSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   createdAt: z.number(),
@@ -460,7 +480,7 @@ export const chatUpdateObjectSchema = z.strictObject({
   activeBtwSessionId: z.string().optional(),
 });
 
-const authorNoteRecordSchema = z.strictObject({
+export const authorNoteRecordSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   content: z.string(),
@@ -468,7 +488,7 @@ const authorNoteRecordSchema = z.strictObject({
   updatedAt: z.number(),
 });
 
-const branchRecordSchema = z.strictObject({
+export const branchRecordSchema = z.strictObject({
   id: z.string(),
   chatId: z.string().optional(),
   parentBranchId: z.string().nullish(),
@@ -492,7 +512,7 @@ const backupCharacterFields = {
     .optional(),
   chatPage: z.number().optional(),
 };
-const backupCharacterSchema = z.union([
+export const backupCharacterSchema = z.union([
   characterUpdateObjectSchema.extend(backupCharacterFields),
   groupChatUpdateObjectSchema.extend({ ...backupCharacterFields, type: z.literal("group") }),
 ]);
@@ -524,9 +544,7 @@ export const restoreRecordSchema = z.discriminatedUnion("type", [
     type: z.literal("plugin"),
     position: z.number(),
     id: z.string(),
-    data: pluginSchema
-      .omit({ script: true })
-      .extend({ id: z.string().optional(), position: z.number().optional() }),
+    data: pluginDataSchema,
     script: z.string(),
   }),
   z.strictObject({

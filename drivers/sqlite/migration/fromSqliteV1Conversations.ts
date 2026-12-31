@@ -1,10 +1,10 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
 import {
-  characterDataSchema,
-  chatDataSchema,
-  messageDataSchema,
-} from "../../../shared/protocol/domain/recordSchemas.ts";
+  sqliteV1CharacterDataSchema,
+  sqliteV1ChatDataSchema,
+  sqliteV1MessageDataSchema,
+} from "./legacyV1RecordSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import {
   splitCharacter,
@@ -61,7 +61,7 @@ function buildCharacterDocument(
   row: z.infer<typeof characterRowSchema>,
   tags: string[],
 ): SqlRow {
-  const parsedResult = characterDataSchema.safeParse(
+  const parsedResult = sqliteV1CharacterDataSchema.safeParse(
     parseJsonText(row.data_json),
   );
   const parsed = parsedResult.success ? parsedResult.data : {};
@@ -186,7 +186,9 @@ export async function migrateSqliteV1Chats(
     const row = chatRowSchema.parse(firstRow);
     if (!migratedCharacterIds.has(row.character_id)) continue;
 
-    const parsedResult = chatDataSchema.safeParse(parseJsonText(row.data_json));
+    const parsedResult = sqliteV1ChatDataSchema.safeParse(
+      parseJsonText(row.data_json),
+    );
     const parsed = parsedResult.success ? parsedResult.data : {};
     const merged: SqlRow = { ...parsed, name: row.name };
     if (row.folder_id !== null) merged.folderId = row.folder_id;
@@ -212,7 +214,7 @@ export async function migrateSqliteV1Chats(
  * @returns Combined message object ready for `splitMessage`. `splitMessage`에 전달할 병합된 메시지 객체.
  */
 function buildMessageDocument(row: z.infer<typeof messageRowSchema>): SqlRow {
-  const parsedResult = messageDataSchema.safeParse(
+  const parsedResult = sqliteV1MessageDataSchema.safeParse(
     parseJsonText(row.data_json),
   );
   const parsed = parsedResult.success ? parsedResult.data : {};

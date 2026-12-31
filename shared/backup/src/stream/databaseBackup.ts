@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  authorNoteRecordSchema,
+  branchRecordSchema,
+} from "../../../protocol/domain/restoreRecord.ts";
+import {
   characterDataSchema,
   chatDataSchema,
   messageDataSchema,
@@ -22,13 +26,7 @@ const backupMetaRecordSchema = z.strictObject({
   formatVersion: z.literal(1),
   revision: z.number(),
 });
-export const backupAuthorNoteDataSchema = z.strictObject({
-  id: z.string(),
-  name: z.string(),
-  content: z.string(),
-  contentHash: z.string(),
-  updatedAt: z.number(),
-});
+export const backupAuthorNoteDataSchema = authorNoteRecordSchema;
 export type BackupAuthorNoteData = z.infer<typeof backupAuthorNoteDataSchema>;
 export type BackupModuleData = z.infer<typeof moduleDataSchema>;
 export type BackupPresetData = z.infer<typeof presetDataSchema>;
@@ -83,15 +81,7 @@ const backupChatRecordSchema = z.strictObject({
   id: z.string(),
   data: chatDataSchema,
 });
-export const backupBranchDataSchema = z.strictObject({
-  id: z.string(),
-  chatId: z.string().optional(),
-  parentBranchId: z.string().nullish(),
-  forkMessageId: z.string().nullish(),
-  headMessageId: z.string().nullish(),
-  reason: z.enum(["root", "manual", "reroll"]),
-  createdAt: z.number().optional(),
-});
+export const backupBranchDataSchema = branchRecordSchema;
 export type BackupBranchData = z.infer<typeof backupBranchDataSchema>;
 const backupBranchRecordSchema = z.strictObject({
   type: z.literal("branch"),
