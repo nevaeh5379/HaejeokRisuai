@@ -60,83 +60,11 @@ const remoteBlockSchema = z.strictObject({
   name: z.string(),
   type: risuSaveTypeSchema,
 });
-const rootComponentSchema = z.strictObject({
-  key: z.string(),
-  data: z.unknown(),
-});
-
-const decodedRisuSaveBlockSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal(RisuSaveType.CONFIG),
-    name: z.string(),
-    data: z.null(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.ROOT),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.CHARACTER_WITH_CHAT),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.CHAT),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.BOTPRESET),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.MODULES),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.REMOTE),
-    name: z.string(),
-    data: remoteBlockSchema,
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.CHARACTER_WITHOUT_CHAT),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.ROOT_COMPONENT),
-    name: z.string(),
-    data: rootComponentSchema,
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.PLUGINS),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.LOADOUTS),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.PLUGIN_STORAGE),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-  z.strictObject({
-    type: z.literal(RisuSaveType.KV),
-    name: z.string(),
-    data: z.unknown(),
-  }),
-]);
+const rootComponentSchema = z.looseObject({ key: z.string() });
+const plainObjectSchema = z.looseObject({});
 
 export type DirectoryEntry = z.infer<typeof directoryEntrySchema>;
 export type RemoteBlockRef = z.infer<typeof remoteBlockSchema>;
-export type RootComponentBlock = z.infer<typeof rootComponentSchema>;
-export type DecodedRisuSaveBlock = z.infer<typeof decodedRisuSaveBlockSchema>;
 
 /**
  * Builds a buffer with a fixed magic header prepended.
@@ -178,7 +106,7 @@ async function checkCompressionStreams() {
 }
 
 export function encodeRisuSaveLegacy(
-  data: unknown,
+  data: object,
   compression: "noCompression" | "compression" = "noCompression",
 ): Uint8Array {
   const encoded: Uint8Array = packr.encode(writeLegacyPresetFields(data));
@@ -189,7 +117,7 @@ export function encodeRisuSaveLegacy(
 }
 
 export async function encodeRisuSaveLegacyAsync(
-  data: unknown,
+  data: object,
   compression: "noCompression" | "compression" = "noCompression",
 ): Promise<Uint8Array> {
   const encoded: Uint8Array = packr.encode(writeLegacyPresetFields(data));
@@ -238,7 +166,7 @@ interface DecodedEntry {
 interface DecodedCharacterBlock {
   readonly type: CharacterBlockType;
   readonly name: string;
-  readonly data: unknown;
+  readonly data: object;
 }
 
 interface DecodedKvEntry {
@@ -346,24 +274,6 @@ async function decodeBlockContent(
 }
 
 /**
- * Parses one JSON block payload without recursively walking the tree.
- * 트리를 재귀적으로 순회하지 않고 JSON 블록 페이로드 하나를 파싱함.
- */
-function parseBlockJson(content: string): unknown {
-  const parsed: unknown = JSON.parse(content);
-  return parsed;
-}
-
-/**
- * Parses a cached directory block entry from localForage.
- * localForage에서 캐시된 디렉터리 블록 항목을 파싱함.
- */
-function parseDirectoryEntry(value: unknown): DirectoryEntry | null {
-  const parsed = directoryEntrySchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
  * Creates a deferred block that loads a directory entry from localForage.
  * localForage에서 디렉터리 항목을 불러오는 지연 블록을 만듦.
  */
@@ -375,13 +285,12 @@ function createDirectoryBlock(state: DecodeState, dirKey: string): SaveBlock {
     content: "",
     load: async () => {
       if (state.loadedBlocks.has(dirKey)) return null;
-      const cached: unknown = await risuSaveCacheForage.getItem(
-        `risuSaveBlock_${dirKey}`,
+      const parsed = directoryEntrySchema.safeParse(
+        await risuSaveCacheForage.getItem(`risuSaveBlock_${dirKey}`),
       );
-      const entry = parseDirectoryEntry(cached);
-      if (!entry) return null;
+      if (!parsed.success) return null;
       state.loadedBlocks.add(dirKey);
-      return { type: entry.type, content: entry.data };
+      return { type: parsed.data.type, content: parsed.data.data };
     },
   };
 }
@@ -431,40 +340,41 @@ function createRemoteBlock(remote: RemoteBlockRef): SaveBlock {
 }
 
 /**
- * Appends deferred directory blocks from a root directory value.
- * 루트 디렉터리 값에서 지연 디렉터리 블록을 추가함.
- */
-function appendDirectoryBlocks(state: DecodeState, value: unknown): void {
-  const parsed = directorySchema.safeParse(value);
-  if (!parsed.success) {
-    throw new TypeError("Invalid RisuSave directory");
-  }
-  for (const dirKey of parsed.data) {
-    state.blocks.push(createDirectoryBlock(state, dirKey));
-  }
-}
-
-/**
  * Builds a null-prototype object from key-value pairs.
  * 키-값 쌍으로부터 null 프로토타입 객체를 생성함.
  */
 function buildNullProtoObject(
   entries: Iterable<readonly [string, unknown]>,
-): unknown {
-  const result = Object.fromEntries(entries);
+): object {
+  const result: object = Object.fromEntries(entries);
   Reflect.setPrototypeOf(result, null);
   return result;
+}
+
+/**
+ * Appends deferred directory blocks parsed from a `__directory` root entry.
+ * `__directory` 루트 항목에서 파싱한 지연 디렉터리 블록을 추가함.
+ */
+function appendDirectoryBlocks(state: DecodeState, rootValue: unknown): void {
+  const parsedDir = directorySchema.safeParse(rootValue);
+  if (!parsedDir.success) {
+    throw new TypeError("Invalid RisuSave directory");
+  }
+  for (const dirKey of parsedDir.data) {
+    state.blocks.push(createDirectoryBlock(state, dirKey));
+  }
 }
 
 /**
  * Applies a decoded root block, including deferred directory entries.
  * 지연 디렉터리 항목을 포함해 디코딩된 루트 블록을 적용함.
  */
-function applyRootBlock(state: DecodeState, value: unknown): void {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+function applyRootBlock(state: DecodeState, jsonText: string): void {
+  const parsed = plainObjectSchema.safeParse(JSON.parse(jsonText));
+  if (!parsed.success) {
     throw new TypeError("RisuSave block must be an object");
   }
-  for (const [rootKey, rootValue] of Object.entries(value)) {
+  for (const [rootKey, rootValue] of Object.entries(parsed.data)) {
     if (!state.entries.get(rootKey)?.value && !rootKey.startsWith("__")) {
       state.entries.set(rootKey, { key: rootKey, value: rootValue });
     }
@@ -473,40 +383,11 @@ function applyRootBlock(state: DecodeState, value: unknown): void {
 }
 
 /**
- * Appends a decoded character block payload without walking nested chats.
- * 중첩 채팅을 순회하지 않고 디코딩된 캐릭터 블록 페이로드를 추가함.
+ * Applies a decoded root-component block to the decoded entry map.
+ * 디코딩된 루트 컴포넌트 블록을 디코딩 항목 맵에 적용함.
  */
-function appendCharacterBlock(
-  state: DecodeState,
-  type: CharacterBlockType,
-  name: string,
-  data: unknown,
-): void {
-  state.characters.push({ type, name, data });
-}
-
-/**
- * Records a decoded key-value block under the upstream save KV namespace.
- * 디코딩된 키-값 블록을 업스트림 저장 KV 네임스페이스에 기록함.
- */
-function applyKvBlock(
-  state: DecodeState,
-  name: string,
-  value: unknown,
-): void {
-  if (!name.startsWith("kv:")) return;
-  const key = name.slice(3);
-  state.kvEntries.set(key, { key, value });
-}
-
-/**
- * Applies a validated root-component block to the decoded entry map.
- * 검증된 루트 컴포넌트 블록을 디코딩 항목 맵에 적용함.
- */
-function applyRootComponentBlock(
-  state: DecodeState,
-  component: RootComponentBlock,
-): void {
+function applyRootComponentBlock(state: DecodeState, jsonText: string): void {
+  const component = rootComponentSchema.parse(JSON.parse(jsonText));
   if (component.key === "characters") {
     state.characters.length = 0;
   } else if (component.key === "upstreamSaveKV") {
@@ -519,13 +400,13 @@ function applyRootComponentBlock(
 }
 
 /**
- * Dispatches one decoded block via the block-type-discriminated schema.
- * 블록 유형 판별 스키마를 통해 디코딩된 블록 하나를 분배함.
+ * Dispatches one decoded block directly by its RisuSave block type.
+ * RisuSave 블록 유형에 따라 디코딩된 블록 하나를 직접 분배함.
  */
-function applyDecodedBlock(
+function applyBlockContent(
   state: DecodeState,
   block: SaveBlock,
-  parsed: unknown,
+  jsonText: string,
 ): void {
   const knownType = risuSaveTypeSchema.safeParse(block.type);
   if (!knownType.success) {
@@ -534,17 +415,15 @@ function applyDecodedBlock(
     );
     return;
   }
-  const decoded = decodedRisuSaveBlockSchema.parse({
-    type: knownType.data,
-    name: block.name,
-    data: parsed,
-  });
-  const simpleField = SIMPLE_BLOCK_FIELDS.get(decoded.type);
+  const simpleField = SIMPLE_BLOCK_FIELDS.get(knownType.data);
   if (simpleField !== undefined) {
-    state.entries.set(simpleField, { key: simpleField, value: decoded.data });
+    state.entries.set(simpleField, {
+      key: simpleField,
+      value: JSON.parse(jsonText),
+    });
     return;
   }
-  dispatchSpecialBlock(state, decoded);
+  dispatchSpecialBlock(state, knownType.data, block.name, jsonText);
 }
 
 /**
@@ -553,31 +432,40 @@ function applyDecodedBlock(
  */
 function dispatchSpecialBlock(
   state: DecodeState,
-  decoded: DecodedRisuSaveBlock,
+  type: RisuSaveType,
+  name: string,
+  jsonText: string,
 ): void {
-  switch (decoded.type) {
+  switch (type) {
     case RisuSaveType.CONFIG:
       return;
     case RisuSaveType.ROOT:
-      applyRootBlock(state, decoded.data);
+      applyRootBlock(state, jsonText);
       return;
     case RisuSaveType.CHARACTER_WITH_CHAT:
     case RisuSaveType.CHARACTER_WITHOUT_CHAT:
-      appendCharacterBlock(state, decoded.type, decoded.name, decoded.data);
+      state.characters.push({
+        type,
+        name,
+        data: plainObjectSchema.parse(JSON.parse(jsonText)),
+      });
       return;
     case RisuSaveType.KV:
-      applyKvBlock(state, decoded.name, decoded.data);
+      if (name.startsWith("kv:")) {
+        const key = name.slice(3);
+        state.kvEntries.set(key, { key, value: JSON.parse(jsonText) });
+      }
       return;
     case RisuSaveType.REMOTE:
-      state.blocks.push(createRemoteBlock(decoded.data));
+      state.blocks.push(
+        createRemoteBlock(remoteBlockSchema.parse(JSON.parse(jsonText))),
+      );
       return;
     case RisuSaveType.ROOT_COMPONENT:
-      applyRootComponentBlock(state, decoded.data);
+      applyRootComponentBlock(state, jsonText);
       return;
     default:
-      console.warn(
-        `Not Implemented RisuSaveType: ${decoded.type} for ${decoded.name}`,
-      );
+      console.warn(`Not Implemented RisuSaveType: ${type} for ${name}`);
       return;
   }
 }
@@ -649,7 +537,7 @@ function ensureDefaultPreset(state: DecodeState): void {
  * Merges accumulated character and KV blocks and restores the default preset fallback.
  * 누적된 캐릭터·KV 블록을 병합하고 기본 프리셋 대체 값을 복원함.
  */
-function finalizeDecodedDatabase(state: DecodeState): unknown {
+function finalizeDecodedDatabase(state: DecodeState): object {
   mergeCharacterBlocks(state);
   mergeKvBlocks(state);
   ensureDefaultPreset(state);
@@ -681,15 +569,14 @@ export class RisuSaveDecoder {
     if (content === null) return;
     block.content = "";
     if (block.type === RisuSaveType.CONFIG) return;
-    const parsed = parseBlockJson(content);
-    applyDecodedBlock(state, block, parsed);
+    applyBlockContent(state, block, content);
   }
 
   /**
    * Decodes a framed RisuSave byte stream into a null-prototype database payload.
    * 프레이밍된 RisuSave 바이트 스트림을 null 프로토타입 데이터베이스 페이로드로 디코딩함.
    */
-  async decode(data: Uint8Array): Promise<unknown> {
+  async decode(data: Uint8Array): Promise<object> {
     const blocks = scanSaveBlocks(data);
     const state: DecodeState = {
       blocks,

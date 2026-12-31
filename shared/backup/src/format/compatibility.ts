@@ -1,94 +1,54 @@
-import { z } from "zod";
-import { illustrationSchema } from "../../../protocol/src/illustration.ts";
+import type { Illustration } from "../../../protocol/src/illustration.ts";
+import type { OpenAIChat } from "../../../chat/types.ts";
+import type { SerializableHypaV2Data } from "../../../protocol/domain/hypaV2Data.ts";
+import type { SerializableHypaV3Data } from "../../../protocol/domain/hypaV3Data.ts";
+import type { ModuleFolder } from "../../../protocol/domain/modules.ts";
+import type { StreamingDisplayOptimizationMode } from "../../../protocol/domain/legacy/chat.ts";
+import type { ChatBranchInfo } from "../../../protocol/domain/databaseRecords.ts";
 import { COLD_STORAGE_HEADER } from "./coldStorage.ts";
-
-/** Returns `value` when it is a plain non-array object, otherwise `null`. 배열이 아닌 일반 객체이면 반환하고 아니면 `null`을 반환한다. */
-function parsePlainObject(value: unknown): object | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
 
 export type CloneValue = <T>(value: T) => T;
 export type IdFactory = () => string;
-export type ColdStorageValueMap = ReadonlyMap<string, unknown>;
 
-export interface CompatibilityOptions {
-  cloneValue?: CloneValue;
-  coldStorageHeader?: string;
-  idFactory?: IdFactory;
-}
+type ScriptStateRecord = Record<string, string | number | boolean | null>;
 
 /** Legacy generation metadata carried by a compatibility message. */
-const legacyMessageGenerationInfoSchema = z.strictObject({
-  model: z.string().nullish(),
-  generationId: z.string().nullish(),
-  inputTokens: z.number().nullish(),
-  outputTokens: z.number().nullish(),
-  maxContext: z.number().nullish(),
-  stageTiming: z
-    .strictObject({
-      stage1: z.number().nullish(),
-      stage2: z.number().nullish(),
-      stage3: z.number().nullish(),
-      stage4: z.number().nullish(),
-    })
-    .nullish(),
-});
+export interface LegacyMessageGenerationInfo {
+  model?: string | null;
+  generationId?: string | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  maxContext?: number | null;
+  stageTiming?: {
+    stage1?: number | null;
+    stage2?: number | null;
+    stage3?: number | null;
+    stage4?: number | null;
+  } | null;
+}
 
-/** One prompt toggle entry carried by a compatibility message. */
-const legacyMessagePromptToggleSchema = z.strictObject({
-  key: z.string(),
-  value: z.string().nullish(),
-});
+/** Prompt metadata carried by a legacy compatibility message. */
+export interface LegacyMessagePromptInfo {
+  promptName?: string | null;
+  promptToggles?: Array<{ key: string; value?: string | null }> | null;
+  promptText?: OpenAIChat[] | null;
+}
 
-/** One legacy OpenAI chat entry carried by compatibility prompt text. */
-const legacyOpenAIChatSchema = z.strictObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().nullish(),
-  name: z.string().nullish(),
-  removable: z.boolean().nullish(),
-  attr: z.array(z.string()).nullish(),
-  multimodals: z
-    .array(
-      z.strictObject({
-        type: z.enum(["image", "video", "audio", "signature"]),
-        base64: z.string(),
-        height: z.number().nullish(),
-        width: z.number().nullish(),
-      }),
-    )
-    .nullish(),
-  thoughts: z.array(z.string()).nullish(),
-  cachePoint: z.boolean().nullish(),
-});
-
-/** Prompt metadata of a legacy compatibility message. */
-const legacyMessagePromptInfoSchema = z.strictObject({
-  promptName: z.string().nullish(),
-  promptToggles: z.array(legacyMessagePromptToggleSchema).nullish(),
-  promptText: z.array(legacyOpenAIChatSchema).nullish(),
-});
-
-/** Validates the legacy message fields used during compatibility migration. */
-const legacyMessageSchema = z.strictObject({
-  illustrations: z.array(illustrationSchema).nullish(),
-  role: z.enum(["user", "char"]).nullish(),
-  data: z.string().nullish(),
-  saying: z.string().nullish(),
-  chatId: z.string().nullish(),
-  time: z.number().nullish(),
-  generationInfo: legacyMessageGenerationInfoSchema.nullish(),
-  promptInfo: legacyMessagePromptInfoSchema.nullish(),
-  name: z.string().nullish(),
-  otherUser: z.boolean().nullish(),
-  disabled: z.union([z.boolean(), z.literal("allBefore")]).nullish(),
-  isComment: z.boolean().nullish(),
-});
-
-type LegacyMessageLike = z.infer<typeof legacyMessageSchema>;
+/** Legacy message shape used during compatibility migration. */
+export interface LegacyMessageLike {
+  illustrations?: Illustration[] | null;
+  role?: "user" | "char" | null;
+  data?: string | null;
+  saying?: string | null;
+  chatId?: string | null;
+  time?: number | null;
+  generationInfo?: LegacyMessageGenerationInfo | null;
+  promptInfo?: LegacyMessagePromptInfo | null;
+  name?: string | null;
+  otherUser?: boolean | null;
+  disabled?: boolean | "allBefore" | null;
+  isComment?: boolean | null;
+}
 
 type LegacyBookmarkLike = {
   messageId: string;
@@ -100,8 +60,8 @@ type LegacyBranchLike = {
   reason?: string;
   createdAt?: number;
   messages?: LegacyMessageLike[];
-  scriptstate?: unknown;
-  GLGlobalVariables?: unknown;
+  scriptstate?: ScriptStateRecord | null;
+  GLGlobalVariables?: Record<string, string> | null;
   useLocallySetGlobalVariables?: boolean | null;
 };
 
@@ -111,54 +71,62 @@ type LegacyBranchStateLike = {
   branches?: LegacyBranchLike[];
 };
 
-type LegacyChatLike = {
+export interface LegacyChatLike {
   id?: string;
   name?: string;
   message?: LegacyMessageLike[];
   localLore?: object[];
-  hypaV2Data?: unknown;
-  hypaV3Data?: unknown;
-  scriptstate?: unknown;
-  GLGlobalVariables?: unknown;
+  hypaV2Data?: SerializableHypaV2Data;
+  hypaV3Data?: SerializableHypaV3Data;
+  scriptstate?: ScriptStateRecord;
+  GLGlobalVariables?: Record<string, string>;
   useLocallySetGlobalVariables?: boolean;
   bookmarks?: Array<string | LegacyBookmarkLike>;
   bookmarkNames?: Record<string, string>;
-  branch?: unknown;
+  branch?: ChatBranchInfo;
   branchState?: LegacyBranchStateLike;
   isStreaming?: boolean;
-  activeStreamingDisplayOptimizationMode?: unknown;
+  activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
   preventMessageCompaction?: boolean;
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
   messageOffset?: number;
   messageTotal?: number;
   detailsLoaded?: boolean;
-};
+}
 
-type LegacyCharacterLike = {
+export interface LegacyCharacterLike {
   chaId?: string;
+  type?: string;
   chats?: LegacyChatLike[];
   chatPage?: number;
   coldstorage?: string;
-  coldStoragedChats?: unknown;
-  additionalAssetFolders?: unknown;
-  additionalAssetFolderAssignments?: unknown;
-};
-
-function parseMessageList(value: unknown): LegacyMessageLike[] | null {
-  if (!Array.isArray(value)) return null;
-  const messages: LegacyMessageLike[] = [];
-  for (let index = 0; index < value.length; index += 1) {
-    const item: unknown = value[index];
-    const parsed = legacyMessageSchema.safeParse(item);
-    if (!parsed.success) return null;
-    messages.push(parsed.data);
-  }
-  return messages;
+  coldStoragedChats?: string[];
+  additionalAssetFolders?: Array<{
+    id: string;
+    name: string;
+    parentId?: string;
+  }>;
+  additionalAssetFolderAssignments?: Record<string, string>;
 }
 
-function parseJsonField(value: unknown): unknown {
-  return value === null ? undefined : value;
+/** Stored cold-storage payload shapes supported during compatibility materialization. */
+export interface StoredColdRecord {
+  message?: LegacyMessageLike[];
+  character?: LegacyCharacterLike;
+  hypaV2Data?: SerializableHypaV2Data | null;
+  hypaV3Data?: SerializableHypaV3Data | null;
+  scriptstate?: ScriptStateRecord | null;
+  localLore?: object[];
+}
+
+export type ColdStorageValue = string | LegacyMessageLike[] | StoredColdRecord;
+export type ColdStorageValueMap = ReadonlyMap<string, ColdStorageValue>;
+
+export interface CompatibilityOptions {
+  cloneValue?: CloneValue;
+  coldStorageHeader?: string;
+  idFactory?: IdFactory;
 }
 
 function randomUUID(): string {
@@ -182,58 +150,26 @@ function resolveOptions(options: CompatibilityOptions = {}) {
 function coldStorageValue(
   values: ColdStorageValueMap | undefined,
   key: string | undefined,
-): unknown {
+): ColdStorageValue | undefined {
   if (!key || !values) return undefined;
   return values.get(key);
 }
 
-interface StoredColdRecordFields {
-  message?: LegacyMessageLike[];
-  hypaV2Data?: unknown;
-  hypaV3Data?: unknown;
-  scriptstate?: unknown;
-  localLore?: unknown;
-}
-
-function parseStoredColdRecord(value: unknown): StoredColdRecordFields | null {
-  const record = parsePlainObject(value);
-  if (!record) return null;
-  const message = "message" in record ? parseMessageList(record.message) : null;
-  return {
-    message: message ?? undefined,
-    hypaV2Data: parseJsonField("hypaV2Data" in record ? record.hypaV2Data : undefined),
-    hypaV3Data: parseJsonField("hypaV3Data" in record ? record.hypaV3Data : undefined),
-    scriptstate: parseJsonField(
-      "scriptstate" in record ? record.scriptstate : undefined,
-    ),
-    localLore: "localLore" in record ? record.localLore : undefined,
-  };
-}
-
-function parseStoredColdCharacter(value: unknown): LegacyCharacterLike | null {
-  const record = parsePlainObject(value);
-  if (!record) return null;
-  const character = "character" in record ? record.character : undefined;
-  if (!character || typeof character !== "object" || Array.isArray(character)) {
-    return null;
-  }
-  return character;
-}
-
 function applyStoredColdRecord(
   chat: LegacyChatLike,
-  stored: unknown,
+  stored: StoredColdRecord,
   cloneValue: CloneValue,
 ): void {
-  const record = parseStoredColdRecord(stored);
-  if (!record || !record.message) return;
-  chat.message = cloneValue(record.message);
-  chat.hypaV2Data = cloneValue(record.hypaV2Data);
-  chat.hypaV3Data = cloneValue(record.hypaV3Data);
-  chat.scriptstate = cloneValue(record.scriptstate);
+  if (!stored.message) return;
+  chat.message = cloneValue(stored.message);
+  chat.hypaV2Data =
+    stored.hypaV2Data == null ? undefined : cloneValue(stored.hypaV2Data);
+  chat.hypaV3Data =
+    stored.hypaV3Data == null ? undefined : cloneValue(stored.hypaV3Data);
+  chat.scriptstate =
+    stored.scriptstate == null ? undefined : cloneValue(stored.scriptstate);
   chat.localLore = cloneValue(
-    (Array.isArray(record.localLore) ? record.localLore : chat.localLore) ??
-      [],
+    (Array.isArray(stored.localLore) ? stored.localLore : chat.localLore) ?? [],
   );
 }
 
@@ -251,9 +187,9 @@ function materializeColdChat(
 
   const key = pointer.slice(coldStorageHeader.length);
   const stored = coldStorageValue(values, key);
-  const messages = parseMessageList(stored);
-  if (messages) {
-    chat.message = cloneValue(messages);
+  if (stored === undefined || typeof stored === "string") return chat;
+  if (Array.isArray(stored)) {
+    chat.message = cloneValue(stored);
     return chat;
   }
   applyStoredColdRecord(chat, stored, cloneValue);
@@ -272,7 +208,10 @@ function resolveColdCharacterRestore(
   let base: LegacyCharacterLike = source;
   let wholeCharacterRestored = !source.coldstorage;
   const stored = coldStorageValue(values, source.coldstorage);
-  const character = parseStoredColdCharacter(stored);
+  const character =
+    stored !== undefined && typeof stored !== "string" && !Array.isArray(stored)
+      ? stored.character
+      : undefined;
   if (character && (!source.chaId || character.chaId === source.chaId)) {
     base = character;
     wholeCharacterRestored = true;
@@ -297,7 +236,9 @@ function materializeColdCharacterForCompatibility(
   );
   const unresolved = character.chats.some((chat) => {
     const firstData = chat.message?.[0]?.data;
-    return typeof firstData === "string" && firstData.startsWith(coldStorageHeader);
+    return (
+      typeof firstData === "string" && firstData.startsWith(coldStorageHeader)
+    );
   });
   if (wholeCharacterRestored && !unresolved) {
     delete character.coldstorage;
@@ -435,14 +376,7 @@ interface StandaloneChatInput {
 }
 
 function makeStandaloneChat(input: StandaloneChatInput): LegacyChatLike {
-  const {
-    source,
-    messages,
-    name,
-    idFactory,
-    cloneValue,
-    branch,
-  } = input;
+  const { source, messages, name, idFactory, cloneValue, branch } = input;
   const chat = cloneValue(source);
   const cloned = cloneMessagesWithFreshIds(messages, idFactory, cloneValue);
   chat.id = idFactory();
@@ -472,9 +406,17 @@ function branchNameSuffix(
     return { suffix: "", branchIndex, rerollIndex };
   }
   if (branch.reason === "reroll") {
-    return { suffix: ` (Reroll ${rerollIndex + 1})`, branchIndex, rerollIndex: rerollIndex + 1 };
+    return {
+      suffix: ` (Reroll ${rerollIndex + 1})`,
+      branchIndex,
+      rerollIndex: rerollIndex + 1,
+    };
   }
-  return { suffix: ` (Branch ${branchIndex + 1})`, branchIndex: branchIndex + 1, rerollIndex };
+  return {
+    suffix: ` (Branch ${branchIndex + 1})`,
+    branchIndex: branchIndex + 1,
+    rerollIndex,
+  };
 }
 
 function expandChatBranchesForCompatibility(
@@ -576,7 +518,7 @@ function expandCharactersForCompatibility(
 
 interface LegacyDatabaseView {
   characters?: LegacyCharacterLike[];
-  moduleFolders?: unknown;
+  moduleFolders?: ModuleFolder[];
 }
 
 function makeLegacyCompatibleDatabase<T extends object>(
@@ -603,8 +545,6 @@ function makeLegacyCompatibleDatabase<T extends object>(
   delete view.moduleFolders;
   return portable;
 }
-
-export type { LegacyCharacterLike, LegacyChatLike, LegacyMessageLike };
 
 export {
   COLD_STORAGE_HEADER,

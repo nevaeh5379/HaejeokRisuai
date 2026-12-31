@@ -19,26 +19,19 @@ const RISU_SAVE_BLOCK_TYPE = {
 } as const;
 
 const rootDirectorySchema = z.array(z.string());
+const plainObjectSchema = z.looseObject({});
+const objectListSchema = z.array(plainObjectSchema);
+const rootComponentBlockSchema = z.looseObject({ key: z.string() });
 
-const rootComponentBlockSchema = z.strictObject({
-  key: z.string(),
-  data: z.unknown().optional(),
-});
-
-type SimpleDatabaseField =
-  | "botPresets"
-  | "modules"
-  | "plugins"
-  | "loadouts"
-  | "pluginCustomStorage";
+type SimpleArrayField = "botPresets" | "modules" | "plugins" | "loadouts";
 
 /** Concrete snapshot returned after decoding all blocks in a RisuSave container. */
 export interface DecodedRisuSaveSnapshot {
-  botPresets?: unknown;
-  modules?: unknown;
-  plugins?: unknown;
-  loadouts?: unknown;
-  pluginCustomStorage?: unknown;
+  botPresets?: object[];
+  modules?: object[];
+  plugins?: object[];
+  loadouts?: object[];
+  pluginCustomStorage?: object;
   characters?: object[];
   upstreamSaveKV?: object;
 }
@@ -111,7 +104,10 @@ function decompressBlock(
 
 interface DecodedRisuDatabaseState {
   rootEntries: Array<[string, unknown]>;
-  simpleFields: Pick<DecodedRisuSaveSnapshot, SimpleDatabaseField>;
+  simpleFields: Pick<
+    DecodedRisuSaveSnapshot,
+    SimpleArrayField | "pluginCustomStorage"
+  >;
   characters: object[];
   kvEntries: Array<[string, unknown]>;
 }
@@ -122,11 +118,12 @@ interface DecodedRisuDatabaseState {
  */
 function applyRootBlock(
   state: DecodedRisuDatabaseState,
-  value: unknown,
+  jsonText: string,
   directory: Set<string>,
 ): void {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  for (const [key, entryValue] of Object.entries(value)) {
+  const parsed = plainObjectSchema.safeParse(JSON.parse(jsonText));
+  if (!parsed.success) return;
+  for (const [key, entryValue] of Object.entries(parsed.data)) {
     if (key === "__directory") {
       const parsedDirectory = rootDirectorySchema.safeParse(entryValue);
       if (!parsedDirectory.success) {
@@ -147,10 +144,11 @@ function applyRootBlock(
  */
 function appendCharacterBlock(
   state: DecodedRisuDatabaseState,
-  value: unknown,
+  jsonText: string,
 ): void {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  state.characters.push(value);
+  const parsed = plainObjectSchema.safeParse(JSON.parse(jsonText));
+  if (!parsed.success) return;
+  state.characters.push(parsed.data);
 }
 
 /**
@@ -159,9 +157,9 @@ function appendCharacterBlock(
  */
 function applyRootComponentBlock(
   state: DecodedRisuDatabaseState,
-  value: unknown,
+  jsonText: string,
 ): void {
-  const parsed = rootComponentBlockSchema.safeParse(value);
+  const parsed = rootComponentBlockSchema.safeParse(JSON.parse(jsonText));
   if (!parsed.success) return;
   state.rootEntries.push([parsed.data.key, parsed.data.data]);
 }
@@ -169,56 +167,61 @@ function applyRootComponentBlock(
 function applyKvBlock(
   state: DecodedRisuDatabaseState,
   name: string,
-  value: unknown,
+  jsonText: string,
 ): void {
   if (!name.startsWith("kv:")) return;
-  state.kvEntries.push([name.slice(3), value]);
+  state.kvEntries.push([name.slice(3), JSON.parse(jsonText)]);
 }
 
-const SIMPLE_DATABASE_FIELDS = new Map<number, SimpleDatabaseField>([
+const SIMPLE_ARRAY_FIELDS = new Map<number, SimpleArrayField>([
   [RISU_SAVE_BLOCK_TYPE.BOT_PRESETS, "botPresets"],
   [RISU_SAVE_BLOCK_TYPE.MODULES, "modules"],
   [RISU_SAVE_BLOCK_TYPE.PLUGINS, "plugins"],
   [RISU_SAVE_BLOCK_TYPE.LOADOUTS, "loadouts"],
-  [RISU_SAVE_BLOCK_TYPE.PLUGIN_CUSTOM_STORAGE, "pluginCustomStorage"],
 ]);
 
 function assignSimpleDatabaseField(
   state: DecodedRisuDatabaseState,
   type: number,
-  value: unknown,
+  jsonText: string,
 ): void {
-  const field = SIMPLE_DATABASE_FIELDS.get(type);
+  if (type === RISU_SAVE_BLOCK_TYPE.PLUGIN_CUSTOM_STORAGE) {
+    const parsed = plainObjectSchema.safeParse(JSON.parse(jsonText));
+    if (parsed.success) state.simpleFields.pluginCustomStorage = parsed.data;
+    return;
+  }
+  const field = SIMPLE_ARRAY_FIELDS.get(type);
   if (field === undefined) {
     throw new Error(`Unsupported RisuSave block type: ${type}`);
   }
-  state.simpleFields[field] = value;
+  const parsed = objectListSchema.safeParse(JSON.parse(jsonText));
+  if (parsed.success) state.simpleFields[field] = parsed.data;
 }
 
 function applyBlock(
   state: DecodedRisuDatabaseState,
   directory: Set<string>,
   block: RisuBlock,
-  value: unknown,
+  jsonText: string,
 ): void {
   const { type } = block;
   if (type === RISU_SAVE_BLOCK_TYPE.ROOT) {
-    applyRootBlock(state, value, directory);
+    applyRootBlock(state, jsonText, directory);
     return;
   }
   if (
     type === RISU_SAVE_BLOCK_TYPE.CHARACTER_WITH_CHAT ||
     type === RISU_SAVE_BLOCK_TYPE.CHARACTER_WITHOUT_CHAT
   ) {
-    appendCharacterBlock(state, value);
+    appendCharacterBlock(state, jsonText);
     return;
   }
   if (type === RISU_SAVE_BLOCK_TYPE.ROOT_COMPONENT) {
-    applyRootComponentBlock(state, value);
+    applyRootComponentBlock(state, jsonText);
     return;
   }
   if (type === RISU_SAVE_BLOCK_TYPE.KV) {
-    applyKvBlock(state, block.name, value);
+    applyKvBlock(state, block.name, jsonText);
     return;
   }
   if (type === RISU_SAVE_BLOCK_TYPE.REMOTE) {
@@ -226,13 +229,13 @@ function applyBlock(
       "RisuSave contains remote blocks; export a local backup from the original device",
     );
   }
-  assignSimpleDatabaseField(state, type, value);
+  assignSimpleDatabaseField(state, type, jsonText);
 }
 
 interface BlockReadResult {
   block: RisuBlock;
   skipped: boolean;
-  value: unknown;
+  jsonText: string;
   offset: number;
   decodedBytes: number;
 }
@@ -245,14 +248,14 @@ interface BlockReadContext {
   decodedBytes: number;
 }
 
-function readBlockValue(context: BlockReadContext): BlockReadResult {
+function readBlockText(context: BlockReadContext): BlockReadResult {
   const { data, decoder, offset, maxOutputBytes, decodedBytes } = context;
   const read = readBlock(data, decoder, offset);
   if (read.block.type === RISU_SAVE_BLOCK_TYPE.SKIPPED) {
     return {
       block: read.block,
       skipped: true,
-      value: null,
+      jsonText: "",
       offset: read.offset,
       decodedBytes,
     };
@@ -262,11 +265,10 @@ function readBlockValue(context: BlockReadContext): BlockReadResult {
   if (maxOutputBytes !== undefined && nextDecodedBytes > maxOutputBytes) {
     throw new Error("RisuSave exceeds decoded size limit");
   }
-  const parsed: unknown = JSON.parse(decoder.decode(bytes));
   return {
     block: read.block,
     skipped: false,
-    value: parsed,
+    jsonText: decoder.decode(bytes),
     offset: read.offset,
     decodedBytes: nextDecodedBytes,
   };
@@ -312,7 +314,7 @@ export function decodeRisuSaveBlocks(
   let offset: number = RISU_SAVE_BLOCK_HEADER_BYTES.length;
   let decodedBytes = 0;
   while (offset < data.byteLength) {
-    const read = readBlockValue({
+    const read = readBlockText({
       data,
       decoder,
       offset,
@@ -322,7 +324,7 @@ export function decodeRisuSaveBlocks(
     offset = read.offset;
     decodedBytes = read.decodedBytes;
     if (read.skipped) continue;
-    applyBlock(state, directory, read.block, read.value);
+    applyBlock(state, directory, read.block, read.jsonText);
     loadedBlocks.add(read.block.name);
   }
   for (const name of directory) {
