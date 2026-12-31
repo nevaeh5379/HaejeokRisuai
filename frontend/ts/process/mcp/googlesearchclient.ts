@@ -1,3 +1,6 @@
+import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import type { JsonRpcPayload } from "./mcpParsing.ts";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { fetchNative } from "../../core/globalApi.svelte";
@@ -86,14 +89,16 @@ interface GoogleSearchCredentials {
   searchEngineId: string;
 }
 
-function parseWebSearchArgs(args: unknown): WebSearchArgs {
+function parseWebSearchArgs(args: JsonRpcPayload | undefined): WebSearchArgs {
   if (args === undefined || args === null) {
     return webSearchArgsSchema.parse({});
   }
   return webSearchArgsSchema.parse(args);
 }
 
-function parseImageSearchArgs(args: unknown): ImageSearchArgs {
+function parseImageSearchArgs(
+  args: JsonRpcPayload | undefined,
+): ImageSearchArgs {
   if (args === undefined || args === null) {
     return imageSearchArgsSchema.parse({});
   }
@@ -226,7 +231,7 @@ export class GoogleSearchClient extends MCPClientLike {
 
   async callTool(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
   ): Promise<RPCToolCallContent[]> {
     try {
       switch (toolName) {
@@ -237,9 +242,11 @@ export class GoogleSearchClient extends MCPClientLike {
         default:
           return [{ type: "text", text: `Unknown tool: ${toolName}` }];
       }
-    } catch (error: unknown) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error occurred";
+    } catch (error) {
+      const errorMessage = describeBoundaryError(
+        error,
+        "Unknown error occurred",
+      );
       return [{ type: "text", text: `Error: ${errorMessage}` }];
     }
   }
@@ -272,10 +279,13 @@ export class GoogleSearchClient extends MCPClientLike {
       const errorText = await response.text();
       return { ok: false, status: response.status, errorText };
     }
-    const raw: unknown = await response.json();
+    const data = await readJsonResponseWithSchema(
+      response,
+      searchResponseSchema,
+    );
     return {
       ok: true,
-      data: searchResponseSchema.parse(raw),
+      data,
       status: response.status,
     };
   }
@@ -391,9 +401,11 @@ export class GoogleSearchClient extends MCPClientLike {
         ];
       }
       return [{ type: "text", text: summary.text }];
-    } catch (error: unknown) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error occurred";
+    } catch (error) {
+      const errorMessage = describeBoundaryError(
+        error,
+        "Unknown error occurred",
+      );
       return [{ type: "text", text: `Search failed: ${errorMessage}` }];
     }
   }
@@ -446,9 +458,11 @@ export class GoogleSearchClient extends MCPClientLike {
         ];
       }
       return [{ type: "text", text: summary.text }];
-    } catch (error: unknown) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error occurred";
+    } catch (error) {
+      const errorMessage = describeBoundaryError(
+        error,
+        "Unknown error occurred",
+      );
       return [{ type: "text", text: `Image search failed: ${errorMessage}` }];
     }
   }

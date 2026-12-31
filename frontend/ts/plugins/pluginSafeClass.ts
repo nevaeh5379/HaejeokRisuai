@@ -1,4 +1,5 @@
 import localforage from "localforage";
+import type { DeserializedRpcValue } from "./apiV3/rpcTypes";
 
 const pluginStorage = localforage.createInstance({
   name: "plugin",
@@ -47,7 +48,7 @@ export class SafeLocalPluginStorage {
   async getItem<T>(key: string): Promise<T | null> {
     return await pluginStorage.getItem<T>(`safe_plugin_${key}`);
   }
-  async setItem<T>(key: string, value: T): Promise<void> {
+  async setItem(key: string, value: DeserializedRpcValue): Promise<void> {
     await pluginStorage.setItem(`safe_plugin_${key}`, value);
   }
   async removeItem(key: string): Promise<void> {

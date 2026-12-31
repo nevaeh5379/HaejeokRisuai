@@ -306,8 +306,8 @@ export function validateListKeys<K extends keyof PresetFields>(
   keys: readonly K[],
 ): K[] {
   for (const key of keys) {
-    if (!PRESET_FIELD_KEY_SET.has(String(key))) {
-      throw new PostgresPayloadError(`Unknown preset field: ${String(key)}`);
+    if (!PRESET_FIELD_KEY_SET.has(key)) {
+      throw new PostgresPayloadError(`Unknown preset field: ${key}`);
     }
   }
   return [...new Set(keys)];
@@ -428,8 +428,8 @@ export async function buildInitialPresetRecord(fields: PresetUpdate & { name: st
 
   const encoded = encodeJsonValue({ ...data, ...fields });
   const serializedData = JSON.stringify(encoded);
-  const apiType = fields.apiType ?? String(PRESET_SETTING_DEFAULTS.apiType());
-  const aiModel = fields.aiModel ?? String(PRESET_SETTING_DEFAULTS.aiModel());
+  const apiType = fields.apiType ?? PRESET_SETTING_DEFAULTS.apiType();
+  const aiModel = fields.aiModel ?? PRESET_SETTING_DEFAULTS.aiModel();
 
   return {
     nameColumn: canUseText(name) ? name : "",
@@ -527,7 +527,7 @@ export function decodePresetRow<K extends keyof PresetFields>(
   for (const key of keys) {
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, String(key), value);
+      result = withProperty(result, key, value);
     }
   }
   return projectFields(result, keys);
@@ -549,7 +549,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
     if (key === "id" || key === "position") continue;
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, String(key), value);
+      result = withProperty(result, key, value);
     }
   }
 

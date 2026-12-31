@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
+import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   storageSyncFinalizedResultSchema,
   storageSyncFinalizeSummarySchema,
@@ -140,13 +141,12 @@ function buildCreatedSession(data: SerializedSessionCore): StorageSyncSession {
 }
 
 /**
- * Parses a persisted storage-sync session into a typed session state.
- * 저장된 스토리지 동기화 세션을 타입화된 세션 상태로 파싱한다.
+ * Parses a persisted storage-sync session JSON string into a typed session state.
+ * 저장된 스토리지 동기화 세션 JSON 문자열을 타입화된 세션 상태로 파싱한다.
  */
-export function normalizeStoredSession(
-  raw: unknown,
-): StorageSyncSession | null {
-  const finalized = storedFinalizedSessionSchema.safeParse(raw);
+function parseStoredSessionJson(text: string): StorageSyncSession | null {
+  const finalized = safeParseJsonWithSchema(text, storedFinalizedSessionSchema);
+  if (finalized === null) return null;
   if (finalized.success) {
     const data = finalized.data;
     return {
@@ -164,16 +164,19 @@ export function normalizeStoredSession(
       finalizedResult: data.finalizedResult,
     };
   }
-  const finalizedSummary = storedFinalizedSummarySessionSchema.safeParse(raw);
-  if (finalizedSummary.success) {
+  const finalizedSummary = safeParseJsonWithSchema(
+    text,
+    storedFinalizedSummarySessionSchema,
+  );
+  if (finalizedSummary?.success) {
     return buildCreatedSession(finalizedSummary.data);
   }
-  const created = storedCreatedSessionSchema.safeParse(raw);
-  if (created.success) {
+  const created = safeParseJsonWithSchema(text, storedCreatedSessionSchema);
+  if (created?.success) {
     return buildCreatedSession(created.data);
   }
-  const base = storedSessionBaseSchema.safeParse(raw);
-  return base.success ? buildCreatedSession(base.data) : null;
+  const base = safeParseJsonWithSchema(text, storedSessionBaseSchema);
+  return base?.success ? buildCreatedSession(base.data) : null;
 }
 
 export function serializeSessionBase(
@@ -202,9 +205,9 @@ export function serializeSessionBase(
   return core;
 }
 
-export function writeJsonAtomic<T extends VersionedJsonPayload>(
+export function writeJsonAtomic(
   filePath: string,
-  value: T,
+  value: VersionedJsonPayload,
 ): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
@@ -256,8 +259,8 @@ export class StorageSyncSessionPersistence {
       const metadataPath = this.metadataPath(entry.name);
       let session: StorageSyncSession | null;
       try {
-        session = normalizeStoredSession(
-          JSON.parse(fs.readFileSync(metadataPath, "utf8")),
+        session = parseStoredSessionJson(
+          fs.readFileSync(metadataPath, "utf8"),
         );
       } catch {
         this.cleanup(entry.name);

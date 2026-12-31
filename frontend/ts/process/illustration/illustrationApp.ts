@@ -1,4 +1,8 @@
 import {
+  onBoundaryError,
+  toBoundaryError,
+} from "@risuai/protocol/boundaries/error.ts";
+import {
   applyIllustrationAction,
   buildIllustrationPrompt,
   composeIllustrationPrompts,
@@ -490,7 +494,7 @@ async function prepareServerSubmission(
 
 async function shouldIgnoreServerDispatchFailure(
   target: IllustrationTarget,
-  error: unknown,
+  error: Error,
 ): Promise<boolean> {
   const recovered = await queryServerIllustration(target);
   if (recovered) return true;
@@ -513,7 +517,9 @@ async function enqueueServerSubmission(
     try {
       await serverRequest(storage, "/api/illustrations/jobs", prepared);
     } catch (error) {
-      if (await shouldIgnoreServerDispatchFailure(target, error)) return;
+      if (await shouldIgnoreServerDispatchFailure(target, toBoundaryError(error))) {
+        return;
+      }
       throw error;
     }
   });
@@ -522,7 +528,7 @@ async function enqueueServerSubmission(
 async function markSubmissionFailed(
   target: IllustrationTarget,
   version: number,
-  error: unknown,
+  error: Error,
 ): Promise<void> {
   await update(target, version, ({ item }) => {
     item.status = "failed";
@@ -569,7 +575,7 @@ async function submit(
       await runner.run(target, item.version);
     }
   } catch (error) {
-    await markSubmissionFailed(target, item.version, error);
+    await markSubmissionFailed(target, item.version, toBoundaryError(error));
   } finally {
     submissions.delete(key);
     contexts.delete(key);
@@ -838,10 +844,12 @@ export async function queryServerIllustration(
     });
     statusQueries.set(key, task);
   }
-  return task.catch((error) => {
-    if (throwOnFailure) throw error;
-    return null;
-  });
+  return task.catch(
+    onBoundaryError((error) => {
+      if (throwOnFailure) throw error;
+      return null;
+    }),
+  );
 }
 
 /** Refreshes only an already resident slot when its server commit notification arrives. */

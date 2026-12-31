@@ -1,3 +1,4 @@
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 import { hasher } from "../util/hash";
 
@@ -101,18 +102,6 @@ const checkResultSchema = z.strictObject({
 });
 
 /**
- * Validates a cached {@link CheckResult} at the storage boundary.
- * 저장소 경계에서 캐시된 {@link CheckResult}를 검증함.
- *
- * @param value - Runtime value to parse. 파싱할 런타임 값.
- * @returns Parsed check result, or `null`. 파싱된 검사 결과이거나 `null`.
- */
-function parseCachedCheckResult(value: unknown): CheckResult | null {
-  const parsed = checkResultSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
  * Removes a safety cache entry, ignoring storage failures.
  * 저장소 실패를 무시하고 안전성 캐시 항목을 제거함.
  *
@@ -142,15 +131,10 @@ function readSafetyCache(cacheKey: string): CheckResult | null {
     return null;
   }
   if (!cachedResult) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cachedResult);
-  } catch {
-    removeSafetyCacheEntry(cacheKey);
-    return null;
+  const parsed = safeParseJsonWithSchema(cachedResult, checkResultSchema);
+  if (parsed?.success && parsed.data.checkerVersion === checkerVersion) {
+    return parsed.data;
   }
-  const result = parseCachedCheckResult(parsed);
-  if (result && result.checkerVersion === checkerVersion) return result;
   removeSafetyCacheEntry(cacheKey);
   return null;
 }

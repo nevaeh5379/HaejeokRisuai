@@ -81,10 +81,10 @@ function groupColumnOf(
  * Returns a shallow copy with one group relation property assigned.
  * 그룹 관계 속성 하나를 설정한 얕은 복사본을 반환한다.
  */
-function setPropertyValue<T extends object, V>(
+function setPropertyValue<T extends object>(
   target: T,
   key: string,
-  value: V,
+  value: GroupChatUpdate[keyof GroupChatUpdate],
 ): T {
   return { ...target, [key]: value };
 }
@@ -121,9 +121,7 @@ function applyGroupRelationField(
   const rel = GROUP_RELATION_INDEX[key];
   const rows = relations[key] ?? [];
   if (rows.length === 0) return values;
-  const sorted = [...rows].sort(
-    (a, b) => Number(a.position) - Number(b.position),
-  );
+  const sorted = [...rows].sort((a, b) => a.position - b.position);
   const rebuilt = rebuildCharacter(
     row,
     parseCharacterRelatedRows({ [rel.related]: sorted }),
@@ -493,7 +491,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       .execute();
 
     if (rows.length === 0) return [];
-    const foundIds = rows.map((r) => String(r.id));
+    const foundIds = rows.map((r) => r.id);
 
     const [attributesByGroup, relationsByGroup, membersByGroup] =
       await Promise.all([
@@ -503,7 +501,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       ]);
 
     const items = rows.map((row) => {
-      const groupId = String(row.id);
+      const groupId = row.id;
       return {
         ...decodeGroupReadRow(row, uniqueKeys, {
           attributes: attributesByGroup.get(groupId) ?? [],
@@ -569,7 +567,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
         .execute();
       nextChars ??= existing.map((m) => m.character_id);
       nextTalks ??= existing.map((m) =>
-        m.talk_weight === null ? 0 : Number(m.talk_weight),
+        m.talk_weight === null ? 0 : m.talk_weight,
       );
       nextActive ??= existing.map((m) => m.active ?? true);
     }

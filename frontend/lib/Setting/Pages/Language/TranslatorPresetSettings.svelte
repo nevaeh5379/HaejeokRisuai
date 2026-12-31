@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { useSettingsSave } from "src/ts/setting/debouncedWrite";
     import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
     import Help from "src/lib/Others/Help.svelte";
@@ -282,7 +283,7 @@
                 );
                 alertNormal(m.successExport());
             } catch (error) {
-                await alertError(`${error}`);
+                await alertError(describeBoundaryError(error));
             }
         }}
     >
@@ -305,7 +306,7 @@
 
                 alertNormal(m.successImport());
             } catch (error) {
-                await alertError(`${error}`);
+                await alertError(describeBoundaryError(error));
             }
         }}
     >

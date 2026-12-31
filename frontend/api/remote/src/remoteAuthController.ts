@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { z } from "zod";
 import {
   parseSchema,
@@ -35,7 +36,7 @@ const authStatusResponseSchema = z.strictObject({
  * 정규화한 결과.
  */
 type AuthCheckOutcome =
-  | { kind: "transport-error"; error: unknown }
+  | { kind: "transport-error"; error: Error }
   | { kind: "http-error"; status: number }
   | { kind: "invalid-json" }
   | { kind: "needs-password"; status: "unset" | "incorrect" }
@@ -208,7 +209,7 @@ export class RemoteAuthController {
         headers: { "risu-auth": await this.options.createAuth() },
       });
     } catch (error) {
-      return { kind: "transport-error", error };
+      return { kind: "transport-error", error: toBoundaryError(error) };
     }
     // A non-2xx response means the transport reached *something* that
     // answered authoritatively (the storage server, or a proxy speaking for
@@ -272,7 +273,7 @@ export class RemoteAuthController {
     // transport answer must not be treated as a server failure.
     const revalidating = this.authChecked;
     let failureMessage = "";
-    let lastError: unknown = null;
+    let lastError: Error | null = null;
     let authoritativeFailure = false;
 
     for (let attempt = 0; attempt < 2; attempt++) {

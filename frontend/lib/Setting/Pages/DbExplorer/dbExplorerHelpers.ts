@@ -1,3 +1,9 @@
+import { safeParseBoundaryValue } from "@risuai/protocol/boundaries/json.ts";
+import {
+  postgresRowValueSchema,
+  type PostgresRowValue,
+} from "src/api/remote/src/storageAdminSchemas";
+
 /**
  * Reads a cell value from a row while preserving the runtime possibility that
  * the column is absent.
@@ -10,10 +16,13 @@
 export function readRowValue(
   row: object | null | undefined,
   key: string,
-): unknown {
+): PostgresRowValue | undefined {
   if (!row || !Object.hasOwn(row, key)) return undefined;
   for (const [entryKey, entryValue] of Object.entries(row)) {
-    if (entryKey === key) return entryValue;
+    if (entryKey === key) {
+      const parsed = safeParseBoundaryValue(entryValue, postgresRowValueSchema);
+      return parsed.success ? parsed.data : undefined;
+    }
   }
   return undefined;
 }
@@ -25,7 +34,7 @@ export function readRowValue(
  * @param value - Cell value to format. 포맷할 셀 값.
  * @returns A human-readable value string. 사람이 읽을 수 있는 값 문자열.
  */
-export function formatRawValue(value: unknown): string {
+export function formatRawValue(value: PostgresRowValue | undefined): string {
   if (value === null || value === undefined) return "NULL";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -39,7 +48,10 @@ export function formatRawValue(value: unknown): string {
  * @param pretty - Whether object values use indented JSON. 객체 값 들여쓰기 여부.
  * @returns Clipboard text for the value. 값의 클립보드 텍스트.
  */
-export function formatClipboardValue(value: unknown, pretty: boolean): string {
+export function formatClipboardValue(
+  value: PostgresRowValue | undefined,
+  pretty: boolean,
+): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "object") {
     return pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value);
@@ -54,7 +66,7 @@ export function formatClipboardValue(value: unknown, pretty: boolean): string {
  * @param value - Value to count keys on. 키를 셀 값.
  * @returns Number of own enumerable keys, or zero for non-objects. 자체 열거 가능 키 수, 비객체 시 0.
  */
-export function getObjectKeyCount(value: unknown): number {
+export function getObjectKeyCount(value: PostgresRowValue | undefined): number {
   if (value === null || typeof value !== "object") return 0;
   return Object.keys(value).length;
 }

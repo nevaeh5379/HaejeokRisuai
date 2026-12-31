@@ -54,7 +54,7 @@ export async function listLorebooks(
 
   if (rows.length > 0) {
     return rows.map((r) => ({
-      position: Number(r.position),
+      position: r.position,
       name: r.name ?? "",
     }));
   }

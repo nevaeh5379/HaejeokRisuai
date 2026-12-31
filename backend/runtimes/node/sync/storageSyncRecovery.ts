@@ -7,6 +7,7 @@ import { pipeline } from "stream/promises";
 import { Readable, Transform, type Writable } from "stream";
 import { z } from "zod";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
+import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import type { StorageSyncAssetStats } from "./storageSync.ts";
 import { hasErrorCode } from "./storageSyncShared.ts";
 import type {
@@ -248,10 +249,9 @@ function toAssetRecord(
   return record;
 }
 
-function parseRecoverySnapshot(raw: unknown): RecoverySnapshot | null {
-  const parsed = recoverySnapshotSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const data = parsed.data;
+function toRecoverySnapshot(
+  data: z.infer<typeof recoverySnapshotSchema>,
+): RecoverySnapshot {
   const snapshot: RecoverySnapshot = {
     version: data.version,
     id: data.id,
@@ -326,11 +326,17 @@ class StorageSyncRecoveryStore {
   }
 
   read(id: string): RecoverySnapshot {
-    const raw: unknown = JSON.parse(
+    const parsed = safeParseJsonWithSchema(
       fs.readFileSync(this.metadataPath(id), "utf8"),
+      recoverySnapshotSchema,
     );
-    const snapshot = parseRecoverySnapshot(raw);
-    if (!snapshot || snapshot.id !== id) {
+    if (!parsed?.success) {
+      throw new StorageSyncRecoveryError(
+        "Recovery snapshot metadata is invalid",
+      );
+    }
+    const snapshot = toRecoverySnapshot(parsed.data);
+    if (snapshot.id !== id) {
       throw new StorageSyncRecoveryError(
         "Recovery snapshot metadata is invalid",
       );
@@ -341,11 +347,11 @@ class StorageSyncRecoveryStore {
 
   getCurrent(): RecoverySnapshot | null {
     try {
-      const pointer: unknown = JSON.parse(
+      const parsed = safeParseJsonWithSchema(
         fs.readFileSync(this.currentPath(), "utf8"),
+        currentPointerSchema,
       );
-      const parsed = currentPointerSchema.safeParse(pointer);
-      if (!parsed.success) return null;
+      if (!parsed?.success) return null;
       return this.read(snapshotId(parsed.data.id));
     } catch (error) {
       if (hasErrorCode(error, "ENOENT")) return null;
@@ -539,10 +545,11 @@ class StorageSyncRecoveryStore {
     metadata.promotedAt = Date.now();
     writeJsonAtomic(this.metadataPath(metadata.id), toSnapshotJson(metadata));
     await fs.promises.mkdir(this.rootPath, { recursive: true });
-    writeJsonAtomic(this.currentPath(), {
+    const current = {
       version: RECOVERY_VERSION,
       id: metadata.id,
-    });
+    };
+    writeJsonAtomic(this.currentPath(), current);
     if (previousId && previousId !== metadata.id) {
       await fs.promises.rm(this.snapshotDirectory(previousId), {
         recursive: true,

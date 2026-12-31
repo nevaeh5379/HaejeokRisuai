@@ -44,8 +44,11 @@ export type ComfyPromptLink = readonly [string, number];
 export type ComfyPromptWidgetValue =
   | ComfyWidgetValue
   | undefined
-  | { readonly __value__: unknown }
-  | { readonly __type__: "CURVE"; readonly __value__: unknown };
+  | { readonly __value__: ComfyWidgetEntry | undefined }
+  | {
+      readonly __type__: "CURVE";
+      readonly __value__: ComfyWidgetEntry | undefined;
+    };
 export type ComfyPromptInputValue =
   | ComfyPromptWidgetValue
   | ComfyPromptLink;
@@ -69,10 +72,7 @@ export type SerializedNodeProperties = z.infer<
   typeof serializedNodePropertiesSchema
 >;
 
-export type ComfyInputDefaultValue =
-  | ComfyWidgetValue
-  | readonly ComfyWidgetValue[]
-  | object;
+export type ComfyInputDefaultValue = ComfyWidgetEntry;
 
 export type InputSpec = [
   string | string[],
@@ -209,12 +209,15 @@ export type SerializedGraph = z.infer<typeof serializedGraphSchema>;
 export interface Widget {
   name: string;
   type: string;
-  value: unknown;
+  value: ComfyWidgetEntry | undefined;
   options: { serialize?: boolean };
   serializeValue?: (
-    node: unknown,
+    node: object,
     index: number,
-  ) => unknown | Promise<unknown>;
+  ) =>
+    | ComfyWidgetEntry
+    | undefined
+    | Promise<ComfyWidgetEntry | undefined>;
 }
 
 export type SerializedWorkflow = Omit<

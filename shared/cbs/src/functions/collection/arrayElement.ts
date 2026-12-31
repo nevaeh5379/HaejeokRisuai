@@ -1,4 +1,5 @@
 import { CbsFunction, type CbsExecuteParams } from "../../base";
+import { stringifyCbsEntry } from "../../boundaries/cbsJson";
 import type { RegisterCallbackResult } from "../../types";
 
 /**
@@ -19,8 +20,6 @@ export class ArrayElementCbsFunction extends CbsFunction {
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
       const element = ctx.parseArray(args[0]).at(Number(args[1])) ?? "null";
-      return typeof element === "object"
-        ? JSON.stringify(element)
-        : String(element);
+      return stringifyCbsEntry(element);
     }
 }

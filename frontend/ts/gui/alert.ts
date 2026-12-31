@@ -3,16 +3,11 @@ import { get, writable } from "svelte/store";
 import * as m from "src/paraglide/messages";
 import { z } from "zod";
 import { isCapacitor, isTauri, isNodeServer } from "src/ts/core/platform";
-import {
-  CAPTURED_ALERT_STACK_MARKER,
-  captureCallerStackFrames,
-  hasStackFrames,
-} from "../util/stackTrace";
-import {
-  redactNonFrameLines,
-  redactUrlsInErrorMessageLine,
-} from "../util/fetchDiagnostics";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
+import {
+  createBoundaryAlertErrorHandler,
+  resolveBoundaryAlertErrorText,
+} from "../boundaries/error";
 
 import { alertStore as alertStoreImported } from "../core/stores.svelte";
 
@@ -89,32 +84,6 @@ const cardExportResponseSchema = z.strictObject({
 });
 
 /**
- * Ensures an Error stack trace includes caller frames when the runtime omitted them
- * (for example, Chromium/WebView `TypeError: Failed to fetch`).
- * 런타임이 스택 프레임을 생략한 경우(예: Chromium/WebView의 `TypeError: Failed to fetch`)
- * 호출 지점 스택 프레임을 덧붙여 스택 트레이스를 보강함.
- *
- * @param error - Error instance being reported. 보고할 Error 인스턴스.
- * @param omitAbove - Entry function to omit from V8 captured stacks. V8 캡처 스택에서 제외할 진입 함수.
- * @param skipInternalFrames - Internal frames to skip in non-V8 engines. 비-V8 엔진에서 건너뛸 내부 프레임 수.
- * @returns Stack trace with caller frames attached when originally frameless. 원래 프레임이 없으면 호출자 프레임이 덧붙은 스택 트레이스.
- */
-function ensureStackTraceHasFrames(
-  error: Error,
-  omitAbove: (...args: never[]) => unknown,
-  skipInternalFrames: number,
-): string {
-  if (error.stack && hasStackFrames(error.stack)) {
-    return error.stack;
-  }
-
-  const rawStack = error.stack?.trim() || `${error.name}: ${error.message}`;
-  const callerFrames = captureCallerStackFrames(omitAbove, skipInternalFrames);
-  if (callerFrames.length === 0) return rawStack;
-  return `${rawStack}\n${CAPTURED_ALERT_STACK_MARKER}\n${callerFrames.join("\n")}`;
-}
-
-/**
  * Selects the localized network failure sub message for the given runtime flags.
  * 주어진 런타임 플래그에 맞는 지역화된 네트워크 실패 하위 메시지를 선택함.
  *
@@ -137,42 +106,8 @@ export function selectNetworkFetchSubmsg(env: {
 /**
  * Extracts the display text and stack trace from an arbitrary alert error.
  * 임의의 알림 오류에서 표시 텍스트와 스택 트레이스를 추출함.
- *
- * @param msg - Raw error value passed to `alert.error`. `alert.error`에 전달된 원본 오류 값.
- * @param omitAbove - Optional entry function to omit when capturing fallback stacks. 폴백 스택 수집 시 제외할 선택적 진입 함수.
- * @param skipInternalFrames - Internal frames to skip on non-V8 runtimes. 비-V8 런타임에서 건너뛸 내부 프레임 수.
- * @returns Trimmed text with optional stack trace. 선택적 스택 트레이스가 포함된 정리된 텍스트.
  */
-export function resolveErrorText(
-  msg: unknown,
-  omitAbove: (...args: never[]) => unknown = resolveErrorText,
-  skipInternalFrames = 3,
-): {
-  text: string;
-  stackTrace: string | undefined;
-} {
-  let stackTrace: string | undefined = undefined;
-  let text: string;
-
-  if (typeof msg === "string") {
-    text = msg;
-  } else {
-    try {
-      if (msg instanceof Error) {
-        stackTrace = redactNonFrameLines(
-          ensureStackTraceHasFrames(msg, omitAbove, skipInternalFrames),
-        );
-        text = redactUrlsInErrorMessageLine(msg.message);
-      } else {
-        text = String(JSON.stringify(msg));
-      }
-    } catch {
-      text = `${msg}`;
-    }
-  }
-
-  return { text: text.trim(), stackTrace };
-}
+export const resolveErrorText = resolveBoundaryAlertErrorText;
 
 /**
  * Resolves the localized sub message for known network failure texts.
@@ -328,20 +263,17 @@ export const alert = {
   },
 
   /** Show an error alert. Accepts an Error and keeps its stack trace. */
-  async error(msg: unknown) {
-    console.error(msg);
-
-    const { text, stackTrace } = resolveErrorText(msg, alert.error, 4);
-    if (["{}"].includes(text)) return;
-
-    const submsg = await resolveErrorSubmsg(text);
-    show({
-      type: "error",
-      msg: text,
-      submsg: submsg,
-      stackTrace: stackTrace,
-    });
-  },
+  error: createBoundaryAlertErrorHandler(
+    resolveErrorSubmsg,
+    ({ text, submsg, stackTrace }) => {
+      show({
+        type: "error",
+        msg: text,
+        submsg,
+        stackTrace,
+      });
+    },
+  ),
 
   /** Show a progress alert. */
   progress(

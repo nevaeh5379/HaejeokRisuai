@@ -51,6 +51,7 @@ import type { PostgresDatabase } from "./type.ts";
 import { runAttributesFallbackMigration } from "./migrations/attributesFallback.ts";
 import { exportDatabaseSnapshot } from "./utils/snapshot.ts";
 import { clearRecords, type WriteTables } from "../common/writes/records.ts";
+import { readBigIntNumber } from "../common/sqlDialect.ts";
 import { replaceDatabase } from "../common/replaceDatabase.ts";
 import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
 import * as restoreUtils from "./utils/restore.ts";
@@ -207,16 +208,16 @@ export class PostgresStorage
       .where("singleton", "=", true)
       .executeTakeFirstOrThrow();
 
-    const revision = Number(row.revision || 0);
+    const revision = readBigIntNumber(row.revision || 0);
     this.setCurrentRevision(revision);
     driverLog.debug("getState done", {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
       ms: Date.now() - startedAt,
     });
     return {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
     };
   }
 
@@ -235,7 +236,7 @@ export class PostgresStorage
       .executeTakeFirstOrThrow();
 
     if (
-      Number(meta.schema_version) !== POSTGRES_SCHEMA_VERSION ||
+      meta.schema_version !== POSTGRES_SCHEMA_VERSION ||
       meta.schema_layout !== RELATIONAL_SCHEMA_LAYOUT
     ) {
       throw new Error(
@@ -244,7 +245,7 @@ export class PostgresStorage
       );
     }
     driverLog.debug("init schema checked", {
-      schemaVersion: Number(meta.schema_version),
+      schemaVersion: meta.schema_version,
       schemaLayout: meta.schema_layout,
     });
     return meta;
@@ -296,7 +297,7 @@ export class PostgresStorage
       const meta = await this.initSchema();
       await this.initMessageTrigger();
       await runAttributesFallbackMigration(this.db);
-      this.setCurrentRevision(Number(meta.revision || 0));
+      this.setCurrentRevision(readBigIntNumber(meta.revision || 0));
       this.enabled = true;
       driverLog.debug("init done", {
         revision: this.currentRevision,
@@ -353,7 +354,7 @@ export class PostgresStorage
 
     const summary: SqlStorageSyncSummary = {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
       records: {
         settings,
         characters,

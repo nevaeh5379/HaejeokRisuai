@@ -64,7 +64,20 @@ function collectRecord(plan: RestoreBatchPlan, row: RestoreRecord, sourceRevisio
 }
 
 /** Collects ordered catalog rows and plugin data. 정렬된 카탈로그 행과 플러그인 데이터를 수집한다. */
-function collectCatalog(plan: RestoreBatchPlan, row: RestoreRecord): void {
+type CatalogRecord = Exclude<
+  RestoreRecord,
+  { type: "meta" | "setting" | "author-note" | "author-note-settings" | "cold-storage" }
+>;
+type ConversationRecord = Extract<
+  RestoreRecord,
+  { type: "character" | "chat" | "message" | "branch" | "active-branch" }
+>;
+type GraphRecord = Extract<
+  RestoreRecord,
+  { type: "branch" | "active-branch" }
+>;
+
+function collectCatalog(plan: RestoreBatchPlan, row: CatalogRecord): void {
   switch (row.type) {
     case "preset":
       plan.presets.push({
@@ -95,7 +108,7 @@ function collectCatalog(plan: RestoreBatchPlan, row: RestoreRecord): void {
 }
 
 /** Collects conversation records in source order. 원본 순서대로 대화 레코드를 수집한다. */
-function collectConversation(plan: RestoreBatchPlan, row: RestoreRecord): void {
+function collectConversation(plan: RestoreBatchPlan, row: ConversationRecord): void {
   switch (row.type) {
     case "character": {
       const fields = {
@@ -125,7 +138,7 @@ function collectConversation(plan: RestoreBatchPlan, row: RestoreRecord): void {
 }
 
 /** Collects graph metadata for the final link pass. 최종 연결 단계에 사용할 그래프 메타데이터를 수집한다. */
-function collectGraph(plan: RestoreBatchPlan, row: RestoreRecord): void {
+function collectGraph(plan: RestoreBatchPlan, row: GraphRecord): void {
   switch (row.type) {
     case "branch":
       plan.graph.branches.push({

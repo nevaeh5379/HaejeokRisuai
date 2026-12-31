@@ -65,7 +65,7 @@ export function normalizeAuthHeader(
  * @param contentType - Raw content-type header. 원본 content-type 헤더.
  * @returns Whether the media type is `application/octet-stream`. `application/octet-stream` 여부.
  */
-export function isOctetStream(contentType: unknown): boolean {
+export function isOctetStream(contentType: string | null | undefined): boolean {
   if (typeof contentType !== "string") return false;
   return (
     contentType.split(";")[0].trim().toLowerCase() ===
@@ -79,7 +79,7 @@ export function isOctetStream(contentType: unknown): boolean {
  * @param value - Candidate storage key. 검사할 저장소 키.
  * @returns Whether the key matches the expected shape. 기대 형식 일치 여부.
  */
-export function isHexAssetPath(value: unknown): boolean {
+export function isHexAssetPath(value: string | null | undefined): boolean {
   return (
     typeof value === "string" &&
     (/^[0-9a-fA-F]+$/.test(value.toUpperCase().trim()) ||

@@ -5,6 +5,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { z } from "zod";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
+import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   StorageSyncSqlRecordError,
   readStorageSyncSqlRecords,
@@ -183,13 +184,14 @@ class StorageSyncSqlStagingStore {
         "Storage sync SQL stream has not been planned",
       );
     }
-    writeJsonAtomic(this.planPath(requireSessionId(session)), {
+    const plan = {
       version: 1,
       formatVersion: state.formatVersion,
       size: state.size,
       recordCount: state.recordCount,
       sha256: state.sha256,
-    });
+    };
+    writeJsonAtomic(this.planPath(requireSessionId(session)), plan);
   }
 
   /** Declares and initializes a SQL stream plan for a target session. 대상 세션의 SQL 스트림 플랜을 선언하고 초기화한다. */
@@ -379,18 +381,16 @@ class StorageSyncSqlStagingStore {
   private async loadPersistedPlan(
     sessionId: string,
   ): Promise<SqlStreamPlan | null> {
-    let raw: unknown;
+    let text: string;
     try {
-      raw = JSON.parse(
-        await fs.promises.readFile(this.planPath(sessionId), "utf8"),
-      );
+      text = await fs.promises.readFile(this.planPath(sessionId), "utf8");
     } catch (error) {
       if (hasErrorCode(error, "ENOENT")) return null;
       await this.cleanupSql(sessionId);
       return null;
     }
-    const parsed = persistedSqlPlanSchema.safeParse(raw);
-    if (!parsed.success) {
+    const parsed = safeParseJsonWithSchema(text, persistedSqlPlanSchema);
+    if (!parsed?.success) {
       await this.cleanupSql(sessionId);
       return null;
     }

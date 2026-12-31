@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { normalizeMemoryRatios } from "src/ts/process/memory/hypav3Preset";
     import * as m from "src/paraglide/messages";
     import Accordion from "src/lib/UI/Accordion.svelte";
@@ -399,7 +400,7 @@
                     await downloadFile(`hypaV3_export_${preset.name}.json`, bytesExport)
                     alertNormal(m.successExport())
                 } catch (error) {
-                    void alertError(`${error}`)
+                    void alertError(describeBoundaryError(error))
                 }
             }}>
                 <DownloadIcon size={24}/>
@@ -426,7 +427,7 @@
 
                     alertNormal(m.successImport())
                 } catch (error) {
-                    void alertError(`${error}`)
+                    void alertError(describeBoundaryError(error))
                 }
             }}>
                 <HardDriveUploadIcon size={24}/>

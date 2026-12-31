@@ -1,5 +1,6 @@
 import { get } from "svelte/store";
 import { configureSync, getConsoleSink } from "@logtape/logtape";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { alertError, alertTOS } from "../gui/alert";
 import { changeLanguage, isLocale, resolveLocale } from "../../lang";
 import { installStartupData } from "../storage/database/databaseLifecycle";
@@ -54,7 +55,9 @@ import {
   describeStorageStartupError,
   openStartupStorageFailureGate,
 } from "../storage/runtime/storageProfileGate";
+import { z } from "zod";
 import { getSafeNavigatorLanguage } from "../util/locale";
+import { toBoundaryError } from "../boundaries/error";
 
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import type { State } from "@risuai/storage-core/sqlStorage";
@@ -91,9 +94,9 @@ type StartupSettings = Partial<
  *   공백 제거된 값, 없거나 비어 있으면 `undefined`.
  */
 function readEnvTrimmed(key: string): string | undefined {
-  const value: unknown = import.meta.env[key];
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
+  const parsed = z.string().safeParse(import.meta.env[key]);
+  if (!parsed.success) return undefined;
+  const trimmed = parsed.data.trim();
   return trimmed === "" ? undefined : trimmed;
 }
 
@@ -102,8 +105,7 @@ function readEnvTrimmed(key: string): string | undefined {
  * Android E2E 빌드 플래그가 활성화되었는지 확인함.
  */
 function isAndroidE2e(): boolean {
-  const value: unknown = import.meta.env.VITE_ANDROID_E2E;
-  return value === "TRUE";
+  return z.literal("TRUE").safeParse(import.meta.env.VITE_ANDROID_E2E).success;
 }
 
 /**
@@ -240,10 +242,10 @@ async function createNodeApiClientIfNeeded(
  */
 async function connectE2eNodePassword(): Promise<void> {
   if (!isAndroidE2e()) return;
-  const password: unknown = import.meta.env.VITE_ANDROID_E2E_REMOTE_PASSWORD;
-  if (typeof password !== "string" || password === "") return;
+  const parsed = z.string().min(1).safeParse(import.meta.env.VITE_ANDROID_E2E_REMOTE_PASSWORD);
+  if (!parsed.success) return;
   if (!(forageStorage.realStorage instanceof NodeStorage)) return;
-  await forageStorage.realStorage.connectWithPassword(password);
+  await forageStorage.realStorage.connectWithPassword(parsed.data);
 }
 
 /**
@@ -280,12 +282,14 @@ async function applyLinuxWindowDecoration(
   if (!isTauriLinux) return;
   await setLinuxWindowDecorationPreference(
     startupSettings.linuxWindowDecoration ?? "ssd",
-  ).catch((error: unknown) => {
-    console.warn(
-      "[Linux Wayland] Failed to sync the native decoration preference:",
-      error,
-    );
-  });
+  ).catch(
+    onBoundaryError((error) => {
+      console.warn(
+        "[Linux Wayland] Failed to sync the native decoration preference:",
+        error,
+      );
+    }),
+  );
 }
 
 /**
@@ -367,7 +371,7 @@ async function runTauriDesktopSteps(
  */
 function handleTosAfterReady(): void {
   void alertTOS().then((a) => {
-    if (a === false) {
+    if (!a) {
       location.reload();
       return;
     }
@@ -552,7 +556,7 @@ async function applyStartupFallbackLocale(): Promise<void> {
  * 그 외에는 사용자에게 경고함.
  */
 async function handleStartupFailure(
-  error: unknown,
+  error: Error,
   storageProfile: StorageProfile | null,
 ): Promise<void> {
   await androidDiagnosticCheckpoint("startup:failed");
@@ -633,6 +637,6 @@ export async function loadData() {
     performance.mark("chat-ready");
     handleTosAfterReady();
   } catch (error) {
-    await handleStartupFailure(error, storageProfile);
+    await handleStartupFailure(toBoundaryError(error), storageProfile);
   }
 }

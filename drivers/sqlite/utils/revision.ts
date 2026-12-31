@@ -10,6 +10,7 @@ import type {
 } from "../../../shared/protocol/databaseApi.ts";
 import type { AuditRowSnapshot } from "../../../shared/protocol/tables/system.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { readRestoreBindValue } from "../boundaries/sqlCells.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import {
   COLUMN_KINDS_BY_TABLE,
@@ -101,28 +102,12 @@ function quoteQualifiedIdentifier(name: string): string {
   return parts.map((p) => `"${p}"`).join(".");
 }
 
-/**
- * Reads a column value from an audited row snapshot.
- * 감사 행 스냅샷에서 컬럼 값을 읽는다.
- *
- * @param row - Row snapshot, or `null` when absent. 행 스냅샷(없으면 `null`).
- * @param column - Column name to read. 읽을 컬럼 이름.
- * @returns Column value, or `undefined` when missing. 컬럼 값(없으면 `undefined`).
- */
-function readRowColumn(row: AuditRowSnapshot | null, column: string): unknown {
-  if (row === null) return undefined;
-  for (const [key, value] of Object.entries(row)) {
-    if (key === column) return value;
-  }
-  return undefined;
-}
-
 function toIsoString(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : String(value);
+  return value instanceof Date ? value.toISOString() : value;
 }
 
 function assertPositiveRevisionId(value: number, label = "revisionId"): number {
-  const parsed = Number(value);
+  const parsed = value;
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     throw new PostgresPayloadError(`${label} must be a positive integer`);
   }
@@ -142,7 +127,7 @@ export async function lockStorageRevision(
     .selectFrom("system.storage_meta")
     .select("revision")
     .executeTakeFirstOrThrow();
-  return Number(row.revision);
+  return row.revision;
 }
 
 /**
@@ -156,7 +141,7 @@ export async function lockStorageRevision(
  */
 export async function beginRevision(
   trx: Transaction<PostgresDatabase>,
-  action: RevisionAction | string,
+  action: string,
 ): Promise<number> {
   await trx
     .updateTable("system.storage_meta")
@@ -173,11 +158,11 @@ export async function beginRevision(
     .select(["revision", "initialized"])
     .where("singleton", "=", true)
     .executeTakeFirstOrThrow();
-  const nextRevision = Number(meta.revision);
+  const nextRevision = meta.revision;
 
   await beginAuditRevision(trx, {
     storageRevision: nextRevision,
-    databaseInitialized: Boolean(meta.initialized),
+    databaseInitialized: meta.initialized,
     scope: "database",
     action,
     restoredFrom: null,
@@ -235,7 +220,7 @@ export async function listRevisions(
 ): Promise<NodePostgresRevision[]> {
   let parsedLimit: number | null = null;
   if (limit !== undefined) {
-    const n = Number(limit);
+    const n = limit;
     if (!Number.isSafeInteger(n) || n <= 0) {
       throw new PostgresPayloadError("limit must be a positive integer");
     }
@@ -264,18 +249,18 @@ export async function listRevisions(
 
   const rows = await query.execute();
   return rows.map((row) => ({
-    id: Number(row.id),
+    id: row.id,
     storage_revision:
-      row.storage_revision === null ? null : Number(row.storage_revision),
+      row.storage_revision === null ? null : row.storage_revision,
     database_initialized: row.database_initialized,
     scope: row.scope,
     action: row.action,
     restored_from_revision:
       row.restored_from_revision === null
         ? null
-        : Number(row.restored_from_revision),
+        : row.restored_from_revision,
     created_at: toIsoString(row.created_at),
-    change_count: Number(row.change_count),
+    change_count: row.change_count,
   }));
 }
 
@@ -382,18 +367,18 @@ export async function getRevisionDetails(
     .execute();
 
   return {
-    id: Number(revision.id),
+    id: revision.id,
     storage_revision:
       revision.storage_revision === null
         ? null
-        : Number(revision.storage_revision),
+        : revision.storage_revision,
     database_initialized: revision.database_initialized,
     scope: revision.scope,
     action: revision.action,
     restored_from_revision:
       revision.restored_from_revision === null
         ? null
-        : Number(revision.restored_from_revision),
+        : revision.restored_from_revision,
     created_at: toIsoString(revision.created_at),
     change_count: auditRows.length,
     tableSummaries: summarizeTables(auditRows),
@@ -452,7 +437,7 @@ export async function getRevisionDiff(
     .select("id")
     .where("id", "in", [String(parsedBase), String(parsedTarget)])
     .execute();
-  const existingIds = new Set(existing.map((row) => Number(row.id)));
+  const existingIds = new Set(existing.map((row) => row.id));
   if (!existingIds.has(parsedBase) || !existingIds.has(parsedTarget)) {
     return null;
   }
@@ -572,7 +557,7 @@ export async function previewRestoreRevision(
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
-  const currentRevisionId = latest ? Number(latest.id) : targetRevisionId;
+  const currentRevisionId = latest ? latest.id : targetRevisionId;
 
   const auditRows = await db
     .selectFrom("system.audit_log")
@@ -641,27 +626,6 @@ function loadRestoreMetadata(
   return metadata;
 }
 
-/**
- * Converts a parsed audit JSON field value into a SQLite bind parameter.
- * 파싱된 감사 JSON 필드 값을 SQLite 바인드 파라미터로 변환한다.
- *
- * @param value - Audit row field value. 감사 행 필드 값.
- * @param kind - Optional column coercion kind. 선택적 컬럼 변환 종류.
- * @returns SQLite-compatible bind value. SQLite 호환 바인드 값.
- */
-function toRestoreBindValue(
-  value: unknown,
-  kind: RelationalColumnKind | undefined,
-): string | number | null {
-  if (value === null || value === undefined) return null;
-  if (kind === "json") {
-    return typeof value === "string" ? value : JSON.stringify(value);
-  }
-  if (typeof value === "boolean") return value ? 1 : 0;
-  if (typeof value === "number" || typeof value === "string") return value;
-  return JSON.stringify(value);
-}
-
 /** Restore bookkeeping loaded inside one restore transaction. */
 type RestoreContext = {
   nextStorageRevision: number;
@@ -685,9 +649,7 @@ async function loadRestoreContext(
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
-  const databaseInitialized = Boolean(
-    initializedRow?.database_initialized ?? false,
-  );
+  const databaseInitialized = initializedRow?.database_initialized ?? false;
 
   const restoreRevisionId = await beginAuditRevision(trx, {
     storageRevision: nextStorageRevision,
@@ -717,10 +679,7 @@ async function deleteRestoredInsert(
   const conditions = table.primary.map((col) => {
     const colRef = sql.raw(quoteQualifiedIdentifier(col));
     const colMeta = table.columns.find((c) => c.name === col);
-    const value = toRestoreBindValue(
-      readRowColumn(event.after_row, col),
-      colMeta?.kind,
-    );
+    const value = readRestoreBindValue(event.after_row, col, colMeta?.kind);
     return sql`${colRef} = ${value}`;
   });
   const quotedTable = sql.raw(quoteQualifiedIdentifier(table.sqliteTable));
@@ -740,7 +699,7 @@ async function upsertRestoredRow(
   );
   const valExprs = table.columns.map(
     (col) =>
-      sql`${toRestoreBindValue(readRowColumn(event.before_row, col.name), col.kind)}`,
+      sql`${readRestoreBindValue(event.before_row, col.name, col.kind)}`,
   );
   const pkRefs = table.primary.map((c) =>
     sql.raw(quoteQualifiedIdentifier(c)),

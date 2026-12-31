@@ -200,7 +200,7 @@ function resolveLlmOutput(
     result.type === "streaming" ||
     result.type === "multiline"
   ) {
-    return "Error: " + String(result.result);
+    return "Error: " + (result.type === "fail" ? result.result : result.type);
   }
   return result.result;
 }

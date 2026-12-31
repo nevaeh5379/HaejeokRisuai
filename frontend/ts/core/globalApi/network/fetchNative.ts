@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 import { listen } from "@tauri-apps/api/event";
@@ -24,6 +25,8 @@ import {
   nodeProxy2Url,
   webLocalNetworkBlockedMessage,
 } from "./shared";
+import { readTauriStreamedFetchError } from "../../../boundaries/network";
+import { toBoundaryError } from "../../../boundaries/error";
 
 let fetchIndex = 0;
 
@@ -117,10 +120,6 @@ const streamedFetchChunkEnvelopeSchema = z.discriminatedUnion("type", [
     error: z.string().optional(),
   }),
 ]);
-const tauriStreamedFetchResultSchema = z.strictObject({
-  success: z.boolean().optional(),
-  body: z.string().optional(),
-});
 
 if (isTauri) {
   void listen("streamed_fetch", (event) => {
@@ -154,9 +153,11 @@ if (isCapacitor) {
     .then(() => {
       streamedFetchListening = true;
     })
-    .catch((error) => {
-      console.error("Failed to initialize Capacitor streamed fetch:", error);
-    });
+    .catch(
+      onBoundaryError((error) => {
+        console.error("Failed to initialize Capacitor streamed fetch:", error);
+      }),
+    );
 }
 
 type FetchNativeArgs = {
@@ -227,7 +228,9 @@ async function applyStreamBodyInterceptors(
   for (const interceptor of bodyIntercepterStore) {
     try {
       const next = await interceptor.callback(current, interceptorId);
-      if (next) current = String(next);
+      if (next) {
+        current = typeof next === "string" ? next : JSON.stringify(next);
+      }
     } catch (e) {
       console.error(e);
     }
@@ -322,7 +325,7 @@ class NativeStreamSession {
   resolved = false;
   error = "";
   aborted = false;
-  abortReason: unknown;
+  abortReason: Error | DOMException | undefined = undefined;
   streamClosed = false;
   dispatched = false;
   streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -357,8 +360,10 @@ class NativeStreamSession {
     if (isCapacitor && this.dispatched && capStreamedFetch) {
       void capStreamedFetch
         .cancelStreamedFetch({ id: this.fetchId })
-        .catch((cause) =>
-          console.error("Native fetch cancellation failed:", cause),
+        .catch(
+          onBoundaryError((cause) =>
+            console.error("Native fetch cancellation failed:", cause),
+          ),
         );
     }
   };
@@ -366,8 +371,9 @@ class NativeStreamSession {
   onAbort = (): void => {
     this.aborted = true;
     this.abortReason =
-      this.ctx.requestSignal?.reason ??
-      new DOMException("Request aborted", "AbortError");
+      this.ctx.requestSignal?.reason !== undefined
+        ? toBoundaryError(this.ctx.requestSignal.reason, "Request aborted")
+        : new DOMException("Request aborted", "AbortError");
     this.resolved = true;
     this.streamClosed = true;
     this.streamController?.error(this.abortReason);
@@ -397,7 +403,11 @@ class NativeStreamSession {
           ? Math.max(1, Math.ceil(ctx.arg.requestTimeoutMs / 1000))
           : undefined,
       }).then((res) => {
-        this.handleTauriResult(res);
+        const err = readTauriStreamedFetchError(res);
+        if (err !== null) {
+          this.error = err;
+          this.resolved = true;
+        }
       });
     } else if (capStreamedFetch) {
       this.dispatched = true;
@@ -417,39 +427,15 @@ class NativeStreamSession {
           }
           this.notify();
         })
-        .catch((cause) => {
-          this.error =
-            (cause instanceof Error ? cause.message : String(cause)) ||
-            "Native fetch failed";
-          this.resolved = true;
-          this.notify();
-        });
+        .catch(
+          onBoundaryError((cause) => {
+            this.error = cause.message || "Native fetch failed";
+            this.resolved = true;
+            this.notify();
+          }),
+        );
     }
   };
-
-  /**
-   * Parses the Tauri `streamed_fetch` invoke result and marks the session
-   * resolved when the native side reports failure.
-   * Tauri `streamed_fetch` invoke 결과를 파싱하고, 네이티브 측에서 실패를
-   * 보고하면 세션을 해석됨 상태로 표시함.
-   */
-  private handleTauriResult(res: unknown): void {
-    try {
-      const parsed = tauriStreamedFetchResultSchema.safeParse(res);
-      if (parsed.success && parsed.data.success !== true) {
-        this.error = parsed.data.body ?? "";
-        this.resolved = true;
-      }
-    } catch (e) {
-      // Error properties (message/name/stack) are non-enumerable, so
-      // JSON.stringify(e) returns "{}" and discards the real cause.
-      this.error =
-        e instanceof Error
-          ? e.message || e.name || "streamed_fetch parse failed"
-          : String(e);
-      this.resolved = true;
-    }
-  }
 
   /**
    * Handles a single non-end chunk by enqueueing bytes or storing response
@@ -495,7 +481,9 @@ class NativeStreamSession {
    * 일관되게 관측할 수 있게 함.
    */
   throwIfFailed(): void {
-    if (this.aborted) throw this.abortReason;
+    if (this.aborted) {
+      throw this.abortReason ?? new DOMException("Request aborted", "AbortError");
+    }
     if (this.error) throw new Error(this.error);
   }
 
@@ -584,14 +572,16 @@ class NativeStreamSession {
       start: (controller) => {
         this.streamController = controller;
         void this.pump(controller)
-          .catch((cause) => {
-            if (!this.streamClosed) {
-              this.streamClosed = true;
-              controller.error(cause);
-            }
-            this.error = cause instanceof Error ? cause.message : String(cause);
-            this.resolved = true;
-          })
+          .catch(
+            onBoundaryError((cause) => {
+              if (!this.streamClosed) {
+                this.streamClosed = true;
+                controller.error(cause);
+              }
+              this.error = cause.message;
+              this.resolved = true;
+            }),
+          )
           .finally(() => {
             // Completed request queues previously stayed in this process-wide
             // object forever, leaking one array per native fetch.
@@ -655,10 +645,14 @@ class NativeStreamSession {
  */
 async function waitForNativeListening(session: NativeStreamSession): Promise<void> {
   while (!streamedFetchListening) {
-    if (session.aborted) throw session.abortReason;
+    if (session.aborted) {
+      throw session.abortReason ?? new DOMException("Request aborted", "AbortError");
+    }
     await sleep(100);
   }
-  if (session.aborted) throw session.abortReason;
+  if (session.aborted) {
+    throw session.abortReason ?? new DOMException("Request aborted", "AbortError");
+  }
 }
 
 /**

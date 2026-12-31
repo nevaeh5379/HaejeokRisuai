@@ -73,18 +73,21 @@ export function sqlStringLiteral(value: string): string {
 }
 
 /** Serializes a `json` value for dialects that store JSON as text. */
-export function encodeJsonValue(value: unknown): string | null {
-  if (value === undefined || value === null) return "null";
-  if (typeof value === "string") {
-    try {
-      JSON.parse(value);
-      return value;
-    } catch {
-      return JSON.stringify(value);
-    }
-  }
+export { encodeJsonValue } from "./boundaries/sqlJson.ts";
 
-  return JSON.stringify(value);
+/**
+ * Normalizes a SQL `BIGINT` / `BIGSERIAL` column value to a JS number.
+ * PostgreSQL's `pg` driver returns `int8` values as strings at runtime even
+ * when shared table schemas declare them as `number`.
+ * SQL `BIGINT` / `BIGSERIAL` 컬럼 값을 JS 숫자로 정규화한다.
+ * 공유 테이블 스키마가 `number`로 선언하더라도 PostgreSQL `pg` 드라이버는
+ * 런타임에 `int8` 값을 문자열로 반환한다.
+ *
+ * @param value - Column value returned by the SQL driver. SQL 드라이버가 반환한 컬럼 값.
+ * @returns Numeric value. 숫자 값.
+ */
+export function readBigIntNumber(value: number | string): number {
+  return Number(value);
 }
 
 /**

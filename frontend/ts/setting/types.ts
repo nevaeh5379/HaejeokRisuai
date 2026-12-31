@@ -6,6 +6,7 @@
  */
 
 import type { ZeroArgMessageKey } from "src/lang/dynamic";
+import type { SettingControlValue } from "../boundaries/settings";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 
@@ -188,7 +189,7 @@ export interface SettingItem {
    * Receives each domain separately so callbacks cannot mistake a partial
    * store for the complete database.
    */
-  getValue?: (ctx: SettingContext) => unknown;
+  getValue?: (ctx: SettingContext) => SettingControlValue;
 
   /**
    * Optional setter function for the setting's value.

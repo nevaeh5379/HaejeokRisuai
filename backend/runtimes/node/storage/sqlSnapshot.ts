@@ -11,6 +11,7 @@
  */
 
 import { z } from "zod";
+import { parseJsonTextOrRaw } from "../boundaries/json.ts";
 import type { SqlDialect, SqlRow } from "../../../../drivers/common/sqlDialect.ts";
 import {
   botPresetPayloadSchema,
@@ -156,7 +157,7 @@ function parseRows<TRow>(
  */
 function decodePresetData(value: StoredBotPresetData): BotPresetPayload {
   return botPresetPayloadSchema.parse(
-    typeof value === "string" ? parseJsonText(value) : value,
+    typeof value === "string" ? parseJsonTextOrRaw(value) : value,
   );
 }
 
@@ -575,19 +576,6 @@ function scalarSettingValue(row: SettingScalarRow): SettingValue | null {
   if (row.num_val !== null) return row.num_val;
   if (row.text_val === null) return null;
   return row.text_val;
-}
-
-/**
- * Parses JSON text, falling back to the raw text when malformed.
- * JSON 텍스트를 파싱하며 형식이 잘못되면 원시 텍스트로 폴백한다.
- */
-function parseJsonText(text: string): unknown {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return parsed;
-  } catch {
-    return text;
-  }
 }
 
 /** Re-exported so drivers can build the empty shell without importing twice. */

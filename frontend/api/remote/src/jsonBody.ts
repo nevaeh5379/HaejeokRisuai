@@ -1,4 +1,10 @@
 import { z } from "zod";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+export {
+  parseJsonText,
+  parseSchema,
+  readRequiredJsonBody,
+} from "../../boundaries/jsonBody.ts";
 
 export const errorBodySchema = z.strictObject({
   error: z.string().optional(),
@@ -15,24 +21,6 @@ export const errorBodySchema = z.strictObject({
 export type ErrorBody = z.infer<typeof errorBodySchema>;
 
 /**
- * Parses raw JSON text into an unvalidated value, returning `null` when the
- * text is not valid JSON. Callers validate the result once with a concrete
- * Zod schema at the boundary.
- *
- * JSON 텍스트를 검증되지 않은 값으로 파싱하며, 유효한 JSON이 아니면
- * `null`을 반환함. 호출자는 경계에서 구체적인 Zod 스키마로 결과를 한 번
- * 검증함.
- */
-export function parseJsonText(text: string): unknown | null {
-  try {
-    const value: unknown = JSON.parse(text);
-    return value;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Reads a response body once and validates it against `errorBodySchema`,
  * returning `null` when the body cannot be read, is not valid JSON, or does
  * not match the error body shape. Never throws.
@@ -46,47 +34,11 @@ export async function readErrorBody(
   try {
     const text = await response.text();
     if (!text.trim()) return null;
-    const result = errorBodySchema.safeParse(JSON.parse(text));
-    return result.success ? result.data : null;
+    const result = safeParseJsonWithSchema(text, errorBodySchema);
+    return result?.success ? result.data : null;
   } catch {
     return null;
   }
-}
-
-/**
- * Reads a response body as unvalidated JSON and throws a {@link SyntaxError}
- * when the body is not valid JSON. Callers validate the result once with a
- * concrete Zod schema at the boundary.
- *
- * 응답 본문을 검증되지 않은 JSON으로 읽으며, 유효한 JSON이 아니면
- * {@link SyntaxError}를 던집니다. 호출자는 경계에서 구체적인 Zod
- * 스키마로 결과를 한 번 검증함.
- */
-export async function readRequiredJsonBody(response: Response): Promise<unknown> {
-  const text = await response.text();
-  const value = parseJsonText(text);
-  if (value === null) {
-    throw new SyntaxError("The server returned an invalid JSON body.");
-  }
-
-  return value;
-}
-
-/**
- * Parses a value with a Zod schema, throwing a plain `Error` with the given
- * message when validation fails.
- *
- * 값을 Zod 스키마로 파싱하며, 검증 실패 시 주어진 메시지로 일반
- * `Error`를 던집니다.
- */
-export function parseSchema<T>(
-  schema: z.ZodType<T>,
-  value: unknown,
-  message: string,
-): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new Error(message);
-  return result.data;
 }
 
 /**

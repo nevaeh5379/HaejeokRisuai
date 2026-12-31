@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import {
         CircleQuestionMarkIcon,
@@ -161,7 +162,7 @@
             onUpdated?.()
         } catch (error) {
             setLocalBackup(null)
-            backupLoadError = `${error}`
+            backupLoadError = describeBoundaryError(error)
         }
     }
 

@@ -14,6 +14,7 @@ import { exportModuleLegacy } from "../../process/modules/modules";
 import { getCharXAssetDirectory } from "./assets";
 import { buildBaseV3 } from "./exportCardBase";
 import { readCardExportImage } from "./export";
+import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 type NodeCharXExportEntry = {
   name: string;
@@ -181,14 +182,18 @@ async function startNodeCharxExport(
     }),
   });
   if (!response.ok) {
-    const errorBody: unknown = await response.json();
-    const parsedError = charxErrorBodySchema.parse(errorBody);
+    const parsedError = await readJsonResponseWithSchema(
+      response,
+      charxErrorBodySchema,
+    );
     throw new Error(
       parsedError.error ?? `CharX export failed (${response.status})`,
     );
   }
-  const responseBody: unknown = await response.json();
-  const parsedBody = charxJobBodySchema.parse(responseBody);
+  const parsedBody = await readJsonResponseWithSchema(
+    response,
+    charxJobBodySchema,
+  );
   const jobId = parsedBody.id;
   if (!jobId) throw new Error("CharX export job has no download ID");
 
@@ -219,8 +224,10 @@ async function triggerCharxDownload(
   anchor.remove();
   alertWait("Loading... (Downloading)");
   const completed = await completionResponse;
-  const completionBodyValue: unknown = await completed.json();
-  const completionBody = charxCompletionBodySchema.parse(completionBodyValue);
+  const completionBody = await readJsonResponseWithSchema(
+    completed,
+    charxCompletionBodySchema,
+  );
   const status = completionBody.status;
   const errorMessage = completionBody.error;
   if (!completed.ok || status !== "complete") {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AssetStorageTarget } from "@risuai/protocol/storageConfig.ts";
+import { formatBoundaryError } from "../../boundaries/jsonBody.ts";
 import {
   parseJsonText,
   parseSchema,
@@ -72,29 +73,6 @@ function formatStorageValueSize(byteLength: number) {
   return `${byteLength} bytes (${size.toFixed(2)} ${units[unitIndex]})`;
 }
 
-/**
- * Serializes an unknown value for error messages, returning `undefined`
- * when serialization fails or yields no text.
- *
- * 에러 메시지용 직렬화로 미지 값을 변환하며, 직렬화에 실패하거나
- * 텍스트가 없으면 `undefined`를 반환함.
- */
-function stringifyErrorValue(error: unknown): string | undefined {
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return undefined;
-  }
-}
-
-function formatUnknownError(error: unknown) {
-  if (error instanceof Error) return error.message;
-
-  if (typeof error === "string") return error;
-
-  return stringifyErrorValue(error) ?? `${error}`;
-}
-
 function normalizeStorageErrorDetail(detail: string) {
   const normalized = detail
     .replace(/<br\s*\/?>/gi, "\n")
@@ -118,7 +96,7 @@ async function getStorageResponseErrorDetail(response: Response) {
   try {
     responseText = await response.text();
   } catch (error) {
-    return `Could not read the server response: ${formatUnknownError(error)}`;
+    return `Could not read the server response: ${formatBoundaryError(error)}`;
   }
 
   if (!responseText.trim()) return "";
@@ -134,7 +112,7 @@ async function getStorageResponseErrorDetail(response: Response) {
         value !== undefined && value !== "" && all.indexOf(value) === index,
     );
     if (uniqueValues.length > 0) {
-      const formatted = uniqueValues.map((value) => formatUnknownError(value));
+      const formatted = uniqueValues.map((value) => formatBoundaryError(value));
       return normalizeStorageErrorDetail(formatted.join(" | "));
     }
   }
@@ -200,7 +178,7 @@ export class RemoteAssetClient {
       });
     } catch (error) {
       throw new Error(
-        `Node storage setItem request failed.\n${context}\nCause: ${formatUnknownError(error)}`,
+        `Node storage setItem request failed.\n${context}\nCause: ${formatBoundaryError(error)}`,
         { cause: error },
       );
     }
@@ -220,14 +198,14 @@ export class RemoteAssetClient {
       );
     } catch (error) {
       throw new Error(
-        `Node storage setItem received an invalid response.\n${context}\nCause: ${formatUnknownError(error)}`,
+        `Node storage setItem received an invalid response.\n${context}\nCause: ${formatBoundaryError(error)}`,
         { cause: error },
       );
     }
     const error = body.error;
     if (error) {
       throw new Error(
-        `Node storage setItem failed.\n${context}\nServer: ${formatUnknownError(error)}`,
+        `Node storage setItem failed.\n${context}\nServer: ${error}`,
       );
     }
   }

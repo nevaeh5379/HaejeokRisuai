@@ -1,4 +1,5 @@
 import { CbsFunction, type CbsExecuteParams } from "../../base";
+import { readCbsDictElementText } from "../../boundaries/cbsJson";
 import type { RegisterCallbackResult } from "../../types";
 
 /**
@@ -19,11 +20,6 @@ export class DictElementCbsFunction extends CbsFunction {
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
     const dict = ctx.parseDict(args[0]);
-    const entry = Object.entries(dict).find(([key]) => key === args[1]);
-    const raw: unknown = entry?.[1];
-    const element = raw ?? "null";
-    return typeof element === "object"
-      ? JSON.stringify(element)
-      : String(element);
+    return readCbsDictElementText(dict, args[1]);
   }
 }

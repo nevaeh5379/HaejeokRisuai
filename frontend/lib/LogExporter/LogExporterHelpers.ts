@@ -1,5 +1,7 @@
 import { messageSchema } from "../../../drivers/common/domainSchemas.ts";
 import { z } from "zod";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { describeBoundaryError } from "src/ts/boundaries/error";
 import type {
   ColorKey,
   LogExporterSettings,
@@ -208,9 +210,7 @@ export function mouseEventFromKeyboard(event: KeyboardEvent): MouseEvent {
  * Returns a readable message for an unknown thrown value.
  * 알 수 없는 예외 값에 대해 읽을 수 있는 메시지를 반환함.
  */
-export function describeUnknownError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+export const describeUnknownError = describeBoundaryError;
 
 /**
  * Mirrors processed HTML into a content element without direct Svelte DOM access.
@@ -237,14 +237,8 @@ export function readElementHtml(element: HTMLElement): string {
 export function parseLogExporterBackup(
   rawText: string,
 ): ParsedLogExporterBackup | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawText);
-  } catch {
-    return null;
-  }
-  const envelope = backupEnvelopeSchema.safeParse(raw);
-  if (!envelope.success) return null;
+  const envelope = safeParseJsonWithSchema(rawText, backupEnvelopeSchema);
+  if (!envelope || !envelope.success) return null;
   return {
     settings: envelope.data.settings,
     messages: envelope.data.messages ?? null,

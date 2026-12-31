@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 import type { MessageFields } from "@risuai/protocol/domain/message.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -97,7 +98,9 @@ async function handleChatError(context: ChatErrorContext, error: string) {
  * 오류가 실패가 아니라 의도적인 취소를 나타내는지 확인함.
  * 서버가 이미 `aborted` 이벤트를 브로드캐스트하므로 취소를 실패로 다시 보고하지 않음.
  */
-export function isCancellationError(error: unknown): boolean {
+export function isCancellationError(
+  error: Error | string | null | undefined,
+): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
@@ -108,10 +111,12 @@ export function createChatErrorHandler(
   return (error: string) => {
     if (signal?.aborted || isCancellationError(error)) return;
     void (async () => {
-      const resolved = await resolveErrorChat(context).catch((caught) => {
-        console.error(caught);
-        return null;
-      });
+      const resolved = await resolveErrorChat(context).catch(
+        onBoundaryError((caught) => {
+          console.error(caught);
+          return null;
+        }),
+      );
       reportNodeGenerationFailure(resolved?.id, error);
       await handleChatError(context, error);
     })();

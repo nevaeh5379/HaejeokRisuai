@@ -363,7 +363,7 @@ function applyGroupColumns(
   const members = listOrEmpty(related.groupMembers);
   character.characters = members.map((item) => item.character_id);
   character.characterTalks = members.map((item) =>
-    item.talk_weight === null ? 0 : Number(item.talk_weight),
+    item.talk_weight === null ? 0 : item.talk_weight,
   );
   character.characterActive = members.map((item) => item.active ?? true);
 }

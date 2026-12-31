@@ -41,7 +41,7 @@ export async function insertOrdered<T extends { position?: number }>(
       .selectFrom(table)
       .select((eb) => eb.fn.max<number | null>("position").as("last"))
       .executeTakeFirstOrThrow();
-    next = Number(result.last ?? -1) + 1;
+    next = (result.last ?? -1) + 1;
   }
   for (const row of rows) {
     const { position: requested, ...fields } = row;
@@ -76,7 +76,7 @@ export async function insertChats(
           .select((eb) => eb.fn.max<number | null>("position").as("last"))
           .where("character_id", "=", characterId)
           .executeTakeFirstOrThrow();
-        position = Number(result.last ?? -1) + 1;
+        position = (result.last ?? -1) + 1;
       }
       next.set(characterId, position + 1);
     } else {

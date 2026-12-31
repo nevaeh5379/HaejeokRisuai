@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type {
   groupChat,
   Message,
@@ -197,9 +198,11 @@ async function finalizeStreamingOutput(
       listenerChatId,
       messageSnapshot,
       currentChat.message,
-    ).catch((error) => {
-      console.error("[streaming] Failed to persist listener rewrites:", error);
-    });
+    ).catch(
+      onBoundaryError((error) => {
+        console.error("[streaming] Failed to persist listener rewrites:", error);
+      }),
+    );
   }
   const sql = await getSqlStorage();
   const ttsAutoSpeech = (await sql.setting.get("ttsAutoSpeech")) ?? false;

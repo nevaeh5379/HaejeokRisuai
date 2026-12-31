@@ -1,5 +1,8 @@
 import { downloadFile, globalFetch } from "../core/globalApi.svelte";
-import { z } from "zod";
+import {
+  createClaudeObserverRegistrar,
+  type ClaudeObserverPayload,
+} from "../boundaries/network";
 
 let bgmElement: HTMLAudioElement | null = null;
 const observedNodes = new WeakSet<HTMLElement>();
@@ -167,10 +170,6 @@ let claudeObserverRunning = false;
 let claudeObserverTimer: ReturnType<typeof setInterval> | null = null;
 let lastClaudeObserverLoad = 0;
 let lastClaudeRequestTimes = 0;
-const claudeObserverPayloadSchema = z.strictObject({
-  max_tokens: z.number().optional(),
-});
-type ClaudeObserverPayload = z.infer<typeof claudeObserverPayloadSchema>;
 
 let lastClaudeObserverPayload: ClaudeObserverPayload | null = null;
 let lastClaudeObserverHeaders: { [key: string]: string } | null = null;
@@ -181,25 +180,17 @@ let lastClaudeObserverURL = "";
  * requests on a timer.
  * 옵저버가 타이머로 캐시 워밍 요청을 재생할 수 있도록 Claude 요청
  * 스냅샷을 등록한다.
- *
- * @param arg - URL, body, and headers of the observed request. 관찰된 요청의 URL, 본문, 헤더.
  */
-export function registerClaudeObserver(arg: {
-  url: string;
-  body: unknown;
-  headers: { [key: string]: string } | null;
-}) {
-  lastClaudeRequestTimes = 0;
-  lastClaudeObserverLoad = Date.now();
-  const clonedBody = safeStructuredClone(arg.body);
-  const parsed = claudeObserverPayloadSchema.safeParse(clonedBody);
-  const payload = parsed.success ? parsed.data : null;
-  lastClaudeObserverPayload = payload;
-  lastClaudeObserverHeaders = arg.headers;
-  lastClaudeObserverURL = arg.url;
-  if (payload) payload.max_tokens = 10;
-  claudeObserver();
-}
+export const registerClaudeObserver = createClaudeObserverRegistrar(
+  (payload, url, headers) => {
+    lastClaudeRequestTimes = 0;
+    lastClaudeObserverLoad = Date.now();
+    lastClaudeObserverPayload = payload;
+    lastClaudeObserverHeaders = headers;
+    lastClaudeObserverURL = url;
+    claudeObserver();
+  },
+);
 
 function stopClaudeObserver() {
   if (claudeObserverTimer !== null) {

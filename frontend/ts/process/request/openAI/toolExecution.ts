@@ -1,3 +1,4 @@
+import { parseToolArgumentsValue, type RequestJsonValue } from "../../boundaries/request";
 import { callTool, encodeToolCall } from "../../mcp/mcp";
 import type { RequestDataArgumentExtended } from "../requestContracts";
 import { resolveRequestToolContext } from "../requestContext";
@@ -7,9 +8,8 @@ import type { OpenAIChatExtra, ToolCall } from "./types";
  * Parses model-generated JSON tool arguments at the provider response boundary.
  * 제공자 응답 경계에서 모델이 생성한 JSON 도구 인자를 파싱함.
  */
-export function parseToolArguments(argumentsText: string): unknown {
-  const raw: unknown = JSON.parse(argumentsText);
-  return raw;
+export function parseToolArguments(argumentsText: string): RequestJsonValue {
+  return parseToolArgumentsValue(argumentsText);
 }
 
 type ToolCallExecutionOptions = {
@@ -23,7 +23,7 @@ type ToolInvocationContext = {
   toolName: string;
   mcpURL?: string;
   functionName: string;
-  functionArgs: unknown;
+  functionArgs: RequestJsonValue;
   toolCallId: string;
   options: ToolCallExecutionOptions;
 };

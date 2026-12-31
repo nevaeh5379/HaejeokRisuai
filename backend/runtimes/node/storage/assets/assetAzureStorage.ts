@@ -36,7 +36,7 @@ import {
   normalizeThumbnailDimension,
   resolveThumbnailCachePath,
 } from "./assetKeyPaths.ts";
-import { asError, errorMessage } from "./assetErrorInfo.ts";
+import { asError, errorMessage, onBoundaryError } from "./assetErrorInfo.ts";
 import {
   migrateLocalDirectory,
   rollbackRemoteDirectory,
@@ -207,10 +207,10 @@ export class AzureSqlAssetStorage {
     }
 
     const settings: AzureConnectionSettings = {
-      server: String(config.server),
-      database: String(config.database),
-      user: String(config.user),
-      password: String(config.password),
+      server: config.server,
+      database: config.database,
+      user: config.user,
+      password: config.password,
       port: parseIntegerSetting(config.port, 1433),
       poolMax: 1,
     };
@@ -701,10 +701,12 @@ export class AzureSqlAssetStorage {
         chunkSize,
       });
       return { success: true };
-    })().catch(async (err) => {
-      await removeTemporaryRow().catch(() => {});
-      throw asError(err);
-    });
+    })().catch(
+      onBoundaryError(async (err) => {
+        await removeTemporaryRow().catch(() => {});
+        throw err;
+      }),
+    );
 
     return {
       stream: passThrough,

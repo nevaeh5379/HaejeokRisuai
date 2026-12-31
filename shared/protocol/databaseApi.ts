@@ -188,7 +188,7 @@ export interface NodeBackupProgressEvent {
     | "messages"
     | "finalizing"
     | "done"
-    | string;
+    | (string & {});
   message?: string;
   percentage?: number;
   current?: number;

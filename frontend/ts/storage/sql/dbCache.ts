@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import {
   projectFields,
   withProperty,
@@ -73,7 +74,7 @@ interface CacheSlot {
 
 interface PendingFieldWaiter<T extends object> {
   readonly onLoaded: (fetched: Partial<T>) => void;
-  readonly onError: (error: unknown) => void;
+  readonly onError: (error: Error) => void;
 }
 
 interface PendingFieldBatch<T extends object> {
@@ -205,7 +206,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
   write(id: string, patch: DBCacheFieldPatch<T>): void {
     for (const key in patch) {
       if (!Object.hasOwn(patch, key)) continue;
-      const field = String(key);
+      const field = key;
       const entryKey = buildFieldEntryKey(this.namespace, id, field);
       this.inFlight.delete(entryKey);
       const value = patch[key];
@@ -264,7 +265,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
     for (const key of keys) {
       if (seen.has(key)) continue;
       seen.add(key);
-      const field = String(key);
+      const field = key;
       const entryKey = buildFieldEntryKey(this.namespace, id, field);
       if (!this.skipCache?.(field) && this.cache.touchKey(entryKey) && this.values.has(entryKey)) {
         cached.set(key, this.values.get(entryKey));
@@ -319,7 +320,8 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
       }
       for (const waiter of batch.waiters) waiter.onLoaded(combined);
     } catch (error) {
-      for (const waiter of batch.waiters) waiter.onError(error);
+      const normalized = toBoundaryError(error);
+      for (const waiter of batch.waiters) waiter.onError(normalized);
     } finally {
       for (const [entryKey, own] of registered) {
         if (this.inFlight.get(entryKey) === own) {
@@ -439,7 +441,7 @@ function createDBCacheView<T>(cache: DBCacheCore): DBCacheView<T> {
  *
  * @typeParam V - Value type for direct `.get()` usage. 직접 `.get()` 호출 시 사용할 값 타입.
  */
-export class DBCache<V = unknown> {
+export class DBCache<V = object> {
   private readonly entries: BoundedCache<string, CacheSlot>;
   private readonly tagVersions = new Map<string, number>();
   private readonly tagKeys = new Map<string, Set<string>>();

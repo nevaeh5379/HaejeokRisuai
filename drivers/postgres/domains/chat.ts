@@ -2,6 +2,7 @@ import type { ChatCreate } from "../../../shared/protocol/domain/storageWrites.t
 import { insertChatInTrx } from "../utils/insertRecords.ts";
 import { ensureChatBranchGraphs } from "../utils/branch.ts";
 import { insertChats, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
+import { readBigIntNumber } from "../../common/sqlDialect.ts";
 import { sql, type Insertable, type Selectable, type Transaction } from "kysely";
 import { randomUUID } from "node:crypto";
 import {
@@ -177,7 +178,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       return [];
     }
 
-    const foundIds = rows.map((row) => String(row.id));
+    const foundIds = rows.map((row) => row.id);
     const [attributesByChat, relationsByChat, activeBranchByChat] =
       await Promise.all([
         this.readers.readChatAttributesMany(foundIds, plan.attributeKeys),
@@ -189,7 +190,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
 
     const byId = new Map<string, Pick<ChatFields, K> & { id: string }>();
     for (const row of rows) {
-      const chatId = String(row.id);
+      const chatId = row.id;
       const rebuilt = chat.rebuild(row, keys, {
         ...relationsByChat.get(chatId),
         attributes: attributesByChat.get(chatId) ?? [],
@@ -447,7 +448,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       lastDate:
         row.last_message_time == null
           ? undefined
-          : Number(row.last_message_time),
+          : readBigIntNumber(row.last_message_time),
     }));
   }
 

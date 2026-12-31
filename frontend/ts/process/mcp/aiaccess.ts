@@ -1,6 +1,7 @@
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPToolCallContext } from "./mcp";
+import type { JsonRpcPayload } from "./mcpParsing.ts";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
@@ -67,7 +68,7 @@ export class AIAccessClient extends MCPClientLike {
 
   async callTool(
     methodName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     if (methodName === "runLLM") {

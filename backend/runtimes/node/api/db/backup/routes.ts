@@ -2,7 +2,11 @@ import { z } from "zod";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { ndjsonResponse } from "../../../http/streamResponse.ts";
 import { getRemoteAddress } from "../../../http/clientAddress.ts";
-import { errorWithMessageSchema } from "../../../http/serverError.ts";
+import {
+  readErrorMessageOrFallback,
+  toServerError,
+} from "../../../boundaries/error.ts";
+import { parseHonoJsonOrNull } from "../../../boundaries/httpJson.ts";
 import type { ISqlStorage } from "../../../../../../shared/storage/src/sqlStorage.ts";
 import type {
   BackupParams,
@@ -176,13 +180,8 @@ export type BackupRouteDependencies = {
 
 
 
-function errorMessage(error: unknown, fallback: string): string {
-  const parsed = errorWithMessageSchema.safeParse(error);
-  return parsed.success ? parsed.data.message : fallback;
-}
-
 function supportedVendor(
-  value: unknown,
+  value: string | undefined,
   vendors: readonly BackupVendor[],
 ): BackupVendor | null {
   return vendors.find((vendor) => vendor === value) ?? null;
@@ -253,7 +252,7 @@ async function readBackupStates(deps: BackupRouteDependencies, active: boolean) 
   let backupInitialized = false;
   if (active && storage) {
     try {
-      backupInitialized = Boolean((await storage.getState()).initialized);
+      backupInitialized = (await storage.getState()).initialized;
     } catch {
       backupInitialized = false;
     }
@@ -274,9 +273,9 @@ async function getBackupConfigResponse(
     enabled: active,
     vendor: configured ? config.vendor : null,
     managedByEnvironment: false,
-    mirroring: { enabled: Boolean(config.mirroring.enabled) },
+    mirroring: { enabled: config.mirroring.enabled },
     snapshot: {
-      enabled: Boolean(config.snapshot.enabled),
+      enabled: config.snapshot.enabled,
       intervalMinutes: config.snapshot.intervalMinutes || 60,
     },
     params:
@@ -328,9 +327,7 @@ function registerTestRoute(app: Hono, deps: BackupRouteDependencies): void {
         );
       }
       try {
-        const body = backupRequestBodySchema.parse(
-          await c.req.json<unknown>().catch(() => null),
-        );
+        const body = await parseHonoJsonOrNull(c, backupRequestBodySchema);
         const vendor = supportedVendor(body.vendor, deps.supportedVendors);
         if (!vendor) {
           return c.json(
@@ -342,7 +339,7 @@ function registerTestRoute(app: Hono, deps: BackupRouteDependencies): void {
       } catch (error) {
         return c.json({
           success: false,
-          error: errorMessage(error, String(error)),
+          error: readErrorMessageOrFallback(error, String(error)),
         });
       }
     },
@@ -378,9 +375,7 @@ async function applyBackupConfiguration(
   deps: BackupRouteDependencies,
   c: Context,
 ): Promise<Response> {
-  const body = backupRequestBodySchema.parse(
-    await c.req.json<unknown>().catch(() => null),
-  );
+  const body = await parseHonoJsonOrNull(c, backupRequestBodySchema);
   const vendor = supportedVendor(body.vendor, deps.supportedVendors);
   if (!vendor) {
     throw new deps.StoragePayloadError(
@@ -422,8 +417,8 @@ async function applyBackupConfiguration(
 function configureFailure(
   deps: BackupRouteDependencies,
   c: Context,
-  error: unknown,
-): Response {
+  error: Error,
+): Response | null {
   if (error instanceof z.ZodError) {
     return c.json(
       { error: z.prettifyError(error), code: "invalid_backup_configuration" },
@@ -436,7 +431,7 @@ function configureFailure(
       400,
     );
   }
-  throw error;
+  return null;
 }
 
 function registerConfigureRoute(app: Hono, deps: BackupRouteDependencies): void {
@@ -458,7 +453,9 @@ function registerConfigureRoute(app: Hono, deps: BackupRouteDependencies): void 
       try {
         return await applyBackupConfiguration(deps, c);
       } catch (error) {
-        return configureFailure(deps, c, error);
+        const mapped = configureFailure(deps, c, toServerError(error));
+        if (mapped) return mapped;
+        throw error;
       }
     },
   );
@@ -486,7 +483,7 @@ function streamFullBackupOperation(
       await emit({
         type: "error",
         success: false,
-        error: errorMessage(error, fallbackError),
+        error: readErrorMessageOrFallback(error, fallbackError),
         code: errorCode,
       });
     }
@@ -494,7 +491,7 @@ function streamFullBackupOperation(
 }
 
 function registerOperationRoutes(app: Hono, deps: BackupRouteDependencies): void {
-  const requireBackup = (c: { json(body: unknown, status: number): Response }) =>
+  const requireBackup = (c: Context) =>
     deps.getBackupStorage()?.isEnabled()
       ? null
       : c.json(

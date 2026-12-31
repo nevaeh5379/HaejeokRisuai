@@ -1,4 +1,6 @@
+import { isBoundaryNullish } from "../boundaries/json";
 import { z } from "zod";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import {
   triggerConditionSchema,
   triggerEffectSchema,
@@ -123,7 +125,9 @@ function applyTriggerSandboxMetadata(
   }
 }
 
-function parseTriggerScriptUnknown(value: unknown): triggerscript | null {
+function parseTriggerScriptCandidate(
+  value: triggerscript,
+): triggerscript | null {
   const result = triggerScriptSchema.safeParse(value);
   if (!result.success) return null;
   const parsed = result.data;
@@ -144,16 +148,12 @@ function collectCharacterTriggers(
 ): triggerscript[] {
   const result: triggerscript[] = [];
   for (const raw of char.triggerscript) {
-    let value: unknown = raw;
-    if (typeof value === "string") {
-      try {
-        const parsed: unknown = JSON.parse(value);
-        value = parsed;
-      } catch {
-        continue;
-      }
-    }
-    const trigger = parseTriggerScriptUnknown(value);
+    const parsed =
+      typeof raw === "string"
+        ? safeParseJsonWithSchema(raw, triggerScriptSchema)
+        : triggerScriptSchema.safeParse(raw);
+    if (!parsed?.success) continue;
+    const trigger = parseTriggerScriptCandidate(parsed.data);
     if (trigger) {
       result.push({ ...trigger, lowLevelAccess });
     }
@@ -406,9 +406,7 @@ async function createRuntime(
   return runtime;
 }
 
-function isNullish(value: unknown): boolean {
-  return value === null || value === undefined;
-}
+const isNullish = isBoundaryNullish;
 
 async function finalizeRuntime(runtime: TriggerRuntime): Promise<TriggerResult> {
   let calculatedTokens = 0;

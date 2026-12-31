@@ -29,7 +29,7 @@ async function prepareCohereRequest(
     arg.formated,
     arg.modelInfo.internalID || arg.aiModel,
   );
-  if (conversation.ok === false) {
+  if (!conversation.ok) {
     return {
       ok: false,
       response: { type: "fail", result: conversation.error },

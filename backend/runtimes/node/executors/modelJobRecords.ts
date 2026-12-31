@@ -33,12 +33,13 @@ const modelJobRecordSchema = z.strictObject({
   sourceClientId: z.string().optional(),
 });
 
-const modelJobRecordsSchema = z.array(modelJobRecordSchema);
+export const modelJobRecordsSchema = z.array(modelJobRecordSchema);
+
+/** Raw validated durable model-job record parsed from disk. 디스크에서 파싱된 원시 검증 내구성 모델 잡 레코드. */
+type RawModelJobRecord = z.infer<typeof modelJobRecordSchema>;
 
 /** Builds a normalized durable record from a validated sidecar schema value. 검증된 사이드카 스키마 값에서 정규화된 내구성 레코드를 만든다. */
-function toModelJobRecord(
-  data: z.infer<typeof modelJobRecordSchema>,
-): DurableModelJobRecord {
+function toModelJobRecord(data: RawModelJobRecord): DurableModelJobRecord {
   const { targetOrigin, sourceClientId, ...rest } = data;
   const record: DurableModelJobRecord = { ...rest };
   if (targetOrigin !== undefined) record.targetOrigin = targetOrigin;
@@ -46,18 +47,17 @@ function toModelJobRecord(
   return record;
 }
 
-/** Parses an untrusted sidecar entry into a durable record, or null if invalid. 외부 사이드카 항목을 내구성 레코드로 파싱한다 (유효하지 않으면 null). */
-export function parseModelJobRecord(
-  value: unknown,
-): DurableModelJobRecord | null {
-  const parsed = modelJobRecordSchema.safeParse(value);
-  return parsed.success ? toModelJobRecord(parsed.data) : null;
-}
-
-/** Parses the sidecar array via Zod, returning an empty list when invalid. Zod로 사이드카 배열을 파싱하며 유효하지 않으면 빈 목록을 반환한다. */
-export function parseModelJobRecords(value: unknown): DurableModelJobRecord[] {
-  const parsed = modelJobRecordsSchema.safeParse(value);
-  return parsed.success ? parsed.data.map(toModelJobRecord) : [];
+/**
+ * Normalizes validated sidecar records into durable model-job records.
+ * 검증된 사이드카 레코드 목록을 내구성 모델 잡 레코드로 정규화한다.
+ *
+ * @param values - Schema-validated model-job records. 스키마 검증을 통과한 모델 잡 레코드 목록.
+ * @returns Normalized durable model-job records. 정규화된 내구성 모델 잡 레코드 목록.
+ */
+export function normalizeModelJobRecords(
+  values: readonly RawModelJobRecord[],
+): DurableModelJobRecord[] {
+  return values.map(toModelJobRecord);
 }
 
 /** Builds the initial durable record for a newly accepted model job. 새로 접수된 모델 잡의 초기 내구성 레코드를 생성한다. */

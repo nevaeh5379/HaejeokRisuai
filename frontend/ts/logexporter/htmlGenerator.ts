@@ -409,7 +409,7 @@ export async function renderLogHtml(
 
   try {
     await waitForChatsRenderReady(container, chatMessages.length);
-    if (settings.embedImages !== false) await embedContainerImages(container);
+    if (!settings.embedImages) await embedContainerImages(container);
 
     return container.innerHTML;
   } finally {

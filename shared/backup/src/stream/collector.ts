@@ -377,7 +377,21 @@ export class PortableDatabaseStreamCollector {
     }
   }
 
-  private addGraphRecord(record: ParsedBackupRecord): void {
+  private addGraphRecord(
+    record: Exclude<
+      ParsedBackupRecord,
+      {
+        type:
+          | "meta"
+          | "author-note"
+          | "author-note-settings"
+          | "setting"
+          | "plugin-storage"
+          | "module"
+          | "plugin";
+      }
+    >,
+  ): void {
     switch (record.type) {
       case "preset":
         this.addPresetRecord(record);

@@ -1,5 +1,6 @@
 <script lang="ts">
 
+  import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import {
@@ -316,12 +317,14 @@
       }
       persistedBranchGraph = snapshot;
       branchGraphLoading = false;
-    })().catch((error) => {
-      // Keep the immediate snapshot non-interactive when the persistent
-      // graph could not be loaded; closing the modal resets this state.
-      if (generation === branchGraphLoadGeneration) branchGraphLoading = true;
-      console.error("[BranchGraph] Failed to load persistent graph", error);
-    });
+    })().catch(
+      onBoundaryError((error) => {
+        // Keep the immediate snapshot non-interactive when the persistent
+        // graph could not be loaded; closing the modal resets this state.
+        if (generation === branchGraphLoadGeneration) branchGraphLoading = true;
+        console.error("[BranchGraph] Failed to load persistent graph", error);
+      }),
+    );
   });
 </script>
 

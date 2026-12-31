@@ -1,6 +1,7 @@
 // Adapted from Comfy-Org/ComfyUI_frontend, revision 6b0f2bd013fa16c33932085ba519cf8967b03fa7.
 // Upstream source: src/utils/executionUtil.ts
 import { z } from "zod";
+import { unwrapExportedWidgetValue } from "./boundaries/workflow";
 import type { WorkflowGraph } from "./graph";
 import {
   ExecutableNodeDTO,
@@ -9,41 +10,17 @@ import {
 } from "./executableNodeDTO";
 import { LGraphEventMode } from "./globalEnums";
 import {
-  comfyWidgetEntrySchema,
   type ComfyApiWorkflow,
   type ComfyPromptInputValue,
   type ComfyPromptInputValues,
   type ComfyPromptWidgetValue,
+  type ComfyWidgetEntry,
   type SerializedWorkflow,
 } from "./types";
 import { nodePackMetadata } from "./nodePackMetadata";
 import { compressWidgetInputSlots } from "./litegraphUtil";
 
-const curveWidgetWrapperSchema = z.object({
-  __type__: z.literal("CURVE"),
-  __value__: comfyWidgetEntrySchema,
-});
-const untypedWidgetWrapperSchema = z.object({
-  __value__: z.array(comfyWidgetEntrySchema),
-});
-
-/**
- * Inverse of the wrapping applied during Export (API). Curve values carry a
- * type marker and may be objects; untyped wrappers are reserved for arrays so
- * ordinary objects containing a `__value__` property pass through unchanged.
- * Export (API) 시 적용된 래핑의 역연산. 커브 값은 타입 마커를 가지며 객체일 수 있고,
- * 타입 없는 래퍼는 배열 전용이므로 `__value__` 속성을 가진 일반 객체는 그대로 통과함.
- */
-export function unwrapExportedWidgetValue(value: unknown): unknown {
-  const curve = curveWidgetWrapperSchema.safeParse(value);
-  if (curve.success) return curve.data.__value__;
-  const wrapper = untypedWidgetWrapperSchema.safeParse(value);
-  if (wrapper.success) {
-    return wrapper.data.__value__;
-  }
-
-  return value;
-}
+export { unwrapExportedWidgetValue };
 
 /** Applies virtual-node side effects (e.g. PrimitiveNode propagation) in execution order. */
 function applyVirtualNodeSideEffects(graph: WorkflowGraph): void {
@@ -102,7 +79,7 @@ function buildNodeDtoMap(
  * execution.
  */
 function wrapWidgetValue(
-  value: unknown,
+  value: ComfyWidgetEntry | undefined,
   type: string,
 ): ComfyPromptWidgetValue {
   if (type === "curve" && value != null) {

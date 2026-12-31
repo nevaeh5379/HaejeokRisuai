@@ -4,13 +4,14 @@ import {
   isVendorConfigComplete,
   readStoredDbConfig,
 } from "./storageDriver.ts";
-import type { ServerError, ServerSqlStorage } from "../serverTypes.ts";
+import type { ServerSqlStorage } from "../serverTypes.ts";
 import type {
   BackupConfig,
   BackupProgress,
   BackupResult,
   BackupRuntime,
 } from "../api/db/backup/routes.ts";
+import { onBoundaryError } from "../boundaries/error.ts";
 import { toServerError } from "../http/serverError.ts";
 import type { StorageRuntime } from "./storageRuntime.ts";
 
@@ -281,15 +282,17 @@ async function loadBackupStorageFromConfig(
         );
         syncBackupSnapshotTimer(context);
       })
-      .catch((error: ServerError) => {
-        console.error(
-          "[db-backup] Failed to initialize backup storage at startup:",
-          toServerError(error).message,
-        );
-        state.storage = null;
-        state.runtime.initialized = false;
-        state.runtime.lastFullSyncError = `startup: ${toServerError(error).message}`;
-      });
+      .catch(
+        onBoundaryError((error) => {
+          console.error(
+            "[db-backup] Failed to initialize backup storage at startup:",
+            error.message,
+          );
+          state.storage = null;
+          state.runtime.initialized = false;
+          state.runtime.lastFullSyncError = `startup: ${error.message}`;
+        }),
+      );
   } catch (error) {
     console.error(
       "[db-backup] Failed to read backup configuration:",

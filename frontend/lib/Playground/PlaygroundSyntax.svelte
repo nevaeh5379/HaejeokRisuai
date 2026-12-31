@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import { risuChatParser } from 'src/ts/parser/parser.svelte';
     import * as m from "src/paraglide/messages";
@@ -12,7 +13,7 @@
                 consistantChar: true,
             })
         } catch (e) {
-            output = `Error: ${e}`
+            output = `Error: ${describeBoundaryError(e)}`
         }
     }
 </script>

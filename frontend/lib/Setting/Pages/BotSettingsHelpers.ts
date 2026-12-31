@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseJsonOrFormatFallback } from "src/ts/boundaries/ui";
 import type {
   ProviderModelOverride,
 } from "@risuai/protocol/domain/database.ts";
@@ -557,10 +558,8 @@ const biasImportSchema = z.array(z.tuple([z.string(), z.number()]));
  * @returns Parsed bias pairs, or `null` when invalid. 파싱된 편향 쌍, 유효하지 않으면 `null`.
  */
 export function parseBiasImport(text: string): [string, number][] | null {
-  const parsed: unknown = JSON.parse(text);
-  const result = biasImportSchema.safeParse(parsed);
-  if (!result.success) return null;
-  return result.data;
+  const result = parseJsonOrFormatFallback(text, biasImportSchema);
+  return result.matched ? result.data : null;
 }
 
 /**

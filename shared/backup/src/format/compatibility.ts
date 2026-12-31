@@ -428,7 +428,7 @@ function expandChatBranchesForCompatibility(
   const ordered = [...state.branches].sort((left, right) => {
     if (left.reason === "root" && right.reason !== "root") return -1;
     if (right.reason === "root" && left.reason !== "root") return 1;
-    return Number(left.createdAt || 0) - Number(right.createdAt || 0);
+    return (left.createdAt || 0) - (right.createdAt || 0);
   });
   let branchIndex = 0;
   let rerollIndex = 0;
@@ -478,7 +478,7 @@ function expandCharacterBranchesForCompatibility(
       idFactory,
       options,
     );
-    if (index === Number(materialized.chatPage || 0)) {
+    if (index === (materialized.chatPage || 0)) {
       nextChatPage = nextChats.length + expanded.activeIndex;
     }
 

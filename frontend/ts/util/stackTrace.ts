@@ -1,3 +1,10 @@
+import {
+  captureV8StackTrace,
+  hasV8CaptureStackTrace,
+} from "../boundaries/runtime";
+
+type OmitAboveFn = Parameters<typeof captureV8StackTrace>[1];
+
 /**
  * Marker line separating a frameless error from caller frames captured at `alert.error`.
  * 프레임 없는 오류와 `alert.error`에서 수집한 호출자 프레임을 구분하는 마커 줄.
@@ -70,12 +77,12 @@ export function hasStackFrames(stack: string): boolean {
  * @returns Lazy reader returning caller stack frame lines. 호출자 스택 프레임 줄 배열을 반환하는 지연 리더.
  */
 export function createLazyCallerStackCapture(
-  omitAbove: (...args: never[]) => unknown,
+  omitAbove: OmitAboveFn,
   skipInternalFrames: number,
 ): () => string[] {
-  if (typeof Error.captureStackTrace === "function") {
+  if (hasV8CaptureStackTrace()) {
     const holder: { stack?: string } = {};
-    Error.captureStackTrace(holder, omitAbove);
+    captureV8StackTrace(holder, omitAbove);
     return () => {
       if (!holder.stack) return [];
       return holder.stack.split("\n").filter((line) => isStackFrameLine(line));
@@ -104,7 +111,7 @@ export function createLazyCallerStackCapture(
  * @returns Caller stack frame lines, or an empty array if unavailable. 호출자 스택 프레임 줄 배열, 없으면 빈 배열.
  */
 export function captureCallerStackFrames(
-  omitAbove: (...args: never[]) => unknown,
+  omitAbove: OmitAboveFn,
   skipInternalFrames: number,
 ): string[] {
   return createLazyCallerStackCapture(omitAbove, skipInternalFrames + 1)();

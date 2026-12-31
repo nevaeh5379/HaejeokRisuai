@@ -1,6 +1,6 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { QueryCacheStats } from "../../executors/hypaMemory/queryCache.ts";
-import { z } from "zod";
+import { readHonoJsonOr400 } from "../../boundaries/httpJson.ts";
 import { toServerError } from "../../http/serverError.ts";
 import { countTokensBatch } from "../../util/tokenizeCount.ts";
 import { matchLoreBatch } from "../../util/loreMatch.ts";
@@ -31,17 +31,6 @@ export interface UtilityRouteDependencies {
   clearQueryCache: (scope: string) => { entries: number; bytes: number };
 }
 
-/** Parses JSON with a schema and returns a 400 response when invalid. */
-async function readJson<S extends z.ZodType>(
-  c: Context,
-  schema: S,
-): Promise<z.infer<S> | Response> {
-  const parsed = schema.safeParse(await c.req.json<unknown>().catch(() => null));
-  return parsed.success
-    ? parsed.data
-    : c.json({ error: z.prettifyError(parsed.error) }, 400);
-}
-
 /** Maps type errors to 400 and rethrows other errors. */
 async function runGuarded(
   c: Context,
@@ -60,7 +49,7 @@ async function runGuarded(
 function registerComputeRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/tokenize-count", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
-      const body = await readJson(c, tokenizeCountRequestSchema);
+      const body = await readHonoJsonOr400(c, tokenizeCountRequestSchema);
       if (body instanceof Response) return body;
       const counts = await countTokensBatch(body.texts, body.encoding);
       return c.json({ counts });
@@ -69,7 +58,7 @@ function registerComputeRoutes(app: Hono, deps: UtilityRouteDependencies): void 
 
   app.post("/lore-match-batch", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
-      const body = await readJson(c, loreMatchBatchRequestSchema);
+      const body = await readHonoJsonOr400(c, loreMatchBatchRequestSchema);
       if (body instanceof Response) return body;
       const messages = body.messages;
       if (messages.length > 10000) {
@@ -85,7 +74,7 @@ function registerComputeRoutes(app: Hono, deps: UtilityRouteDependencies): void 
 
   app.post("/lore-resolve", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
-      const body = await readJson(c, loreResolveRequestSchema);
+      const body = await readHonoJsonOr400(c, loreResolveRequestSchema);
       if (body instanceof Response) return body;
       const result = resolveLoreEntries(body.messages, body.entries, {
         username: body.username,
@@ -100,7 +89,7 @@ function registerVectorRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/vector-index/status", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const scope = await deps.getIndexScope(c.req.raw);
-      const body = await readJson(c, vectorIndexStatusRequestSchema);
+      const body = await readHonoJsonOr400(c, vectorIndexStatusRequestSchema);
       if (body instanceof Response) return body;
       const scopedIndexId = `${scope}:${body.indexId}`;
       if (body.descriptors === undefined) {
@@ -113,7 +102,7 @@ function registerVectorRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/vector-index/upsert", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const scope = await deps.getIndexScope(c.req.raw);
-      const body = await readJson(c, vectorIndexUpsertRequestSchema);
+      const body = await readHonoJsonOr400(c, vectorIndexUpsertRequestSchema);
       if (body instanceof Response) return body;
       return c.json(upsertVectorIndex(`${scope}:${body.indexId}`, body.entries));
     }),
@@ -122,7 +111,7 @@ function registerVectorRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/vector-index/search", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const scope = await deps.getIndexScope(c.req.raw);
-      const body = await readJson(c, vectorIndexSearchRequestSchema);
+      const body = await readHonoJsonOr400(c, vectorIndexSearchRequestSchema);
       if (body instanceof Response) return body;
       const results = searchVectorIndex(
         `${scope}:${body.indexId}`,

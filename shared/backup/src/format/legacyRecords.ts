@@ -1,58 +1,20 @@
 import { restoreRecordSchema, type RestoreRecord } from "../../../protocol/domain/restoreRecord.ts";
 import settings from "../../../protocol/settings.ts";
 import {
+  isSkippedLegacySetting,
+  type LegacyBackupSqlRecord,
+} from "../boundaries/formatValues.ts";
+import {
   preparePortableDatabaseForBranchRestore,
   type PortableBranchGraph,
   type PortableBranchGraphMap,
 } from "./portableBranches.ts";
 
+export type { LegacyBackupSqlRecord };
+
 const LEGACY_PERSONA_MIRROR_KEYS = new Set<string>(
   settings.LEGACY_PERSONA_MIRROR_KEYS,
 );
-
-export type LegacyBackupSqlRecord =
-  | {
-      type: "author-note";
-      data: {
-        id: string;
-        name: string;
-        content: string;
-        contentHash: string;
-        updatedAt: number;
-      };
-    }
-  | { type: "author-note-settings"; allowScriptWrite: boolean }
-  | { type: "meta"; formatVersion: 1; revision: number }
-  | { type: "setting"; key: string; value: unknown }
-  | { type: "plugin-storage"; key: string; value: string }
-  | {
-      type: "plugin";
-      position: number;
-      id: string;
-      data: unknown;
-      script: string;
-    }
-  | { type: "module"; position: number; id: string; data: unknown }
-  | { type: "preset"; position: number; id: string; data: unknown }
-  | { type: "character"; position: number; id: string; data: unknown }
-  | {
-      type: "chat";
-      characterId: string;
-      position: number;
-      id: string;
-      data: unknown;
-    }
-  | { type: "branch"; chatId: string; data: unknown }
-  | { type: "active-branch"; chatId: string; branchId: string }
-  | {
-      type: "message";
-      chatId: string;
-      id: string;
-      position: number;
-      parentMessageId?: string;
-      originBranchId: string;
-      data: unknown;
-    };
 
 export interface LegacyBackupRecordOptions {
   sourceRevision?: number;
@@ -375,30 +337,19 @@ function* characterRecords(
   }
 }
 
-function isSkippedSetting(
-  key: string,
-  value: unknown,
-  presets: Array<{ id?: string; name?: string }>,
-): boolean {
-  if (
-    EXCLUDED_SETTING_KEYS.has(key) ||
-    LEGACY_PERSONA_MIRROR_KEYS.has(key) ||
-    value === undefined ||
-    typeof value === "function"
-  ) {
-    return true;
-  }
-  return key === "activeBotPresetId" && presets.length > 0;
-}
-
 function* settingRecords(
   database: LegacyBackupSourceDatabase,
   presets: Array<{ id?: string; name?: string }>,
   presetIds: string[],
   activePresetIndex: number,
 ): Generator<LegacyBackupSqlRecord> {
+  const skipOptions = {
+    excludedKeys: EXCLUDED_SETTING_KEYS,
+    personaMirrorKeys: LEGACY_PERSONA_MIRROR_KEYS,
+    hasPresets: presets.length > 0,
+  };
   for (const [key, value] of Object.entries(database)) {
-    if (isSkippedSetting(key, value, presets)) continue;
+    if (isSkippedLegacySetting(key, value, skipOptions)) continue;
     yield { type: "setting", key, value };
   }
   if (presets.length === 0) return;

@@ -1,4 +1,5 @@
 import type { Selectable } from "kysely";
+import { readBigIntNumber } from "../sqlDialect.ts";
 import type { GroupChatFields } from "../../../shared/protocol/domain/groupChat.ts";
 import type {
   CharactersTable,
@@ -41,7 +42,7 @@ export function applyGroupMemberField(
       return {
         ...values,
         characterTalks: members.map((m) =>
-          m.talk_weight === null ? 0 : Number(m.talk_weight),
+          m.talk_weight === null ? 0 : m.talk_weight,
         ),
       };
     case "characterActive":
@@ -105,7 +106,7 @@ function applyGroupDisplayColumn(
     case "firstMsgIndex":
       return row.first_message_index == null
         ? values
-        : { ...values, firstMsgIndex: Number(row.first_message_index) };
+        : { ...values, firstMsgIndex: row.first_message_index };
     case "defaultVariables":
       return row.default_variables == null
         ? values
@@ -132,11 +133,11 @@ function applyGroupStyleAndTimeColumn(
     case "lastInteraction":
       return row.last_interaction_time == null
         ? values
-        : { ...values, lastInteraction: Number(row.last_interaction_time) };
+        : { ...values, lastInteraction: readBigIntNumber(row.last_interaction_time) };
     case "trashTime":
       return row.trash_time == null
         ? values
-        : { ...values, trashTime: Number(row.trash_time) };
+        : { ...values, trashTime: readBigIntNumber(row.trash_time) };
     default:
       return values;
   }

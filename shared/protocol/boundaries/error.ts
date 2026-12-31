@@ -78,3 +78,18 @@ export function readBoundaryErrorStatus(error: unknown): number | undefined {
   const parsed = errorStatusObjectSchema.safeParse(error);
   return parsed.success ? parsed.data.status : undefined;
 }
+
+/**
+ * Wraps a typed `Error` callback so a Promise `.catch(...)` rejection value
+ * is normalized at the boundary without exposing `unknown` outside boundaries.
+ * Promise `.catch(...)` 거부 값을 경계 밖으로 `unknown` 노출 없이 정규화해
+ * 타입이 지정된 `Error` 콜백으로 전달하도록 감싼다.
+ *
+ * @param handler - Typed error callback. 타입이 지정된 오류 콜백.
+ * @returns Rejection handler accepting `unknown`. `unknown`을 받는 거부 핸들러.
+ */
+export function onBoundaryError<T>(
+  handler: (error: Error) => T,
+): (error: unknown) => T {
+  return (error: unknown) => handler(toBoundaryError(error));
+}

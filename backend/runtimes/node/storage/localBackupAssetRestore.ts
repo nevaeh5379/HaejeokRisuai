@@ -10,7 +10,7 @@ interface AssetWriteStorage {
     options: { generateThumbnail: boolean },
   ): {
     stream: Writable;
-    done(): Promise<unknown>;
+    done(): Promise<{ success: boolean } | void>;
     abort?(): Promise<void>;
   };
 }

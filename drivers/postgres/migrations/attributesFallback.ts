@@ -1,11 +1,15 @@
 import { sql, type Kysely, type Selectable, type Transaction, type Updateable } from "kysely";
-import { z } from "zod";
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
 import type { CharacterFields } from "../../../shared/protocol/domain/character.ts";
 import type { ChatFields, ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
 import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
-import { decodeJsonValue } from "../jsonCodec.ts";
+import {
+  applyCharacterFallbackAttribute,
+  applyChatFallbackAttribute,
+  type CharacterFallbackGroups,
+} from "../boundaries/attributesFallback.ts";
+export { stripNul } from "../boundaries/attributesFallback.ts";
 import { characterPatch } from "../patch/character/index.ts";
 import { chatPatch } from "../patch/chat/index.ts";
 import { CHAT_RELATIONS } from "../patch/chat/relation.ts";
@@ -65,110 +69,6 @@ type FallbackAttrValue =
 
 /** One legacy fallback attribute row read from `*.attributes`. `*.attributes`에서 읽은 레거시 폴백 속성 행. */
 type FallbackAttrRow = { key: string; value: FallbackAttrValue };
-
-const groupCharactersSchema = z.array(z.string());
-const groupTalksSchema = z.array(z.number());
-const groupActiveSchema = z.array(z.boolean());
-
-/** Normalized `chat.script_state` scalar map. 정규화된 `chat.script_state` 스칼라 맵. */
-type ScriptStateMap = Record<string, string | number | boolean | null>;
-
-/** Group array payload collected while reading character fallback rows. 캐릭터 폴백 행 읽기 중 수집한 그룹 배열 페이로드. */
-type CharacterFallbackGroups = {
-  characters?: string[];
-  talks?: number[];
-  active?: boolean[];
-};
-
-function setProperty<T extends object>(
-  target: T,
-  key: string,
-  value: unknown,
-): T {
-  return { ...target, [key]: value };
-}
-
-/**
- * Recursively strips NUL (`\0`) characters from strings, arrays, and plain object
- * keys and values for migration into PostgreSQL columns and relation tables.
- * PostgreSQL 컬럼과 관계 테이블 이관을 위해 문자열·배열·일반 객체의 키와 값에서 NUL(`\0`) 문자를 재귀적으로 제거한다.
- *
- * @param value - Decoded legacy attribute value. 디코딩된 레거시 속성 값.
- * @returns Sanitized value free of NUL characters. NUL 문자가 제거된 값.
- */
-export function stripNul(value: unknown): unknown {
-  return stripNulValue(value);
-}
-
-function stripNulValue(value: unknown): unknown {
-  if (typeof value === "string") {
-    return value.replaceAll("\0", "");
-  }
-  if (Array.isArray(value)) {
-    return Array.from(value, (item: unknown): unknown => stripNulValue(item));
-  }
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key.replaceAll("\0", ""),
-        stripNulValue(item),
-      ] as const),
-    );
-  }
-  return value;
-}
-
-/** Decodes one legacy attribute value and strips NUL characters. 레거시 속성 값 하나를 디코딩하고 NUL 문자를 제거한다. */
-function decodeFallbackAttr(value: unknown): unknown {
-  return stripNul(decodeJsonValue(value));
-}
-
-/**
- * Serializes an unsupported legacy `scriptstate` entry so its data is preserved.
- * 레거시 `scriptstate`의 비지원 항목을 데이터 보존을 위해 직렬화한다.
- */
-function stringifyLegacyValue(value: unknown): string {
-  return JSON.stringify(value);
-}
-
-/**
- * Normalizes a legacy `scriptstate` object so every entry is a `chat.script_state`
- * scalar (`string | number | boolean | null`). Omits `undefined` entries and
- * stringifies unsupported values to prevent data loss.
- * 레거시 `scriptstate` 객체를 `chat.script_state` 스칼라 타입으로 정규화한다.
- * `undefined` 항목은 생략하고 비정형 값은 데이터 유실 방지를 위해 문자열로 변환한다.
- *
- * @param raw - Sanitized legacy scriptstate value. NUL이 제거된 레거시 scriptstate 값.
- * @returns Normalized scriptstate record, or `null` if input is not an object. 정규화된 객체, 입력이 객체가 아니면 `null`.
- */
-function normalizeLegacyScriptStateValue(
-  value: unknown,
-): string | number | boolean | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    value === null
-  ) {
-    return value;
-  }
-  return stringifyLegacyValue(value);
-}
-
-/**
- * Normalizes one legacy scriptstate value to its stored scalar form.
- * 레거시 scriptstate 값 하나를 저장 스칼라 형태로 정규화한다.
- */
-function normalizeLegacyScriptState(
-  raw: unknown,
-): ScriptStateMap | null {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const normalized: ScriptStateMap = {};
-  for (const [key, value] of Object.entries(raw)) {
-    normalized[key] = normalizeLegacyScriptStateValue(value);
-  }
-  return normalized;
-}
 
 /**
  * Ensures `chat.script_state` and `cold.chat_script_state` CHECK constraints
@@ -271,33 +171,9 @@ function buildChatFallbackPatch(attrRows: readonly FallbackAttrRow[]): ChatUpdat
   let patch: ChatUpdate = {};
   for (const attr of attrRows) {
     if (!isProjectedChatKey(attr.key)) continue;
-
-    const decoded = decodeFallbackAttr(attr.value);
-    if (decoded === undefined) continue;
-
-    if (attr.key === "scriptstate") {
-      const normalized = normalizeLegacyScriptState(decoded);
-      if (normalized) patch.scriptstate = normalized;
-    } else {
-      patch = setProperty(patch, attr.key, decoded);
-    }
+    patch = applyChatFallbackAttribute(patch, attr.key, attr.value);
   }
   return patch;
-}
-
-/** Collects one group array attribute into the group payload. 그룹 배열 속성 하나를 그룹 페이로드에 모은다. */
-function collectGroupArray(
-  groups: CharacterFallbackGroups,
-  key: string,
-  decoded: unknown,
-): void {
-  if (key === "characters") {
-    groups.characters = groupCharactersSchema.parse(decoded);
-  } else if (key === "characterTalks") {
-    groups.talks = groupTalksSchema.parse(decoded);
-  } else {
-    groups.active = groupActiveSchema.parse(decoded);
-  }
 }
 
 /** Builds the `characterPatch` input and group arrays from fallback rows. 폴백 행으로 `characterPatch` 입력과 그룹 배열을 만든다. */
@@ -308,19 +184,15 @@ function buildCharacterFallbackPatch(attrRows: readonly FallbackAttrRow[]): {
   let patch: CharacterUpdate = {};
   const groups: CharacterFallbackGroups = {};
   for (const attr of attrRows) {
-    const decoded = decodeFallbackAttr(attr.value);
-    if (decoded === undefined) continue;
-
-    if (GROUP_ARRAY_KEYS.has(attr.key)) {
-      collectGroupArray(groups, attr.key, decoded);
-      continue;
-    }
-    if (
-      Object.hasOwn(CHARACTER_FIELD_COLUMNS, attr.key) ||
-      Object.hasOwn(CHARACTER_RELATIONS, attr.key)
-    ) {
-      patch = setProperty(patch, attr.key, decoded);
-    }
+    patch = applyCharacterFallbackAttribute(attr.value, {
+      patch,
+      groups,
+      key: attr.key,
+      isGroupKey: GROUP_ARRAY_KEYS.has(attr.key),
+      isCharacterKey:
+        Object.hasOwn(CHARACTER_FIELD_COLUMNS, attr.key) ||
+        Object.hasOwn(CHARACTER_RELATIONS, attr.key),
+    });
   }
   return { patch, groups };
 }

@@ -7,6 +7,7 @@ import {
   type RestoreStagingPort,
 } from "../../common/restoreApply.ts";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecordPlan.ts";
+import { readBigIntNumber } from "../../common/sqlDialect.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { restoreRecordSchema } from "../../common/domainSchemas.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
@@ -58,9 +59,9 @@ async function readQueueState(
     .executeTakeFirst();
 
   return {
-    sourceRevision: Number(queue.source_revision ?? 0),
-    total: Number(queue.total_records ?? 0),
-    appended: Number(queue.appended_records ?? 0),
+    sourceRevision: readBigIntNumber(queue.source_revision ?? 0),
+    total: readBigIntNumber(queue.total_records ?? 0),
+    appended: readBigIntNumber(queue.appended_records ?? 0),
     remaining: Number(remainingRow?.count ?? 0),
   };
 }
@@ -88,7 +89,7 @@ async function readRestoreBatch(
     .execute();
   if (rows.length === 0) return null;
 
-  const lastSequence = Number(rows[rows.length - 1].sequence_no);
+  const lastSequence = readBigIntNumber(rows[rows.length - 1].sequence_no);
   const records = rows.map(row => restoreRecordSchema.parse(decodeJsonValue(row.payload)));
   return { records, lastSequence };
 }

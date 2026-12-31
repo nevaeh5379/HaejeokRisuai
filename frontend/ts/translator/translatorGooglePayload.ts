@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 /**
  * Recursive metadata value allowed in trailing slots of Google Translate guest
@@ -78,8 +79,7 @@ export async function fetchGoogleTranslatePayload(
     console.warn("[Translator] Google Translate body read failed:", error);
     return null;
   }
-  const parsed: unknown = JSON.parse(bodyText);
-  return googleTranslateGuestResponseSchema.parse(parsed);
+  return parseJsonWithSchema(bodyText, googleTranslateGuestResponseSchema);
 }
 
 /**

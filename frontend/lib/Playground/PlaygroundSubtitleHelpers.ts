@@ -1,4 +1,3 @@
-import { z } from "zod";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
   PRESET_SETTING_KEYS,
@@ -16,6 +15,15 @@ import {
   downloadFile,
 } from "src/ts/core/globalApi.svelte";
 import sendSound from "../../etc/send.mp3";
+import {
+  createWhisperProgressHandler,
+  parseWhisperChunks,
+  runWhisperTranscriber,
+  type WhisperChunk,
+  type WhisperProgressState,
+} from "src/ts/boundaries/whisper";
+
+export { createWhisperProgressHandler, parseWhisperChunks };
 
 /**
  * Mode used to transcribe and translate media.
@@ -96,23 +104,6 @@ const VIDEO_FILE_EXTENSIONS: readonly string[] = [
   "avi",
   "mov",
 ];
-
-const whisperChunkSchema = z.strictObject({
-  timestamp: z.tuple([z.number(), z.number()]),
-  text: z.string(),
-});
-
-const whisperOutputSchema = z.strictObject({
-  text: z.string(),
-  chunks: z.array(whisperChunkSchema).optional(),
-});
-
-const whisperProgressSchema = z.strictObject({
-  name: z.string(),
-  file: z.string(),
-  status: z.string(),
-  progress: z.number().optional(),
-});
 
 /**
  * Progress state accumulated while downloading the local Whisper model.
@@ -553,20 +544,6 @@ export function webVttToSrt(text: string): string[] {
 }
 
 /**
- * Parses a local Whisper transcription result into timestamp chunks.
- * 로컬 Whisper 전사 결과를 타임스탬프 청크로 파싱함.
- *
- * @param raw - Unknown transcription result from the pipeline. 파이프라인에서 온 알 수 없는 전사 결과.
- * @returns Validated timestamp chunks. 검증된 타임스탬프 청크 목록.
- * @throws When the result is not a valid transcription output. 결과가 유효한 전사 출력이 아닐 때 발생함.
- */
-export function parseWhisperChunks(raw: unknown): WhisperChunk[] {
-  const candidate: unknown = Array.isArray(raw) ? raw[0] : raw;
-  const parsed = whisperOutputSchema.parse(candidate);
-  return parsed.chunks ?? [];
-}
-
-/**
  * Formats Whisper timestamp chunks as WebVTT text.
  * Whisper 타임스탬프 청크를 WebVTT 텍스트로 형식화함.
  *
@@ -589,35 +566,6 @@ export function formatWhisperChunks(chunks: WhisperChunk[]): string {
  */
 export function detectWhisperDevice(): "webgpu" | "wasm" {
   return "gpu" in navigator ? "webgpu" : "wasm";
-}
-
-/**
- * Builds a progress callback that reports download progress as text.
- * 다운로드 진행 상황을 텍스트로 보고하는 진행 콜백을 만듭니다.
- *
- * @param stats - Progress state accumulated by the callback. 콜백이 누적하는 진행 상태.
- * @param onProgress - Callback receiving formatted progress text. 형식화된 진행 텍스트를 받는 콜백.
- * @returns Progress callback for the pipeline. 파이프라인용 진행 콜백.
- */
-export function createWhisperProgressHandler(
-  stats: WhisperProgressState,
-  onProgress: (text: string) => void,
-): (progress: unknown) => void {
-  return (progress: unknown) => {
-    const parsed = whisperProgressSchema.safeParse(progress);
-    if (!parsed.success) {
-      return;
-    }
-    stats[`${parsed.data.name}${parsed.data.file}`] = parsed.data;
-    onProgress(
-      Object.values(stats)
-        .map(
-          (v) =>
-            `${v.name}-${v.file}: ${v.status} ${v.progress ? `[${v.progress.toFixed(2)}%]` : ""}`,
-        )
-        .join("\n"),
-    );
-  };
 }
 
 /**
@@ -766,11 +714,12 @@ export async function transcribeLocally(
     onProgress(message);
   }
   await sleep(10);
-  const rawResult: unknown = await transcriber(combined, {
-    return_timestamps: true,
-    language: sourceLang ?? undefined,
-  });
-  return formatWhisperChunks(parseWhisperChunks(rawResult));
+  const chunks = await runWhisperTranscriber(
+    transcriber,
+    combined,
+    sourceLang,
+  );
+  return formatWhisperChunks(chunks);
 }
 
 /**

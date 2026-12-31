@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
@@ -151,7 +152,7 @@
             poolMax = config.poolMax
             await loadDatabaseConfig()
         } catch (error) {
-            loadError = `${error}`
+            loadError = describeBoundaryError(error)
         } finally {
             busy = false
         }
@@ -309,8 +310,8 @@
             backupAzureUsername = textOrEmpty(readJsonString(params, 'user'))
             backupAzurePort = readJsonNumberLike(params, 'port', 1433)
         }
-        backupMirroring = Boolean(current.mirroring.enabled)
-        backupSnapshotEnabled = Boolean(current.snapshot.enabled)
+        backupMirroring = current.mirroring.enabled
+        backupSnapshotEnabled = current.snapshot.enabled
         backupSnapshotInterval = parseNumberLike(current.snapshot.intervalMinutes, 60)
     }
 
@@ -321,7 +322,7 @@
             applyBackupConfigToForm(backup)
         } catch (error) {
             backup = null
-            backupLoadError = `${error}`
+            backupLoadError = describeBoundaryError(error)
         }
     }
 

@@ -20,6 +20,7 @@ import {
   type ImportAdapter,
   type RestoreSession,
 } from "../../../../shared/backup/src/node/import/service.ts";
+import type { StageColdStorageHandler } from "../../../../shared/backup/src/boundaries/nodeBackup.ts";
 import {
   decodeStorageSyncValue,
   encodeStorageSyncValue,
@@ -57,6 +58,7 @@ import {
 } from "../storage/assetCatalogBatch.ts";
 import { openDirectRestoreAsset } from "../storage/localBackupAssetRestore.ts";
 import type { RealtimeEventHub } from "../http/realtimeEvents.ts";
+import { safeParseBoundaryValue } from "../boundaries/json.ts";
 import type { LocalBackupErrorMapping } from "./localBackupErrorMapping.ts";
 import { mapLocalBackupImportError } from "./localBackupErrorMapping.ts";
 import {
@@ -75,11 +77,14 @@ export interface LocalBackupDbStreamFinalizeResponse {
   recordCount: number;
 }
 
-const dbStreamRecordsInputSchema = z.strictObject({
+export const dbStreamRecordsInputSchema = z.strictObject({
   fragmentIndex: z.number().int().min(0).optional(),
   records: z.array(storageSyncSqlRecordSchema).optional(),
   fragmentComplete: z.boolean().optional(),
 });
+
+/** Validated HTTP body for appending records to a database stream session. DB 스트림 세션에 레코드를 추가할 때 검증된 HTTP 본문. */
+export type DbStreamRecordsInput = z.infer<typeof dbStreamRecordsInputSchema>;
 
 /** Facade used by local-backup route modules. 로컬 백업 라우트 모듈이 사용하는 파사드. */
 export interface LocalBackupService {
@@ -115,7 +120,7 @@ export interface LocalBackupService {
   createDbStreamSession(): Promise<LocalBackupDatabaseStreamSession>;
   appendDbStreamRecords(
     sessionId: string,
-    body: unknown,
+    body: DbStreamRecordsInput,
   ): Promise<LocalBackupDatabaseStreamSession>;
   finalizeDbStreamSession(
     sessionId: string,
@@ -123,7 +128,7 @@ export interface LocalBackupService {
     sourceClientId: string | undefined,
   ): Promise<LocalBackupDbStreamFinalizeResponse>;
   cleanupDbStreamSession(sessionId: string): Promise<void>;
-  mapError(error: unknown): LocalBackupErrorMapping | null;
+  mapError(error: Error): LocalBackupErrorMapping | null;
 }
 
 /** Dependencies needed by the local backup service. 로컬 백업 서비스 의존성. */
@@ -156,22 +161,6 @@ interface PendingLocalBackupProgress {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/**
- * Parses a decoded sync record through the concrete discriminated union schema.
- * 디코딩된 동기화 레코드를 구체적인 판별 유니온 스키마로 파싱한다.
- *
- * @param value - Decoded sync record payload. 디코딩된 동기화 레코드 페이로드.
- * @returns Validated concrete sync record. 검증된 구체 동기화 레코드.
- * @throws {@link StoragePayloadError} When the decoded payload does not match any sync record schema. 동기화 레코드 스키마와 일치하지 않을 시.
- */
-function parseDecodedSqlRecord(value: unknown): StorageSyncSqlRecord {
-  const parsed = storageSyncSqlRecordSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new StoragePayloadError("Decoded sync record is invalid");
-  }
-  return parsed.data;
-}
-
 /** Finalize gate interface returning a release handle. 해제 핸들을 반환하는 finalize 게이트 인터페이스. */
 interface TypedFinalizeGate {
   acquire(key: string): Promise<() => void>;
@@ -199,13 +188,11 @@ function acquireFinalizeGate(
  * @param value - Unvalidated HTTP request body. 미검증 HTTP 요청 본문.
  * @returns Parsed subset of stream record fields, or an empty object when invalid. 파싱된 스트림 레코드 필드, 형식 오류 시 빈 객체.
  */
-function dbStreamRecordsInput(value: unknown) {
-  const parsed = dbStreamRecordsInputSchema.safeParse(value);
-  if (!parsed.success) return {};
+function dbStreamRecordsInput(value: DbStreamRecordsInput) {
   return {
-    fragmentIndex: parsed.data.fragmentIndex,
-    records: parsed.data.records,
-    fragmentComplete: parsed.data.fragmentComplete,
+    fragmentIndex: value.fragmentIndex,
+    records: value.records,
+    fragmentComplete: value.fragmentComplete,
   };
 }
 
@@ -229,8 +216,16 @@ function createDatabaseStreamStore(savePath: string) {
         entityPhase: false,
       }),
       cloneValidationState: (state: SqlValidationState) => ({ ...state }),
-      decodeRecord: (value: unknown) =>
-        parseDecodedSqlRecord(decodeStorageSyncValue(value)),
+      decodeRecord: (value) => {
+        const parsed = safeParseBoundaryValue(
+          decodeStorageSyncValue(value),
+          storageSyncSqlRecordSchema,
+        );
+        if (!parsed.success) {
+          throw new StoragePayloadError("Decoded sync record is invalid");
+        }
+        return parsed.data;
+      },
       encodeRecord: encodeStorageSyncValue,
       validateRecord: validateStorageSyncSqlRecord,
       getSourceRevision: (state: SqlValidationState) => state.sourceRevision,
@@ -254,7 +249,7 @@ function createLocalBackupSqlStaging(
 ) {
   return {
     validate: async (
-      _syncSession: unknown,
+      _syncSession: object,
       options: {
         onRecord?: (record: StorageSyncSqlRecord, index: number) => Promise<void>;
       } = {},
@@ -427,11 +422,15 @@ class ServerRestoreSession implements RestoreSession {
    * @param key - Cold-storage item key. 콜드 스토리지 항목 키.
    * @param value - Serialized cold-storage JSON value. 직렬화된 콜드 스토리지 JSON 값.
    */
-  async stageColdStorage(key: string, value: string): Promise<void> {
+  stageColdStorage: StageColdStorageHandler = async (key, value) => {
     await this.sqlStorage.restore.append([
-      { type: "cold-storage", key, value },
+      {
+        type: "cold-storage",
+        key,
+        value: typeof value === "string" ? value : JSON.stringify(value),
+      },
     ]);
-  }
+  };
 
   /**
    * Opens a direct asset write stream that records the stored entry in the catalog batch.

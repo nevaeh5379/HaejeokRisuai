@@ -5,6 +5,8 @@ import {
 import * as fflate from "fflate";
 import { z } from "zod";
 import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js";
+import { safeParseBoundaryValue } from "@risuai/protocol/boundaries/json.ts";
+import { safeDecodeMsgpackWithSchema } from "../boundaries/misc";
 
 import type { TranslatorPreset } from "../../../shared/protocol/domain/translatorPresets.ts";
 
@@ -141,9 +143,9 @@ export function syncCurrentTranslatorPresetToLegacyFields<
   return state;
 }
 
-export function getCurrentTranslatorPresetFromState<
-  T extends TranslatorPresetStateLike,
->(state: T): TranslatorPreset {
+export function getCurrentTranslatorPresetFromState(
+  state: TranslatorPresetStateLike,
+): TranslatorPreset {
   const presetId =
     typeof state.translatorPresetId === "number" &&
     Number.isInteger(state.translatorPresetId)
@@ -175,8 +177,8 @@ export function getCurrentTranslatorPresetFromState<
 const bytesSchema = z.instanceof(Uint8Array);
 
 async function decodeRPackBytes(data: Uint8Array): Promise<Uint8Array> {
-  const decoded: unknown = await decodeRPack(data);
-  const parsed = bytesSchema.safeParse(decoded);
+  const decoded = await decodeRPack(data);
+  const parsed = safeParseBoundaryValue(decoded, bytesSchema);
   if (!parsed.success) throw new Error("Invalid translator preset file.");
   return parsed.data;
 }
@@ -191,16 +193,21 @@ async function decodeEncryptedTranslatorPresetFile(
     throw new Error("Invalid translator preset file.");
   }
 
-  let decodedContainer: unknown;
+  let parsedContainer: ReturnType<
+    typeof safeDecodeMsgpackWithSchema<
+      z.infer<typeof encryptedTranslatorPresetFileSchema>
+    >
+  >;
 
   try {
-    decodedContainer = decodeMsgpack(fflate.decompressSync(encodedPreset));
+    parsedContainer = safeDecodeMsgpackWithSchema(
+      decodeMsgpack,
+      fflate.decompressSync(encodedPreset),
+      encryptedTranslatorPresetFileSchema,
+    );
   } catch {
     throw new Error("Invalid translator preset file.");
   }
-
-  const parsedContainer =
-    encryptedTranslatorPresetFileSchema.safeParse(decodedContainer);
 
   if (!parsedContainer.success) {
     throw new Error("Invalid translator preset file.");
@@ -220,9 +227,11 @@ async function decodeEncryptedTranslatorPresetFile(
     throw new Error("Invalid translator preset file.");
   }
 
-  const parsedPreset: unknown = decodeMsgpack(new Uint8Array(decryptedPreset));
-
-  const validatedPreset = translatorPresetSchema.safeParse(parsedPreset);
+  const validatedPreset = safeDecodeMsgpackWithSchema(
+    decodeMsgpack,
+    new Uint8Array(decryptedPreset),
+    translatorPresetSchema,
+  );
   if (!validatedPreset.success) {
     throw new Error("Invalid translator preset file.");
   }

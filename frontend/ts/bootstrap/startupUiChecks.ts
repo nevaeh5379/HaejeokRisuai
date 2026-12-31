@@ -1,11 +1,8 @@
 import { z } from "zod";
 import { alertError, alertMd, waitAlert } from "../gui/alert";
 import { installFetchErrorStackCapture } from "../util/fetchDiagnostics";
+import { isSurfaceableWindowError } from "../boundaries/error";
 import * as m from "src/paraglide/messages";
-
-const errorTargetFieldSchema = z.strictObject({
-  target: z.instanceof(Worker),
-});
 
 const standaloneNavigatorSchema = z.strictObject({
   standalone: z.literal(true),
@@ -24,18 +21,13 @@ export function updateErrorHandling() {
   errorHandlingInstalled = true;
   installFetchErrorStackCapture();
   const errorHandler = (event: ErrorEvent) => {
-    const error: unknown = event.error;
-    console.error(error);
-    if (!error) return;
-    if (errorTargetFieldSchema.safeParse(error).success) {
-      return;
-    }
-    void alertError(error);
+    console.error(event.error);
+    if (!isSurfaceableWindowError(event.error)) return;
+    void alertError(event.error);
   };
   const rejectHandler = (event: PromiseRejectionEvent) => {
-    const reason: unknown = event.reason;
-    console.error(reason);
-    void alertError(reason);
+    console.error(event.reason);
+    void alertError(event.reason);
   };
   window.addEventListener("error", errorHandler);
   window.addEventListener("unhandledrejection", rejectHandler);

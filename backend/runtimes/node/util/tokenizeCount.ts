@@ -13,10 +13,10 @@ const encoderCache = new Map<TokenizerEncoding, Tiktoken>();
  * Validates the tokenizer encoding name using `tokenizerEncodingSchema`.
  * `tokenizerEncodingSchema`로 토크나이저 인코딩 이름을 검증한다.
  */
-function requireTokenizerEncoding(value: unknown): TokenizerEncoding {
+function requireTokenizerEncoding(value: string): TokenizerEncoding {
   const parsed = tokenizerEncodingSchema.safeParse(value);
   if (!parsed.success) {
-    throw new TypeError(`Unsupported tokenizer encoding: ${String(value)}`);
+    throw new TypeError(`Unsupported tokenizer encoding: ${value}`);
   }
   return parsed.data;
 }
@@ -39,8 +39,8 @@ async function getEncoder(encodingName: TokenizerEncoding): Promise<Tiktoken> {
  * Zod로 배치 입력을 검증하고 각 문자열의 토큰 수를 계산한다.
  */
 async function countTokensBatch(
-  texts?: unknown,
-  encoding?: unknown,
+  texts: readonly string[],
+  encoding: string,
 ): Promise<number[]> {
   const parsedTexts = tokenizeTextsSchema.safeParse(texts);
   if (!parsedTexts.success) {

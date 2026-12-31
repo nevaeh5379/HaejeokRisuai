@@ -4,6 +4,7 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { appVer } from "../core/appVersion";
 import { hubURL } from "./hub";
 import { isNodeServer, isTauri } from "../core/platform";
+import { readHubListResponse } from "../boundaries/misc";
 
 export type hubType = {
   name: string;
@@ -102,68 +103,6 @@ function parseHubCards(items: Iterable<object | null | undefined>): hubType[] {
   return cards;
 }
 
-const hubEnvelopeMetaSchema = z.strictObject({
-  additionalHTML: z.string().nullish(),
-});
-
-interface ParsedHubListResponse {
-  additionalHTML?: string | null;
-  cards: hubType[];
-}
-
-/**
- * Validates and parses the `cards` field of a hub envelope object.
- * 허브 엔벨로프 객체의 `cards` 필드를 검증하고 파싱함.
- */
-function readHubEnvelopeCards(value: unknown): hubType[] | null {
-  if (value === null || value === undefined) return [];
-  if (!Array.isArray(value)) return null;
-  return parseHubCards(value);
-}
-
-/**
- * Parses an object-shaped hub list response envelope containing optional
- * `additionalHTML` and `cards` fields.
- * 선택적 `additionalHTML` 및 `cards` 필드를 담은 객체형 허브 목록
- * 응답 엔벨로프를 파싱함.
- */
-function parseHubEnvelopeObject(raw: object): ParsedHubListResponse | null {
-  let cards: hubType[] | null = [];
-  let hasAdditionalHtml = false;
-  let additionalHTML: unknown;
-  for (const [key, value] of Object.entries(raw)) {
-    const entryValue: unknown = value;
-    if (key === "cards") {
-      cards = readHubEnvelopeCards(entryValue);
-      if (cards === null) return null;
-    } else if (key === "additionalHTML") {
-      hasAdditionalHtml = true;
-      additionalHTML = entryValue;
-    } else {
-      return null;
-    }
-  }
-  const metaCandidate = hasAdditionalHtml ? { additionalHTML } : {};
-  const metaParsed = hubEnvelopeMetaSchema.safeParse(metaCandidate);
-  if (!metaParsed.success) return null;
-  return { additionalHTML: metaParsed.data.additionalHTML, cards };
-}
-
-/**
- * Parses a hub list payload that is either a bare card array or an envelope
- * containing optional `additionalHTML` and `cards` fields.
- * 단순 카드 배열이거나 선택적 `additionalHTML` 및 `cards` 필드를 담은
- * 허브 목록 응답을 파싱함.
- *
- * @param raw - Parsed JSON response body. 파싱된 JSON 응답 본문.
- * @returns Normalized card list and optional HTML, or `null` when invalid. 정규화된 카드 목록과 선택적 HTML, 유효하지 않으면 `null`.
- */
-function parseHubListResponse(raw: unknown): ParsedHubListResponse | null {
-  if (Array.isArray(raw)) return { cards: parseHubCards(raw) };
-  if (raw === null || typeof raw !== "object") return null;
-  return parseHubEnvelopeObject(raw);
-}
-
 /**
  * Labels the runtime platform for the hub request header.
  * 허브 요청 헤더용 런타임 플랫폼 라벨.
@@ -193,8 +132,7 @@ export async function getRisuHub(arg: {
       },
     );
     if (!response.ok) return [];
-    const parsed: unknown = await response.json();
-    const result = parseHubListResponse(parsed);
+    const result = await readHubListResponse(response, parseHubCards);
     if (!result) {
       console.warn("[hubCatalog] Invalid hub list response");
       return [];

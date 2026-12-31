@@ -1,50 +1,6 @@
 import { CbsFunction, type CbsExecuteParams } from "../../base";
-import type { CbsDict, RegisterCallbackResult } from "../../types";
-import {
-  parseCbsContainerText,
-  type CbsContainer,
-} from "../../utils";
-
-const BLOCKED_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
-const ARRAY_INDEX_PATTERN = /^(0|[1-9]\d*)$/;
-
-/**
- * Parses one JSON container step from the current accumulated value.
- * 현재 누적 값에서 다음 JSON 컨테이너 단계를 파싱함.
- *
- * @param current - Current nested JSON value. 현재 중첩 JSON 값.
- * @returns Parsed object or array, or `null` when parsing fails. 파싱된 객체·배열, 실패 시 `null`.
- */
-function parseContainer(current: unknown): CbsContainer | null {
-  return parseCbsContainerText(String(current));
-}
-
-/**
- * Looks up a child value on a parsed JSON object or array.
- * 파싱된 JSON 객체·배열에서 자식 값을 조회함.
- *
- * @param container - Parsed JSON object or array. 파싱된 JSON 객체·배열.
- * @param key - Property name or array index. 속성 이름 또는 배열 인덱스.
- * @returns Child JSON value, or `null` when missing. 자식 JSON 값, 없으면 `null`.
- */
-function selectChild(container: CbsContainer, key: string): unknown {
-  if (BLOCKED_KEYS.has(key)) return null;
-  if (container.kind === "array") {
-    const entries = container.entries;
-    if (key === "length") return entries.length;
-    if (!ARRAY_INDEX_PATTERN.test(key)) return null;
-    const index = Number(key);
-    return index < entries.length ? entries.at(index) : null;
-  }
-  const dict: CbsDict = container.entries;
-  const entry = Object.entries(dict).find(([entryKey]) => entryKey === key);
-  return entry ? (entry[1] ?? null) : null;
-}
+import { readCbsElementPathText } from "../../boundaries/cbsJson";
+import type { RegisterCallbackResult } from "../../types";
 
 /**
  * CBS function `{{element}}`.
@@ -64,17 +20,6 @@ export class ElementCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
-    const agmts = args.slice(1);
-    let current: unknown = args[0];
-    for (const arg of agmts) {
-      const parsed = parseContainer(current);
-      if (parsed === null) return "null";
-
-      const next = selectChild(parsed, arg);
-      if (!next) return "null";
-      current = next;
-    }
-    if (typeof current === "object") return JSON.stringify(current);
-    return String(current);
+    return readCbsElementPathText(args[0], args.slice(1));
   }
 }

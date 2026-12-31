@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { LocalBackupImportProgress } from "../../protocol/api.ts";
 import {
+  readLegacyDatabaseEntryFile,
+  retainAndStageColdStorageFile,
+} from "../../boundaries/nodeBackup.ts";
+import {
   fieldValueSchema,
   parseLegacyDatabaseView,
   type LegacyDatabaseView,
 } from "../../format/plainObject.ts";
-import {
-  getColdStorageBackupKey,
-  isColdStorageBackupData,
-} from "../../format/coldStorage.ts";
+import { getColdStorageBackupKey } from "../../format/coldStorage.ts";
 import { normalizeBackupAssetPath } from "../../container/entryPolicy.ts";
 import {
   iterateLegacyBackupSqlRecords,
@@ -440,18 +441,22 @@ export class ActiveImport implements StreamConsumer {
     }
 
     this.database.mode = "stream";
-    const decoded = decodeLegacyBackupDatabase(
-      new Uint8Array(await fs.readFile(entry.filePath)),
+    await readLegacyDatabaseEntryFile(
+      entry.filePath,
+      async (decoded) => {
+        if (entry.name === MANIFEST_NAME) {
+          this.acceptStreamManifest(decoded);
+          return;
+        }
+        await this.acceptStreamFragment(entry.name, decoded);
+      },
       { maxOutputBytes: BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES * 2 },
     );
-    if (entry.name === MANIFEST_NAME) {
-      this.acceptStreamManifest(decoded);
-      return;
-    }
-    await this.acceptStreamFragment(entry.name, decoded);
   }
 
-  private acceptStreamManifest(decoded: unknown): void {
+  private acceptStreamManifest(
+    decoded: Parameters<typeof Manifest.read>[0],
+  ): void {
     if (this.database.manifest) {
       throw new Error("Backup contains more than one streaming manifest");
     }
@@ -464,7 +469,7 @@ export class ActiveImport implements StreamConsumer {
 
   private async acceptStreamFragment(
     entryName: string,
-    decoded: unknown,
+    decoded: Parameters<typeof Fragment.read>[0],
   ): Promise<void> {
     if (this.database.manifest) {
       throw new Error("Database stream fragment appears after the manifest");
@@ -501,13 +506,14 @@ export class ActiveImport implements StreamConsumer {
     if (!key) {
       throw new Error(`Invalid cold storage backup entry '${entry.name}'`);
     }
-    const value: unknown = JSON.parse(await fs.readFile(entry.filePath, "utf8"));
     const retained = `${entry.filePath}.${entry.index}.upstream`;
-    await fs.rename(entry.filePath, retained);
+    await retainAndStageColdStorageFile(
+      entry.filePath,
+      retained,
+      key,
+      (coldKey, value) => this.restore.stageColdStorage(coldKey, value),
+    );
     this.coldEntries.set(key, retained);
-    if (isColdStorageBackupData(value)) {
-      await this.restore.stageColdStorage(key, value);
-    }
     this.progress.reportProgress({
       id: this.id,
       stage: "coldStorage",

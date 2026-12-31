@@ -10,6 +10,10 @@ import {
   runStartupStage,
   sanitizeSensitiveText,
 } from "./http/startupDiagnostics.ts";
+import {
+  isSwallowedSocketError,
+  readInstanceErrorCode,
+} from "./boundaries/error.ts";
 import { toServerError } from "./http/serverError.ts";
 import { attachWebSocketServer } from "./realtime/webSocketServer.ts";
 import { startProxyStreamJobGc } from "./proxy/proxyService.ts";
@@ -19,23 +23,6 @@ import { configureServerLogging } from "./logging/logtape.ts";
 
 // Configure logging before services or drivers create their loggers.
 configureServerLogging();
-
-const SWALLOWED_SOCKET_ERROR_CODES = new Set([
-  "EPIPE",
-  "ECONNRESET",
-  "ECONNABORTED",
-]);
-
-function errorCode(error: unknown): string {
-  if (error instanceof Error && "code" in error) {
-    return String(error.code);
-  }
-  return "";
-}
-
-function isSwallowedSocketError(error: unknown): boolean {
-  return SWALLOWED_SOCKET_ERROR_CODES.has(errorCode(error));
-}
 
 process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   if (isSwallowedSocketError(error)) {
@@ -48,11 +35,11 @@ process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   }
   console.error("[Server] Uncaught exception:", error);
 });
-process.on("unhandledRejection", (error: unknown) => {
+process.on("unhandledRejection", (error) => {
   if (isSwallowedSocketError(error)) {
     console.warn(
       "[Server] Swallowed socket rejection:",
-      errorCode(error),
+      readInstanceErrorCode(error),
       toServerError(error).message,
     );
     return;

@@ -47,7 +47,7 @@ function compactText(value: string, maxLength: number): string {
 }
 
 function latestResponseFromMessages(
-  messages: readonly { role?: string; data?: unknown }[] | undefined,
+  messages: readonly { role?: string; data?: string }[] | undefined,
 ): string {
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index--) {
     const message = messages?.[index];

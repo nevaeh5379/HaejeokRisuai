@@ -4,6 +4,7 @@ import {
   hasStackFrames,
   isStackFrameLine,
 } from "./stackTrace";
+import { asErrorInstance } from "../boundaries/runtime";
 
 let originalGlobalFetch: typeof globalThis.fetch | null = null;
 let installedWrappedFetch: typeof globalThis.fetch | null = null;
@@ -207,14 +208,12 @@ export function redactNonFrameLines(rawStack: string): string {
  * @param readCallerFrames - Lazy reader for caller stack frames. 호출자 스택 프레임 지연 리더.
  */
 function attachFetchDiagnostics(
-  error: unknown,
+  error: Error,
   method: string,
   sanitizedUrl: string,
   readCallerFrames: () => string[],
 ): void {
   try {
-    if (!(error instanceof Error)) return;
-
     const existingStack = safeReadErrorStack(error);
     const rawStack =
       existingStack?.trim() || `${error.name}: ${error.message}`;
@@ -261,7 +260,15 @@ export function createInstrumentedFetch(
     try {
       return await baseFetch(input, init);
     } catch (error) {
-      attachFetchDiagnostics(error, method, sanitizedUrl, readCallerFrames);
+      const errorInstance = asErrorInstance(error);
+      if (errorInstance) {
+        attachFetchDiagnostics(
+          errorInstance,
+          method,
+          sanitizedUrl,
+          readCallerFrames,
+        );
+      }
       throw error;
     }
   };

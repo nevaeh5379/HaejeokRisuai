@@ -1,8 +1,14 @@
+import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import { fetchNative } from "../../core/globalApi.svelte";
 import { z } from "zod";
 import { performOAuthLogin } from "./mcpOAuth.ts";
-import { parseRpcFromText, parseRpcMessage } from "./mcpParsing.ts";
+import {
+  buildRpcMessage,
+  parseRpcFromText,
+  rpcMessageSchema,
+  type JsonRpcPayload,
+} from "./mcpParsing.ts";
 import type { MCPToolCallContext } from "./mcp.ts";
 import {
   mcpPromptSchema,
@@ -34,14 +40,12 @@ export type JsonRPC = {
   jsonrpc: "2.0";
   id?: number | string;
   method?: string;
-  // Opaque wire payload; method-specific endpoints parse it with their own schema.
-  // 엔드포인트별 스키마로 파싱되는 불투명한 전송 페이로드.
-  params?: unknown;
-  result?: unknown;
+  params?: JsonRpcPayload;
+  result?: JsonRpcPayload;
   error?: {
     code: number;
     message: string;
-    data?: unknown;
+    data?: JsonRpcPayload;
   };
 };
 
@@ -68,7 +72,7 @@ export abstract class MCPToolHandler {
   abstract getTools(): MCPTool[];
   abstract handle(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[] | null>;
 }
@@ -88,7 +92,7 @@ type RequestOptions = {
 type HttpResponseContext = {
   body: JsonRPC;
   method: string;
-  params?: unknown;
+  params?: JsonRpcPayload;
   options: RequestOptions;
   responsePromise: Promise<RPCRequestResult> | null;
   abortController: AbortController;
@@ -269,7 +273,7 @@ export class MCPClient {
 
   private buildRequestBody(
     method: string,
-    params: unknown,
+    params: JsonRpcPayload | undefined,
     options: RequestOptions,
   ): JsonRPC {
     const body: JsonRPC =
@@ -364,7 +368,7 @@ export class MCPClient {
 
   async request(
     method: string,
-    params?: unknown,
+    params?: JsonRpcPayload,
     options: RequestOptions = {},
   ): Promise<RPCRequestResult> {
     const initMethod = options.initMethod || "none";
@@ -472,10 +476,10 @@ export class MCPClient {
   private dispatchSseError(
     response: Response,
     method: string,
-    params: unknown,
+    params: JsonRpcPayload | undefined,
     bodyId: string | number | undefined,
   ): void {
-    const data: { method: string; params?: unknown } = { method };
+    const data: { method: string; params?: JsonRpcPayload } = { method };
     if (params !== undefined) data.params = params;
     const details: SseEventDetail = {
       mcpClientObjectId: this.mcpClientObjectId,
@@ -546,11 +550,16 @@ export class MCPClient {
     ) {
       this.sessionId = response.headers.get("Mcp-Session-Id");
     }
-    const raw: unknown = await response.json();
-    const rpc = parseRpcMessage(raw) ?? {
-      jsonrpc: "2.0" as const,
-      error: { code: -32603, message: "Invalid JSON-RPC response" },
-    };
+    const parsed = await safeReadJsonResponseWithSchema(
+      response,
+      rpcMessageSchema,
+    );
+    const rpc = parsed?.success
+      ? buildRpcMessage(parsed.data)
+      : {
+          jsonrpc: "2.0" as const,
+          error: { code: -32603, message: "Invalid JSON-RPC response" },
+        };
     return {
       rpc: rpc,
       http: {
@@ -638,7 +647,9 @@ export class MCPClient {
     return await this.sendInitializeRequest();
   }
 
-  private applyHandshakeResult(value: unknown): MCPServerInfo | null {
+  private applyHandshakeResult(
+    value: JsonRpcPayload | undefined,
+  ): MCPServerInfo | null {
     const parsed = mcpServerInfoSchema.safeParse(value);
     if (!parsed.success) return null;
     this.serverInfo = parsed.data;
@@ -747,7 +758,7 @@ export class MCPClient {
 
   async callTool(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     void context;

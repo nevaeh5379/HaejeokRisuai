@@ -1,9 +1,9 @@
 import type { SnapshotOperation } from "./databaseTransfer";
+import { parseStreamPortMessage } from "../boundaries/rpc";
 import {
   describeError,
   readRpcRecordEntries,
   streamPortControlSchema,
-  streamPortMessageSchema,
   streamPortRefSchema,
   type CallbackStreamsWrapper,
   type ResponseMessage,
@@ -31,12 +31,6 @@ type TransferableRoot =
   | CallbackStreamsWrapper
   | SnapshotOperation[]
   | MessagePort[];
-
-interface StreamPortMessage {
-  done?: boolean;
-  error?: string;
-  value?: RpcPayload;
-}
 
 /**
  * Checks whether a value can be transferred over postMessage as-is.
@@ -115,25 +109,6 @@ export function collectTransferables(
   }
   collectFromContainer(obj, transferables);
   return transferables;
-}
-
-/**
- * Reads a stream-port protocol message using strict schema validation.
- * 엄격한 스키마 검증을 사용해 스트림 포트 프로토콜 메시지를 읽음.
- *
- * @param data - Port message payload.
- * @returns Parsed stream message, or null when malformed.
- * @param data - 포트 메시지 페이로드.
- * @returns 파싱된 스트림 메시지, 잘못되면 null.
- */
-function readStreamPortMessage(data: unknown): StreamPortMessage | null {
-  const parsed = streamPortMessageSchema.safeParse(data);
-  if (!parsed.success) return null;
-  const result: StreamPortMessage = {};
-  if (parsed.data.done === true) result.done = true;
-  if (parsed.data.error !== undefined) result.error = parsed.data.error;
-  if (parsed.data.value !== undefined) result.value = parsed.data.value;
-  return result;
 }
 
 /**
@@ -396,7 +371,7 @@ function reconstructStreamValue(
   return new ReadableStream<RpcPayload>({
     start(controller) {
       port.onmessage = (event: MessageEvent) => {
-        const data = readStreamPortMessage(event.data);
+        const data = parseStreamPortMessage(event.data);
         if (!data) return;
         if (data.done) {
           if (data.error) controller.error(new Error(data.error));

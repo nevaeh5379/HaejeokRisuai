@@ -1,4 +1,5 @@
-import { z } from "zod";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { readStreamChunkText } from "../boundaries/request";
 import { writable } from "svelte/store";
 import { pauseActiveChatGenerationStats } from "../chat/generationStats";
 import type { ModelModeExtended } from "./shared";
@@ -92,10 +93,10 @@ export function trackModelResponse<
       finish(res.type === "fail", res.type === "fail" ? undefined : text);
       return res;
     },
-    (error) => {
+    onBoundaryError((error) => {
       finish(true);
       throw error;
-    },
+    }),
   );
 }
 
@@ -128,11 +129,5 @@ function trackStream<C>(
   });
 }
 
-const streamChunkSchema = z.record(z.string(), z.string());
-
 // Stream chunks carry the accumulated text keyed by response slot.
-function streamText(chunk: unknown) {
-  const parsed = streamChunkSchema.safeParse(chunk);
-  if (!parsed.success) return undefined;
-  return Object.values(parsed.data).at(0);
-}
+const streamText = readStreamChunkText;

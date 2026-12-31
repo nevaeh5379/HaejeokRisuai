@@ -20,7 +20,7 @@ export interface ModuleRuleDecision {
 }
 
 function extractPhrases(rule: ModuleRequestRule): string[] | null {
-  if (rule.enabled !== true || !Array.isArray(rule.phrases)) return null;
+  if (!rule.enabled || !Array.isArray(rule.phrases)) return null;
   if (rule.phrases.some((p) => typeof p !== "string")) return null;
   const phrases = rule.phrases
     .map((phrase) => phrase.trim())

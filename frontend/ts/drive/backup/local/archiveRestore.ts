@@ -1,4 +1,3 @@
-import { legacyDatabaseSchema } from "../../../storage/database/legacyDatabaseSchema";
 import { forageStorage } from "../../../core/globalApi.svelte";
 import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
 import { decryptBuffer } from "../../../util/util";
@@ -8,7 +7,6 @@ import {
   getColdStorageItem,
   isColdStorageBackupData,
   listColdDataKeys,
-  setColdStorageItem,
 } from "../../../process/coldstorage/coldstorage.svelte";
 import {
   decodeInlayAssetBackup,
@@ -21,9 +19,12 @@ import {
   type InlayRestoreWrite,
 } from "@risuai/backup-core/restore/inlay";
 import {
-  decodeStreamingBackupValue,
   type StreamingBackupValueDecodeOptions,
 } from "../../streamingBackupEncryption";
+import {
+  createArchiveHostBoundaryMethods,
+  parseLegacyBackupDatabase,
+} from "../../../boundaries/backup";
 import {
   decryptLegacyAccountBackup,
   fetchLegacyBackupKey,
@@ -204,24 +205,15 @@ export class LocalArchiveHost
     this.storage = null;
   }
 
-  /**
-   * Decodes (and lazily decrypts) one streaming database entry payload.
-   * 스트림 DB 엔트리 페이로드 디코딩 및 필요 시 지연 복호화.
-   *
-   * @param data - Raw entry payload bytes. 원본 엔트리 페이로드 바이트.
-   * @param entryName - Streaming entry path name. 스트림 엔트리 경로 이름.
-   * @param encryption - Archive account encryption state. 아카이브 계정 암호화 상태.
-   * @returns Decoded streaming entry value. 디코딩된 스트림 엔트리 값.
-   */
-  async decodeStreamValue(
-    data: Uint8Array,
-    entryName: string,
-    encryption: EncryptionState,
-  ): Promise<unknown> {
-    let decodeOptions: StreamingBackupValueDecodeOptions | undefined;
-    if (encryption.type === "account" && encryption.time) {
+  private readonly boundary = createArchiveHostBoundaryMethods(
+    async (
+      encryption: EncryptionState,
+    ): Promise<StreamingBackupValueDecodeOptions | undefined> => {
+      if (encryption.type !== "account" || !encryption.time) {
+        return undefined;
+      }
       this.decryptionKey ??= fetchLegacyBackupKey(encryption.time);
-      decodeOptions = {
+      return {
         secret: await this.decryptionKey,
         decryptLegacy: async (
           encrypted: Uint8Array,
@@ -229,26 +221,20 @@ export class LocalArchiveHost
         ): Promise<Uint8Array> =>
           new Uint8Array(await decryptBuffer(encrypted, secret)),
       };
-    }
-    return await decodeStreamingBackupValue(
-      data,
-      entryName,
-      async (encoded: Uint8Array): Promise<unknown> =>
-        await decodeRisuSave(encoded),
-      decodeOptions,
-    );
-  }
+    },
+  );
+
+  /**
+   * Decodes (and lazily decrypts) one streaming database entry payload.
+   * 스트림 DB 엔트리 페이로드 디코딩 및 필요 시 지연 복호화.
+   */
+  decodeStreamValue = this.boundary.decodeStreamValue;
 
   /**
    * Decodes a raw fallback `database.bin` snapshot.
    * 폴백용 원시 `database.bin` 스냅샷 디코딩.
-   *
-   * @param data - Raw `database.bin` bytes. 원본 `database.bin` 바이트.
-   * @returns Decoded database value. 디코딩된 데이터베이스 값.
    */
-  async decodeRawDatabase(data: Uint8Array): Promise<unknown> {
-    return await decodeRisuSave(data);
-  }
+  decodeRawDatabase = this.boundary.decodeRawDatabase;
 
   /**
    * Restores a single inlay asset entry.
@@ -265,30 +251,14 @@ export class LocalArchiveHost
   /**
    * Restores a validated cold-storage entry and logs write failures.
    * 검증된 콜드 스토리지 엔트리 복원 및 쓰기 실패 로그.
-   *
-   * @param key - Cold-storage item key. 콜드 스토리지 항목 키.
-   * @param value - Validated cold-storage payload. 검증된 콜드 스토리지 페이로드.
-   * @returns `true` when stored successfully. 저장 성공 시 `true`.
    */
-  async restoreColdStorage(key: string, value: unknown): Promise<boolean> {
-    const restored: boolean = await setColdStorageItem(key, value);
-    if (!restored) {
-      console.error(`Failed to restore cold storage item ${key}`);
-    }
-    return restored;
-  }
+  restoreColdStorage = this.boundary.restoreColdStorage;
 
   /**
    * Restores an upstream plugin cold-storage entry.
    * 업스트림 플러그인 콜드 스토리지 엔트리 복원.
-   *
-   * @param key - Plugin cold-storage item key. 플러그인 콜드 스토리지 항목 키.
-   * @param value - Raw plugin cold-storage payload. 원본 플러그인 콜드 스토리지 페이로드.
-   * @returns `true` when stored successfully. 저장 성공 시 `true`.
    */
-  restorePluginColdStorage(key: string, value: unknown): Promise<boolean> {
-    return setColdStorageItem(key, value);
-  }
+  restorePluginColdStorage = this.boundary.restorePluginColdStorage;
 
   /**
    * Queues an asset entry into the bounded batch writer.
@@ -441,7 +411,7 @@ async function decryptLegacyDb(
     return await decryptLegacyAccountBackup(db, time, decryptBuffer);
   } catch (error) {
     console.error("Failed to decrypt database backup:", error);
-    const detail = error instanceof Error ? error.message : `${error}`;
+    const detail = error instanceof Error ? error.message : String(error);
     throw new Error(
       `This backup is encrypted and could not be decrypted. ${detail}`,
       { cause: error },
@@ -457,11 +427,7 @@ async function decryptLegacyDb(
  * @returns Schema-validated legacy database object. 스키마 검증 완료 레거시 DB 객체.
  * @throws Error when schema validation fails. 스키마 검증 실패 시.
  */
-function parseLegacyDb(value: unknown) {
-  const parsed = legacyDatabaseSchema.safeParse(value);
-  if (!parsed.success) throw new Error("Invalid database backup");
-  return parsed.data;
-}
+const parseLegacyDb = parseLegacyBackupDatabase;
 
 /**
  * Coordinates one full local backup archive restore from reading through commit.

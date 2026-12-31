@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import WelcomeBackground from "./WelcomeBackground.svelte";
 
   import { onMount } from "svelte";
@@ -224,14 +225,11 @@
       storageProfiles.save(profile);
       location.reload();
     } catch (cause) {
-      storageError =
-        cause instanceof Error
-          ? cause.message
-          : String(
-              cause ??
-                (t(m.setup_storageConnectFail) ||
-                  "저장소 서버에 연결하지 못했어요."),
-            );
+      storageError = describeBoundaryError(
+        cause,
+        t(m.setup_storageConnectFail) ||
+          "저장소 서버에 연결하지 못했어요.",
+      );
     } finally {
       storageConnecting = false;
       storagePassword = "";

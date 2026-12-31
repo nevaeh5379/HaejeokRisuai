@@ -7,6 +7,7 @@ import {
 import { LGraphEventMode } from "./globalEnums";
 import {
   namedWidgetValuesSchema,
+  type ComfyWidgetEntry,
   type InputSpec,
   type NamedWidgetValues,
   type NodeId,
@@ -103,15 +104,14 @@ function resolveWidgetValue(
   sources: WidgetSources,
   name: string,
   index: number,
-  fallback: unknown,
-): unknown {
+  fallback: ComfyWidgetEntry | undefined,
+): ComfyWidgetEntry | undefined {
   const { named, values } = sources;
   if (named && Object.hasOwn(named, name)) {
     return named[name];
   }
   if (Array.isArray(values)) {
-    const positional: unknown = values[index];
-    return positional;
+    return values[index];
   }
   return fallback;
 }
@@ -120,7 +120,7 @@ function applyProxyWidgetValue(
   graph: WorkflowGraph,
   nodeId: NodeId,
   name: string,
-  value: unknown,
+  value: ComfyWidgetEntry | undefined,
 ): void {
   const widget = graph
     .getNodeById(nodeId)
@@ -211,7 +211,7 @@ export class WorkflowNode {
     if (!Array.isArray(values) || !values.length) {
       throw new Error(`Primitive node ${this.id} has no saved value.`);
     }
-    const savedValue: unknown = values[0];
+    const savedValue = values[0];
     this.applyToGraph = () => this.propagatePrimitive(savedValue);
   }
 
@@ -339,7 +339,7 @@ export class WorkflowNode {
   }
 
   private propagatePrimitive(
-    value: unknown,
+    value: ComfyWidgetEntry | undefined,
     visited = new Set<WorkflowNode>(),
   ) {
     if (visited.has(this)) {
@@ -369,7 +369,7 @@ export class WorkflowNode {
     if (!proxy || !Array.isArray(values)) return;
     for (let index = 0; index < proxy.length; index += 1) {
       const [nodeId, name] = proxy[index];
-      const value: unknown = values[index];
+      const value = values[index];
       if (String(nodeId) === "-1") {
         this.attachRootProxyWidget(graph, name, value);
       } else {
@@ -382,7 +382,7 @@ export class WorkflowNode {
   private attachRootProxyWidget(
     graph: WorkflowGraph,
     name: string,
-    value: unknown,
+    value: ComfyWidgetEntry | undefined,
   ): void {
     const slot =
       this.inputs.find((item) => item.name === name) ?? {

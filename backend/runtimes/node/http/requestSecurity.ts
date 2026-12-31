@@ -16,7 +16,7 @@ function hostnameFromHostHeader(value?: string | null): string {
 }
 
 function isLoopbackHostname(hostname?: string): boolean {
-  const normalized: string = String(hostname || "")
+  const normalized: string = (hostname || "")
     .toLowerCase()
     .replace(/\.$/, "");
   if (normalized === "localhost" || normalized.endsWith(".localhost")) {

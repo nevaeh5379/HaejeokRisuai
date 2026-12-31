@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 import sharp from "sharp";
 import { unzip } from "fflate";
+import { readUntrustedResponseJson } from "../boundaries/httpJson.ts";
+import { parseImageGenerationResponseData } from "../boundaries/illustration.ts";
 import type { ImageGenerationRuntime } from "../../../../shared/protocol/src/imageGeneration.ts";
 
 /**
@@ -21,13 +23,13 @@ type Assets = {
    *
    * 한국어: 인코딩된 인레이 바이트를 영구 저장하는 함수.
    */
-  write(key: string, data: Uint8Array): Promise<unknown>;
+  write(key: string, data: Uint8Array): Promise<void | { success: boolean }>;
   /**
    * Deletes assets by encoded keys.
    *
    * 한국어: 인코딩한 키 목록으로 자산을 삭제하는 함수.
    */
-  remove(keys: string[]): Promise<unknown>;
+  remove(keys: string[]): Promise<void | { success: boolean }>;
 };
 
 /** Options accepted by the shared JSON provider transport. 공통 JSON 제공자 전송이 받는 옵션. */
@@ -88,12 +90,12 @@ async function fetchJsonResponse(
       data: new Uint8Array(await response.arrayBuffer()),
     };
   }
-  const parsed: unknown = await response.json();
+  const parsed = await readUntrustedResponseJson(response);
   return {
     ok: response.ok,
     status: response.status,
     headers: Object.fromEntries(response.headers),
-    data: parsed,
+    data: parseImageGenerationResponseData(parsed),
   };
 }
 

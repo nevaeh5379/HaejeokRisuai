@@ -116,7 +116,9 @@ export function createGroupDomain(trpc: StorageTrpcClient): ISqlStorage["group"]
     ref: (id) =>
       new GroupChat(
         id,
-        <K extends keyof GroupChatFields>(...keys: readonly K[]) => {
+        <K extends keyof GroupChatFields>(
+          ...keys: readonly K[]
+        ): Promise<Pick<GroupChatFields, K>> => {
           const first = keys.at(0);
           if (first === undefined) {
             return Promise.resolve(projectRow(groupChatFieldsBase(), {}, []));

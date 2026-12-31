@@ -50,6 +50,9 @@ import {
   type ProviderTransportData,
 } from "../../../../shared/protocol/providerExecution.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
+import { providerRouteFailure } from "../boundaries/error.ts";
+import { readUntrustedResponseJson } from "../boundaries/httpJson.ts";
+import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import { copyAllowedHeaders } from "../http/headerValues.ts";
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
@@ -406,13 +409,8 @@ function getTransportTarget(format: number): TransportTarget | null {
  * @returns The parsed object, or null. 파싱된 객체 또는 null.
  */
 function parseHordeJob(text: string): HordeJob | null {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    const job = hordeJobSchema.safeParse(parsed);
-    return job.success ? job.data : null;
-  } catch {
-    return null;
-  }
+  const job = safeParseJsonWithSchema(text, hordeJobSchema);
+  return job?.success ? job.data : null;
 }
 
 /**
@@ -673,7 +671,7 @@ function buildProviderHandlers(
         signal: context?.signal,
         redirect: "error",
       });
-      const data: unknown = await response.json();
+      const data = await readUntrustedResponseJson(response);
       return decodeMistralResponse(response.ok, data, input.httpErrorPrefix);
     },
     horde: async (payload, context) =>
@@ -813,13 +811,8 @@ function buildTransportRequest(
  * @returns Parsed JSON or the raw text. 파싱된 JSON 또는 원문 텍스트.
  */
 function parseTransportData(text: string): ProviderTransportData {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    const validated = providerTransportDataSchema.safeParse(parsed);
-    return validated.success ? validated.data : text;
-  } catch {
-    return text;
-  }
+  const validated = safeParseJsonWithSchema(text, providerTransportDataSchema);
+  return validated?.success ? validated.data : text;
 }
 
 /**
@@ -863,25 +856,6 @@ async function executeTransportProvider(
       data: parseTransportData(text),
     },
   };
-}
-
-/**
- * Maps a caught route error onto a client failure descriptor.
- * 캐치된 라우트 오류를 클라이언트 실패 서술자로 바꾸는 함수.
- *
- * @param error - Caught error. 캐치된 오류.
- * @returns Failure descriptor, or null to rethrow. 실패 서술자 또는 재발생용 null.
- */
-function providerRouteFailure(
-  error: unknown,
-): { message: string; status: 204 | 400 } | null {
-  if (error instanceof TypeError || error instanceof RangeError) {
-    return { message: error.message, status: 400 };
-  }
-  if (error instanceof Error && error.name === "AbortError") {
-    return { message: "", status: 204 };
-  }
-  return null;
 }
 
 /**

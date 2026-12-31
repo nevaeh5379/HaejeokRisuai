@@ -195,16 +195,21 @@ function toCCLorebook(raw: RawCcLorebookEntry): CCLorebook {
  * @returns Parsed lorebook entries; empty when the file matches no known shape. 파싱된 로어북 항목, 일치하는 형식이 없을 시 빈 배열.
  * @throws Propagates JSON syntax errors. JSON 구문 오류 전파.
  */
+import { parseImportedLorebookJson } from "src/ts/boundaries/ui";
+
 export function parseImportedLorebooks(text: string): loreBook[] {
-    const parsed: unknown = JSON.parse(text);
-    const risu = risuLorebookFileSchema.safeParse(parsed);
-    if (risu.success) return [...risu.data.data];
-    const external = externalLorebookFileSchema.safeParse(parsed);
-    if (!external.success) return [];
-    const converted = convertExternalLorebook(
-        Object.fromEntries(
-            Object.entries(external.data.entries).map(([key, entry]) => [key, toCCLorebook(entry)]),
-        ),
+    return parseImportedLorebookJson(
+        text,
+        risuLorebookFileSchema,
+        externalLorebookFileSchema,
+        (external) =>
+            convertExternalLorebook(
+                Object.fromEntries(
+                    Object.entries(external.entries).map(([key, entry]) => [
+                        key,
+                        toCCLorebook(entry),
+                    ]),
+                ),
+            ),
     );
-    return converted;
 }

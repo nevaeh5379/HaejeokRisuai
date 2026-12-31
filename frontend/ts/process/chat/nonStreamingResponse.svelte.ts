@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type {
   groupChat,
   Message,
@@ -255,9 +256,11 @@ export async function processNonStreamingResponse(
       listenerChatId,
       messageSnapshot,
       triggered.currentChat.message,
-    ).catch((error) => {
-      console.error("[nonStreaming] Failed to persist listener rewrites:", error);
-    });
+    ).catch(
+      onBoundaryError((error) => {
+        console.error("[nonStreaming] Failed to persist listener rewrites:", error);
+      }),
+    );
   }
   return {
     ok: true as const,

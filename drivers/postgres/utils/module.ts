@@ -23,8 +23,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options.offset));
-  const limit = Math.floor(Number(options.limit));
+  const offset = Math.floor(options.offset);
+  const limit = Math.floor(options.limit);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -185,7 +185,7 @@ export async function readModule(
     valueRows,
   );
   const raw = storedModulePayloadSchema.parse(rebuilt[id]);
-  return buildModuleFields(record.module_id, Number(record.position), raw);
+  return buildModuleFields(record.module_id, record.position, raw);
 }
 
 /**
@@ -214,7 +214,7 @@ export async function readManyModules(
 
   const foundIds = records.map((record) => record.module_id);
   const positionById = new Map(
-    records.map((record) => [record.module_id, Number(record.position)] as const),
+    records.map((record) => [record.module_id, record.position] as const),
   );
 
   const valueRows = await loadModuleValueRows(db, foundIds);
@@ -361,7 +361,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
   if (extraKeys.length === 0) {
     return records.map((r) => {
       let full = withProperty(moduleFieldsBase(), "id", r.module_id);
-      full = withProperty(full, "position", Number(r.position));
+      full = withProperty(full, "position", r.position);
       const projectKeys: Array<keyof ModuleFields> = [
         ...keys,
         "id",
@@ -382,7 +382,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
   return records.map((r) => {
     const full = buildModuleFields(
       r.module_id,
-      Number(r.position),
+      r.position,
       storedModulePayloadSchema.parse(rebuilt[r.module_id]),
     );
     const projectKeys: Array<keyof ModuleFields> = [
@@ -498,7 +498,7 @@ export async function reorderModulesInTrx(
   }
 
   const maxPosition = existing.reduce(
-    (max, r) => Math.max(max, Number(r.position)),
+    (max, r) => Math.max(max, r.position),
     -1,
   );
   const offset = maxPosition + orderedIds.length + 1;

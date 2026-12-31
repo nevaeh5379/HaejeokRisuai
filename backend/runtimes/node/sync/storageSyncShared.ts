@@ -2,6 +2,7 @@
 
 import * as fs from "node:fs";
 import { z } from "zod";
+import { hasErrorCode } from "../boundaries/error.ts";
 import {
   STORAGE_SYNC_CHUNK_SIZE_BYTES,
   type StorageSyncDirection,
@@ -20,10 +21,6 @@ const assetPlanEntrySchema = z.strictObject({
 const assetPlanSchema = z.strictObject({
   remainingBytes: z.number(),
   assets: z.array(assetPlanEntrySchema),
-});
-
-const errorCodeSchema = z.strictObject({
-  code: z.string(),
 });
 
 /** Runtime view of a storage-sync session carried into finalize/recovery. */
@@ -115,11 +112,7 @@ export async function writeFileChunk(
   }
 }
 
-/** Checks whether a caught error carries the given Node error code. 오류가 지정된 Node 오류 코드를 가지는지 확인한다. */
-export function hasErrorCode(error: unknown, code: string): boolean {
-  const parsed = errorCodeSchema.safeParse(error);
-  return parsed.success && parsed.data.code === code;
-}
+export { hasErrorCode };
 
 /** Reports the size of a file, treating a missing file as zero bytes. 파일 크기를 반환하며 없는 파일은 0바이트로 취급한다. */
 export async function statFileIfExists(

@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -85,11 +86,12 @@ async function appendIgpResult(
     "emotion",
     abortSignal,
   );
+  if (response.type !== "success") return;
   const ids = await sql.message.list(chatId);
   const lastId = ids.at(-1);
   if (!lastId) return;
   const { data } = await sql.message.read(lastId, "data");
-  await sql.message.update(lastId, { data: data + response });
+  await sql.message.update(lastId, { data: data + response.result });
 }
 
 async function attachGenerationInfoToLastMessage(
@@ -230,7 +232,11 @@ export async function finalizeChatGeneration(
       .then(({ enqueueAnswerIllustrations }) =>
         enqueueAnswerIllustrations(target, context),
       )
-      .catch((error) => console.error("Illustration scheduling failed", error));
+      .catch(
+        onBoundaryError((error) =>
+          console.error("Illustration scheduling failed", error),
+        ),
+      );
   }
   return true;
 }

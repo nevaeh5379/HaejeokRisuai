@@ -5,12 +5,31 @@ const KEYPAIR_DB_VERSION = 2;
 const KEYPAIR_STORE_NAME = "Keypairs";
 const LEGACY_KEYPAIR_STORE_NAME = "DPoPStore";
 
-const storedKeyPairSchema = z.object({
-  privateKey: z.instanceof(CryptoKey),
-  publicKey: z.instanceof(CryptoKey),
+const storedJwkPublicKeySchema = z.object({
+  kty: z.string().optional(),
+  crv: z.string().optional(),
+  x: z.string().optional(),
+  y: z.string().optional(),
+  ext: z.boolean().optional(),
+  key_ops: z.array(z.string()).optional(),
 });
 
+const storedKeyPairSchema = z.union([
+  z.strictObject({
+    privateKey: z.instanceof(Uint8Array),
+    publicKey: storedJwkPublicKeySchema,
+  }),
+  z.strictObject({
+    privateKey: z.instanceof(CryptoKey),
+    publicKey: z.instanceof(CryptoKey),
+  }),
+]);
+
 export type StoredKeyPair = z.infer<typeof storedKeyPairSchema>;
+
+export type StoredKeyPairInput =
+  | { privateKey: Uint8Array; publicKey: JsonWebKey }
+  | { privateKey: CryptoKey; publicKey: CryptoKey };
 
 function keypairNamespace(name: string): string {
   return name || LEGACY_KEYPAIR_STORE_NAME;
@@ -58,7 +77,10 @@ export function openKeypairStoreDB(name = ""): Promise<IDBDatabase> {
   });
 }
 
-export async function saveKeypairStore(name: string, keyPair: StoredKeyPair) {
+export async function saveKeypairStore(
+  name: string,
+  keyPair: StoredKeyPairInput,
+) {
   const db = await openKeypairStoreDB(name);
   return await new Promise<boolean>((resolve, reject) => {
     const tx = db.transaction(KEYPAIR_STORE_NAME, "readwrite");

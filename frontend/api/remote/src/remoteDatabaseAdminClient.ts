@@ -48,7 +48,7 @@ export type RemoteDatabaseConfig = NodePostgresServerConfig & {
 
 export type RemoteDatabaseAuthProvider = () => Promise<string>;
 
-async function encodeJsonBody(payload: unknown): Promise<{
+async function encodeJsonBody(payload: object): Promise<{
   body: BodyInit;
   contentEncoding?: string;
 }> {

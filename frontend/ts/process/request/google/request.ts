@@ -1,3 +1,10 @@
+import type { z } from "zod";
+import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import {
+  parseOptionalResponse,
+  requestJsonValueSchema,
+  stringifyBoundaryResponse,
+} from "../../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { formatGoogleTextResponse } from "@risuai/chat-core/googleProvider.ts";
 import {
@@ -177,10 +184,11 @@ async function processGoogleResponseItem(
   return parts;
 }
 
-function parseGoogleResponseItems(data: unknown): GoogleResponse[] {
-  const parsed = googleResponsePayloadSchema.safeParse(data);
-  if (!parsed.success) return [];
-  return Array.isArray(parsed.data) ? parsed.data : [parsed.data];
+function parseGoogleResponseItems(
+  parsed: z.infer<typeof googleResponsePayloadSchema> | null,
+): GoogleResponse[] {
+  if (!parsed) return [];
+  return Array.isArray(parsed) ? parsed : [parsed];
 }
 
 async function processGoogleResponseItems(
@@ -326,7 +334,11 @@ async function handleGoogleToolResponse(
 }
 
 type GoogleFetchResult =
-  | { ok: true; data: unknown }
+  | {
+      ok: true;
+      parsed: z.infer<typeof googleResponsePayloadSchema> | null;
+      rawText: string;
+    }
   | { ok: false; response: requestDataResponse };
 
 type GoogleNodeTransport = Awaited<
@@ -396,7 +408,12 @@ async function fetchGoogleHttpData(
       response: { type: "fail", result: `${text} (status: ${res.status})` },
     };
   }
-  return { ok: true, data: await res.json() };
+  const rawJson = await readJsonResponseWithSchema(res, requestJsonValueSchema);
+  return {
+    ok: true,
+    parsed: parseOptionalResponse(rawJson, googleResponsePayloadSchema),
+    rawText: stringifyBoundaryResponse(rawJson),
+  };
 }
 
 async function fetchGoogleStandardData(
@@ -405,7 +422,11 @@ async function fetchGoogleStandardData(
   const remote = await tryGoogleNodeTransport(context);
   if (!remote) return await fetchGoogleHttpData(context);
   if (!remote.ok) return resultFromFailedNodeTransport(remote);
-  return { ok: true, data: remote.data };
+  return {
+    ok: true,
+    parsed: parseOptionalResponse(remote.data, googleResponsePayloadSchema),
+    rawText: stringifyBoundaryResponse(remote.data),
+  };
 }
 
 async function handleGoogleStandardRequest(
@@ -416,7 +437,7 @@ async function handleGoogleStandardRequest(
   if (!fetched.ok) return fetched.response;
 
   const rDatas: GoogleResponseTextPart[] = [];
-  const parsedResponses = parseGoogleResponseItems(fetched.data);
+  const parsedResponses = parseGoogleResponseItems(fetched.parsed);
   const parts = await processGoogleResponseItems(
     parsedResponses,
     rDatas,
@@ -436,7 +457,7 @@ async function handleGoogleStandardRequest(
   if (!result) {
     return {
       type: "fail",
-      result: `Got empty response: ${JSON.stringify(fetched.data)}`,
+      result: `Got empty response: ${fetched.rawText}`,
     };
   }
   console.log(result);

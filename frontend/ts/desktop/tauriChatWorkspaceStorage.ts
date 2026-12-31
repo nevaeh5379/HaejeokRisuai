@@ -29,7 +29,7 @@ export function readStoredJson<T>(
  * Serializes a value into localStorage, warning on persistence failure.
  * 값을 직렬화해 localStorage에 저장하고 실패 시 경고를 출력함.
  */
-export function writeStorage<T>(key: string, value: T): void {
+export function writeStorage(key: string, value: object): void {
   if (typeof localStorage === "undefined") return;
   try {
     localStorage.setItem(key, JSON.stringify(value));

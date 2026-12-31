@@ -51,7 +51,7 @@ export interface ProxyService {
   readonly maxActiveJobs: number;
   handleReverseProxy(request: Request, clientIp: string): Promise<Response>;
   handleHubProxy(request: Request): Promise<Response>;
-  sanitizeTargetUrl(raw: unknown): string | null;
+  sanitizeTargetUrl(raw: string | null | undefined): string | null;
   normalizeForwardHeaders(input?: Record<string, string>): Record<string, string>;
   normalizeHeartbeatSec(heartbeatSec: number | undefined): number;
   createStreamJob(input: {
@@ -224,7 +224,7 @@ function applyServerAuth(
 function requestHasServerAuth(header: Record<string, string>): boolean {
   return (
     Object.hasOwn(header, "authorization") &&
-    String(header.authorization).startsWith("X-SERVER-REGISTER")
+    header.authorization.startsWith("X-SERVER-REGISTER")
   );
 }
 

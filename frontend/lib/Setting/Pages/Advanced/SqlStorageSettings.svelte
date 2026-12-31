@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
@@ -160,7 +161,7 @@
             revisions = config.enabled ? await storage.sql.revision.list(20) : []
             tokenUsage = config.enabled ? await storage.sql.stats.tokenUsage() : []
         } catch (error) {
-            loadError = `${error}`
+            loadError = describeBoundaryError(error)
         } finally {
             busy = false
         }
@@ -338,7 +339,7 @@
         } catch (error) {
             // /api/db-backup 미지원(구버전) 서버일 수 있음
             backup = null
-            backupLoadError = `${error}`
+            backupLoadError = describeBoundaryError(error)
         }
     }
 

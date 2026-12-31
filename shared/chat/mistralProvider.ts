@@ -1,6 +1,3 @@
-import { z } from "zod";
-import type { ChatFailureResponse, ChatSuccessResponse } from "./types.ts";
-
 import type { OpenAIProviderContentPart } from "./openAIProvider.ts";
 
 export type MistralMessageContent = string | OpenAIProviderContentPart[];
@@ -17,13 +14,27 @@ interface MistralFormattedMessage {
   content: MistralMessageContent;
 }
 
+/**
+ * Formats Mistral message content as plain text for string concatenation.
+ * 문자열 결합을 위해 Mistral 메시지 내용을 평문 텍스트로 포맷한다.
+ *
+ * @param content - String or structured content parts. 문자열 또는 구조화된 콘텐츠 파트 배열.
+ * @returns Text representation of the content. 콘텐츠의 문자열 표현.
+ */
+function mistralContentText(content: MistralMessageContent): string {
+  return typeof content === "string" ? content : JSON.stringify(content);
+}
+
 function formatFirstMistralMessage(
   chat: MistralMessage,
 ): MistralFormattedMessage {
   if (chat.role === "user" || chat.role === "system") {
     return { role: chat.role, content: chat.content };
   }
-  return { role: "system", content: `${chat.role}:${chat.content}` };
+  return {
+    role: "system",
+    content: `${chat.role}:${mistralContentText(chat.content)}`,
+  };
 }
 
 function appendSystemMistralMessage(
@@ -32,10 +43,13 @@ function appendSystemMistralMessage(
   chat: MistralMessage,
 ): void {
   if (previous.role === "user") {
-    previous.content = `${previous.content}\nSystem:${chat.content}`;
+    previous.content = `${mistralContentText(previous.content)}\nSystem:${mistralContentText(chat.content)}`;
     return;
   }
-  result.push({ role: "user", content: `System:${chat.content}` });
+  result.push({
+    role: "user",
+    content: `System:${mistralContentText(chat.content)}`,
+  });
 }
 
 function formatMistralMessages(
@@ -50,7 +64,7 @@ function formatMistralMessages(
 
     const previous = result[result.length - 1];
     if (previous.role === chat.role) {
-      previous.content = `${previous.content}\n${chat.content}`;
+      previous.content = `${mistralContentText(previous.content)}\n${mistralContentText(chat.content)}`;
       continue;
     }
 
@@ -69,58 +83,7 @@ function formatMistralMessages(
   return result;
 }
 
-const mistralSuccessSchema = z.object({
-  choices: z.array(
-    z.object({
-      message: z.object({
-        content: z.string().nullish(),
-      }),
-    }),
-  ),
-});
-
-const mistralErrorSchema = z.object({
-  error: z.object({
-    message: z.string(),
-  }),
-});
-
-function readMistralSuccessContent(data: unknown): string | null {
-  const parsed = mistralSuccessSchema.safeParse(data);
-  if (!parsed.success || parsed.data.choices.length === 0) return null;
-
-  return parsed.data.choices[0].message.content ?? "";
-}
-
-function readMistralErrorMessage(data: unknown): string {
-  const parsed = mistralErrorSchema.safeParse(data);
-  if (parsed.success && parsed.data.error.message) {
-    return parsed.data.error.message;
-  }
-  return JSON.stringify(data);
-}
-
-function decodeMistralResponse(
-  ok: boolean,
-  data: unknown,
-  httpErrorPrefix = "",
-): ChatSuccessResponse | ChatFailureResponse {
-  if (ok) {
-    const content = readMistralSuccessContent(data);
-    if (content !== null) {
-      return { type: "success", result: content };
-    }
-    return {
-      type: "fail",
-      result: `${httpErrorPrefix}${JSON.stringify(data)}`,
-    };
-  }
-
-  return {
-    type: "fail",
-    result: `${httpErrorPrefix}${readMistralErrorMessage(data)}`,
-  };
-}
+import { decodeMistralResponse } from "./boundaries/providerResponses.ts";
 
 export {
   DEFAULT_MISTRAL_API_URL,

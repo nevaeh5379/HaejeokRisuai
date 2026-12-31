@@ -1,3 +1,8 @@
+import {
+  describeBoundaryError,
+  toBoundaryError,
+} from "../../../../protocol/boundaries/error.ts";
+import type { StageColdStorageHandler } from "../../boundaries/nodeBackup.ts";
 import type {
   LocalBackupImportJobCompletion,
   LocalBackupImportJobCreated,
@@ -48,7 +53,7 @@ export interface RestoreSession {
   stageDatabaseRecords(
     records: readonly LegacyBackupSqlRecord[],
   ): Promise<void>;
-  stageColdStorage(key: string, value: unknown): Promise<void>;
+  stageColdStorage: StageColdStorageHandler;
   openAsset(key: string, size: number): Promise<EntryWriter>;
   complete(
     prepared: PreparedRestore,
@@ -283,8 +288,8 @@ export class BackupImportService implements ProgressReporter {
     this.notifyProgress(id);
   }
 
-  private settleFailure(id: string, error: unknown): void {
-    const message = error instanceof Error ? error.message : String(error);
+  private settleFailure(id: string, error: Error): void {
+    const message = describeBoundaryError(error);
     try {
       this.settle(id, "error", { error: message });
     } catch {
@@ -368,7 +373,7 @@ export class BackupImportService implements ProgressReporter {
       return await this.jobs.wait(id);
     } catch (error) {
       await active.abort();
-      this.settleFailure(id, error);
+      this.settleFailure(id, toBoundaryError(error));
       throw error;
     } finally {
       this.clearIdleTimer(id);
@@ -401,7 +406,7 @@ export class BackupImportService implements ProgressReporter {
       return await this.completeActive(id, options.sourceClientId);
     } catch (error) {
       await this.abortActive(id);
-      this.settleFailure(id, error);
+      this.settleFailure(id, toBoundaryError(error));
       throw error;
     }
   }
@@ -464,7 +469,7 @@ export class BackupImportService implements ProgressReporter {
         throw error;
       }
       await this.abortActive(id);
-      this.settleFailure(id, error);
+      this.settleFailure(id, toBoundaryError(error));
       throw error;
     }
   }

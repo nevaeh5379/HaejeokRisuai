@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RpcPayload } from "../rpcTypes";
 import { type PluginPermission } from "../pluginPermissionCache";
 import DOMPurify from "dompurify";
 import {
@@ -251,10 +252,10 @@ async function registerBodyIntercepterEntry(
   callback: (
     body: InterceptorBody,
     type: string,
-  ) => unknown | Promise<unknown>,
+  ) => RpcPayload | undefined | void | Promise<RpcPayload | undefined | void>,
 ): Promise<{ id: string } | null> {
   logger.debug("registering body intercepter");
-  if ((await getPermission("replacer")) === false) return null;
+  if (!(await getPermission("replacer"))) return null;
   const id = v4();
   bodyIntercepterStore.push({
     id,
@@ -375,7 +376,11 @@ export function createPluginUi(
       callback: (
         body: InterceptorBody,
         type: string,
-      ) => unknown | Promise<unknown>,
+      ) =>
+        | RpcPayload
+        | undefined
+        | void
+        | Promise<RpcPayload | undefined | void>,
     ) => registerBodyIntercepterEntry(getPermission, onUnload, callback),
     unregisterBodyIntercepter: (id: string) => {
       unregisterBodyIntercepterEntry(id);

@@ -176,7 +176,7 @@ export function putQueryCache(
   scope: string,
   embedding: readonly number[],
 ): void {
-  const vector = Float32Array.from(embedding, (value) => Number(value));
+  const vector = Float32Array.from(embedding);
   if (vector.length === 0) return;
   for (const value of vector) if (!Number.isFinite(value)) return;
   const bytes = vector.byteLength;

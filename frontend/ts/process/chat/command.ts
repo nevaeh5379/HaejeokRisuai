@@ -29,6 +29,7 @@ import { sayTTS } from "../tts/tts";
 import { risuChatParser } from "../../parser/parser.svelte";
 import { sendChat } from "../index.svelte";
 import { loadLoreBookV3Prompt } from "../lorebook/lorebook.svelte";
+import { parseJsonArrayLength } from "../boundaries/json";
 import { runTrigger } from "../scripts/triggers";
 
 export interface CommandTargetCoordinates {
@@ -375,12 +376,8 @@ function handleLength(
   _context: CommandContext,
   args: CommandArgs,
 ): CommandResult {
-  try {
-    const parsed: unknown = JSON.parse(args.arg);
-    if (Array.isArray(parsed)) return parsed.length.toString();
-  } catch {
-    // Invalid JSON leaves the pipe unchanged.
-  }
+  const length = parseJsonArrayLength(args.arg);
+  if (length !== null) return length.toString();
   return args.pipe;
 }
 
@@ -533,7 +530,7 @@ export async function processMultiCommand(
   for (let i = 0; i < command.length; i++) {
     const char = command[i];
     if (char === '"') quoteDepth = !quoteDepth;
-    else if (char === "|" && quoteDepth === false) {
+    else if (char === "|" && !quoteDepth) {
       splited.push(command.slice(lastIndex, i));
       lastIndex = i + 1;
     }

@@ -21,6 +21,7 @@ import {
 } from "./storageReadCaches";
 import { StorageProfileRepository } from "../runtime/storageProfile";
 import { getLogger } from "@logtape/logtape";
+import { hasAndroidE2ERemoteUrl } from "../../boundaries/storage";
 
 let storageSingleton: ISqlStorage | null = null;
 let storageCreationPromise: Promise<ISqlStorage> | null = null;
@@ -540,27 +541,6 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
   };
 
   return wrapWithDBCache(withOptionalInitErrorReader(inner, wrapped));
-}
-
-/**
- * Returns whether the Android E2E remote storage URL is configured.
- * Android E2E 원격 저장소 URL이 설정되어 있는지 반환함.
- */
-function hasAndroidE2ERemoteUrl(): boolean {
-  const env: unknown = import.meta.env;
-  if (
-    env === null ||
-    typeof env !== "object" ||
-    !("VITE_ANDROID_E2E" in env) ||
-    !("VITE_ANDROID_E2E_REMOTE_URL" in env)
-  ) {
-    return false;
-  }
-  return (
-    env.VITE_ANDROID_E2E === "TRUE" &&
-    typeof env.VITE_ANDROID_E2E_REMOTE_URL === "string" &&
-    env.VITE_ANDROID_E2E_REMOTE_URL.trim().length > 0
-  );
 }
 
 /**

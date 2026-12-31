@@ -1197,7 +1197,7 @@ interface SafeLocalPluginStorage {
    * @param value - Value to store (any JSON-serializable value)
    * @returns Promise that resolves when item is stored
    */
-  setItem<T>(key: string, value: T): Promise<void>;
+  setItem(key: string, value: PluginJsonValue): Promise<void>;
 
   /**
    * Removes an item from storage

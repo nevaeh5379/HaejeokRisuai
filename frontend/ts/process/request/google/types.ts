@@ -1,13 +1,15 @@
+import type { JsonSchemaDocument } from "../../templates/jsonSchema";
+
 export type GoogleFunctionCallPayload = {
   id?: string;
   name: string;
-  args: unknown;
+  args: object | null;
 };
 
 export type GoogleFunctionResponsePayload = {
   id?: string;
   name: string;
-  response: string | { data: unknown };
+  response: string | object;
 };
 
 export type GooglePartPayload = {
@@ -48,13 +50,13 @@ export type GoogleGenerationConfigBody = {
   presencePenalty?: number;
   frequencyPenalty?: number;
   response_mime_type?: string;
-  response_schema?: unknown;
+  response_schema?: JsonSchemaDocument;
 };
 
 export type GoogleFunctionDeclarationPayload = {
   name: string;
   description: string;
-  parameters: unknown;
+  parameters?: object | null;
 };
 
 export type GoogleRequestBody = {

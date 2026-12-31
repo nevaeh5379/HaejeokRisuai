@@ -1,5 +1,6 @@
 <script lang="ts">
 
+    import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -221,10 +222,11 @@ import { fade, fly } from "svelte/transition";
     }
 
     function saveDialogue() {
-        forageInstance.setItem("current_dialogue", safeStructuredClone(dialogue)).catch((e) => {
-
-            console.warn("Failed to save dialogue to localforage.", e);
-        });
+        forageInstance.setItem("current_dialogue", safeStructuredClone(dialogue)).catch(
+            onBoundaryError((e) => {
+                console.warn("Failed to save dialogue to localforage.", e);
+            }),
+        );
     }
 
     async function submitUserInput() {
@@ -297,7 +299,8 @@ import { fade, fly } from "svelte/transition";
         if(res.type === 'success') {
             pushDialogue({speaker: 'Iris', text: res.result});
         } else {
-            void alertError("Failed to get response from LLM: " + res.result);
+            const detail = res.type === 'fail' ? res.result : res.type;
+            void alertError("Failed to get response from LLM: " + detail);
             dialogue.pop();
         }
     }

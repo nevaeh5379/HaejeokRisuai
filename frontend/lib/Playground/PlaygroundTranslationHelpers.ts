@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { runTranslator } from "src/ts/translator/translator";
 import { tokenize } from "src/ts/tokenizer/tokenizer";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { parseJsonOrFormatFallback } from "src/ts/boundaries/ui";
 
 const PREVIOUS_CONTENT_NOTE =
   "Previous Content is the content that was translated before the current content. This is used to keep the context of the translation. do not retranslate or return it.";
@@ -66,19 +68,20 @@ function getBulkItemText(
  * @returns Parsed chunks and whether JSON mode is active. 파싱된 청크와 JSON 모드 활성화 여부.
  */
 function parseBulkInput(rawInput: string): BulkInput {
-  try {
-    const parsed: unknown = JSON.parse(rawInput.trim());
-    const arrayResult = bulkJsonArraySchema.safeParse(parsed);
-    if (arrayResult.success) {
-      return {
-        chunks: arrayResult.data.map(getBulkItemText),
-        jsonMode: true,
-      };
-    }
-    return { chunks: [], jsonMode: true };
-  } catch {
+  const arrayResult = safeParseJsonWithSchema(
+    rawInput.trim(),
+    bulkJsonArraySchema,
+  );
+  if (arrayResult === null) {
     return { chunks: rawInput.split("\n\n"), jsonMode: false };
   }
+  if (arrayResult.success) {
+    return {
+      chunks: arrayResult.data.map(getBulkItemText),
+      jsonMode: true,
+    };
+  }
+  return { chunks: [], jsonMode: true };
 }
 
 /**
@@ -101,13 +104,12 @@ function formatBulkOutput(
     return joined;
   }
 
-  const parsed: unknown = JSON.parse(rawInput);
-  const arrayResult = bulkJsonArraySchema.safeParse(parsed);
-  if (!arrayResult.success) {
-    return JSON.stringify(parsed, null, 2);
+  const result = parseJsonOrFormatFallback(rawInput, bulkJsonArraySchema);
+  if (!result.matched) {
+    return result.formatted;
   }
 
-  const items = arrayResult.data;
+  const items = result.data;
   for (let i = 0; i < items.length; i++) {
     const translated = translatedChunks[i];
     const item = items[i];

@@ -1,15 +1,12 @@
 "use strict";
 
-import { z } from "zod";
-
-const diagnosticErrorSchema = z.strictObject({
-  code: z.union([z.string(), z.number()]).optional(),
-  errno: z.union([z.number(), z.string()]).optional(),
-  syscall: z.string().optional(),
-  address: z.string().optional(),
-  port: z.union([z.number(), z.string()]).optional(),
-  message: z.string().optional(),
-});
+import {
+  annotateStartupError,
+  formatErrorDiagnostic,
+  readDiagnosticErrorText,
+  readStartupErrorHint,
+  toServerError,
+} from "../boundaries/error.ts";
 
 const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS = 180000;
 const DEFAULT_STORAGE_CONNECT_TIMEOUT_MS = 30000;
@@ -221,43 +218,8 @@ function describeStorageTarget(
   return `${vendor || "unknown"} storage`;
 }
 
-/**
- * Extracts diagnostic fields from an unknown thrown error object.
- * 알 수 없는 예외 객체에서 진단 필드를 추출한다.
- *
- * @param error - Unknown error value. 알 수 없는 예외 값.
- * @returns Parsed diagnostic fields, or null when not an object. 파싱된 진단 필드, 객체가 아니면 null.
- */
-function parseDiagnosticError(error: unknown) {
-  const parsed = diagnosticErrorSchema.safeParse(error);
-  return parsed.success ? parsed.data : null;
-}
-
-function errorDiagnostic(error: unknown): string {
-  const parsed = parseDiagnosticError(error);
-  if (!parsed) return "";
-  const entries = [
-    ["code", parsed.code],
-    ["errno", parsed.errno],
-    ["syscall", parsed.syscall],
-    ["address", parsed.address],
-    ["port", parsed.port],
-  ] as const;
-  const fields: string[] = [];
-  for (const [key, value] of entries) {
-    if (value !== undefined && value !== "") {
-      fields.push(`${key}=${sanitizeSensitiveText(value)}`);
-    }
-  }
-
-  return fields.join(", ");
-}
-
-function readErrorText(error: unknown): string {
-  const message = parseDiagnosticError(error)?.message;
-  if (message) return message;
-  if (error instanceof Error && error.message) return error.message;
-  return error ? String(error) : "Unknown error";
+function errorDiagnostic(error: Error): string {
+  return formatErrorDiagnostic(error, sanitizeSensitiveText);
 }
 
 const STARTUP_ERROR_HINTS: Record<string, string> = {
@@ -274,21 +236,8 @@ const STARTUP_ERROR_HINTS: Record<string, string> = {
   "3D000": "The configured PostgreSQL database does not exist.",
 };
 
-function startupErrorHint(error: unknown): string {
-  const parsed = parseDiagnosticError(error);
-  const rawCode = parsed?.code;
-  const code = typeof rawCode === "string" ? rawCode : "";
-  const message = String(parsed?.message || "").toLowerCase();
-  if (code === "RISUAI_STARTUP_TIMEOUT") {
-    return "The active operation is shown in the last progress line. Check database reachability, locks, and server load, or raise HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS.";
-  }
-  if (
-    message.includes("connection timeout") ||
-    message.includes("connection timed out")
-  ) {
-    return STARTUP_ERROR_HINTS.ETIMEDOUT;
-  }
-  return STARTUP_ERROR_HINTS[code] ?? "";
+function startupErrorHint(error: Error): string {
+  return readStartupErrorHint(error, STARTUP_ERROR_HINTS);
 }
 
 type StartupStageLogger = {
@@ -306,41 +255,13 @@ type StartupStageOptions = {
   logger?: StartupStageLogger;
 };
 
-/** Startup diagnostic fields stamped onto thrown errors. 던져진 에러에 각인되는 시작 진단 필드. */
-type StartupAnnotationTarget = Error & {
-  startupOperation?: string;
-  startupScope?: string;
-};
-
-/**
- * Stamps the active operation and scope onto a thrown error when unset.
- * 미설정 시 예외 객체에 활성 동작과 범위를 기록한다.
- */
-function annotateStartupError(
-  error: unknown,
-  operation: string,
-  scope: string,
-): void {
-  if (!(error instanceof Error)) return;
-  const annotated: StartupAnnotationTarget = error;
-  annotated.startupOperation =
-    typeof annotated.startupOperation === "string" &&
-    annotated.startupOperation
-      ? annotated.startupOperation
-      : operation;
-  annotated.startupScope =
-    typeof annotated.startupScope === "string" && annotated.startupScope
-      ? annotated.startupScope
-      : scope;
-}
-
 function logStartupFailure(
   logger: StartupStageLogger,
   stage: { scope: string; operation: string },
   elapsedMs: number,
-  error: unknown,
+  error: Error,
 ): void {
-  const message = sanitizeSensitiveText(readErrorText(error));
+  const message = sanitizeSensitiveText(readDiagnosticErrorText(error));
   logger.error(
     `[${stage.scope}] ${stage.operation} failed after ${formatDuration(elapsedMs)}: ${message}`,
   );
@@ -445,8 +366,9 @@ async function runStartupStage<T>(
     );
     return result;
   } catch (error) {
-    annotateStartupError(error, operation, scope);
-    logStartupFailure(logger, { scope, operation }, Date.now() - startedAt, error);
+    const failure = toServerError(error);
+    annotateStartupError(failure, operation, scope);
+    logStartupFailure(logger, { scope, operation }, Date.now() - startedAt, failure);
     throw error;
   } finally {
     if (heartbeat) clearInterval(heartbeat);

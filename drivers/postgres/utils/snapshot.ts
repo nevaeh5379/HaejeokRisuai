@@ -1,5 +1,6 @@
 import type { SystemTables } from "../../../shared/protocol/tables/system.ts";
 import { readSnapshotSettings } from "../../common/snapshotSettings.ts";
+import { readBigIntNumber } from "../../common/sqlDialect.ts";
 import type { Kysely, Transaction } from "kysely";
 import type { z } from "zod";
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
@@ -373,7 +374,7 @@ export async function exportDatabaseSnapshot(
       .executeTakeFirst();
 
     if (!meta) return null;
-    const revision = Number(meta.revision);
+    const revision = readBigIntNumber(meta.revision);
     if (!meta.initialized) {
       return { revision, database: null };
     }

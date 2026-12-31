@@ -1,6 +1,7 @@
 <script lang="ts">
     import { Template } from '@huggingface/jinja';
     import { z } from "zod";
+    import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     let input = $state("");
     let json = $state(JSON.stringify({
@@ -42,8 +43,7 @@
     const onInput = () => {
         try {
             const template = new Template(input);
-            const parsed: unknown = JSON.parse(json);
-            const values = jinjaTemplateContextSchema.parse(parsed);
+            const values = parseJsonWithSchema(json, jinjaTemplateContextSchema);
             output = template.render(values);
         } catch (e) {
             // Log the stack when available, otherwise log the thrown value.

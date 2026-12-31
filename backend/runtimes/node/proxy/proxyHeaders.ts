@@ -23,7 +23,7 @@ export function normalizeProxyResponseHeaders(
     if (value === undefined) continue;
     normalized[key.toLowerCase()] = Array.isArray(value)
       ? value.join(", ")
-      : String(value);
+      : value;
   }
   return normalized;
 }

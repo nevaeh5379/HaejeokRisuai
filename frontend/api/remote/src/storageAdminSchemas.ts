@@ -5,7 +5,7 @@ import {
   SQL_RUNTIME_STATUSES,
 } from "@risuai/protocol/storageConfig.ts";
 
-type PostgresRowValue =
+export type PostgresRowValue =
   | string
   | number
   | boolean
@@ -13,7 +13,7 @@ type PostgresRowValue =
   | PostgresRowValue[]
   | { [key: string]: PostgresRowValue };
 
-const postgresRowValueSchema: z.ZodType<PostgresRowValue> = z.lazy(() =>
+export const postgresRowValueSchema: z.ZodType<PostgresRowValue> = z.lazy(() =>
   z.union([
     z.string(),
     z.number(),

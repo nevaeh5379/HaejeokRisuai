@@ -10,6 +10,8 @@ import type {
 } from "../../../shared/protocol/databaseApi.ts";
 import type { AuditRowSnapshot } from "../../../shared/protocol/tables/system.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { readAuditRowColumn as readRowColumn } from "../../common/boundaries/auditRow.ts";
+import { readBigIntNumber } from "../../common/sqlDialect.ts";
 import type { PostgresDatabase } from "../type.ts";
 
 //TODO 이를 까먹지 않게 누락될 경우 컴파일 오류 뜨도록 하기 (100% 까먹을듯)
@@ -89,28 +91,12 @@ function quoteQualifiedIdentifier(name: string): string {
   return parts.map((p) => `"${p}"`).join(".");
 }
 
-/**
- * Reads a column value from an audited row snapshot.
- * 감사 행 스냅샷에서 컬럼 값을 읽는다.
- *
- * @param row - Row snapshot, or `null` when absent. 행 스냅샷(없으면 `null`).
- * @param column - Column name to read. 읽을 컬럼 이름.
- * @returns Column value, or `undefined` when missing. 컬럼 값(없으면 `undefined`).
- */
-function readRowColumn(row: AuditRowSnapshot | null, column: string): unknown {
-  if (row === null) return undefined;
-  for (const [key, value] of Object.entries(row)) {
-    if (key === column) return value;
-  }
-  return undefined;
-}
-
 function toIsoString(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : String(value);
+  return value instanceof Date ? value.toISOString() : value;
 }
 
 function assertPositiveRevisionId(value: number, label = "revisionId"): number {
-  const parsed = Number(value);
+  const parsed = value;
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     throw new PostgresPayloadError(`${label} must be a positive integer`);
   }
@@ -131,7 +117,7 @@ export async function lockStorageRevision(
     .select("revision")
     .forUpdate()
     .executeTakeFirstOrThrow();
-  return Number(row.revision);
+  return readBigIntNumber(row.revision);
 }
 
 /**
@@ -144,7 +130,7 @@ export async function lockStorageRevision(
  */
 export async function beginRevision(
   trx: Transaction<PostgresDatabase>,
-  action: RevisionAction | string,
+  action: string,
 ): Promise<number> {
   const result = await sql<{ revision: string | number }>`
     SELECT system.character_begin_revision(${action}) AS revision
@@ -184,7 +170,7 @@ export async function beginAuditRevision(
     .returning("id")
     .executeTakeFirstOrThrow();
 
-  const revisionId = Number(row.id);
+  const revisionId = readBigIntNumber(row.id);
   await sql`SELECT set_config('risu.revision_id', ${String(revisionId)}, TRUE)`.execute(
     trx,
   );
@@ -204,7 +190,7 @@ export async function listRevisions(
 ): Promise<NodePostgresRevision[]> {
   let parsedLimit: number | null = null;
   if (limit !== undefined) {
-    const n = Number(limit);
+    const n = limit;
     if (!Number.isSafeInteger(n) || n <= 0) {
       throw new PostgresPayloadError("limit must be a positive integer");
     }
@@ -233,18 +219,18 @@ export async function listRevisions(
 
   const rows = await query.execute();
   return rows.map((row) => ({
-    id: Number(row.id),
+    id: readBigIntNumber(row.id),
     storage_revision:
-      row.storage_revision === null ? null : Number(row.storage_revision),
+      row.storage_revision === null ? null : readBigIntNumber(row.storage_revision),
     database_initialized: row.database_initialized,
     scope: row.scope,
     action: row.action,
     restored_from_revision:
       row.restored_from_revision === null
         ? null
-        : Number(row.restored_from_revision),
+        : readBigIntNumber(row.restored_from_revision),
     created_at: toIsoString(row.created_at),
-    change_count: Number(row.change_count),
+    change_count: row.change_count,
   }));
 }
 
@@ -351,18 +337,18 @@ export async function getRevisionDetails(
     .execute();
 
   return {
-    id: Number(revision.id),
+    id: readBigIntNumber(revision.id),
     storage_revision:
       revision.storage_revision === null
         ? null
-        : Number(revision.storage_revision),
+        : readBigIntNumber(revision.storage_revision),
     database_initialized: revision.database_initialized,
     scope: revision.scope,
     action: revision.action,
     restored_from_revision:
       revision.restored_from_revision === null
         ? null
-        : Number(revision.restored_from_revision),
+        : readBigIntNumber(revision.restored_from_revision),
     created_at: toIsoString(revision.created_at),
     change_count: auditRows.length,
     tableSummaries: summarizeTables(auditRows),
@@ -421,7 +407,7 @@ export async function getRevisionDiff(
     .select("id")
     .where("id", "in", [parsedBase, parsedTarget])
     .execute();
-  const existingIds = new Set(existing.map((row) => Number(row.id)));
+  const existingIds = new Set(existing.map((row) => readBigIntNumber(row.id)));
   if (!existingIds.has(parsedBase) || !existingIds.has(parsedTarget)) {
     return null;
   }
@@ -541,7 +527,7 @@ export async function previewRestoreRevision(
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
-  const currentRevisionId = latest ? Number(latest.id) : targetRevisionId;
+  const currentRevisionId = latest ? readBigIntNumber(latest.id) : targetRevisionId;
 
   const auditRows = await db
     .selectFrom("system.audit_log")
@@ -618,7 +604,7 @@ async function loadRestoreMetadata(
     table.columns.push({
       name: row.column_name,
       type: row.column_type,
-      notNull: Boolean(row.not_null),
+      notNull: row.not_null,
     });
     if (row.is_primary) {
       table.primary.push(row.column_name);
@@ -650,9 +636,7 @@ async function loadRestoreContext(
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
-  const databaseInitialized = Boolean(
-    initializedRow?.database_initialized ?? false,
-  );
+  const databaseInitialized = initializedRow?.database_initialized ?? false;
 
   const restoreRevisionId = await beginAuditRevision(trx, {
     storageRevision: nextStorageRevision,

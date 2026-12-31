@@ -1,9 +1,17 @@
 import { sql, type Insertable, type Transaction } from "kysely";
 import { z } from "zod";
-import { sqliteV1MessageGenerationInfoSchema } from "./legacyV1RecordSchemas.ts";
+import { toBoundaryError } from "../../../shared/protocol/boundaries/error.ts";
+import {
+  applyGenerationInfo,
+  normalizeJsonText,
+  parseJsonText,
+  readSqlRowProperty,
+  writeSettingRow,
+  type GenerationInfoOverrides,
+} from "../boundaries/migrationCodec.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { withProperty } from "../../common/fieldProjection.ts";
-import { canUseText, encodeJsonValue } from "../../postgres/jsonCodec.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import type {
   splitCharacter,
   splitChat,
@@ -158,15 +166,14 @@ export interface MessageBatchBuffers {
   estimatedBytes: number;
 }
 
-/**
- * Optional generation metadata columns mapped into `generationInfo`.
- * `generationInfo`로 매핑할 선택적 생성 메타데이터 컬럼.
- */
-export interface GenerationInfoOverrides {
-  model: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-}
+export {
+  applyGenerationInfo,
+  normalizeJsonText,
+  parseJsonText,
+  readSqlRowProperty,
+  writeSettingRow,
+  type GenerationInfoOverrides,
+};
 
 const MAX_INSERT_CHUNK_BYTES = 128 * 1024;
 
@@ -202,7 +209,7 @@ function estimateInsertRowBytes(row: object): number {
  * @param table - Qualified target table name. 정규화된 대상 테이블 이름.
  * @param rows - Rows to insert. 삽입할 행 목록.
  */
-export async function insertChunked<TB extends keyof SqliteDatabase & string>(
+export async function insertChunked<TB extends keyof SqliteDatabase>(
   trx: Transaction<SqliteDatabase>,
   table: TB,
   rows: readonly Insertable<SqliteDatabase[TB]>[],
@@ -247,103 +254,6 @@ export async function loadExistingTables(
     SELECT name FROM sqlite_master WHERE type = 'table'
   `.execute(trx);
   return new Set(result.rows.map((row) => tableNameRowSchema.parse(row).name));
-}
-
-/**
- * Safely parses JSON text, returning `null` if invalid.
- * JSON 텍스트를 안전하게 파싱하고 유효하지 않으면 `null`을 반환한다.
- *
- * @param raw - Raw JSON text. 원시 JSON 텍스트.
- * @returns Parsed value or `null`. 파싱된 값 또는 `null`.
- */
-export function parseJsonText(raw: string): unknown {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Reads an own property from an opaque SQL row or decoded document without
- * assuming a statically known key set.
- * 정적으로 알려진 키 집합을 가정하지 않고 불투명한 SQL 행 또는 디코딩된 문서에서
- * 자체 속성 하나를 읽는다.
- *
- * @param row - Opaque row or document object. 불투명한 행 또는 문서 객체.
- * @param key - Property name to read. 읽을 속성 이름.
- * @returns The property value, or `undefined` when absent. 속성 값 또는 없으면 `undefined`.
- */
-export function readSqlRowProperty(row: SqlRow, key: string): unknown {
-  for (const [entryKey, value] of Object.entries(row)) {
-    if (entryKey === key) return value;
-  }
-  return undefined;
-}
-
-/**
- * Encodes a stored JSON string with `encodeJsonValue` while tolerating malformed legacy text.
- * 손상된 레거시 텍스트를 허용하면서 저장된 JSON 문자열을 `encodeJsonValue`로 재인코딩한다.
- *
- * @param raw - Raw JSON text. 원시 JSON 텍스트.
- * @returns Normalized JSON string safe for `relational-schema-v3`. `relational-schema-v3`에 안전한 정규화 JSON 문자열.
- */
-export function normalizeJsonText(raw: string): string {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return JSON.stringify(encodeJsonValue(parsed));
-  } catch {
-    return raw;
-  }
-}
-
-/**
- * Writes one setting into `system.settings` and, when non-scalar or non-UTF8-safe,
- * into `system.setting_values`.
- * 설정 하나를 `system.settings`에 기록하고, 비스칼라 또는 UTF-8 비안전 문자열은 `system.setting_values`에도 기록한다.
- *
- * @param trx - Active transaction. 활성 트랜잭션.
- * @param key - Setting key. 설정 키.
- * @param value - Decoded setting value. 디코딩된 설정 값.
- */
-export async function writeSettingRow(
-  trx: Transaction<SqliteDatabase>,
-  key: string,
-  value: unknown,
-): Promise<void> {
-  if (value === undefined) return;
-  const textVal = typeof value === "string" && canUseText(value) ? value : null;
-  const numVal =
-    typeof value === "number" && Number.isFinite(value) ? value : null;
-  const boolVal = typeof value === "boolean" ? value : null;
-  const isScalar = textVal !== null || numVal !== null || boolVal !== null;
-
-  await trx
-    .insertInto("system.settings")
-    .values({
-      key,
-      text_val: textVal,
-      num_val: numVal,
-      bool_val: boolVal,
-      updated_at: sqliteNow(),
-    })
-    .onConflict((oc) =>
-      oc.column("key").doUpdateSet({
-        text_val: textVal,
-        num_val: numVal,
-        bool_val: boolVal,
-        updated_at: sqliteNow(),
-      }),
-    )
-    .execute();
-
-  if (isScalar) return;
-  await insertChunked(
-    trx,
-    "system.setting_values",
-    splitSetting(key, value).values,
-  );
 }
 
 /**
@@ -644,35 +554,6 @@ export async function writeChatSplit(
       })),
     );
   }
-}
-
-/**
- * Merges core generation metadata columns into `merged.generationInfo` when
- * at least one column is non-null.
- * 핵심 생성 메타데이터 컬럼 중 하나 이상이 null이 아닐 때 `merged.generationInfo`에 병합한다.
- *
- * @param merged - Target message JSON object. 대상 메시지 JSON 객체.
- * @param existing - Existing `generationInfo` value from extension or JSON payload. 확장 노드 또는 JSON 페이로드의 기존 `generationInfo` 값.
- * @param overrides - Core generation column values. 핵심 생성 컬럼 값.
- */
-export function applyGenerationInfo(
-  merged: SqlRow,
-  existing: unknown,
-  overrides: GenerationInfoOverrides,
-): void {
-  if (
-    overrides.model === null &&
-    overrides.inputTokens === null &&
-    overrides.outputTokens === null
-  ) {
-    return;
-  }
-  const parsed = sqliteV1MessageGenerationInfoSchema.safeParse(existing);
-  const generationInfo: SqlRow = { ...(parsed.success ? parsed.data : {}) };
-  if (overrides.model !== null) generationInfo.model = overrides.model;
-  if (overrides.inputTokens !== null) generationInfo.inputTokens = overrides.inputTokens;
-  if (overrides.outputTokens !== null) generationInfo.outputTokens = overrides.outputTokens;
-  merged.generationInfo = generationInfo;
 }
 
 /**
@@ -1063,19 +944,23 @@ async function dropTablesInFkSafeOrder(
   let remaining = [...initialTables];
   while (remaining.length > 0) {
     const deferred: string[] = [];
-    let lastError: unknown = null;
+    let lastError: Error | null = null;
     for (const name of remaining) {
       try {
         await sql`DROP TABLE IF EXISTS ${sql.raw(quoteSqliteIdentifier(name))}`.execute(trx);
       } catch (error) {
         deferred.push(name);
-        lastError = error;
+        lastError = toBoundaryError(
+          error,
+          "Failed to reset partial relational-schema-v3 tables",
+        );
       }
     }
     if (deferred.length === remaining.length) {
-      throw lastError instanceof Error
-        ? lastError
-        : new Error("Failed to reset partial relational-schema-v3 tables");
+      throw (
+        lastError ??
+        new Error("Failed to reset partial relational-schema-v3 tables")
+      );
     }
     remaining = deferred;
   }

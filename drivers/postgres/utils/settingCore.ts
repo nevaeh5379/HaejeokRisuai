@@ -34,8 +34,8 @@ export function normalizePagination(options: { offset: number; limit: number }):
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options.offset));
-  const limit = Math.floor(Number(options.limit));
+  const offset = Math.floor(options.offset);
+  const limit = Math.floor(options.limit);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -75,26 +75,6 @@ type SettingRecord = Partial<SettingFields> & {
   [key: string]: SettingValue | undefined;
 };
 
-/**
- * Validates one decoded root setting value.
- * 디코딩된 루트 설정 값 하나를 검증한다.
- *
- * @param value - Decoded value from a settings column. 설정 컬럼에서 디코딩한 값.
- * @returns The validated setting value. 검증된 설정 값.
- */
-function toSettingValue(value: unknown): SettingValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean" ||
-    typeof value === "object"
-  ) {
-    return value;
-  }
-  throw new PostgresPayloadError("Setting value has an unsupported type");
-}
-
 /** Reads a string field of a runtime object, or `undefined` when absent. 런타임 객체의 문자열 필드를 읽는다(없으면 `undefined`). */
 export function entryText(
   source: SettingObjectValue,
@@ -113,7 +93,7 @@ const {
   mapColumnsToSettingValue: scalarSettingValue,
 } = createSettingColumnMappers({
   encodeBool: (value) => value,
-  decodeBool: (value) => Boolean(value),
+  decodeBool: (value) => value,
 });
 
 /**
@@ -148,7 +128,7 @@ function collectScalarSettings(
       row.num_val !== null ||
       row.bool_val !== null
     ) {
-      result[row.key] = toSettingValue(scalarSettingValue(row));
+      result[row.key] = scalarSettingValue(row);
     } else {
       complexKeys.push(row.key);
     }
@@ -391,9 +371,9 @@ export async function setSetting<K extends keyof SettingFields>(
  * Deletes a single setting atomically with revision tracking.
  * 리비전 추적과 함께 단일 설정을 원자적으로 삭제한다.
  */
-export async function deleteSetting<K extends keyof SettingFields>(
+export async function deleteSetting(
   db: Kysely<PostgresDatabase>,
-  key: K,
+  key: keyof SettingFields,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {

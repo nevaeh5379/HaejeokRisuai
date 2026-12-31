@@ -302,11 +302,11 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
         type: row.kind,
         // Normalize bigint timestamp strings to numbers.
         // bigint 타임스탬프 문자열을 숫자로 정규화한다.
-        trashTime: row.trash_time === null ? null : Number(row.trash_time),
+        trashTime: row.trash_time === null ? null : row.trash_time,
         lastInteraction:
           row.last_interaction_time === null
             ? null
-            : Number(row.last_interaction_time),
+            : row.last_interaction_time,
       };
     });
     characterLog.debug("character.list done", {
@@ -528,13 +528,13 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       return [];
     }
 
-    const foundIds = rows.map((row) => String(row.id));
+    const foundIds = rows.map((row) => row.id);
     const [attributesByChar, relationsByChar] = await Promise.all([
       this.readCharacterAttributesMany(foundIds, attributeKeys),
       this.readCharacterRelationsMany(foundIds, relationKeys),
     ]);
     const items = rows.map((row) => {
-      const chaId = String(row.id);
+      const chaId = row.id;
       const values = decodeCharacterReadRow(
         {
           ...row,
@@ -711,7 +711,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
           eb.fn.coalesce(eb.fn.max<number>("position"), eb.lit(-1)).as("max"),
         )
         .compile();
-      const max = Number((await this.ctx.db.executeQuery(query)).rows[0].max);
+      const max = (await this.ctx.db.executeQuery(query)).rows[0].max;
       characterLog.debug("character.position.max done", {
         max,
         ms: Date.now() - startedAt,

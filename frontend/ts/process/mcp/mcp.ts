@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import {
   MCPClient,
   type MCPServerInfo,
@@ -12,6 +13,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { alertError, alertInput, alertNormal } from "src/ts/gui/alert";
+import type { JsonRpcPayload } from "./mcpParsing.ts";
 import { v4 } from "uuid";
 import type { MCPClientLike } from "./internalmcp";
 import localforage from "localforage";
@@ -107,9 +109,11 @@ function createRefreshTokenCallbacks(mcp: string): {
         ...authRefreshes,
         { url: mcp, ...arg },
       ]);
-    })().catch((error) => {
-      console.error(`MCP: Failed to store refresh token for ${mcp}:`, error);
-    });
+    })().catch(
+      onBoundaryError((error) => {
+        console.error(`MCP: Failed to store refresh token for ${mcp}:`, error);
+      }),
+    );
   };
 
   const getRefresh: typeof MCPClient.prototype.getRefreshToken = async () => {
@@ -169,7 +173,7 @@ async function initializeStdioMcp(mcp: string): Promise<string | null> {
     MCPs[mcp] = outcome.client;
     return null;
   } catch (error) {
-    throw new Error(`Failed to parse MCP JSON: ${error}`, { cause: error });
+    throw new Error(`Failed to parse MCP JSON: ${String(error)}`, { cause: error });
   }
 }
 
@@ -264,7 +268,7 @@ export async function getMCPMeta(additionalMCPs?: string[]) {
 
 export async function callMCPTool(
   methodName: string,
-  args: unknown,
+  args: JsonRpcPayload | undefined,
   mcpURL?: string,
   context?: MCPToolCallContext,
 ): Promise<RPCToolCallContent[]> {
@@ -300,7 +304,7 @@ export async function getTools(character?: character | groupChat) {
 //Currently just a wrapper for callMCPTool, but can be extended later for more than MCPs
 export async function callTool(
   methodName: string,
-  args: unknown,
+  args: JsonRpcPayload | undefined,
   mcpURL?: string,
   context?: MCPToolCallContext,
 ) {
@@ -406,7 +410,7 @@ export type toolCallData = {
   call: {
     id: string;
     name: string;
-    arg: unknown;
+    arg: JsonRpcPayload | undefined;
   };
   response: RPCToolCallContent[];
 };

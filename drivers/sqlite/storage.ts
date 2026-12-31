@@ -189,16 +189,16 @@ export class SqliteStorage
       .where("singleton", "=", true)
       .executeTakeFirstOrThrow();
 
-    const revision = Number(row.revision || 0);
+    const revision = row.revision || 0;
     this.setCurrentRevision(revision);
     driverLog.debug("getState done", {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
       ms: Date.now() - startedAt,
     });
     return {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
     };
   };
 

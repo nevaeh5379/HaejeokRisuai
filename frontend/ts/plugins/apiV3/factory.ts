@@ -28,9 +28,11 @@ import {
 } from "./rpcTypes";
 import {
   extractRemoteInstance,
-  invokeRemoteInstanceMethod,
+  type HostCallOutcome,
   type RemoteInstance,
-} from "./remoteDispatch";
+  type ResolvedHostCall,
+} from "../boundaries/rpc";
+import { invokeRemoteInstanceMethod } from "./remoteDispatch";
 import { invokeRootMethod } from "./rootDispatch";
 import type { PluginV3Api } from "./v3.svelte";
 
@@ -97,7 +99,7 @@ export class SandboxHost {
     this.apiFactory = apiFactory;
   }
 
-  public executeInIframe(code: string): Promise<unknown> {
+  public executeInIframe(code: string): Promise<RpcPayload | undefined> {
     return new Promise((resolve, reject) => {
       const reqId = createRandomId("exec_");
       const handler = (event: MessageEvent) => {
@@ -120,14 +122,14 @@ export class SandboxHost {
     });
   }
 
-  private serialize(val: unknown): ResponseMessage["result"] {
-    const remoteInstance = extractRemoteInstance(val);
-    if (remoteInstance) {
+  private serializeOutcome(outcome: ResolvedHostCall): ResponseMessage["result"] {
+    if (outcome.kind === "remote") {
       const id = createRandomId("ref_");
-      this.instanceRegistry.set(id, remoteInstance);
+      this.instanceRegistry.set(id, outcome.instance);
       return { __type: "REMOTE_REF" as const, id };
     }
-    if (val instanceof Response) {
+    if (outcome.kind === "response") {
+      const val = outcome.response;
       return {
         __type: "CALLBACK_STREAMS" as const,
         __specialType: "Response" as const,
@@ -139,14 +141,17 @@ export class SandboxHost {
         },
       };
     }
-    if (val instanceof WritableStream || val instanceof TransformStream) {
+    if (outcome.kind === "stream") {
       return {
         __type: "CALLBACK_STREAMS" as const,
         __specialType: "none" as const,
-        value: val,
+        value: outcome.stream,
       };
     }
-    return rpcPayloadSchema.parse(val);
+    if (outcome.kind === "payload") {
+      return outcome.payload;
+    }
+    return undefined;
   }
 
   private sanitizeCallbackArg(arg: DeserializedRpcValue): RpcPayload {
@@ -340,20 +345,21 @@ export class SandboxHost {
   private invokeApiMethod(
     data: CallMessage,
     usedAbortIds: string[],
-  ): unknown {
+  ): () => Promise<ResolvedHostCall> {
     const args = this.deserializeArgs(data.args ?? [], usedAbortIds);
+    let call: HostCallOutcome;
     if (data.type === "CALL_ROOT") {
-      const call = invokeRootMethod(this.apiFactory, data.method, args);
+      call = invokeRootMethod(this.apiFactory, data.method, args);
       if (!call.found) throw new Error(`API method ${data.method} not found`);
-      return call.value;
+      return call.resolve;
     }
     const instance = this.instanceRegistry.get(data.id);
     if (!instance) throw new Error("Instance not found or released");
-    const call = invokeRemoteInstanceMethod(instance, data.method, args);
+    call = invokeRemoteInstanceMethod(instance, data.method, args);
     if (!call.found) {
       throw new Error(`Method ${data.method} missing on instance`);
     }
-    return call.value;
+    return call.resolve;
   }
 
   private async sendDatabaseSnapshot(
@@ -451,12 +457,13 @@ export class SandboxHost {
     let transferables: Transferable[] = [];
     let streamCleanups: (() => void)[] = [];
     try {
-      const result = await this.invokeApiMethod(data, usedAbortIds);
-      if (result instanceof DatabaseSnapshotTransfer) {
-        await this.sendDatabaseSnapshot(result, data, streamCleanups);
+      const resolve = this.invokeApiMethod(data, usedAbortIds);
+      const outcome = await resolve();
+      if (outcome.kind === "snapshot") {
+        await this.sendDatabaseSnapshot(outcome.transfer, data, streamCleanups);
         response.databaseSnapshot = true;
       } else {
-        response.result = this.serialize(result);
+        response.result = this.serializeOutcome(outcome);
         const stream = replaceStreamsWithPorts(
           response.result,
           this.activeStreamCleanups,

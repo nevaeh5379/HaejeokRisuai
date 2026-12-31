@@ -36,7 +36,7 @@ type PersistedRecord = PortableDatabaseStreamPersistedRecord;
 type PersistedRecordType = PersistedRecord["type"];
 type StreamRecord =
   | PersistedRecord
-  | { type: "cold-storage"; key: string; value: unknown };
+  | { type: "cold-storage"; key: string; value: string };
 type StorageSyncSummary = NonNullable<
   Awaited<ReturnType<ISqlStorage["getStorageSyncSummary"]>>
 >;
@@ -49,7 +49,7 @@ export interface PortableDatabaseStreamProgress {
 
 export interface PortableDatabaseStreamExportHooks {
   writeFragment(fragment: PortableDatabaseStreamFragment): Promise<void>;
-  writeColdStorage(key: string, value: unknown): Promise<void>;
+  writeColdStorage(key: string, value: string): Promise<void>;
   onRecord?(record: PersistedRecord): void;
   onProgress?(progress: PortableDatabaseStreamProgress): void;
 }

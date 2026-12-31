@@ -636,7 +636,7 @@ async function recoverTerminalJob(job: DurableModelJobRecord): Promise<void> {
     return;
   }
   const raw = await readJournal(job);
-  const text = decodeDurableModelJob(job.protocol, raw, job.streaming === true);
+  const text = decodeDurableModelJob(job.protocol, raw, job.streaming);
   if (!text.trim()) {
     console.warn("[ModelJobRecovery] recovered response was empty", job.id);
     await claimJob(job.id);
@@ -675,7 +675,7 @@ async function applyActiveTerminal(
     const text = decodeDurableModelJob(
       terminal.protocol,
       raw,
-      terminal.streaming === true,
+      terminal.streaming,
     );
     if (text.trim()) await slotRecoveredText(terminal, text);
     else await claimJob(terminal.id);
@@ -713,7 +713,7 @@ async function recoverActiveJob(job: DurableModelJobRecord): Promise<void> {
       const partialText = decodeDurableModelJob(
         job.protocol,
         partialRaw,
-        job.streaming === true,
+        job.streaming,
       );
       schedulePreviewRecoveredText(job, partialText);
     });

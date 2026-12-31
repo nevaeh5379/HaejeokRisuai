@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type {
   LocalBackupDatabaseStreamAppendInput,
   LocalBackupDatabaseStreamFinalizeResult,
@@ -170,7 +171,7 @@ export class RemoteLocalBackupClient {
     operation: () => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
-    let lastError: unknown;
+    let lastError: Error = new Error("Local backup import request failed.");
     for (
       let attempt = 1;
       attempt <= LOCAL_BACKUP_IMPORT_REQUEST_ATTEMPTS;
@@ -179,7 +180,7 @@ export class RemoteLocalBackupClient {
       try {
         return await operation();
       } catch (error) {
-        lastError = error;
+        lastError = toBoundaryError(error);
         if (signal?.aborted) throw error;
         const retryable =
           !(error instanceof RemoteLocalBackupError) ||
@@ -257,7 +258,7 @@ export class RemoteLocalBackupClient {
 
   async finalizeDatabaseStream(
     id: string,
-    manifest: unknown,
+    manifest: object,
     signal?: AbortSignal,
   ): Promise<LocalBackupDatabaseStreamFinalizeResult> {
     const response = await this.apiClient.request(

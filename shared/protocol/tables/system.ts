@@ -165,7 +165,7 @@ export interface PluginValuesTable {
 
 export interface PluginCustomStorageTable {
   key: string;
-  value: unknown;
+  value: string | number | boolean | null | object;
   updated_at: Generated<Date>;
 }
 

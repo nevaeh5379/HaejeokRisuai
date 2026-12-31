@@ -1,3 +1,4 @@
+import type { JsonRpcPayload } from "../mcpParsing.ts";
 import { MCPClientLike } from "../internalmcp";
 import type { MCPToolCallContext } from "../mcp";
 import type { MCPTool, MCPToolHandler, RPCToolCallContent } from "../mcplib";
@@ -67,9 +68,9 @@ backgroundEmbedding is an HTML string mainly for custom styling. It can, and mos
 `;
 
 function injectDefaultCharacterId(
-  args: unknown,
+  args: JsonRpcPayload | undefined,
   context?: MCPToolCallContext,
-): unknown {
+): JsonRpcPayload | undefined {
   const parsedArgs = argsWithIdSchema.safeParse(args);
   if (!parsedArgs.success) return args;
   const hasId = Boolean(parsedArgs.data.id);
@@ -108,7 +109,7 @@ export class RisuAccessClient extends MCPClientLike {
 
   async callTool(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     try {

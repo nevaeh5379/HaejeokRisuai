@@ -41,7 +41,7 @@ function parentFirstBranches(graph: PortableBranchGraph): Branch[] {
     ordered.push(branch);
   };
   [...graph.branches]
-    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
     .forEach(visit);
   return ordered;
 }
@@ -154,7 +154,7 @@ async function restoreSingleBranch(
     parentBranchId,
     forkMessageId: branch.forkMessageId ?? undefined,
     reason: branch.reason === "reroll" ? "reroll" : "manual",
-    createdAt: Number(branch.createdAt || 0),
+    createdAt: branch.createdAt || 0,
   });
   context.existingIds.add(created.id);
   context.idMap.set(branch.id, created.id);

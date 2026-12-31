@@ -1,5 +1,11 @@
 import { Buffer } from "buffer";
 import { z } from "zod";
+import { toBoundaryError } from "../boundaries/error.ts";
+import {
+  createNullableBoundaryParser,
+  safeParseBoundaryValue,
+  safeParseJsonWithSchema,
+} from "../boundaries/json.ts";
 import {
   describeIllustrationError,
   IllustrationRequestError,
@@ -460,15 +466,30 @@ export const falRequestBodySchema = z.strictObject({
 });
 export type FalRequestBody = z.infer<typeof falRequestBodySchema>;
 
-const comfyWorkflowInputValueSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.array(z.union([z.string(), z.number()])),
-]);
+type ComfyWorkflowInputValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ComfyWorkflowInputValue[]
+  | { [key: string]: ComfyWorkflowInputValue };
 
-export const comfyWorkflowNodeSchema = z.strictObject({
+const comfyWorkflowInputValueSchema: z.ZodType<ComfyWorkflowInputValue> =
+  z.lazy(() =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(comfyWorkflowInputValueSchema),
+      z.record(z.string(), comfyWorkflowInputValueSchema),
+    ]),
+  );
+
+export const comfyWorkflowNodeSchema = z.object({
   inputs: z.record(z.string(), comfyWorkflowInputValueSchema),
+  class_type: z.string().optional(),
+  _meta: z.record(z.string(), comfyWorkflowInputValueSchema).optional(),
 });
 export type ComfyWorkflowNode = z.infer<typeof comfyWorkflowNodeSchema>;
 
@@ -579,7 +600,7 @@ const comfyHistoryItemSchema = z.strictObject({
 });
 export type ComfyHistoryItem = z.infer<typeof comfyHistoryItemSchema>;
 
-const comfyHistoryResponseSchema = z.record(
+export const comfyHistoryResponseSchema = z.record(
   z.string(),
   comfyHistoryItemSchema,
 );
@@ -589,7 +610,21 @@ const comfyHistoryResponseSchema = z.record(
  *
  * 한국어: 각 제공자의 구체적인 스키마로 파싱하는 제공자 응답 본문.
  */
-export type ImageGenerationResponseData = unknown;
+export type ImageGenerationResponseData =
+  | Uint8Array
+  | string
+  | number
+  | boolean
+  | null
+  | WebUiImageResponse
+  | OpenAIImageResponse
+  | ImagenImageResponse
+  | WavespeedResponse
+  | ComfyPromptResponse
+  | ComfyErrorResponse
+  | FalImageResponse
+  | Record<string, ComfyHistoryItem>
+  | undefined;
 
 export const imageGenerationRequestOptionsSchema = z.strictObject({
   body: imageGenerationRequestBodySchema.optional(),
@@ -806,18 +841,14 @@ function comfyNodeDiagnostics(id: string, node: ComfyNodeError): string[] {
   return lines;
 }
 
-function comfyValidationDiagnostic(data: unknown): string | undefined {
-  let parsed: unknown = data;
-  if (typeof data === "string") {
-    try {
-      parsed = JSON.parse(data);
-    } catch {
-      return undefined;
-    }
-  }
-
-  const response = comfyErrorResponseSchema.safeParse(parsed);
-  if (!response.success) return undefined;
+function comfyValidationDiagnostic(
+  data: ImageGenerationResponseData,
+): string | undefined {
+  const response =
+    typeof data === "string"
+      ? safeParseJsonWithSchema(data, comfyErrorResponseSchema)
+      : safeParseBoundaryValue(data, comfyErrorResponseSchema);
+  if (!response?.success) return undefined;
   const lines: string[] = [];
   const responseError =
     "error" in response.data ? response.data.error : undefined;
@@ -870,12 +901,8 @@ export function randomInt(min: number, max: number): number {
  *
  * 한국어: 앱 알림 모듈에 의존하지 않고 제공자 실패를 예외로 전달하는 함수.
  */
-export function throwProviderError(error: unknown): never {
-  throw error instanceof Error
-    ? error
-    : new Error(
-        typeof error === "string" ? error : "Image provider request failed",
-      );
+export function throwProviderError(error: string | Error): never {
+  throw toBoundaryError(error, "Image provider request failed");
 }
 
 /**
@@ -891,7 +918,7 @@ export async function rethrowAsError<T>(task: () => Promise<T>): Promise<T> {
   try {
     return await task();
   } catch (error) {
-    return throwProviderError(error);
+    throw toBoundaryError(error, "Image provider request failed");
   }
 }
 
@@ -904,19 +931,13 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function parseComfyHistoryItem(
-  value: unknown,
-): ComfyHistoryItem | null {
-  const parsed = comfyHistoryItemSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
+export const parseComfyHistoryItem = createNullableBoundaryParser(
+  comfyHistoryItemSchema,
+);
 
-export function parseComfyHistoryResponse(
-  value: unknown,
-): Record<string, ComfyHistoryItem> | null {
-  const parsed = comfyHistoryResponseSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
+export const parseComfyHistoryResponse = createNullableBoundaryParser(
+  comfyHistoryResponseSchema,
+);
 
 /**
  * Wraps base64 PNG bytes in a data URL.

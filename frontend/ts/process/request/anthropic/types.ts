@@ -23,7 +23,7 @@ export type AnthropicToolUseBlock = {
   type: "tool_use";
   id: string;
   name: string;
-  input: unknown;
+  input: object | null;
   cache_control?: AnthropicCacheControl;
 };
 
@@ -73,7 +73,7 @@ export type AnthropicRequestBody = {
   tools?: {
     name: string;
     description: string;
-    input_schema: unknown;
+    input_schema?: object | null;
   }[];
   temperature?: number;
   top_k?: number;

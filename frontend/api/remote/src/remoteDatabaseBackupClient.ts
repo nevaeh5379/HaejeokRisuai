@@ -96,7 +96,7 @@ export class RemoteDatabaseBackupClient {
     };
   }
 
-  private async jsonBody(payload: unknown): Promise<{
+  private async jsonBody(payload: object): Promise<{
     body: BodyInit;
     contentEncoding?: string;
   }> {

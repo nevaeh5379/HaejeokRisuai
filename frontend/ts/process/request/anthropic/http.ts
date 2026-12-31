@@ -1,3 +1,4 @@
+import { stringifyBoundaryResponse } from "../../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   fetchNative,
@@ -457,8 +458,7 @@ async function fetchClaudeStandardResponse(
   );
 }
 
-function createClaudeHttpFailure(data: unknown): requestDataResponse {
-  const stringlified = JSON.stringify(data);
+function createClaudeHttpFailure(stringlified: string): requestDataResponse {
   return {
     type: "fail",
     result: stringlified,
@@ -502,16 +502,20 @@ async function handleClaudeStandardResponse(
   },
 ): Promise<requestDataResponse> {
   const { replacerURL, headers, body, arg, config, res } = options;
-  if (!res.ok) return createClaudeHttpFailure(res.data);
+  if (!res.ok) {
+    return createClaudeHttpFailure(stringifyBoundaryResponse(res.data));
+  }
   const parsed = anthropicMessageResponseSchema.safeParse(res.data);
   if (!parsed.success) {
-    return { type: "fail", result: JSON.stringify(res.data) };
+    return { type: "fail", result: stringifyBoundaryResponse(res.data) };
   }
   const response = parsed.data;
-  if (response.error) return createClaudeHttpFailure(response.error);
+  if (response.error) {
+    return createClaudeHttpFailure(JSON.stringify(response.error));
+  }
   const contents = response.content;
   if (!contents || contents.length === 0) {
-    return { type: "fail", result: JSON.stringify(res.data) };
+    return { type: "fail", result: stringifyBoundaryResponse(res.data) };
   }
 
   const hasToolUse = contents.some((content) => content.type === "tool_use");

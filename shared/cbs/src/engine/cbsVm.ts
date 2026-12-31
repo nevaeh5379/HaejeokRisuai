@@ -1,3 +1,4 @@
+import { stringifyCbsEntry } from "../boundaries/cbsJson";
 import { calcString } from "../calc";
 import { substituteCalcVarsWithReader } from "../calcVars";
 import type { CbsArray, matcherArg } from "../types";
@@ -474,7 +475,7 @@ const OP_HANDLERS: readonly OpHandler[] = [
       parseEachArrayCached(evalOps(item.a ?? [], ctx)).at(
         Number(evalOps(item.b ?? [], ctx)),
       ) ?? "null";
-    return typeof el === "object" ? JSON.stringify(el) : String(el);
+    return stringifyCbsEntry(el);
   },
 ];
 

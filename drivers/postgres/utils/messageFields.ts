@@ -19,6 +19,7 @@ import type {
   MessagesTable,
 } from "../../../shared/protocol/tables/chat.ts";
 import { projectFields } from "../../common/fieldProjection.ts";
+import { readBigIntNumber } from "../../common/sqlDialect.ts";
 import type { PostgresDatabase } from "../type.ts";
 import {
   detachMessagesFromBranchGraph,
@@ -460,7 +461,7 @@ function buildMessageFields(
     role: row.role ?? "user",
     data,
     saying: row.saying_character_id ?? "",
-    time: row.sent_time != null ? Number(row.sent_time) : 0,
+    time: row.sent_time != null ? readBigIntNumber(row.sent_time) : 0,
     generationInfo: mapGenerationRow(maps.genById.get(id)),
     promptInfo: mapPromptRow(id, maps),
     name: row.sender_name ?? "",

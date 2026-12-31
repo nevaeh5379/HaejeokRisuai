@@ -1,9 +1,6 @@
 import { z } from "zod";
-import type { RemoteInstance } from "./remoteDispatch";
-
-const errorMessageSchema = z.strictObject({
-  message: z.string().min(1),
-});
+import { describePluginError } from "../boundaries/rpc";
+import type { RemoteInstance } from "../boundaries/rpc";
 
 export const remoteRefSchema = z.strictObject({
   __type: z.literal("REMOTE_REF"),
@@ -275,14 +272,7 @@ export function createRandomId(prefix: string): string {
  * @param fallback - Message used when the value has no message. 메시지가 없을 때 사용할 메시지.
  * @returns Error message string. 오류 메시지 문자열.
  */
-export function describeError(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-  if (typeof error === "string" && error) return error;
-  const parsed = errorMessageSchema.safeParse(error);
-  if (parsed.success) return parsed.data.message;
-  if (error) return String(error);
-  return fallback;
-}
+export { describePluginError as describeError };
 
 /**
  * Returns whether a value is a plain object literal with `Object.prototype`.

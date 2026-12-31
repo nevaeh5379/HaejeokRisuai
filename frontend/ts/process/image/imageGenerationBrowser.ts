@@ -1,8 +1,8 @@
+import { toImageGenerationResponseData } from "../boundaries/imageResponse";
 import type {
   ComfyConfig,
   ImageGenerationRuntime,
   ImageGenerationSettings,
-  ImageGenerationResponseData,
 } from "@risuai/protocol/src/imageGeneration.ts";
 import {
   IMAGE_GENERATION_SETTING_KEYS,
@@ -218,11 +218,6 @@ export async function getImageGenerationSettings(): Promise<ImageGenerationSetti
   return buildImageGenerationSettings(await readImageSettingValues(sql));
 }
 
-function toResponseData(data: unknown): ImageGenerationResponseData {
-  if (data instanceof Uint8Array) return data;
-  return data;
-}
-
 function toGlobalFetchMethod(
   method: string | undefined,
 ): "POST" | "GET" | undefined {
@@ -270,7 +265,7 @@ export const browserImageRuntime: ImageGenerationRuntime = {
     });
     return {
       ok: result.ok,
-      data: toResponseData(result.data),
+      data: toImageGenerationResponseData(result.data),
       status: result.status,
       headers: result.headers,
     };

@@ -1,3 +1,4 @@
+import type { JsonRpcPayload } from "../mcpParsing.ts";
 import {
   type MCPTool,
   MCPToolHandler,
@@ -140,7 +141,7 @@ export class ChatHandler extends MCPToolHandler {
 
   async handle(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[] | null> {
     if (toolName === "risu-get-chat-history") {

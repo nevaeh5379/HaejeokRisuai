@@ -1,6 +1,7 @@
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { z } from "zod";
+import { parseDefinedWithSchema } from "../../boundaries/storage";
 
 /** Aliases belong only to aggregate backups and their external API format. */
 const legacyPresetAliases = [
@@ -56,22 +57,6 @@ const legacyPresetFieldsSchema = z.strictObject({
 export type LegacyPresetFields = z.infer<typeof legacyPresetFieldsSchema>;
 
 /**
- * Validates one preset alias field value against its concrete schema when defined.
- * 정의되어 있는 경우 프리셋 별칭 필드 값 하나를 구체적 스키마로 검증함.
- */
-function parseLegacyPresetAliasValue(
-  key: "NAISettings" | "regex" | "reasonEffort",
-  value: unknown,
-):
-  | PresetFields["NAISettings"]
-  | PresetFields["regex"]
-  | PresetFields["reasonEffort"]
-  | undefined {
-  if (value === undefined) return undefined;
-  return legacyPresetFieldsSchema.shape[key].parse(value);
-}
-
-/**
  * Moves legacy backup preset aliases to their current `PresetFields` keys in place.
  * 레거시 백업 프리셋 별칭을 현재 `PresetFields` 키로 제자리에서 옮김.
  */
@@ -107,7 +92,10 @@ export function writeLegacyPresetFields(root: object): object {
   const next = new Map(Object.entries(root));
   for (const { legacy, current } of legacyPresetAliases) {
     if (!next.has(current)) continue;
-    const value = parseLegacyPresetAliasValue(current, next.get(current));
+    const value = parseDefinedWithSchema(
+      legacyPresetFieldsSchema.shape[current],
+      next.get(current),
+    );
     next.delete(current);
     next.set(legacy, value);
   }

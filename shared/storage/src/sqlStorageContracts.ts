@@ -501,7 +501,7 @@ export interface ISqlStorage {
      * Deletes one root setting value; missing keys are a no-op.
      * 루트 설정 값 하나를 삭제한다. 없는 키는 무시한다.
      */
-    delete<K extends keyof SettingFields>(key: K): Promise<void>;
+    delete(key: keyof SettingFields): Promise<void>;
     /**
      * Enumerates persisted root setting keys without reading values.
      * 값을 읽지 않고 저장된 루트 설정 키를 열거한다.

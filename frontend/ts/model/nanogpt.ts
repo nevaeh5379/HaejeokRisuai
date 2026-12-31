@@ -1,4 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 import {
@@ -239,24 +240,9 @@ function toNanoGPTModelInfo(raw: z.infer<typeof rawModelSchema>): NanoGPTModelIn
   };
 }
 
-/**
- * Validates a parsed JSON payload against a schema and returns the typed
- * result, or `null` when the payload does not match.
- * 구문 분석된 JSON 페이로드를 스키마로 검증해 타입된 결과를 반환하며,
- * 일치하지 않으면 `null`을 반환함.
- *
- * @param schema - Zod schema to validate against. 검증에 사용할 Zod 스키마.
- * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드.
- * @returns Typed payload, or `null` when invalid.
- * 타입된 페이로드이며, 잘못되면 `null`.
- */
-function parseWithSchema<T extends z.ZodType>(
-  schema: T,
-  json: unknown,
-): z.infer<T> | null {
-  const parsed = schema.safeParse(json);
-  return parsed.success ? parsed.data : null;
-}
+const rawModelsResponseSchema = z.strictObject({
+  data: z.array(rawModelSchema).optional(),
+});
 
 export async function getNanoGPTBalance(
   key: string,
@@ -267,8 +253,8 @@ export async function getNanoGPTBalance(
       headers: { "x-api-key": key, "Content-Type": "application/json" },
     });
     if (!res.ok) return null;
-    const json: unknown = await res.json();
-    return parseWithSchema(balanceSchema, json);
+    const parsed = await safeReadJsonResponseWithSchema(res, balanceSchema);
+    return parsed?.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -282,8 +268,8 @@ export async function getNanoGPTSubscription(
       headers: { Authorization: "Bearer " + key },
     });
     if (!res.ok) return null;
-    const json: unknown = await res.json();
-    return parseWithSchema(subscriptionSchema, json);
+    const parsed = await safeReadJsonResponseWithSchema(res, subscriptionSchema);
+    return parsed?.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -301,27 +287,33 @@ export async function getNanoGPTModelProviders(
       },
     );
     if (!res.ok) return null;
-    const json: unknown = await res.json();
-    return parseWithSchema(modelProvidersSchema, json);
+    const parsed = await safeReadJsonResponseWithSchema(
+      res,
+      modelProvidersSchema,
+    );
+    return parsed?.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Maps the `data` array of a raw NanoGPT models response into
- * `NanoGPTModelInfo` entries, returning an empty list for invalid payloads.
- * 원시 NanoGPT 모델 응답의 `data` 배열을 `NanoGPTModelInfo` 항목으로
- * 매핑하며, 잘못된 페이로드면 빈 목록을 반환함.
+ * Reads and normalizes a NanoGPT models response into `NanoGPTModelInfo`
+ * entries, returning an empty list for invalid payloads.
+ * NanoGPT 모델 응답을 읽어 `NanoGPTModelInfo` 항목으로 정규화하며,
+ * 잘못된 페이로드면 빈 목록을 반환함.
  *
- * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드.
+ * @param res - Fetch response object. Fetch 응답 객체.
  * @returns Normalized model list. 정규화된 모델 목록.
  */
-function mapRawModels(json: unknown): NanoGPTModelInfo[] {
-  const parsed = z
-    .strictObject({ data: z.array(rawModelSchema).optional() })
-    .safeParse(json);
-  if (!parsed.success) return [];
+async function readNanoGPTModelsResponse(
+  res: Response,
+): Promise<NanoGPTModelInfo[]> {
+  const parsed = await safeReadJsonResponseWithSchema(
+    res,
+    rawModelsResponseSchema,
+  );
+  if (!parsed?.success) return [];
   const models = parsed.data.data ?? [];
   return models.map(toNanoGPTModelInfo);
 }
@@ -338,8 +330,7 @@ export async function getNanoGPTSubscriptionModels(
       },
     );
     if (!res.ok) return [];
-    const json: unknown = await res.json();
-    return mapRawModels(json);
+    return await readNanoGPTModelsResponse(res);
   } catch {
     return [];
   }
@@ -359,8 +350,7 @@ export async function getNanoGPTModels(): Promise<NanoGPTModelInfo[]> {
         ? { "Content-Type": "application/json", Authorization: "Bearer " + key }
         : { "Content-Type": "application/json" },
     });
-    const json: unknown = await res.json();
-    return mapRawModels(json);
+    return await readNanoGPTModelsResponse(res);
   } catch {
     return [];
   }

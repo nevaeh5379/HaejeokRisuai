@@ -47,7 +47,7 @@ const MAX_SQL_QUERY_PARAMS = 60_000;
  * @param table - Target table name. 대상 테이블 이름.
  * @param rows - Rows to insert. 삽입할 행 목록.
  */
-export async function insertBatched<TB extends keyof PostgresDatabase & string>(
+export async function insertBatched<TB extends keyof PostgresDatabase>(
   trx: Transaction<PostgresDatabase>,
   table: TB,
   rows: readonly InsertObject<PostgresDatabase, TB>[],

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { describeBoundaryError } from "../../boundaries/error.ts";
+import { parseLegacyJsonArray } from "../../boundaries/json.ts";
 import type {
   HypaAction,
   HypaActionReply,
@@ -93,7 +95,7 @@ function legacyStringlizeChat(
 
 /** Removes punctuation characters used for subset comparison. 부분 문자열 비교에 쓰는 문장 부호를 제거하는 함수. */
 function stripHypaPunctuation(text: string): string {
-  return String(text).replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "");
+  return text.replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "");
 }
 
 /** Checks that every list item exists in the available set. 목록 항목 전체가 사용 가능 집합에 있는지 확인하는 함수. */
@@ -168,7 +170,7 @@ async function* summarizeSupaMemory(
   try {
     result = yield* summarizeLegacy(state.supaMemory, state.config);
   } catch (error) {
-    return `SupaMemory: HTTP: ${error}`;
+    return `SupaMemory: HTTP: ${describeBoundaryError(error)}`;
   }
   state.currentTokens -= yield* plainCount(state.supaMemory);
   state.currentTokens += yield* plainCount(`${result}\n\n`);
@@ -245,7 +247,7 @@ async function* mergeChunkSummary(
   try {
     result = yield* summarizeLegacy(chunkText, state.config);
   } catch (error) {
-    return `SupaMemory: HTTP: ${error}`;
+    return `SupaMemory: HTTP: ${describeBoundaryError(error)}`;
   }
   const resultTokens = yield* plainCount(`${result}\n\n`);
   const summaryLine = result.replace(/\n+/g, "\n");
@@ -256,7 +258,7 @@ async function* mergeChunkSummary(
     try {
       state.supaMemory = yield* summarizeLegacy(state.supaMemory, state.config);
     } catch (error) {
-      return `SupaMemory: HTTP: ${error}`;
+      return `SupaMemory: HTTP: ${describeBoundaryError(error)}`;
     }
     state.currentTokens -= yield* plainCount(oldSupa);
     state.currentTokens += yield* plainCount(state.supaMemory);
@@ -327,17 +329,17 @@ function loadStoredLegacyMemory(
   // When legacy SupaMemory data is opened with Hypa enabled, the browser
   // implementation deliberately starts a fresh Hypa memory instead of
   // treating the old Supa blob as a Hypa record.
-  let json: unknown;
-  try {
-    json = JSON.parse(storedData.trim());
-  } catch {
-    return { ...result, error: "hypaMemory: hypaMemory is not valid JSON" };
-  }
-  if (!Array.isArray(json)) {
-    return { ...result, error: "hypaMemory: hypaMemory isn't Array" };
-  }
-  const parsedRecords = legacyMemoryDataSchema.safeParse(json);
-  if (!parsedRecords.success) {
+  const parsedRecords = parseLegacyJsonArray(
+    storedData.trim(),
+    legacyMemoryDataSchema,
+  );
+  if (!parsedRecords.ok) {
+    if (parsedRecords.reason === "invalid_json") {
+      return { ...result, error: "hypaMemory: hypaMemory is not valid JSON" };
+    }
+    if (parsedRecords.reason === "not_array") {
+      return { ...result, error: "hypaMemory: hypaMemory isn't Array" };
+    }
     return { ...result, error: "hypaMemory: hypaMemory has invalid records" };
   }
   const records = parsedRecords.data;
@@ -418,7 +420,7 @@ async function* retrieveHypaResult(
     .map(([index]) => chunks[index])
     .slice(0, 3);
   if (selectedTexts.length === 0) return { text: "", tokens: 0 };
-  const hypaResult = `past events: ${selectedTexts}`;
+  const hypaResult = `past events: ${selectedTexts.join(",")}`;
   const [addedTokens = 0] = yield* tokenize([
     { role: "assistant", content: hypaResult, memo: "hypaMemory" },
   ]);

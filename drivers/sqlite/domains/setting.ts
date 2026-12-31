@@ -63,7 +63,7 @@ export class SettingStorage implements ISqlStorageDomain<"setting"> {
     });
   }
 
-  async delete<K extends keyof SettingFields>(key: K): Promise<void> {
+  async delete(key: keyof SettingFields): Promise<void> {
     const startedAt = Date.now();
     settingLog.debug("setting.delete start", { key });
     await settingUtils.deleteSetting(this.ctx.db, key, this.ctx.setCurrentRevision);

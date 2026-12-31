@@ -28,8 +28,11 @@ import {
 } from "./modelJobUpstream.ts";
 import {
   createModelJobRecord,
-  parseModelJobRecords,
+  modelJobRecordsSchema,
+  normalizeModelJobRecords,
 } from "./modelJobRecords.ts";
+import { asError, onBoundaryError } from "../boundaries/error.ts";
+import { safeReadJsonFileWithSchema } from "../boundaries/json.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
 
 export { normalizeHeaders };
@@ -115,7 +118,7 @@ export interface ModelJobManager {
   registerRoutes(app: Hono, options?: RouteOptions): void;
   createJob(
     arg: CreateModelJobRequest | undefined,
-    eventContext?: { sourceClientId?: unknown },
+    eventContext?: { sourceClientId?: string | null },
   ): CreateJobResult;
   getJob(jobId: string): DurableModelJobRecord | null;
   listJobs(
@@ -140,7 +143,7 @@ function isRunningModelJobActive(
   lookup: (jobId: string) => ActiveModelJob | undefined,
 ): boolean {
   if (record.status !== "running") return false;
-  if (record.recoverable === false) return true;
+  if (!record.recoverable) return true;
   const job = lookup(record.id);
   if (!job) return true;
   return !job.controller.signal.aborted;
@@ -163,15 +166,8 @@ function journalPathFor(root: string, jobId: string): string {
 
 /** Loads the metadata sidecar, ignoring first-run and damaged files. 사이드카를 읽으며 최초 실행 또는 손상 파일은 무시한다. */
 function loadModelJobRecords(metadataPath: string): DurableModelJobRecord[] {
-  try {
-    const parsed: unknown = JSON.parse(
-      fs.readFileSync(metadataPath, "utf8"),
-    );
-    return parseModelJobRecords(parsed);
-  } catch {
-    /* first run or damaged sidecar */
-  }
-  return [];
+  const parsed = safeReadJsonFileWithSchema(metadataPath, modelJobRecordsSchema);
+  return parsed?.success ? normalizeModelJobRecords(parsed.data) : [];
 }
 
 /** Serializes metadata writes through the shared write chain. 공유 쓰기 체인으로 메타데이터 쓰기를 직렬화한다. */
@@ -183,10 +179,9 @@ function persistRecords(context: ModelJobContext): Promise<void> {
       await fsp.writeFile(tmp, snapshot, { mode: 0o600 });
       await fsp.rename(tmp, context.metadataPath);
     })
-    .catch((error: unknown) =>
-      context.logger.error(
-        "[model-jobs] metadata write failed",
-        toError(error),
+    .catch(
+      onBoundaryError((error) =>
+        context.logger.error("[model-jobs] metadata write failed", error),
       ),
     );
   return context.writeChain;
@@ -230,7 +225,7 @@ function emitEvent(
   } catch (error) {
     context.logger.warn?.(
       "[model-jobs] event listener failed",
-      toError(error),
+      asError(error),
     );
   }
 }
@@ -267,13 +262,13 @@ function cleanupRecords(context: ModelJobContext): void {
     TERMINAL.has(record.status),
   );
   const removable = terminal
-    .filter((record) => record.claimed || record.recoverable === false)
+    .filter((record) => record.claimed || !record.recoverable)
     .filter(
       (record) => (record.endedAt || record.createdAt) < now - RETAIN_AGE_MS,
     );
   const protectedIds = new Set(
     context.records
-      .filter((record) => !record.claimed && record.recoverable !== false)
+      .filter((record) => !record.claimed && record.recoverable)
       .map((record) => record.id),
   );
   const overflow = terminal
@@ -298,11 +293,6 @@ function cleanupRecords(context: ModelJobContext): void {
   }
 
   void persistRecords(context);
-}
-
-/** Converts any caught value into an `Error`. 캐치된 값을 `Error`로 변환한다. */
-function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }
 
 /** Resolves the terminal status of a finished run. 종료된 실행의 최종 상태를 결정한다. */
@@ -398,7 +388,7 @@ async function runJob(
     await copyUpstreamBody(job, upstream.body, stream, writeFailure);
     throwIfJobAborted(job);
   } catch (error) {
-    failure = toError(error);
+    failure = asError(error);
   } finally {
     await new Promise((resolve) => stream.end(resolve));
     if (!failure && writeFailure.error) failure = writeFailure.error;
@@ -423,7 +413,7 @@ function buildUpstreamRequest(
 function startModelJob(
   context: ModelJobContext,
   request: NormalizedCreateModelJobRequest,
-  eventContext: { sourceClientId?: unknown },
+  eventContext: { sourceClientId?: string | null },
 ): CreateJobResult {
   const id = crypto.randomUUID();
   const record = createModelJobRecord(request, id);
@@ -446,8 +436,10 @@ function startModelJob(
     context,
     job,
     buildUpstreamRequest(request),
-  ).catch((error: unknown) =>
-    context.logger.error("[model-jobs] run failed", toError(error)),
+  ).catch(
+    onBoundaryError((error) =>
+      context.logger.error("[model-jobs] run failed", error),
+    ),
   );
   return { jobId: id, runPromise };
 }
@@ -470,7 +462,7 @@ function findRunningForChat(
 function createJobRecord(
   context: ModelJobContext,
   arg: CreateModelJobRequest | undefined,
-  eventContext: { sourceClientId?: unknown } = {},
+  eventContext: { sourceClientId?: string | null } = {},
 ): CreateJobResult {
   const normalized = normalizeModelJobCreateRequest(arg);
   if (normalized.error !== undefined) {
@@ -520,7 +512,7 @@ function listJobRecords(
       context.records
         .filter(
           (record) =>
-            record.status === "running" && record.recoverable !== false,
+            record.status === "running" && record.recoverable,
         )
         .sort((a, b) => b.createdAt - a.createdAt),
     );
@@ -532,7 +524,7 @@ function listJobRecords(
         (record) =>
           TERMINAL.has(record.status) && record.status !== "aborted",
       )
-      .filter((record) => record.recoverable !== false && !record.claimed)
+      .filter((record) => record.recoverable && !record.claimed)
       .sort((a, b) => a.createdAt - b.createdAt),
   );
 }

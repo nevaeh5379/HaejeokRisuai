@@ -12,14 +12,11 @@ import { z } from "zod";
 import { appVer } from "./appVersion";
 import { canChooseUpdateChannel, getUpdateChannel } from "./updateChannel";
 import { findUpdateTag } from "./updateRelease";
+import { checkAndroidUpdateAvailability } from "../boundaries/android";
 
 const UPDATE_REMINDER_KEY = "risu_update_reminder";
 
 type ListenerHandle = { remove(): Promise<void> };
-
-const androidUpdate = z.strictObject({
-  available: z.boolean(),
-});
 
 const desktopUpdate = z
   .strictObject({
@@ -36,7 +33,7 @@ type AndroidDownloadProgress = {
 };
 
 interface NativeUpdaterPlugin {
-  check(options: { tag: string }): Promise<unknown>;
+  check(options: { tag: string }): Promise<object>;
   downloadAndInstall(options: { tag: string }): Promise<void>;
   addListener(
     eventName: "downloadProgress",
@@ -152,7 +149,7 @@ async function getTauriUpdate(tag: string): Promise<UpdateCandidate | null> {
 
 async function getAndroidUpdate(tag: string): Promise<UpdateCandidate | null> {
   if (!nativeUpdater) return null;
-  const checked = androidUpdate.parse(await nativeUpdater.check({ tag }));
+  const checked = await checkAndroidUpdateAvailability(nativeUpdater, tag);
   if (!checked.available) return null;
   return {
     version: tag,

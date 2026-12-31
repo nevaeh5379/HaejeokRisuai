@@ -1,3 +1,7 @@
+import {
+  parseJsonWithSchema,
+  safeParseJsonWithSchema,
+} from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 import { tokenizeAccurate } from "../../tokenizer/tokenizer";
 import { presetTemplate } from "../../storage/presets/presetDefaults";
@@ -240,17 +244,16 @@ const stInstDetectionSchema = z.strictObject({
   output_sequence: z.string(),
 });
 
+const promptJsonTypeSchema = z.union([
+  stChatPresetSchema.transform(() => "STCHAT" as const),
+  parametersFileSchema.transform(() => "PARAMETERS" as const),
+  stContextSchema.transform(() => "STCONTEXT" as const),
+  stInstDetectionSchema.transform(() => "STINST" as const),
+]);
+
 export function detectPromptJSONType(text: string) {
-  try {
-    const parsedValue: unknown = JSON.parse(text);
-    if (stChatPresetSchema.safeParse(parsedValue).success) return "STCHAT";
-    if (parametersFileSchema.safeParse(parsedValue).success) return "PARAMETERS";
-    if (stContextSchema.safeParse(parsedValue).success) return "STCONTEXT";
-    if (stInstDetectionSchema.safeParse(parsedValue).success) return "STINST";
-  } catch {
-    return "NOTSUPPORTED";
-  }
-  return "NOTSUPPORTED";
+  const parsed = safeParseJsonWithSchema(text, promptJsonTypeSchema);
+  return parsed?.success ? parsed.data : "NOTSUPPORTED";
 }
 
 const typePriority = ["STINST", "PARAMETERS", "STCONTEXT", "STCHAT"];
@@ -583,23 +586,29 @@ function applyInstFile(
 function applyConversionFile(
   state: PromptConversionState,
   fileType: string,
-  parsedValue: unknown,
+  content: string,
 ): void {
   switch (fileType) {
     case "STINST":
-      applyInstFile(state, instDataSchema.parse(parsedValue));
+      applyInstFile(state, parseJsonWithSchema(content, instDataSchema));
       break;
     case "PARAMETERS":
-      applyParametersFile(state, parametersFileSchema.parse(parsedValue));
+      applyParametersFile(
+        state,
+        parseJsonWithSchema(content, parametersFileSchema),
+      );
       break;
     case "STCONTEXT": {
-      const data = stContextSchema.parse(parsedValue);
+      const data = parseJsonWithSchema(content, stContextSchema);
       state.storyString = data.story_string;
       state.chatStart = data.chat_start;
       break;
     }
     case "STCHAT":
-      applyStChatParameters(state, stChatPresetSchema.parse(parsedValue));
+      applyStChatParameters(
+        state,
+        parseJsonWithSchema(content, stChatPresetSchema),
+      );
       break;
   }
 }
@@ -710,9 +719,8 @@ export async function promptConvertion(
   };
 
   for (const file of sortedFiles) {
-    const parsedValue: unknown = JSON.parse(file.content);
     state.preset.name ||= state.instData.name;
-    applyConversionFile(state, file.type, parsedValue);
+    applyConversionFile(state, file.type, file.content);
   }
 
   if (type === "STCHAT") {

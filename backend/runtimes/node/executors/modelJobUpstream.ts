@@ -42,7 +42,7 @@ export interface UpstreamResponse {
 }
 
 /** Clamps the requested job timeout into the allowed range (ms). 요청된 작업 제한 시간을 허용 범위(ms) 안으로 조정한다. */
-export function normalizeTimeout(value: unknown): number {
+export function normalizeTimeout(value: number | string | null | undefined): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_TIMEOUT_MS;
   return Math.min(MAX_TIMEOUT_MS, Math.max(1, Math.floor(parsed)));

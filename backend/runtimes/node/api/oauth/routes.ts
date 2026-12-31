@@ -52,7 +52,7 @@ async function registerClient(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${serverMeta.registration_access_token || ""}`,
+      Authorization: `Bearer ${typeof serverMeta.registration_access_token === "string" ? serverMeta.registration_access_token : ""}`,
     },
     body: JSON.stringify({
       client_id: oauthData.client_id,

@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
@@ -135,23 +136,9 @@ async function tryNodeHypaV3(
  * 예기치 않은 HypaV3 실패를 흐름 로그 접두어로 감싸고 원래 오류를 원인으로
  * 보존함.
  */
-function wrapHypaV3Error(error: unknown): never {
-  if (error instanceof Error) {
-    // Standard Error instance
-    error.message = `${logPrefix} ${error.message}`;
-    throw error;
-  }
-
-  // Fallback for non-Error object
-  let errorMessage: string;
-
-  try {
-    errorMessage = JSON.stringify(error);
-  } catch {
-    errorMessage = String(error);
-  }
-
-  throw new Error(`${logPrefix} ${errorMessage}`, { cause: error });
+function wrapHypaV3Error(error: Error): never {
+  error.message = `${logPrefix} ${error.message}`;
+  throw error;
 }
 
 export async function hypaMemoryV3(
@@ -189,6 +176,6 @@ export async function hypaMemoryV3(
 
     return await hypaMemoryV3Main(options);
   } catch (error) {
-    wrapHypaV3Error(error);
+    wrapHypaV3Error(toBoundaryError(error));
   }
 }

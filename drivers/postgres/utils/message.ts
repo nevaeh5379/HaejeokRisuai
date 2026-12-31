@@ -48,7 +48,7 @@ function mapRecentChatRow(row: RecentChatRow): RecentChat {
     characterImage: row.character_image ?? null,
     characterType: row.character_kind,
     chatId: row.chat_id,
-    chatPosition: Number(row.chat_position),
+    chatPosition: row.chat_position,
     chatName: row.chat_name,
     folderId: row.folder_id ?? null,
     lastDate:
@@ -482,7 +482,7 @@ function mapMessageSearchRow(
     chatId: row.chat_id,
     chatName: row.chat_name,
     messageId: row.message_id,
-    position: Number(row.position),
+    position: row.position,
     role: row.role,
     sentTime: row.sent_time === null ? null : Number(row.sent_time),
     senderName: row.sender_name,

@@ -3,7 +3,7 @@ import fc from "fast-check";
 export const cbs = (op: string, ...args: string[]): string =>
   `{{${op}${args.length > 0 ? "::" : ""}${args.join("::")}}}`;
 
-export const trimVarPrefix = (key: unknown): string => {
+export const trimVarPrefix = (key: string | null | undefined): string => {
   if (typeof key !== "string") return "null";
 
   if (key.startsWith("$")) return key.slice(1);

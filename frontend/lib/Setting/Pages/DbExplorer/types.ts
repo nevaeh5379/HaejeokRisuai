@@ -1,3 +1,4 @@
+import type { PostgresRowValue } from "src/api/remote/src/storageAdminSchemas";
 import type {
   NodePostgresAuditLogItem,
   NodePostgresColumnInfo,
@@ -70,7 +71,7 @@ export interface TableContextMenuData {
   type: "cell" | "header" | "table";
   columnName?: string;
   columnInfo?: NodePostgresColumnInfo;
-  cellValue?: unknown;
+  cellValue?: PostgresRowValue;
   row?: NodePostgresTableRow;
   tableName?: string;
 }

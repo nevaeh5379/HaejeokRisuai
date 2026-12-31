@@ -1,4 +1,16 @@
 import { z } from "zod";
+import {
+  createIllustrationSettingsParser,
+  describeIllustrationError,
+  IllustrationRequestError,
+  summarizeIllustrationError,
+} from "../boundaries/illustration.ts";
+
+export {
+  describeIllustrationError,
+  IllustrationRequestError,
+  summarizeIllustrationError,
+};
 
 const illustrationSettingFields = {
   enabled: z.boolean(),
@@ -165,8 +177,6 @@ const ILLUSTRATION_SETTING_KEYS: readonly (keyof IllustrationSettings)[] = [
   "negativePrompt",
 ];
 
-const illustrationObjectEnvelopeSchema = z.object({});
-
 const illustrationSettingPickers: {
   [K in keyof IllustrationSettings]: z.ZodType<Pick<IllustrationSettings, K>>;
 } = {
@@ -208,20 +218,6 @@ const illustrationSettingPickers: {
 };
 
 /**
- * Validates and copies one stored illustration setting field into the partial result.
- *
- * 한국어: 저장된 삽화 설정 필드 하나를 검증해 부분 결과로 복사하는 함수.
- */
-function assignParsedSetting<K extends keyof IllustrationSettings>(
-  result: Partial<IllustrationSettings>,
-  key: K,
-  rawObject: object,
-): void {
-  const parsed = illustrationSettingPickers[key].safeParse(rawObject);
-  if (parsed.success) result[key] = parsed.data[key];
-}
-
-/**
  * Parses an untrusted stored setting value into partial illustration settings.
  *
  * 한국어: 외부 또는 저장소 설정 값을 부분 삽화 설정 객체로 파싱하는 함수.
@@ -229,149 +225,10 @@ function assignParsedSetting<K extends keyof IllustrationSettings>(
  * @param value - Stored setting value. / 저장된 설정 값.
  * @returns Parsed partial settings, or undefined when invalid. / 파싱된 부분 설정 또는 유효하지 않을 때 undefined.
  */
-export function parseIllustrationSettings(
-  value: unknown,
-): Partial<IllustrationSettings> | undefined {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    !illustrationObjectEnvelopeSchema.safeParse(value).success
-  ) {
-    return undefined;
-  }
-  const result: Partial<IllustrationSettings> = {};
-  for (const key of ILLUSTRATION_SETTING_KEYS) {
-    assignParsedSetting(result, key, value);
-  }
-  return result;
-}
-
-/** Carries safe transport diagnostics without retaining provider bodies or credentials. */
-export class IllustrationRequestError extends Error {
-  readonly code: IllustrationErrorCode;
-  readonly status?: number;
-  readonly providerDiagnostic?: string;
-
-  constructor(
-    code: IllustrationErrorCode,
-    status?: number,
-    providerDiagnostic?: string,
-  ) {
-    super(
-      status ? `Request failed (HTTP ${status})` : `Request failed: ${code}`,
-    );
-    this.name = "IllustrationRequestError";
-    this.code = code;
-    this.status = status;
-    this.providerDiagnostic = providerDiagnostic;
-  }
-}
-
-const errorShapeSchema = z.strictObject({
-  name: z.string().optional(),
-  message: z.string().optional(),
-  status: z.number().optional(),
-  cause: z.strictObject({ code: z.string().optional() }).optional(),
-});
-
-const ERROR_CLASSIFIERS: readonly [RegExp, IllustrationErrorCode][] = [
-  [/timed?\s*out|timeout|took longer than expected/i, "timeout"],
-  [
-    /Failed to fetch|fetch failed|NetworkError|Network request failed|Load failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ERR_CONNECTION/i,
-    "connection",
-  ],
-  [
-    /invalid image data|no accepted image|Cannot read properties|not valid JSON|Unexpected token/i,
-    "invalidResponse",
-  ],
-  [/exceed.*context limit/i, "contextLimit"],
-  [/no image tags/i, "emptyTags"],
-  [/returned no image|no result URL/i, "noImage"],
-  [
-    /Invalid URL|URL is not set|enter .*API key|prepared submodel request is missing|cannot prepare a server illustration request|provider is unavailable|provider is not set|unsupported.*provider/i,
-    "configuration",
-  ],
-  [
-    /incorrect API key|invalid.api.key|unauthorized|authentication failed/i,
-    "auth",
-  ],
-  [/rate.limit|insufficient.quota|quota exceeded/i, "rateLimit"],
-];
-
-function classifyErrorText(
-  text: string,
-  name: string | undefined,
-): IllustrationErrorCode {
-  if (name === "TimeoutError") return "timeout";
-  if (name === "SyntaxError") return "invalidResponse";
-  for (const [pattern, code] of ERROR_CLASSIFIERS) {
-    if (pattern.test(text)) return code;
-  }
-  return "unknown";
-}
-
-function statusFromError(
-  parsedStatus: number | undefined,
-  text: string,
-): number {
-  if (typeof parsedStatus === "number") return parsedStatus;
-  const match =
-    /\b(?:HTTP|status(?: code)?)(?:\s*[:=]\s*|\s+)([45]\d{2})\b/i.exec(text);
-  return match ? Number(match[1]) : Number.NaN;
-}
-
-function statusCode(status: number): IllustrationErrorCode {
-  if (status === 401 || status === 403) return "auth";
-  if (status === 429) return "rateLimit";
-  return status >= 500 ? "server" : "http";
-}
-
-function extractErrorInfo(error: unknown) {
-  if (typeof error === "string") {
-    return { text: error.slice(0, 4096), causeCode: "", name: undefined, status: undefined };
-  }
-  const parsed = errorShapeSchema.safeParse(error);
-  if (!parsed.success) {
-    return { text: "", causeCode: "", name: undefined, status: undefined };
-  }
-  return {
-    text: (parsed.data.message ?? "").slice(0, 4096),
-    causeCode: parsed.data.cause?.code ?? "",
-    name: parsed.data.name,
-    status: parsed.data.status,
-  };
-}
-
-/** Classifies errors into bounded diagnostics; arbitrary response text is never persisted. */
-export function describeIllustrationError(
-  error: unknown,
-  stage: IllustrationErrorStage,
-): IllustrationErrorDetails {
-  if (error instanceof IllustrationRequestError) {
-    return {
-      stage,
-      code: error.code,
-      ...(error.status ? { status: error.status } : {}),
-      ...(error.providerDiagnostic
-        ? { providerDiagnostic: error.providerDiagnostic }
-        : {}),
-    };
-  }
-  const info = extractErrorInfo(error);
-  const code = classifyErrorText(`${info.text} ${info.causeCode}`, info.name);
-  if (code !== "unknown") return { stage, code };
-  const status = statusFromError(info.status, info.text);
-  if (Number.isInteger(status) && status >= 400 && status <= 599) {
-    return { stage, status, code: statusCode(status) };
-  }
-  return { stage, code };
-}
-
-export function summarizeIllustrationError(error: unknown): string {
-  const { code, status } = describeIllustrationError(error, "prepare");
-  return `Illustration operation failed: ${code}${status ? ` (HTTP ${status})` : ""}.`;
-}
+export const parseIllustrationSettings = createIllustrationSettingsParser(
+  ILLUSTRATION_SETTING_KEYS,
+  illustrationSettingPickers,
+);
 
 /**
  * Persists one slot's identity, edit guards, progress and reusable generation results.
@@ -1068,7 +925,7 @@ export function cleanIllustrationTags(text: string): string {
  * 한국어: 실행 주체 하나의 작업을 순차 처리하고 같은 키의 대기 작업을 합치는 큐.
  */
 export class IllustrationQueue {
-  private tail: Promise<unknown> = Promise.resolve();
+  private tail: Promise<void> = Promise.resolve();
   private pending = new Map<string, Promise<void>>();
 
   has(key: string): boolean {

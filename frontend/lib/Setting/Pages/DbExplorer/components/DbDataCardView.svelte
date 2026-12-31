@@ -9,6 +9,7 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
+    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
     import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
@@ -20,7 +21,7 @@
             e: MouseEvent,
             column: NodePostgresColumnInfo,
             row: NodePostgresTableRow,
-            value: unknown
+            value: PostgresRowValue | undefined
         ) => void
     }
 
@@ -48,7 +49,7 @@
                         #{tableData.offset + index + 1}
                     </span>
                     {#if firstCol}
-                        <span class="font-mono text-xs font-bold text-textcolor truncate" title={String(firstColVal)}>
+                        <span class="font-mono text-xs font-bold text-textcolor truncate" title={formatRawValue(firstColVal)}>
                             {firstCol.name}: <span class="text-blue-400 font-semibold">{formatRawValue(firstColVal)}</span>
                         </span>
                     {/if}

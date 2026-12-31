@@ -33,8 +33,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options.offset));
-  const limit = Math.floor(Number(options.limit));
+  const offset = Math.floor(options.offset);
+  const limit = Math.floor(options.limit);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }

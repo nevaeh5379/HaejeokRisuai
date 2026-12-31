@@ -1,5 +1,9 @@
 import { v4 } from "uuid";
 import { z } from "zod";
+import {
+  invokeLuaCallableWithSchema,
+  readLuaCallable,
+} from "../boundaries/lua";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -53,11 +57,6 @@ const luaChatMessageSchema = z.strictObject({
   cachePoint: z.boolean().optional(),
 });
 
-const luaFunctionArgSchema = z.union([
-  z.string(),
-  z.array(luaChatMessageSchema),
-]);
-
 const luaHandlerResultSchema = z.union([
   z.string(),
   z.boolean(),
@@ -67,10 +66,6 @@ const luaHandlerResultSchema = z.union([
 ]);
 
 export type LuaHandlerResult = z.infer<typeof luaHandlerResultSchema>;
-
-const luaFunctionSchema = z.function({
-  input: z.array(luaFunctionArgSchema),
-});
 
 type LuaCallable = CachedLuaCallable;
 
@@ -273,8 +268,7 @@ function getLuaCallable(
   if (cache && cache.has(name)) {
     return cache.get(name) ?? null;
   }
-  const parsed = luaFunctionSchema.safeParse(engine.global.get(name));
-  const resolved = parsed.success ? parsed.data : null;
+  const resolved = readLuaCallable(engine.global, name);
   if (!engineState.cachedCallables) {
     engineState.cachedCallables = new Map();
   }
@@ -343,20 +337,25 @@ async function callModeHandler(
   func: LuaCallable,
   invocation: InvocationContext,
 ): Promise<LuaHandlerResult> {
-  let result: unknown;
   if (invocation.mode === "onFormSubmit") {
-    result = await func(
-      invocation.accessKey,
-      invocation.data,
-      JSON.stringify(invocation.meta),
+    return await invokeLuaCallableWithSchema(
+      func,
+      [invocation.accessKey, invocation.data, JSON.stringify(invocation.meta)],
+      luaHandlerResultSchema,
     );
-  } else if (invocation.mode === "onButtonClick") {
-    result = await func(invocation.accessKey, invocation.data);
-  } else {
-    result = await func(invocation.accessKey);
   }
-  const parsed = luaHandlerResultSchema.safeParse(result);
-  return parsed.success ? parsed.data : undefined;
+  if (invocation.mode === "onButtonClick") {
+    return await invokeLuaCallableWithSchema(
+      func,
+      [invocation.accessKey, invocation.data],
+      luaHandlerResultSchema,
+    );
+  }
+  return await invokeLuaCallableWithSchema(
+    func,
+    [invocation.accessKey],
+    luaHandlerResultSchema,
+  );
 }
 
 /**

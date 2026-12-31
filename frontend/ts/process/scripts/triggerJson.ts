@@ -1,3 +1,8 @@
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import {
+  parseJsonCollectionLength,
+  parseJsonIncludesCollection,
+} from "../boundaries/json";
 import { z } from "zod";
 
 const displayMultiModalSchema = z.strictObject({
@@ -183,7 +188,7 @@ export class TriggerJsonArray {
    * @returns Joined string. 연결된 문자열.
    */
   join(separator?: string): string {
-    return this.items.join(separator);
+    return this.items.map(formatJsonItem).join(separator);
   }
 
   /**
@@ -197,19 +202,6 @@ export class TriggerJsonArray {
   }
 }
 
-type JsonParseResult =
-  | { ok: true; value: unknown }
-  | { ok: false };
-
-function parseJsonRaw(text: string): JsonParseResult {
-  try {
-    const value: unknown = JSON.parse(text);
-    return { ok: true, value };
-  } catch {
-    return { ok: false };
-  }
-}
-
 /**
  * Parses a JSON text and returns its length when it is an array or string.
  * JSON 텍스트를 파싱하여 배열 또는 문자열일 때 길이를 반환한다.
@@ -218,12 +210,7 @@ function parseJsonRaw(text: string): JsonParseResult {
  * @returns Array/string length, or `0` otherwise. 배열/문자열 길이 또는 `0`.
  */
 export function parseJsonLengthText(text: string): number {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return 0;
-  if (Array.isArray(parsed.value) || typeof parsed.value === "string") {
-    return parsed.value.length;
-  }
-  return 0;
+  return parseJsonCollectionLength(text);
 }
 
 /**
@@ -234,10 +221,8 @@ export function parseJsonLengthText(text: string): number {
  * @returns Parsed `TriggerJsonArray` or `null`. 파싱된 `TriggerJsonArray` 또는 `null`.
  */
 export function parseJsonArrayText(text: string): TriggerJsonArray | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  const arr = triggerJsonArraySchema.safeParse(parsed.value);
-  return arr.success ? new TriggerJsonArray(arr.data) : null;
+  const arr = safeParseJsonWithSchema(text, triggerJsonArraySchema);
+  return arr?.success ? new TriggerJsonArray(arr.data) : null;
 }
 
 /**
@@ -250,10 +235,8 @@ export function parseJsonArrayText(text: string): TriggerJsonArray | null {
 export function parseJsonObjectText(
   text: string,
 ): Record<string, TriggerJsonItem> | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  const dict = triggerJsonDictSchema.safeParse(parsed.value);
-  return dict.success ? dict.data : null;
+  const dict = safeParseJsonWithSchema(text, triggerJsonDictSchema);
+  return dict?.success ? dict.data : null;
 }
 
 /**
@@ -266,10 +249,8 @@ export function parseJsonObjectText(
 export function parseJsonChatArrayText(
   text: string,
 ): DisplayChatEntry[] | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  const arr = z.array(displayChatEntrySchema).safeParse(parsed.value);
-  return arr.success ? arr.data : null;
+  const arr = safeParseJsonWithSchema(text, z.array(displayChatEntrySchema));
+  return arr?.success ? arr.data : null;
 }
 
 /**
@@ -284,11 +265,7 @@ export function parseJsonIncludesText(
   text: string,
   needle: string,
 ): boolean | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  if (Array.isArray(parsed.value)) return parsed.value.includes(needle);
-  if (typeof parsed.value === "string") return parsed.value.includes(needle);
-  return null;
+  return parseJsonIncludesCollection(text, needle);
 }
 
 export function getArrayItem<T>(
@@ -318,7 +295,7 @@ export function readJsonDictEntry(
   key: string,
 ): string {
   if (!Object.hasOwn(record, key)) return "null";
-  return String(record[key]);
+  return formatJsonItem(record[key]);
 }
 
 export function getStringItem(

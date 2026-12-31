@@ -3,6 +3,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { DB_STREAM_VERSION } from "../../../../../shared/backup/src/stream/databaseBackup.ts";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
+import { readHonoJson } from "../../boundaries/httpJson.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import { toServerError } from "../../http/serverError.ts";
 import type {
@@ -15,9 +16,11 @@ import type {
   LocalBackupImportJobProgress,
   LocalBackupImportUploadState,
 } from "../../../../../shared/backup/src/protocol/api.ts";
-import type {
-  LocalBackupDbStreamFinalizeResponse,
-  LocalBackupErrorMapping,
+import {
+  dbStreamRecordsInputSchema,
+  type DbStreamRecordsInput,
+  type LocalBackupDbStreamFinalizeResponse,
+  type LocalBackupErrorMapping,
 } from "../../backup/localBackupService.ts";
 
 const nonNegativeSafeIntSchema = z
@@ -110,7 +113,7 @@ export interface LocalBackupRouteDependencies {
   createDbStreamSession: () => Promise<LocalBackupDatabaseStreamSession>;
   appendDbStreamRecords: (
     sessionId: string,
-    body: unknown,
+    body: DbStreamRecordsInput,
   ) => Promise<LocalBackupDatabaseStreamSession>;
   finalizeDbStreamSession: (
     sessionId: string,
@@ -118,7 +121,7 @@ export interface LocalBackupRouteDependencies {
     sourceClientId: string | undefined,
   ) => Promise<LocalBackupDbStreamFinalizeResponse>;
   cleanupDbStreamSession: (sessionId: string) => Promise<void>;
-  mapError: (error: unknown) => LocalBackupErrorMapping | null;
+  mapError: (error: Error) => LocalBackupErrorMapping | null;
 }
 
 function responseStatus(status: number): ContentfulStatusCode {
@@ -138,8 +141,8 @@ function hasOctetStreamContentType(c: Context): boolean {
 
 function errorResponse(
   c: Context,
-  error: unknown,
-  mapError: (error: unknown) => LocalBackupErrorMapping | null,
+  error: Error,
+  mapError: (error: Error) => LocalBackupErrorMapping | null,
 ): Response {
   const mapped = mapError(error);
   if (mapped) return c.json(mapped.body, responseStatus(mapped.status));
@@ -161,7 +164,7 @@ function registerImportRoutes(app: Hono, deps: LocalBackupRouteDependencies): vo
       try {
         return c.json(deps.importProgress(c.req.param("jobId")));
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -173,7 +176,7 @@ function registerImportRoutes(app: Hono, deps: LocalBackupRouteDependencies): vo
       try {
         return c.json(await deps.importWait(c.req.param("jobId")));
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -232,9 +235,9 @@ async function importStream(
       }),
     );
   } catch (error) {
-    const mapped = deps.mapError(error);
-    if (mapped) return c.json(mapped.body, responseStatus(mapped.status));
     const serverError = toServerError(error);
+    const mapped = deps.mapError(serverError);
+    if (mapped) return c.json(mapped.body, responseStatus(mapped.status));
     return c.json(
       {
         error: error instanceof Error ? serverError.message : String(error),
@@ -258,7 +261,7 @@ function registerFinalUploadRoutes(app: Hono, deps: LocalBackupRouteDependencies
           }),
         );
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -271,7 +274,7 @@ function registerFinalUploadRoutes(app: Hono, deps: LocalBackupRouteDependencies
         await deps.cancelImportJob(c.req.param("jobId"));
         return c.body(null, 204);
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -307,7 +310,7 @@ function registerUploadRoutes(app: Hono, deps: LocalBackupRouteDependencies): vo
           ),
         );
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -335,7 +338,7 @@ function registerExportRoutes(app: Hono, deps: LocalBackupRouteDependencies): vo
       try {
         return c.json(deps.exportProgress(c.req.param("jobId")));
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -347,7 +350,7 @@ function registerExportRoutes(app: Hono, deps: LocalBackupRouteDependencies): vo
       try {
         return c.json(await deps.exportWaitAndRemove(c.req.param("jobId")));
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -359,10 +362,11 @@ function registerExportRoutes(app: Hono, deps: LocalBackupRouteDependencies): vo
       try {
         return deps.createExportResponse(c.req.param("jobId"));
       } catch (error) {
-        const mapped = deps.mapError(error);
+        const serverError = toServerError(error);
+        const mapped = deps.mapError(serverError);
         if (mapped) return c.json(mapped.body, responseStatus(mapped.status));
-        console.error("[Local backup] Streaming export failed:", error);
-        return c.json({ error: toServerError(error).message }, 500);
+        console.error("[Local backup] Streaming export failed:", serverError);
+        return c.json({ error: serverError.message }, 500);
       }
     },
   );
@@ -384,12 +388,12 @@ function registerDatabaseStreamRoutes(
     deps.requireAuth,
     async (c) => {
       try {
-        const body = await c.req.json<unknown>().catch(() => undefined);
+        const body = (await readHonoJson(c, dbStreamRecordsInputSchema)) ?? {};
         return c.json(
           await deps.appendDbStreamRecords(c.req.param("sessionId"), body),
         );
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -399,18 +403,16 @@ function registerDatabaseStreamRoutes(
     deps.requireAuth,
     async (c) => {
       try {
-        const parsed = dbStreamFinalizeBodySchema.safeParse(
-          await c.req.json<unknown>().catch(() => undefined),
-        );
+        const parsed = await readHonoJson(c, dbStreamFinalizeBodySchema);
         return c.json(
           await deps.finalizeDbStreamSession(
             c.req.param("sessionId"),
-            parsed.success ? parsed.data.manifest : undefined,
+            parsed?.manifest,
             c.req.header("x-risu-client-id"),
           ),
         );
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );
@@ -423,7 +425,7 @@ function registerDatabaseStreamRoutes(
         await deps.cleanupDbStreamSession(c.req.param("sessionId"));
         return c.body(null, 204);
       } catch (error) {
-        return errorResponse(c, error, deps.mapError);
+        return errorResponse(c, toServerError(error), deps.mapError);
       }
     },
   );

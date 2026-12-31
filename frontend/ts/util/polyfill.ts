@@ -13,10 +13,10 @@ import { isIOS } from "../core/platform";
 interface PolyfillGlobals {
   polyfilledDragDrop?: boolean;
   safeStructuredClone?: <T>(data: T) => T;
-  Buffer?: unknown;
-  ReadableStream?: unknown;
-  WritableStream?: unknown;
-  TransformStream?: unknown;
+  Buffer?: typeof BufferPolyfill;
+  ReadableStream?: typeof ReadableStream;
+  WritableStream?: typeof WritableStream;
+  TransformStream?: typeof TransformStream;
 }
 
 const polyfillGlobals: PolyfillGlobals = globalThis;

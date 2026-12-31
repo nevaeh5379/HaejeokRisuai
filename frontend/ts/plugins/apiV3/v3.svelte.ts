@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import type { RpcPayload } from "./rpcTypes";
 import { createPluginServices } from "./host/services";
 import {
   getPluginDatabase,
@@ -89,7 +90,7 @@ const logger = getLogger(["haejeok", "plugin", "api"]);
 */
 
 type PluginChannelCallback = (
-  message: unknown,
+  message: RpcPayload | undefined,
   context: { sender: string; channel: string },
 ) => void | Promise<void>;
 const pluginChannel = new SvelteMap<string, PluginChannelCallback>();
@@ -218,7 +219,7 @@ const getPluginPermission = async (
       pluginName,
       permissionDesc,
     );
-  } else if (reconfirm === true) {
+  } else if (reconfirm) {
     requiresReconfirm = true;
   }
 
@@ -817,7 +818,7 @@ function postPluginChannelMessage(
   plugin: PluginMetadata,
   targetPluginName: string,
   channelName: string,
-  message: unknown,
+  message: RpcPayload | undefined,
 ): void {
   logger.debug("posting plugin channel message: {target}", {
     target: `${targetPluginName}/${channelName}`,
@@ -874,7 +875,7 @@ function buildChannelApis(context: ApiBuilderContext) {
     postPluginChannelMessage: (
       pluginName: string,
       channelName: string,
-      message: unknown,
+      message: RpcPayload | undefined,
     ) => {
       postPluginChannelMessage(plugin, pluginName, channelName, message);
     },
@@ -1044,16 +1045,16 @@ export function getV3PluginInstance(name: string) {
 
 declare global {
   var __debugV3Plugin: (
-    code: string | ((...args: never[]) => unknown),
+    code: string | ((...args: never[]) => RpcPayload | void),
     pluginName?: string,
-  ) => Promise<unknown>;
+  ) => Promise<RpcPayload | undefined>;
 }
 
 globalThis.__debugV3Plugin = (
-  code: string | ((...args: never[]) => unknown),
+  code: string | ((...args: never[]) => RpcPayload | void),
   pluginName: string = "",
 ) => {
-  let debugCode: string | ((...args: never[]) => unknown) = code;
+  let debugCode: string | ((...args: never[]) => RpcPayload | void) = code;
   if (debugCode instanceof Function) {
     debugCode = `(${debugCode.toString()})()`;
   }

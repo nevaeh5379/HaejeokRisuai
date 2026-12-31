@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
   storageVersion,
@@ -125,9 +126,9 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
         if (capturedGeneration !== generation || seq !== sequence) return;
         data = value;
         loading = false;
-      } catch (reason: unknown) {
+      } catch (reason) {
         if (capturedGeneration !== generation || seq !== sequence) return;
-        error = reason instanceof Error ? reason : new Error(String(reason));
+        error = toBoundaryError(reason);
         loading = false;
       }
     })();

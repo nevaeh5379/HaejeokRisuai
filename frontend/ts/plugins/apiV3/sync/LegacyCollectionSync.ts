@@ -48,86 +48,8 @@ const DEFAULT_IDLE_TTL_MS = 60_000;
  * @param b - Second value to compare. 비교할 두 번째 값.
  * @returns `true` if structurally equal. 구조적으로 같으면 `true`.
  */
-/**
- * Compares two array values element by element.
- * 두 배열 값을 요소별로 비교함.
- *
- * @param a - First value. 첫 번째 값.
- * @param b - Second value. 두 번째 값.
- * @returns `true` when both are arrays of the same length with deep-equal
- * elements. 길이가 같고 요소가 깊이 같으면 `true`.
- */
-function deepEqualArrays(a: unknown, b: unknown): boolean {
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
-    return false;
-  }
-  for (let i = 0; i < a.length; i++) {
-    if (!deepEqual(a[i], b[i])) return false;
-  }
-  return true;
-}
-
-/**
- * Compares two typed array views byte by byte.
- * 두 타이프드 배열 뷰를 바이트 단위로 비교함.
- *
- * @param a - First value. 첫 번째 값.
- * @param b - Second value. 두 번째 값.
- * @returns `true` when both are views with identical bytes. 둘 다 뷰이고
- * 바이트가 동일하면 `true`.
- */
-function deepEqualViews(a: unknown, b: unknown): boolean {
-  if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false;
-  if (a.byteLength !== b.byteLength) return false;
-  const viewA = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
-  const viewB = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-  for (let i = 0; i < viewA.length; i++) {
-    if (viewA[i] !== viewB[i]) return false;
-  }
-  return true;
-}
-
-/**
- * Compares two plain records, treating missing keys and keys set to
- * `undefined` as equivalent.
- * 두 일반 레코드를 비교하며, 키가 누락된 경우와 `undefined`인 경우를
- * 동일하게 취급함.
- *
- * @param a - First record. 첫 번째 레코드.
- * @param b - Second record. 두 번째 레코드.
- * @returns `true` when the records are structurally equal. 구조적으로 같으면
- * `true`.
- */
-function deepEqualRecords(a: object, b: object): boolean {
-  const entriesA = Object.entries(a);
-  const entriesB = Object.entries(b);
-  for (const [key, valueA] of entriesA) {
-    const match = entriesB.find(([entryKey]) => entryKey === key);
-    if (!deepEqual(valueA, match ? match[1] : undefined)) return false;
-  }
-  const keysA = new Set(entriesA.map(([key]) => key));
-  for (const [key, valueB] of entriesB) {
-    if (!keysA.has(key) && valueB !== undefined) return false;
-  }
-  return true;
-}
-
-export function deepEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (
-    typeof a !== "object" ||
-    typeof b !== "object" ||
-    a === null ||
-    b === null
-  ) {
-    return false;
-  }
-  if (Array.isArray(a) || Array.isArray(b)) return deepEqualArrays(a, b);
-  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
-    return deepEqualViews(a, b);
-  }
-  return deepEqualRecords(a, b);
-}
+import { deepEqual } from "../../boundaries/value";
+export { deepEqual };
 
 /**
  * Extracts only the keys whose values changed between `existing` and `incoming`.

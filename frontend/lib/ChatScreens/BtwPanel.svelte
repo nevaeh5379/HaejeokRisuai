@@ -119,7 +119,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
       sessions.at(-1),
   );
   let generating = $derived(
-    activeSession ? Boolean(btwRuntime.generating[activeSession.id]) : false,
+    activeSession ? btwRuntime.generating[activeSession.id] : false,
   );
   const presetQuery = createSqlQuery({
     domains: ["preset"],

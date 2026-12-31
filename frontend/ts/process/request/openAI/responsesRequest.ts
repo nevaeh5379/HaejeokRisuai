@@ -243,7 +243,7 @@ function appendUserContent(
   if (!role) return;
   const item: ResponseInputItem = { content: [], role };
   const text = responseTextContentToString(content.content);
-  if (text || context.newOAIHandle === false) {
+  if (text || !context.newOAIHandle) {
     item.content.push({ type: "input_text", text });
   }
   appendMultimodalContent(item, content, context.visionQuality);

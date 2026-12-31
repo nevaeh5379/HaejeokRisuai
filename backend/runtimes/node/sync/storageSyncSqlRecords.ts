@@ -11,6 +11,10 @@ import {
 } from "../../../../shared/protocol/domain/recordSchemas.ts";
 import { settingValueSchema } from "../../../../shared/protocol/domain/settingSchema.ts";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
+import {
+  parseUntrustedJson,
+  safeParseBoundaryValue,
+} from "../boundaries/json.ts";
 
 export type StorageSyncSqlRecordState = {
   sourceRevision: number | null;
@@ -220,21 +224,14 @@ function recordError(
   return new StorageSyncSqlRecordError(message, code, index);
 }
 
-function decodeRecord(
-  value: unknown,
-  index: number,
-): StorageSyncSqlRecord {
-  const parsed = storageSyncSqlRecordSchema.safeParse(value);
-  if (!parsed.success) {
-    throw recordError(
-      index === 0
-        ? "Storage sync SQL stream must begin with a valid v1 meta record"
-        : "Invalid storage sync SQL record",
-      index,
-      index === 0 ? "invalid_sql_meta" : "invalid_sql_record",
-    );
-  }
-  return parsed.data;
+function invalidSqlRecordError(index: number): StorageSyncSqlRecordError {
+  return recordError(
+    index === 0
+      ? "Storage sync SQL stream must begin with a valid v1 meta record"
+      : "Invalid storage sync SQL record",
+    index,
+    index === 0 ? "invalid_sql_meta" : "invalid_sql_record",
+  );
 }
 
 function validateMetaRecord(
@@ -319,21 +316,26 @@ class SqlRecordStreamReader {
     const line = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
     this.lineChunks = [];
     this.lineBytes = 0;
-    let parsed: unknown;
+    let decodedRecord: StorageSyncSqlRecord;
     try {
-      parsed = JSON.parse(this.decoder.decode(line));
+      const parsed = parseUntrustedJson(this.decoder.decode(line));
+      const validated = safeParseBoundaryValue(
+        decodeStorageSyncValue(parsed),
+        storageSyncSqlRecordSchema,
+      );
+      if (!validated.success) {
+        throw invalidSqlRecordError(this.recordCount);
+      }
+      decodedRecord = validated.data;
     } catch (error) {
+      if (error instanceof StorageSyncSqlRecordError) throw error;
       throw recordError(
         `Storage sync SQL record ${this.recordCount} is not valid UTF-8 JSON: ${error instanceof Error ? error.message : String(error)}`,
         this.recordCount,
         "invalid_sql_json",
       );
     }
-    const rawRecord = decodeRecord(
-      decodeStorageSyncValue(parsed),
-      this.recordCount,
-    );
-    const record = validateRecord(rawRecord, this.recordCount, this.state);
+    const record = validateRecord(decodedRecord, this.recordCount, this.state);
     this.counts.set(record.type, (this.counts.get(record.type) || 0) + 1);
     await this.options.onRecord?.(record, this.recordCount);
     this.recordCount++;

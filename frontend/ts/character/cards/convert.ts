@@ -22,7 +22,7 @@ import type {
  */
 export function convertOffSpecCards(
   charaData: LegacyCard,
-  imgp: string | undefined = undefined,
+  imgp?: string,
 ): character {
   return {
     name: charaData.name ?? "",

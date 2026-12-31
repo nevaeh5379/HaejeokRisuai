@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { z } from "zod";
 import { StoragePayloadError } from "../../../../../drivers/common/storageErrors.ts";
+import { toServerError } from "../../boundaries/error.ts";
+import { readHonoJsonOr400 } from "../../boundaries/httpJson.ts";
 import {
   dbConfigTestRequestSchema,
   dbConfigUpdateRequestSchema,
@@ -26,23 +27,9 @@ export type DbConfigRouteDependencies = {
   testConnection: (
     body: DbConfigTestRequest,
   ) => Promise<{ success: boolean; error?: string }>;
-  describeError: (error: unknown) => string;
-  createFailure: (error: unknown) => StorageFailure;
+  describeError: (error: Error) => string;
+  createFailure: (error: Error) => StorageFailure;
 };
-
-/**
- * Parses the JSON body with a schema, returning a 400 response when invalid.
- * JSON 본문을 스키마로 파싱하고, 올바르지 않으면 400 응답을 반환한다.
- */
-async function readJson<S extends z.ZodType>(
-  c: Context,
-  schema: S,
-): Promise<z.infer<S> | Response> {
-  const parsed = schema.safeParse(await c.req.json<unknown>().catch(() => null));
-  return parsed.success
-    ? parsed.data
-    : c.json({ error: z.prettifyError(parsed.error) }, 400);
-}
 
 function registerUpdateRoute(app: Hono, deps: DbConfigRouteDependencies): void {
   app.post("/db-config", deps.limiter, deps.requireAuth, async (c) => {
@@ -73,19 +60,20 @@ function registerUpdateRoute(app: Hono, deps: DbConfigRouteDependencies): void {
         409,
       );
     }
-    const body = await readJson(c, dbConfigUpdateRequestSchema);
+    const body = await readHonoJsonOr400(c, dbConfigUpdateRequestSchema);
     if (body instanceof Response) return body;
     try {
       const config = await deps.replaceConfiguration(body);
       return c.json({ success: true, ...config });
     } catch (error) {
-      if (error instanceof StoragePayloadError) {
+      const serverError = toServerError(error);
+      if (serverError instanceof StoragePayloadError) {
         return c.json(
-          { error: deps.describeError(error), code: "invalid_db_configuration" },
+          { error: deps.describeError(serverError), code: "invalid_db_configuration" },
           400,
         );
       }
-      const failure = deps.createFailure(error);
+      const failure = deps.createFailure(serverError);
       return c.json(
         {
           error: failure.message,
@@ -114,12 +102,12 @@ function registerTestRoute(app: Hono, deps: DbConfigRouteDependencies): void {
           403,
         );
       }
-      const body = await readJson(c, dbConfigTestRequestSchema);
+      const body = await readHonoJsonOr400(c, dbConfigTestRequestSchema);
       if (body instanceof Response) return body;
       try {
         return c.json(await deps.testConnection(body));
       } catch (error) {
-        return c.json({ success: false, error: deps.describeError(error) });
+        return c.json({ success: false, error: deps.describeError(toServerError(error)) });
       }
     },
   );
@@ -145,7 +133,7 @@ function registerRetryRoute(app: Hono, deps: DbConfigRouteDependencies): void {
         await deps.retryConnection();
         return c.json({ success: true, ...(await deps.getConfig()) });
       } catch (error) {
-        const failure = deps.createFailure(error);
+        const failure = deps.createFailure(toServerError(error));
         return c.json(
           {
             error: failure.message,

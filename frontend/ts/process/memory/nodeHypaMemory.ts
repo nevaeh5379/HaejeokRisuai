@@ -1,3 +1,4 @@
+import { readBoundaryErrorStatus } from "@risuai/protocol/boundaries/error.ts";
 import { z } from "zod";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { risuChatParser } from "../../parser/parser.svelte";
@@ -376,18 +377,7 @@ async function executeAction(
   return await runSummarizeAction(action, context);
 }
 
-/**
- * Reads the HTTP status carried by a thrown error, if any.
- * 발생한 오류가 포함한 HTTP 상태 코드를 읽어옴.
- */
-function readErrorStatus(error: unknown): number {
-  if (typeof error !== "object" || error === null) return Number.NaN;
-  const status = "status" in error ? error.status : undefined;
-  return Number(status);
-}
-
-function isMissingSessionRoute(error: unknown): boolean {
-  const status = readErrorStatus(error);
+function isMissingSessionRoute(status: number | undefined): boolean {
   return status === 404 || status === 405;
 }
 
@@ -404,7 +394,7 @@ async function startHypaSession<TResult>(
     const raw = await storage.startHypaMemorySession(request);
     return parseHypaSessionResponse(raw, resultSchema);
   } catch (error) {
-    if (isMissingSessionRoute(error)) return null;
+    if (isMissingSessionRoute(readBoundaryErrorStatus(error))) return null;
     throw error;
   }
 }

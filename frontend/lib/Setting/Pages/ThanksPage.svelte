@@ -1,6 +1,7 @@
 <script lang="ts">
     import { z } from "zod";
     import * as m from "src/paraglide/messages";
+    import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
     import { openURL } from "src/ts/core/globalApi.svelte";
 
 
@@ -32,8 +33,7 @@
             return null;
         }
 
-        const payload: unknown = JSON.parse(bodyText);
-        const list = supporterListSchema.parse(payload);
+        const list = parseJsonWithSchema(bodyText, supporterListSchema);
         const thanks: supporters = {
             //random names
             I: list.filter((v) => v.amount < 5).map((v) => v.name),

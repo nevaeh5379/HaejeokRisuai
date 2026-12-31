@@ -1,4 +1,5 @@
 import { MCPClientLike } from "./internalmcp";
+import type { JsonRpcPayload } from "./mcpParsing.ts";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
@@ -36,7 +37,7 @@ export class DiceClient extends MCPClientLike {
 
   callTool(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
   ): Promise<RPCToolCallContent[]> {
     if (toolName === "rollDice") {
       const parsed = rollDiceArgsSchema.safeParse(args);

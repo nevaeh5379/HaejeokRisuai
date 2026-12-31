@@ -1,4 +1,5 @@
 import type { StorageSyncDirection } from "@risuai/storage-remote/nodeApiClient";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 const storageSyncResumeStateSchema = z.strictObject({
@@ -47,25 +48,15 @@ function defaultStorage(): StorageSyncResumeStorage | null {
   return readDefaultStorage();
 }
 
-function parseResumeState(value: unknown): StorageSyncResumeState | null {
-  const parsed = storageSyncResumeStateSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-
-
 export function loadStorageSyncResumeState(
   storage: StorageSyncResumeStorage | null = defaultStorage(),
 ): StorageSyncResumeState | null {
   if (!storage) return null;
-  try {
-    const value: unknown = JSON.parse(
-      storage.getItem(STORAGE_SYNC_RESUME_KEY) ?? "null",
-    );
-    return parseResumeState(value);
-  } catch {
-    return null;
-  }
+  const parsed = safeParseJsonWithSchema(
+    storage.getItem(STORAGE_SYNC_RESUME_KEY) ?? "null",
+    storageSyncResumeStateSchema,
+  );
+  return parsed?.success ? parsed.data : null;
 }
 
 export function saveStorageSyncResumeState(

@@ -39,7 +39,7 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
       id: string,
       name: string,
       content: string,
-      options: unknown,
+      options: Partial<UpsertLoreBookOptions>,
     ) => {
       const parsedOptions = upsertLoreBookOptionsSchema.safeParse(options);
       logger.debug("upsertLocalLoreBook called: name={name}, key={key}", {

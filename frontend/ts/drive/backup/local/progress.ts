@@ -149,8 +149,8 @@ export function createLocalBackupProgressReporters(
 }
 
 function boundedProgressRatio(current: number, total: number): number | null {
-  const safeCurrent: number = Math.max(0, Number(current) || 0);
-  const safeTotal: number = Math.max(0, Number(total) || 0);
+  const safeCurrent: number = Math.max(0, current || 0);
+  const safeTotal: number = Math.max(0, total || 0);
   if (safeTotal <= 0) return null;
   return Math.max(0, Math.min(1, safeCurrent / safeTotal));
 }
@@ -202,10 +202,10 @@ function applyUploadLane(lanes: NodeRestoreLanes, current: number, total: number
   const ratio: number | null = boundedProgressRatio(current, total);
   if (ratio === null || ratio < lanes.uploadRatio) return;
   lanes.uploadRatio = ratio;
-  lanes.uploadTotalBytes = Math.max(0, Number(total) || 0);
+  lanes.uploadTotalBytes = Math.max(0, total || 0);
   lanes.uploadBytes = Math.min(
     lanes.uploadTotalBytes,
-    Math.max(0, Number(current) || 0),
+    Math.max(0, current || 0),
   );
 }
 
@@ -327,7 +327,7 @@ export function createNodeLocalBackupRestoreProgressReporter(
 
   return {
     start(totalBytes = 0): void {
-      const safeTotal: number = Math.max(0, Number(totalBytes) || 0);
+      const safeTotal: number = Math.max(0, totalBytes || 0);
       lanes.uploadTotalBytes = safeTotal;
       lanes.restoreTotalBytes = safeTotal;
       emit();
@@ -369,7 +369,7 @@ export function createNodeLocalBackupRestoreProgressReporter(
 }
 
 export function formatBackupBytes(bytes: number): string {
-  const value: number = Math.max(0, Number(bytes) || 0);
+  const value: number = Math.max(0, bytes || 0);
   if (value < 1024) return `${Math.round(value)} B`;
   const units: readonly string[] = ["KiB", "MiB", "GiB", "TiB"];
   let scaled: number = value / 1024;

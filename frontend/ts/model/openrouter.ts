@@ -1,4 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 import type { ModelGridItem } from "./modelGrid";
@@ -132,9 +133,11 @@ export async function getOpenRouterProviders(): Promise<
     const response = await fetch("https://openrouter.ai/api/v1/providers", {
       headers,
     });
-    const json: unknown = await response.json();
-    const parsed = providerSchema.safeParse(json);
-    if (!parsed.success) return [];
+    const parsed = await safeReadJsonResponseWithSchema(
+      response,
+      providerSchema,
+    );
+    if (!parsed?.success) return [];
 
     return parsed.data.data
       .map(({ name, slug }) => ({ name, slug }))
@@ -155,9 +158,8 @@ export async function getOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
     const response = await fetch("https://openrouter.ai/api/v1/models", {
       headers,
     });
-    const json: unknown = await response.json();
-    const parsed = modelsSchema.safeParse(json);
-    if (!parsed.success) return [];
+    const parsed = await safeReadJsonResponseWithSchema(response, modelsSchema);
+    if (!parsed?.success) return [];
 
     return parsed.data.data
       .map(toOpenRouterModelInfo)

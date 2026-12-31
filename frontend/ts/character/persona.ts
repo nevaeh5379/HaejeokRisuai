@@ -8,6 +8,7 @@ import { reencodeImage } from "../process/files/inlays";
 import { PngChunk } from "../media/pngChunk";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { z } from "zod";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 export async function selectUserImg() {
   const selected = await selectSingleFile(["png"]);
@@ -139,11 +140,11 @@ async function savePersonaCard(
   decoded: string,
   imageData: Uint8Array,
 ): Promise<void> {
-  const decodedJson: unknown = JSON.parse(
+  const parsed = safeParseJsonWithSchema(
     Buffer.from(decoded, "base64").toString("utf-8"),
+    personaCardSchema,
   );
-  const parsed = personaCardSchema.safeParse(decodedJson);
-  if (!parsed.success) {
+  if (!parsed || !parsed.success) {
     void alertError(m.errors_noData());
     return;
   }

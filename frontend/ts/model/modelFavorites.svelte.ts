@@ -1,6 +1,11 @@
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { z } from "zod";
+
 const FAVORITES_STORAGE_KEY = "risu_favorite_models";
 const RECENT_STORAGE_KEY = "risu_recent_models";
 const MAX_RECENT_MODELS = 10;
+
+const stringListSchema = z.array(z.string());
 
 /**
  * Validates a persisted JSON payload and returns its string entries, or an
@@ -12,14 +17,8 @@ const MAX_RECENT_MODELS = 10;
  * @returns Validated string list. 검증된 문자열 목록.
  */
 function parseStringList(item: string): string[] {
-  const parsed: unknown = JSON.parse(item);
-  if (!Array.isArray(parsed)) return [];
-  const result: string[] = [];
-  for (const entry of parsed) {
-    if (typeof entry !== "string") return [];
-    result.push(entry);
-  }
-  return result;
+  const parsed = safeParseJsonWithSchema(item, stringListSchema);
+  return parsed?.success ? parsed.data : [];
 }
 
 function loadFromStorage(key: string): string[] {

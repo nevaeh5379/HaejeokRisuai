@@ -197,7 +197,7 @@ export class HypaProcesser {
       },
     };
 
-    return await globalFetch(replaceUrl.toString(), fetchArgs);
+    return await globalFetch(replaceUrl, fetchArgs);
   }
 
   private async fetchOpenAIEmbeddings(

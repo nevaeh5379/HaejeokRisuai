@@ -8,6 +8,7 @@ import {
 } from "../../shared/protocol/domain/moduleSchema.ts";
 import { presetSchema } from "../../shared/protocol/domain/presetSchema.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
+import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import type { PluginRecordRow } from "./relationalRows.ts";
 import { decodeJsonValue } from "../postgres/jsonCodec.ts";
 import { hypaV2DataSchema, hypaV3DataSchema } from "../../shared/protocol/domain/restoreRecord.ts";
@@ -143,7 +144,7 @@ export function pluginApiVersion(
  */
 export function buildPluginMetadata(
   row: PluginRecordRow,
-  extension: unknown,
+  extension: SettingFields[keyof SettingFields] | undefined,
 ): PluginMetadata {
   return {
     ...pluginExtensionSchema.parse(extension),

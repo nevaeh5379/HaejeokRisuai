@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { PostgresPayloadError } from "../../../../../drivers/common/storageErrors.ts";
+import { safeReadHonoJson } from "../../boundaries/httpJson.ts";
 import { toServerError } from "../../http/serverError.ts";
 import type {
   PrimaryStorageFailure,
@@ -26,12 +27,12 @@ export interface PostgresConfigRouteDependencies {
   getRuntime: () => PrimaryStorageRuntime;
   getConnectionString: () => string;
   getPoolMax: () => number;
-  normalizePoolMax: (value: unknown) => number;
+  normalizePoolMax: (value: number | string) => number;
   validateConnectionString: (value: string) => void;
   replaceConfiguration: (
     params: ReplacePostgresConfigParams,
   ) => Promise<DbConfigResponse>;
-  createFailure: (error: unknown) => PrimaryStorageFailure;
+  createFailure: (error: Error) => PrimaryStorageFailure;
 }
 
 const postgresConfigBodySchema = z.strictObject({
@@ -79,9 +80,16 @@ async function applyPostgresConfig(
   deps: PostgresConfigRouteDependencies,
   c: Context,
 ): Promise<Response> {
-  const parsed = postgresConfigBodySchema.safeParse(
-    await c.req.json<unknown>().catch(() => undefined),
-  );
+  const parsed = await safeReadHonoJson(c, postgresConfigBodySchema);
+  if (parsed === null) {
+    return c.json(
+      {
+        error: "Invalid JSON body",
+        code: "invalid_postgres_configuration",
+      },
+      400,
+    );
+  }
   if (!parsed.success) {
     return c.json(
       {
@@ -114,7 +122,7 @@ async function applyPostgresConfig(
 function configFailure(
   deps: PostgresConfigRouteDependencies,
   c: Context,
-  error: unknown,
+  error: Error,
 ): Response {
   if (error instanceof PostgresPayloadError) {
     return c.json(
@@ -147,7 +155,7 @@ function registerConfigRoute(
     try {
       return await applyPostgresConfig(deps, c);
     } catch (error) {
-      return configFailure(deps, c, error);
+      return configFailure(deps, c, toServerError(error));
     }
   });
 }

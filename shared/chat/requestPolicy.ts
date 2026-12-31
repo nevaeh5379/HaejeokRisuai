@@ -45,11 +45,11 @@ function shouldFallbackOnBlankResponse(
   fallbackCount: number,
   enabled: boolean,
 ): boolean {
-  return Boolean(
+  return (
     enabled &&
-      response.type === "success" &&
-      fallbackIndex !== fallbackCount - 1 &&
-      response.result.trim() === "",
+    response.type === "success" &&
+    fallbackIndex !== fallbackCount - 1 &&
+    response.result.trim() === ""
   );
 }
 

@@ -1,3 +1,4 @@
+import type { RequestBoundaryResponse } from "../../boundaries/request";
 import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { safeStructuredClone } from "src/ts/util/polyfill";
@@ -45,7 +46,7 @@ function sanitizeMessageContent(
 }
 
 export function sanitizeResponsesContinuationItem(
-  item: unknown,
+  item: ResponseItem | ResponsesOutputItem,
 ): ResponseItem | null {
   const fnCall = continuationFunctionCallItemSchema.safeParse(item);
   if (fnCall.success) {
@@ -315,7 +316,7 @@ export async function appendResponsesToolOutputs(
 }
 
 export function parseResponsesData(
-  data: unknown,
+  data: RequestBoundaryResponse["data"],
 ):
   | { parsed: ResponsesApiResponse; valid: true }
   | { parsed: null; valid: false } {

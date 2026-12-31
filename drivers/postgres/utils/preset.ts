@@ -307,8 +307,8 @@ export function validateListKeys<K extends keyof PresetFields>(
   keys: readonly K[],
 ): K[] {
   for (const key of keys) {
-    if (!PRESET_FIELD_KEY_SET.has(String(key))) {
-      throw new PostgresPayloadError(`Unknown preset field: ${String(key)}`);
+    if (!PRESET_FIELD_KEY_SET.has(key)) {
+      throw new PostgresPayloadError(`Unknown preset field: ${key}`);
     }
   }
   return [...new Set(keys)];

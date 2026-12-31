@@ -2,6 +2,7 @@ import {
   LOCAL_BACKUP_DATABASE_RECORD_TYPES,
   LOCAL_BACKUP_DATABASE_STREAM_MAX_FRAGMENT_RECORDS,
 } from "../databaseStreamStore.ts";
+import type { BackupDatabaseEncoder } from "../../boundaries/nodeBackup.ts";
 
 const LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS: readonly string[] =
   LOCAL_BACKUP_DATABASE_RECORD_TYPES;
@@ -27,7 +28,7 @@ export interface PortableDatabaseExportWriterOptions {
   revision: number;
   expectedRecords?: number;
   fragmentRecords?: number;
-  encodeDatabase(value: unknown): Promise<Uint8Array>;
+  encodeDatabase: BackupDatabaseEncoder;
   writeEntry(
     name: string,
     source: BackupEntrySource,
@@ -120,7 +121,7 @@ export class PortableDatabaseExportWriter {
   async emit(record: LegacyBackupSqlRecord): Promise<void> {
     if (!LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(record.type)) {
       throw new Error(
-        `Unsupported portable database record type '${String(record.type)}'`,
+        `Unsupported portable database record type '${record.type}'`,
       );
     }
 

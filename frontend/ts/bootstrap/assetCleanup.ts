@@ -20,6 +20,7 @@ import {
 } from "../storage/backup/remoteSaveCleanup";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { readForageRawBytes } from "../boundaries/media";
 
 /**
  * Minimal file operations the startup asset sweep needs. Lets the cleanup
@@ -73,8 +74,7 @@ function createForageStartupFs(): StartupFs {
       return (await forageStorage.keys()).includes(path);
     },
     async read(path) {
-      const value: unknown = await forageStorage.getItem(path);
-      return value instanceof Uint8Array ? value : null;
+      return await readForageRawBytes(path);
     },
     async write(path, data) {
       await forageStorage.setItem(path, data);

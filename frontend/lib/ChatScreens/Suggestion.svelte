@@ -5,6 +5,8 @@ import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { logBoundaryErrorIf } from "src/ts/boundaries/error";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { CHARACTER_READ_KEYS } from "./characterReadKeys";
 import { safeHtml } from "../Playground/PlaygroundSafeHtml";
 import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
@@ -180,10 +182,8 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * @param signal - Abort signal of the request, if any. 요청의 중단 신호(있는 경우).
      * @param requestId - Id of the request that failed. 실패한 요청의 id.
      */
-    function logStaleSuggestionError(error: unknown, signal: AbortSignal | undefined, requestId: number): void {
-        if(!signal?.aborted && suggestionRequestId === requestId){
-            console.error(error)
-        }
+    function logStaleSuggestionError(error: Error, signal: AbortSignal | undefined, requestId: number): void {
+        logBoundaryErrorIf(error, !signal?.aborted && suggestionRequestId === requestId)
     }
 
     /**
@@ -218,9 +218,9 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
                 await sql.chat.update(chatId, { suggestMessages: suggestMessagesNew });
                 suggestMessages = suggestMessagesNew
             }
-        }).catch(error => {
+        }).catch(onBoundaryError((error) => {
             logStaleSuggestionError(error, signal, requestId)
-        }).finally(() => {
+        })).finally(() => {
             if(suggestionRequestId === requestId){
                 progress = false
                 abortController = undefined

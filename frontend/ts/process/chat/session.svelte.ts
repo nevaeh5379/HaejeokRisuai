@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { SvelteMap } from "svelte/reactivity";
 import { loadChatVarTarget } from "../../parser/chatVar.svelte";
 import { readNote } from "../../chat/authorNote";
@@ -386,8 +387,10 @@ function touchInteraction(
     room.type === "group"
       ? sql.group.update(characterId, { lastInteraction: timestamp })
       : sql.character.update(characterId, { lastInteraction: timestamp });
-  void touch.catch((error) =>
-    console.error("[session] Failed to touch interaction:", error),
+  void touch.catch(
+    onBoundaryError((error) =>
+      console.error("[session] Failed to touch interaction:", error),
+    ),
   );
 }
 

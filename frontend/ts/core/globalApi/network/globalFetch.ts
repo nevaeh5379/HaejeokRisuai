@@ -16,6 +16,12 @@ import { getNodeServerProxyAuth } from "../../../storage/files/nodeStorage";
 import { addFetchLogInGlobalFetch } from "./fetchLog";
 import { fetchNative } from "./fetchNative";
 import {
+  buildDurableJsonResult,
+  buildProxyJsonResult,
+  readFetchResponseData,
+  stringifyFetchBody,
+} from "../../../boundaries/network";
+import {
   buildTimeoutSignal,
   knownHostes,
   nodeProxy2Url,
@@ -142,30 +148,11 @@ async function buildDurableResult(
     };
   }
   const text = await response.text();
-  try {
-    const parsed: unknown = JSON.parse(text);
-    addFetchLogInGlobalFetch(parsed, url, arg, {
-      success: ok,
-      status: response.status,
-    });
-    return {
-      ok,
-      data: parsed,
-      headers: Object.fromEntries(response.headers),
-      status: response.status,
-    };
-  } catch {
-    addFetchLogInGlobalFetch(text, url, arg, {
-      success: ok,
-      status: response.status,
-    });
-    return {
-      ok,
-      data: text,
-      headers: Object.fromEntries(response.headers),
-      status: response.status,
-    };
-  }
+  return buildDurableJsonResult(response, text, {
+    url,
+    arg,
+    log: addFetchLogInGlobalFetch,
+  });
 }
 
 /**
@@ -205,7 +192,7 @@ async function tryDurableModelJob(
     return await buildDurableResult(response, url, arg);
   } catch (error) {
     if (!(error instanceof DurableModelJobUnavailableError)) {
-      return { ok: false, data: `${error}`, headers: {}, status: 409 };
+      return { ok: false, data: String(error), headers: {}, status: 409 };
     }
 
     console.warn(
@@ -296,18 +283,8 @@ export async function globalFetch(
     }
   } catch (error) {
     console.error(error);
-    return { ok: false, data: `${error}`, headers: {}, status: 400 };
+    return { ok: false, data: String(error), headers: {}, status: 400 };
   }
-}
-
-/**
- * Stringifies a request body, preserving the undefined result that
- * `JSON.stringify` produces for non-serializable values.
- * 요청 바디를 문자열화하고, 직렬화할 수 없는 값에 대해
- * `JSON.stringify`가 반환하는 undefined 결과를 보존함.
- */
-function stringifyBody(body: unknown): string | undefined {
-  return JSON.stringify(body);
 }
 
 /**
@@ -326,7 +303,7 @@ async function fetchWithPlainFetch(
     const headers = { "Content-Type": "application/json", ...arg.headers };
     // Capacitor's patched fetch reads non-JSON POST responses as text, which
     // corrupts binary payloads such as NovelAI's ZIP before arrayBuffer() runs.
-    const serialized = stringifyBody(arg.body);
+    const serialized = stringifyFetchBody(arg.body);
     const response =
       isCapacitor && arg.rawResponse
         ? await fetchNative(url, {
@@ -343,9 +320,7 @@ async function fetchWithPlainFetch(
             method: arg.method ?? "POST",
             signal: arg.abortSignal,
           });
-    const data: Uint8Array | unknown = arg.rawResponse
-      ? new Uint8Array(await response.arrayBuffer())
-      : await response.json();
+    const data = await readFetchResponseData(response, arg.rawResponse);
     const ok = response.ok && response.status >= 200 && response.status < 300;
     addFetchLogInGlobalFetch(data, url, arg, {
       success: ok,
@@ -358,7 +333,7 @@ async function fetchWithPlainFetch(
       status: response.status,
     };
   } catch (error) {
-    return { ok: false, data: `${error}`, headers: {}, status: 400 };
+    return { ok: false, data: String(error), headers: {}, status: 400 };
   }
 }
 
@@ -382,9 +357,7 @@ async function fetchWithUSFetch(
       method: arg.method ?? "POST",
       signal: arg.abortSignal,
     });
-    const data: Uint8Array | unknown = arg.rawResponse
-      ? new Uint8Array(await response.arrayBuffer())
-      : await response.json();
+    const data = await readFetchResponseData(response, arg.rawResponse);
     const ok = response.ok && response.status >= 200 && response.status < 300;
     addFetchLogInGlobalFetch(data, url, arg, {
       success: ok,
@@ -397,7 +370,7 @@ async function fetchWithUSFetch(
       status: response.status,
     };
   } catch (error) {
-    return { ok: false, data: `${error}`, headers: {}, status: 400 };
+    return { ok: false, data: String(error), headers: {}, status: 400 };
   }
 }
 
@@ -421,9 +394,7 @@ async function fetchWithTauri(
       method: arg.method ?? "POST",
       signal: arg.abortSignal,
     });
-    const data: Uint8Array | unknown = arg.rawResponse
-      ? new Uint8Array(await response.arrayBuffer())
-      : await response.json();
+    const data = await readFetchResponseData(response, arg.rawResponse);
     const ok = response.status >= 200 && response.status < 300;
     addFetchLogInGlobalFetch(data, url, arg, {
       success: ok,
@@ -436,7 +407,7 @@ async function fetchWithTauri(
       status: response.status,
     };
   } catch (error) {
-    return { ok: false, data: `${error}`, headers: {}, status: 400 };
+    return { ok: false, data: String(error), headers: {}, status: 400 };
   }
 }
 
@@ -490,35 +461,11 @@ function buildProxyTextResult(
   url: string,
   arg: GlobalFetchArgs,
 ): GlobalFetchResult {
-  const isSuccess =
-    response.ok && response.status >= 200 && response.status < 300;
-  try {
-    const parsed: unknown = JSON.parse(text);
-    addFetchLogInGlobalFetch(parsed, url, arg, {
-      success: isSuccess,
-      status: response.status,
-    });
-    return {
-      ok: isSuccess,
-      data: parsed,
-      headers: Object.fromEntries(response.headers),
-      status: response.status,
-    };
-  } catch {
-    const errorMsg = text.startsWith("<!DOCTYPE")
-      ? "Responded HTML. Is your URL, API key, and password correct?"
-      : text;
-    addFetchLogInGlobalFetch(text, url, arg, {
-      success: false,
-      status: response.status,
-    });
-    return {
-      ok: false,
-      data: errorMsg,
-      headers: Object.fromEntries(response.headers),
-      status: response.status,
-    };
-  }
+  return buildProxyJsonResult(response, text, {
+    url,
+    arg,
+    log: addFetchLogInGlobalFetch,
+  });
 }
 
 /**
@@ -545,7 +492,7 @@ async function fetchWithProxy(
     const body =
       arg.body instanceof URLSearchParams
         ? arg.body.toString()
-        : stringifyBody(arg.body);
+        : stringifyFetchBody(arg.body);
 
     const response = await fetchProxy(furl, {
       body,
@@ -573,6 +520,6 @@ async function fetchWithProxy(
     const text = await response.text();
     return buildProxyTextResult(response, text, url, arg);
   } catch (error) {
-    return { ok: false, data: `${error}`, headers: {}, status: 400 };
+    return { ok: false, data: String(error), headers: {}, status: 400 };
   }
 }

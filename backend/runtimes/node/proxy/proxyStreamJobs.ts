@@ -1,5 +1,6 @@
 import * as crypto from "node:crypto";
 import type { ProxyStreamArgs, ProxyStreamJob } from "../serverTypes.ts";
+import { describeBoundaryError } from "../boundaries/error.ts";
 import { toServerError } from "../http/serverError.ts";
 import { sanitizeTargetUrl } from "./proxyUrl.ts";
 import { normalizeForwardHeaders } from "./proxyHeaders.ts";
@@ -147,7 +148,7 @@ async function runJob(
       message:
         toServerError(error).name === "AbortError"
           ? "Proxy stream job aborted"
-          : `${error}`,
+          : describeBoundaryError(error),
     });
     markDone(job);
   }

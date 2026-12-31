@@ -61,7 +61,7 @@ class ChatContinuationRequestError extends TypeError {}
 function createPlanRuntime(
   options: NodeChatExecutorOptions,
   input: NodeChatPlanRequest,
-): ChatGenerationRuntime<unknown, never> {
+): ChatGenerationRuntime<never, never> {
   const countTokensBatch = options.countTokensBatch ?? defaultCountTokensBatch;
   const createGenerationId =
     options.createGenerationId ?? (() => randomUUID());

@@ -10,10 +10,11 @@ import { keyToHex, type AssetStorageManager } from "../storage/assetStorage.ts";
 import { loadSharp } from "../util/runtimeModules.ts";
 import { streamZip } from "../util/zipStream.ts";
 import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
+import { toServerError } from "../boundaries/error.ts";
 
 /** Encodes a logical asset name to its hex storage key. 논리 자산 이름을 16진수 저장소 키로 인코딩한다. */
 function hexAssetKey(key: string): string {
-  return String(keyToHex(key));
+  return keyToHex(key);
 }
 
 /** Archive member prepared for ZIP streaming. ZIP 스트리밍을 위해 준비된 아카이브 멤버. */
@@ -43,12 +44,12 @@ export interface CharxExportService {
   readonly maxJobs: number;
   readonly jobTtlMs: number;
   pruneJobs(): void;
-  normalizeEntryName(value: unknown): string;
+  normalizeEntryName(value: string | undefined): string;
   validateManifest(body: CharxExportBody): void;
   prepare(body: CharxExportBody): Promise<PreparedCharxExport>;
   stream(
     prepared: PreparedCharxExport,
-    onFinish?: (error?: unknown) => void,
+    onFinish?: (error?: Error) => void,
   ): Response;
 }
 
@@ -125,7 +126,7 @@ const charxManifestSchema = z.strictObject({
 });
 
 /** Normalizes and validates a CharX entry name. CharX 항목 이름을 정규화하고 검증한다. */
-function normalizeEntryName(value: unknown): string {
+function normalizeEntryName(value: string | undefined): string {
   const parsed = charxEntryNameSchema.safeParse(value);
   if (!parsed.success) {
     throw new Error("Invalid CharX entry name");
@@ -279,7 +280,7 @@ async function streamPreviewPrefix(
 /** Streams a prepared CharX export as a Web Response. 준비된 CharX 내보내기를 Web Response로 스트리밍한다. */
 function streamPreparedCharxExport(
   prepared: PreparedCharxExport,
-  onFinish?: (error?: unknown) => void,
+  onFinish?: (error?: Error) => void,
 ): Response {
   const { entries, isJpeg, downloadName } = prepared;
   const asciiDownloadName = downloadName.replace(/[^\x20-\x7e]/g, "_");
@@ -297,7 +298,7 @@ function streamPreparedCharxExport(
         await streamZip(sink, entries, { initialOffset: prefixSize });
         onFinish?.();
       } catch (error) {
-        onFinish?.(error);
+        onFinish?.(toServerError(error));
         throw error;
       }
     },
@@ -352,7 +353,7 @@ export function createCharxExportService(
 
   function stream(
     prepared: PreparedCharxExport,
-    onFinish?: (error?: unknown) => void,
+    onFinish?: (error?: Error) => void,
   ): Response {
     return streamPreparedCharxExport(prepared, onFinish);
   }

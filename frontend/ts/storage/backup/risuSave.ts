@@ -20,6 +20,12 @@ import {
   legacyCharacterSchema,
   legacyGroupChatSchema,
 } from "../database/legacyEntitySchemas";
+import {
+  RisuSaveDecodedEntries,
+  parseRisuSaveJsonObject,
+  toUint8ArrayOrNull,
+  unpackRisuSaveObject,
+} from "../../boundaries/storage";
 
 const packr = new Packr({
   useRecords: false,
@@ -243,11 +249,6 @@ type CharacterBlockType =
   | RisuSaveType.CHARACTER_WITH_CHAT
   | RisuSaveType.CHARACTER_WITHOUT_CHAT;
 
-interface DecodedEntry {
-  readonly key: string;
-  readonly value: unknown;
-}
-
 interface DecodedCharacterBlock {
   readonly type: CharacterBlockType;
   readonly name: string;
@@ -261,7 +262,7 @@ interface DecodedKvEntry {
 
 interface DecodeState {
   blocks: Array<SaveBlock | undefined>;
-  entries: Map<string, DecodedEntry>;
+  entries: RisuSaveDecodedEntries;
   characters: DecodedCharacterBlock[];
   kvEntries: Map<string, DecodedKvEntry>;
   loadedBlocks: Set<string>;
@@ -396,8 +397,7 @@ async function loadRemoteBlockData(
     }
     return null;
   }
-  const stored: unknown = await forageStorage.getItem(fileName);
-  return stored instanceof Uint8Array ? stored : null;
+  return toUint8ArrayOrNull(await forageStorage.getItem(fileName));
 }
 
 /**
@@ -423,58 +423,14 @@ function createRemoteBlock(remote: RemoteBlockRef): SaveBlock {
   };
 }
 
-const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-function isSafeObjectKey(key: string): boolean {
-  return !UNSAFE_OBJECT_KEYS.has(key);
-}
-
-/**
- * Materializes decoded entries into a plain object while omitting prototype-polluting keys.
- * 프로토타입 오염 위험 키를 제외하고 디코딩된 항목을 일반 객체로 변환함.
- */
-function buildSafeEntriesObject(entries: Map<string, DecodedEntry>): object {
-  const pairs: Array<readonly [string, DecodedEntry["value"]]> = [];
-  for (const entry of entries.values()) {
-    if (isSafeObjectKey(entry.key)) {
-      pairs.push([entry.key, entry.value]);
-    }
-  }
-  return Object.fromEntries(pairs);
-}
-
-/**
- * Appends deferred directory blocks parsed from a `__directory` root entry.
- * `__directory` 루트 항목에서 파싱한 지연 디렉터리 블록을 추가함.
- */
-function appendDirectoryBlocks(state: DecodeState, rootValue: unknown): void {
-  const parsedDir = directorySchema.safeParse(rootValue);
-  if (!parsedDir.success) {
-    throw new TypeError("Invalid RisuSave directory");
-  }
-  for (const dirKey of parsedDir.data) {
-    state.blocks.push(createDirectoryBlock(state, dirKey));
-  }
-}
-
 /**
  * Applies a decoded root block, including deferred directory entries.
  * 지연 디렉터리 항목을 포함해 디코딩된 루트 블록을 적용함.
  */
 function applyRootBlock(state: DecodeState, jsonText: string): void {
-  const parsed = getRootBlockSchema().safeParse(JSON.parse(jsonText));
-  if (!parsed.success) {
-    throw new TypeError("RisuSave block must be an object", {
-      cause: parsed.error,
-    });
-  }
-  for (const [rootKey, rootValue] of Object.entries(parsed.data)) {
-    if (rootValue === undefined) continue;
-    if (!state.entries.get(rootKey)?.value && !rootKey.startsWith("__")) {
-      state.entries.set(rootKey, { key: rootKey, value: rootValue });
-    }
-    if (rootKey === "__directory") appendDirectoryBlocks(state, rootValue);
-  }
+  state.entries.applyRootBlock(jsonText, getRootBlockSchema(), (dirKey) => {
+    state.blocks.push(createDirectoryBlock(state, dirKey));
+  });
 }
 
 /**
@@ -482,16 +438,17 @@ function applyRootBlock(state: DecodeState, jsonText: string): void {
  * 디코딩된 루트 컴포넌트 블록을 디코딩 항목 맵에 적용함.
  */
 function applyRootComponentBlock(state: DecodeState, jsonText: string): void {
-  const component = getRootComponentSchema().parse(JSON.parse(jsonText));
-  if (component.key === "characters") {
-    state.characters.length = 0;
-  } else if (component.key === "upstreamSaveKV") {
-    state.kvEntries.clear();
-  }
-  state.entries.set(component.key, {
-    key: component.key,
-    value: component.data,
-  });
+  state.entries.applyRootComponentBlock(
+    jsonText,
+    getRootComponentSchema(),
+    (key) => {
+      if (key === "characters") {
+        state.characters.length = 0;
+      } else if (key === "upstreamSaveKV") {
+        state.kvEntries.clear();
+      }
+    },
+  );
 }
 
 /**
@@ -512,10 +469,7 @@ function applyBlockContent(
   }
   const simpleField = SIMPLE_BLOCK_FIELDS.get(knownType.data);
   if (simpleField !== undefined) {
-    state.entries.set(simpleField, {
-      key: simpleField,
-      value: JSON.parse(jsonText),
-    });
+    state.entries.setFromJsonText(simpleField, jsonText);
     return;
   }
   dispatchSpecialBlock(state, knownType.data, block.name, jsonText);
@@ -571,20 +525,7 @@ function dispatchSpecialBlock(
  * 누적된 캐릭터 블록을 디코딩 항목 맵에 병합함.
  */
 function mergeCharacterBlocks(state: DecodeState): void {
-  if (state.characters.length === 0) return;
-  const existing = state.entries.get("characters")?.value;
-  const appended = state.characters.map((entry) => entry.data);
-  if (existing === undefined || existing === null) {
-    state.entries.set("characters", { key: "characters", value: appended });
-    return;
-  }
-  if (!Array.isArray(existing)) {
-    throw new TypeError("RisuSave characters field is not a list");
-  }
-  state.entries.set("characters", {
-    key: "characters",
-    value: existing.concat(appended),
-  });
+  state.entries.mergeCharacters(state.characters.map((entry) => entry.data));
 }
 
 /**
@@ -592,22 +533,11 @@ function mergeCharacterBlocks(state: DecodeState): void {
  * 누적된 KV 항목을 `upstreamSaveKV`에 병합함.
  */
 function mergeKvBlocks(state: DecodeState): void {
-  if (state.kvEntries.size === 0) return;
-  const merged = new Map<string, UpstreamSaveKvValue>();
-  const existingKv = state.entries.get("upstreamSaveKV")?.value;
-  if (existingKv !== undefined && existingKv !== null) {
-    const parsedKv = upstreamSaveKvSchema.parse(existingKv);
-    for (const [key, value] of Object.entries(parsedKv)) {
-      if (isSafeObjectKey(key)) merged.set(key, value);
-    }
-  }
+  const kvMap = new Map<string, UpstreamSaveKvValue>();
   for (const [key, entry] of state.kvEntries) {
-    if (isSafeObjectKey(key)) merged.set(key, entry.value);
+    kvMap.set(key, entry.value);
   }
-  state.entries.set("upstreamSaveKV", {
-    key: "upstreamSaveKV",
-    value: Object.fromEntries(merged),
-  });
+  state.entries.mergeKv(kvMap, upstreamSaveKvSchema);
 }
 
 /**
@@ -615,11 +545,8 @@ function mergeKvBlocks(state: DecodeState): void {
  * 디코딩된 프리셋이 없거나 비어 있을 때 기본 프리셋 템플릿을 복원함.
  */
 function ensureDefaultPreset(state: DecodeState): void {
-  const presets = state.entries.get("botPresets")?.value;
-  if (Array.isArray(presets) && presets.length > 0) return;
-  const defaultPresets: botPreset[] = [presetTemplate];
-  state.entries.set("botPresets", { key: "botPresets", value: defaultPresets });
-  state.entries.set("botPresetsId", { key: "botPresetsId", value: 0 });
+  const defaultPreset: botPreset = presetTemplate;
+  state.entries.ensureDefaultPreset(defaultPreset);
 }
 
 /**
@@ -630,7 +557,7 @@ function finalizeDecodedDatabase(state: DecodeState): object {
   mergeCharacterBlocks(state);
   mergeKvBlocks(state);
   ensureDefaultPreset(state);
-  return buildSafeEntriesObject(state.entries);
+  return state.entries.toSafePlainObject();
 }
 
 export class RisuSaveDecoder {
@@ -664,7 +591,7 @@ export class RisuSaveDecoder {
     const blocks = scanSaveBlocks(data);
     const state: DecodeState = {
       blocks,
-      entries: new Map(),
+      entries: new RisuSaveDecodedEntries(),
       characters: [],
       kvEntries: new Map(),
       loadedBlocks: new Set(blocks.map((block) => block.name)),
@@ -695,14 +622,17 @@ export class RisuSaveDecoder {
  * Decodes data according to its RisuSave header format.
  * RisuSave 헤더 형식에 따라 데이터를 디코딩함.
  */
-async function decodeByHeader(data: Uint8Array): Promise<unknown> {
+async function decodeByHeader(data: Uint8Array): Promise<object> {
   switch (checkHeader(data)) {
     case "compressed": {
       const payload = data.subarray(magicCompressedHeader.length);
-      return decode(fflate.decompressSync(payload));
+      return unpackRisuSaveObject(decode, fflate.decompressSync(payload));
     }
     case "raw": {
-      return unpackr.decode(data.subarray(magicHeader.length));
+      return unpackRisuSaveObject(
+        (bytes) => unpackr.decode(bytes),
+        data.subarray(magicHeader.length),
+      );
     }
     case "stream": {
       const payload = data.subarray(magicStreamCompressedHeader.length);
@@ -712,17 +642,22 @@ async function decodeByHeader(data: Uint8Array): Promise<unknown> {
         new Response(cs.readable).arrayBuffer(),
         writer.write(new Uint8Array(payload)).then(() => writer.close()),
       ]);
-      return unpackr.decode(new Uint8Array(buf));
+      return unpackRisuSaveObject(
+        (bytes) => unpackr.decode(bytes),
+        new Uint8Array(buf),
+      );
     }
     case "risusave": {
       const decoder = new RisuSaveDecoder();
       return await decoder.decode(data);
     }
+    case false:
+      break;
   }
-  return unpackr.decode(data);
+  return unpackRisuSaveObject((bytes) => unpackr.decode(bytes), data);
 }
 
-export async function decodeRisuSave(data: Uint8Array): Promise<unknown> {
+export async function decodeRisuSave(data: Uint8Array): Promise<object> {
   try {
     return await decodeByHeader(data);
   } catch (error) {
@@ -732,13 +667,16 @@ export async function decodeRisuSave(data: Uint8Array): Promise<unknown> {
       const risuSaveHeader = new Uint8Array(
         Buffer.from("\u0000\u0000RISU", "utf-8"),
       );
-      return unpackr.decode(data.subarray(risuSaveHeader.length));
+      return unpackRisuSaveObject(
+        (bytes) => unpackr.decode(bytes),
+        data.subarray(risuSaveHeader.length),
+      );
     } catch {
       const buf = fflate.decompressSync(data);
       try {
-        return JSON.parse(new TextDecoder().decode(buf));
+        return parseRisuSaveJsonObject(new TextDecoder().decode(buf));
       } catch {
-        return unpackr.decode(buf);
+        return unpackRisuSaveObject((bytes) => unpackr.decode(bytes), buf);
       }
     }
   }

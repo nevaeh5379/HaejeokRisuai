@@ -1,3 +1,4 @@
+import { parseJsonWithOptionalSchema } from "../boundaries/json";
 import { z } from "zod";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -204,20 +205,12 @@ export function convertExternalLorebook(entries: {
   return convertValidatedEntries(parsed.data);
 }
 
-/**
- * Parses an imported lorebook file payload at the import boundary.
- * 가져온 로어북 파일 페이로드를 가져오기 경계에서 해석함.
- *
- * @param raw - Parsed JSON payload. 해석된 JSON 페이로드.
- * @returns Imported Risu lorebooks, or null when the shape is unsupported. 가져온 Risu 로어북, 지원되지 않는 형태면 null.
- */
-function parseImportedLorebook(raw: unknown): loreBook[] | null {
-  const risu = risuLorebookFileSchema.safeParse(raw);
-  if (risu.success) return risu.data.data;
-  const external = externalLorebookFileSchema.safeParse(raw);
-  if (external.success) return convertValidatedEntries(external.data.entries);
-  return null;
-}
+const importedLorebookFileSchema = z.union([
+  risuLorebookFileSchema.transform((file) => file.data),
+  externalLorebookFileSchema.transform((file) =>
+    convertValidatedEntries(file.entries),
+  ),
+]);
 
 /**
  * Loads the existing lore list for the requested import/export mode.
@@ -253,8 +246,10 @@ export async function importLoreBook(mode: "global" | "local" | "sglobal") {
   if (!loreFile) return;
 
   try {
-    const raw: unknown = JSON.parse(Buffer.from(loreFile.data).toString("utf-8"));
-    const imported = parseImportedLorebook(raw);
+    const imported = parseJsonWithOptionalSchema(
+      Buffer.from(loreFile.data).toString("utf-8"),
+      importedLorebookFileSchema,
+    );
     if (imported) {
       for (const data of imported) lore.push(data);
     }

@@ -8,8 +8,9 @@
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresColumnInfo } from 'src/ts/storage/sql/nodeStorageTypes'
+    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
     import type { NodePostgresTableRow } from '../types'
-    import { readRowValue } from '../dbExplorerHelpers'
+    import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableName: string
@@ -18,8 +19,8 @@
         isMobile: boolean
         onClose: () => void
         onCopyJson: () => void
-        onCopyValue: (val: unknown) => void
-        onSearchThisValue: (val: unknown) => void
+        onCopyValue: (val: PostgresRowValue | undefined) => void
+        onSearchThisValue: (val: PostgresRowValue | undefined) => void
         copiedJson?: boolean
     }
 
@@ -41,12 +42,13 @@
         columns.filter((col) => {
             if (!fieldFilter) return true
             const q = fieldFilter.toLowerCase()
-            const valStr = detailRow ? String(readRowValue(detailRow, col.name) ?? '').toLowerCase() : ''
+            const raw = detailRow ? readRowValue(detailRow, col.name) : undefined
+            const valStr = raw === null || raw === undefined ? '' : formatRawValue(raw).toLowerCase()
             return col.name.toLowerCase().includes(q) || valStr.includes(q) || col.dataType.toLowerCase().includes(q)
         })
     )
 
-    function formatDetailValue(value: unknown): string {
+    function formatDetailValue(value: PostgresRowValue | undefined): string {
         if (value === null || value === undefined) {
             return m.postgresDbExplorerNull()
         }
@@ -54,7 +56,7 @@
             try {
                 return JSON.stringify(value, null, 2)
             } catch {
-                return String(value)
+                return '[unserializable object]'
             }
         }
         return String(value)

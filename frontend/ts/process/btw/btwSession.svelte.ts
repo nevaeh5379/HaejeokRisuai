@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { v4 } from "uuid";
 import type {
   BtwSession,
@@ -350,7 +351,7 @@ function resolveBtwSpeaker(
   )?.saying;
   if (lastSpeaker) return findCharacter(lastSpeaker);
   for (let index = 0; index < room.characters.length; index++) {
-    if (room.characterActive[index] === false) continue;
+    if (!room.characterActive[index]) continue;
     return findCharacter(room.characters[index]);
   }
   throw new Error("BTW could not resolve a speaker for this group chat");
@@ -918,7 +919,7 @@ async function runBtwGeneration(
 function handleBtwGenerationError(
   sessionId: string,
   assistantMessage: Message,
-  error: unknown,
+  error: Error,
 ): void {
   if (error instanceof DOMException && error.name === "AbortError") {
     if (!assistantMessage.data) {
@@ -926,7 +927,7 @@ function handleBtwGenerationError(
     }
     return;
   }
-  const message = error instanceof Error ? error.message : String(error);
+  const message = error.message;
   btwRuntime.errors[sessionId] = message;
   assistantMessage.data = assistantMessage.data || `[BTW error] ${message}`;
   console.error("[BTW] generation failed", error);
@@ -968,7 +969,11 @@ export async function sendBtwMessage(
       controller.signal,
     );
   } catch (error) {
-    handleBtwGenerationError(sessionId, turn.assistantMessage, error);
+    handleBtwGenerationError(
+      sessionId,
+      turn.assistantMessage,
+      toBoundaryError(error),
+    );
     markBtwDirty(target.chat, session);
   } finally {
     controllers.delete(sessionId);

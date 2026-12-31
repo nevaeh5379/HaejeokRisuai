@@ -41,7 +41,7 @@ declare module "@browsermt/bergamot-translator" {
     fetch(
       url: string,
       checksum: string,
-      extra?: unknown,
+      extra?: object,
     ): Promise<ArrayBuffer>;
   }
   export class LatencyOptimisedTranslator {

@@ -1,6 +1,7 @@
 import type { Message } from "./domain/database.ts";
 import type { ChatFields } from "./domain/chat.ts";
 import { z } from "zod";
+import { stringifyWithUndefinedSentinel } from "./boundaries/json.ts";
 
 /** Runtime-only chat state carried over from a legacy branch. */
 export type LegacyBranchRuntimeState = Pick<
@@ -124,8 +125,9 @@ function cloneValue<T>(value: T): T {
 function messageSignature(message: LegacyBranchMessageInput | undefined): string {
   const body = message ?? {};
   const entries = Object.entries(body).filter(([key]) => key !== "chatId");
-  return JSON.stringify(Object.fromEntries(entries), (key, value: unknown) =>
-    value === undefined ? "__RISU_UNDEFINED__" : value,
+  return stringifyWithUndefinedSentinel(
+    Object.fromEntries(entries),
+    "__RISU_UNDEFINED__",
   );
 }
 

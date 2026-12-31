@@ -62,8 +62,8 @@ function mapBranchRow(row: BranchRow): SqlChatBranchSummary {
   };
 }
 
-function assertNonEmptyId(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
+function assertNonEmptyId(value: string, label: string): string {
+  if (value.trim().length === 0) {
     throw new PostgresPayloadError(`${label} must be a non-empty string`);
   }
   return value;
@@ -263,7 +263,7 @@ async function hydrateMessagesForChats(
   messageRows: readonly BranchMessageRow[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
-  const ids = messageRows.map((row) => String(row.id));
+  const ids = messageRows.map((row) => row.id);
   if (ids.length === 0 || chatIds.length === 0) return [];
 
   const relations = await loadMessageRelations(trx, chatIds, ids, mode);
@@ -336,7 +336,7 @@ export async function loadActiveBranchMessagesMany(
 
   if (rows.length === 0) return result;
 
-  const activeChatIds = [...new Set(rows.map((row) => String(row.chat_id)))];
+  const activeChatIds = [...new Set(rows.map((row) => row.chat_id))];
   const hydrated = await hydrateMessagesForChats(
     trx,
     activeChatIds,
@@ -344,7 +344,7 @@ export async function loadActiveBranchMessagesMany(
     mode,
   );
   for (let i = 0; i < rows.length; i++) {
-    const cid = String(rows[i].chat_id);
+    const cid = rows[i].chat_id;
     result[cid].push(hydrated[i]);
   }
   return result;
@@ -358,11 +358,11 @@ function branchPageWindow(
   const end =
     options.before === undefined
       ? total
-      : Math.max(0, Math.min(total, Math.floor(Number(options.before) || 0)));
+      : Math.max(0, Math.min(total, Math.floor(options.before || 0)));
   const requestedLimit =
     options.limit === undefined
       ? end
-      : Math.max(1, Math.floor(Number(options.limit) || 1));
+      : Math.max(1, Math.floor(options.limit || 1));
   const offset = Math.max(0, end - requestedLimit);
   const pageSize = Math.max(0, end - offset);
   return { offset, pageSize };
@@ -484,12 +484,12 @@ async function loadBranchRowsWithActive(trx: DbOrTrx, chatId: string) {
 /** Link summaries for branch-linked message rows. 브랜치 연결 메시지 행의 링크 요약. */
 function mapBranchLinks(rows: readonly BranchGraphMessageRow[]) {
   return rows.map((row) => ({
-    messageId: String(row.id),
-    position: Number(row.position) || 0,
+    messageId: row.id,
+    position: row.position || 0,
     ...(row.parent_message_id
-      ? { parentMessageId: String(row.parent_message_id) }
+      ? { parentMessageId: row.parent_message_id }
       : {}),
-    originBranchId: String(row.origin_branch_id),
+    originBranchId: row.origin_branch_id,
   }));
 }
 
@@ -566,8 +566,8 @@ export async function loadChatBranchGraphPage(
   rawLimit: number,
 ): Promise<SqlChatBranchGraphPage> {
   assertNonEmptyId(chatId, "chatId");
-  const offset = Math.max(0, Math.floor(Number(rawOffset) || 0));
-  const limit = Math.min(1000, Math.max(1, Math.floor(Number(rawLimit) || 256)));
+  const offset = Math.max(0, Math.floor(rawOffset || 0));
+  const limit = Math.min(1000, Math.max(1, Math.floor(rawLimit || 256)));
 
   return db.transaction().execute(async (trx) => {
     await ensureChatBranchGraph(trx, chatId);
@@ -656,8 +656,8 @@ function normalizeBranchCreateInput(
   if (!["manual", "reroll"].includes(input.reason)) {
     throw new PostgresPayloadError("Invalid chat branch reason");
   }
-  const createdAt = Number.isFinite(Number(input.createdAt))
-    ? Math.trunc(Number(input.createdAt))
+  const createdAt = Number.isFinite(input.createdAt)
+    ? Math.trunc(input.createdAt)
     : Date.now();
   return {
     chatId,

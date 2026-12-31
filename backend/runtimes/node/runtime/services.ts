@@ -115,15 +115,15 @@ export interface HypaMemoryExecutorService extends ChatExecutorService {
 /** Illustration image asset contract. 삽화 이미지 자산 계약. */
 interface IllustrationAssets {
   read(key: string): Promise<Uint8Array>;
-  write(key: string, data: Uint8Array): Promise<unknown>;
-  remove(keys: string[]): Promise<unknown>;
+  write(key: string, data: Uint8Array): Promise<void | { success: boolean }>;
+  remove(keys: string[]): Promise<void | { success: boolean }>;
 }
 
 /** Managed asset backend surface required by the illustration adapter. 삽화 어댑터가 요구하는 관리형 자산 백엔드 표면. */
 interface ManagedAssetStorage {
   read(key: string): Promise<AssetReadResult>;
-  write(key: string, content: Uint8Array): Promise<unknown>;
-  remove(keys: string[]): Promise<unknown>;
+  write(key: string, content: Uint8Array): Promise<void | { success: boolean }>;
+  remove(keys: string[]): Promise<void | { success: boolean }>;
 }
 
 /**
@@ -176,7 +176,7 @@ function asService<T>(value: T): T {
 
 /** Converts a value to a number. 값을 숫자로 변환한다. */
 function asNumber(value: number): number {
-  return Number(value);
+  return value;
 }
 
 /**
@@ -262,7 +262,7 @@ export interface NodeServices {
     maxOpenFiles: number;
     s3BulkUploadConcurrency: number;
     createProtocolError: (message: string) => Error;
-    isHexPath: (value: unknown) => boolean;
+    isHexPath: (value: string) => boolean;
     keyToHex: (value: string) => string;
   };
   readonly oauthData: {

@@ -1,3 +1,6 @@
+import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import type { JsonRpcPayload } from "./mcpParsing.ts";
 import { getChatVar, setChatVar } from "src/ts/parser/chatVar.svelte";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
@@ -30,8 +33,7 @@ type ReadMemoryArgs = z.infer<typeof readMemoryArgsSchema>;
 function loadGraph(): GraphIndex[] {
   const stored = getChatVar("graphmem_graph");
   if (!stored || stored === "null") return [];
-  const raw: unknown = JSON.parse(stored);
-  return graphSchema.parse(raw);
+  return parseJsonWithSchema(stored, graphSchema);
 }
 
 export class GraphMemClient extends MCPClientLike {
@@ -97,7 +99,7 @@ export class GraphMemClient extends MCPClientLike {
 
   async callTool(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
   ): Promise<RPCToolCallContent[]> {
     try {
       switch (toolName) {
@@ -125,9 +127,11 @@ export class GraphMemClient extends MCPClientLike {
         default:
           return [{ type: "text", text: `Unknown tool: ${toolName}` }];
       }
-    } catch (error: unknown) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error occurred";
+    } catch (error) {
+      const errorMessage = describeBoundaryError(
+        error,
+        "Unknown error occurred",
+      );
       return [{ type: "text", text: `Error: ${errorMessage}` }];
     }
   }

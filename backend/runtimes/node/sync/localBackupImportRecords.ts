@@ -8,6 +8,7 @@ import { restoreRecordSchema } from "../../../../drivers/common/domainSchemas.ts
 import type { SqlBindValue } from "../../../../drivers/common/sqlDialect.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 import { loadMssql, loadOracle } from "./../util/runtimeModules.ts";
+import { parseUntrustedJson } from "../boundaries/json.ts";
 
 const oracleErrorSchema = z.strictObject({
   errorNum: z.coerce.number(),
@@ -171,7 +172,7 @@ export class LocalBackupImportRecordStore {
   }
 
   private decodePayload(payload: string): RestoreRecord {
-    const raw: unknown = JSON.parse(payload);
+    const raw = parseUntrustedJson(payload);
     const decoded = decodeJsonValue(raw);
     return this.adapter.decodeRecord(restoreRecordSchema.parse(decoded));
   }
@@ -266,7 +267,7 @@ export class LocalBackupImportRecordStore {
     } catch (error) {
       const parsedError = oracleErrorSchema.safeParse(error);
       const errorNumber = parsedError.success
-        ? Number(parsedError.data.errorNum)
+        ? parsedError.data.errorNum
         : Number.NaN;
       if (errorNumber !== 955) {
         throw error;

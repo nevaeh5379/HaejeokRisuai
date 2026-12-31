@@ -1,4 +1,5 @@
 import { MCPClientLike } from "./internalmcp";
+import type { JsonRpcPayload } from "./mcpParsing.ts";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { FILE_SYSTEM_TOOLS } from "./filesystemTools";
 import {
@@ -114,7 +115,7 @@ export class FileSystemClient extends MCPClientLike {
 
   async callTool(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
   ): Promise<RPCToolCallContent[]> {
     try {
       const obj = parseFileSystemArgs(args);

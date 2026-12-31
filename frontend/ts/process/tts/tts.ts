@@ -459,7 +459,7 @@ async function reportOpenAiAudioResult(
       const bytes = audioBytesSchema.parse(response.data);
       await playAudio(toArrayBuffer(bytes), "audio/mpeg", ctx);
     } catch (error) {
-      await alertError(m.errors_httpError() + `${error}`);
+      await alertError(m.errors_httpError() + String(error));
     }
     return;
   }
@@ -838,6 +838,8 @@ async function dispatchTtsMode(
     case "fishspeech":
       await speakWithFishSpeech(text, character, settings);
       return;
+    default:
+      return;
   }
 }
 
@@ -858,7 +860,7 @@ export async function sayTTS(
     if (beforeResult.skip) return;
     await dispatchTtsMode(beforeResult.ctx.text, character, settings);
   } catch (error) {
-    await alertError(`TTS Error: ${error}`);
+    await alertError(`TTS Error: ${String(error)}`);
   }
 }
 

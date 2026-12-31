@@ -1,6 +1,8 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import DOMPurify from "dompurify";
 import { v4 } from "uuid";
 import { tagWhitelist } from "../pluginSafeClass";
+import type { RpcPayload } from "./rpcTypes";
 
 type TrackedEventListener = {
   eventTarget: EventTarget;
@@ -118,16 +120,18 @@ function normalizeStyleProperty(property: string): string {
  * @param context - Diagnostic label describing the callback source. 콜백 출처를 설명하는 진단 라벨.
  */
 function invokePluginDomCallback<T>(
-  callback: (arg: T) => unknown,
+  callback: (arg: T) => void | Promise<void> | Promise<RpcPayload | undefined>,
   arg: T,
   context: string,
 ): void {
   try {
     const result = callback(arg);
     if (result instanceof Promise) {
-      void result.catch((error: unknown) => {
-        console.error(`[Plugin ${context}] Unhandled callback rejection:`, error);
-      });
+      void result.catch(
+        onBoundaryError((error) => {
+          console.error(`[Plugin ${context}] Unhandled callback rejection:`, error);
+        }),
+      );
     }
   } catch (error) {
     console.error(`[Plugin ${context}] Callback threw synchronously:`, error);

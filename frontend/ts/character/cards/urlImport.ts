@@ -19,6 +19,7 @@ import { checkCharOrder } from "../order";
 import { importCharacterProcess } from "./import";
 import { triggerscriptSchema } from "./importTriggerSchema";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 declare global {
   interface Window {
@@ -100,16 +101,15 @@ const risuModuleImportSchema = z.strictObject({
 });
 
 /**
- * Builds a RisuModule from a shared module payload.
- * 공유 모듈 페이로드로부터 RisuModule을 생성한다.
+ * Builds a RisuModule from a validated shared module payload.
+ * 검증된 공유 모듈 페이로드로부터 RisuModule을 생성한다.
  *
- * @param value - Parsed payload value. 파싱된 페이로드 값.
- * @returns Module with a fresh id, null when invalid. 새 id가 있는 모듈, 잘못된 경우 null.
+ * @param data - Validated module import payload. 검증된 모듈 가져오기 페이로드.
+ * @returns Module with a fresh id. 새 id가 있는 모듈.
  */
-function toImportModule(value: unknown): RisuModule | null {
-  const parsed = risuModuleImportSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const data = parsed.data;
+function toImportModule(
+  data: z.infer<typeof risuModuleImportSchema>,
+): RisuModule {
   return {
     name: data.name ?? "",
     description: data.description ?? "",
@@ -334,12 +334,12 @@ async function handleImportModuleHash(
   const text = Buffer.from(decodeURIComponent(data), "base64").toString(
     "utf-8",
   );
-  const value: unknown = JSON.parse(text);
-  const module = toImportModule(value);
-  if (!module) {
+  const parsed = safeParseJsonWithSchema(text, risuModuleImportSchema);
+  if (!parsed || !parsed.success) {
     void alertError(m.errors_noData());
     return "done";
   }
+  const module = toImportModule(parsed.data);
   if (module.lowLevelAccess) {
     const conf = await alertConfirm(m.lowLevelAccessConfirm());
     if (!conf) return "declined";

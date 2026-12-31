@@ -25,9 +25,13 @@ import { rebuildMessage, splitMessage } from "../../../../drivers/postgres/relat
 import {
   buildLegacyBranchMigrationPlan,
   legacyBranchChatInputSchema,
+  type LegacyBranchChatInput,
   type LegacyBranchMessageInput,
   type LegacyBranchMigrationPlan,
 } from "../../../../shared/protocol/legacyBranchMigration.ts";
+import { decodeLegacyBranchState } from "../boundaries/json.ts";
+
+export { decodeLegacyBranchState };
 
 /** Message child tables replaced together with the migrated messages. */
 const MESSAGE_CHILD_TABLES = [
@@ -43,12 +47,14 @@ export type BranchMigrationOptions = {
   /** `branch_count` and the legacy `branchState` value of one chat. */
   readLegacyState: () => Promise<{
     branchCount: number;
-    branchState: unknown;
+    branchState: LegacyBranchChatInput["branchState"] | string;
   }>;
   /** Linear message list of the chat, in position order. */
   readLinearMessages: () => Promise<LegacyBranchMessageInput[]>;
   /** Decodes the stored `branchState` value (Postgres wraps JSON scalars). */
-  decodeState?: (value: unknown) => unknown;
+  decodeState?: (
+    value: LegacyBranchChatInput["branchState"] | string,
+  ) => LegacyBranchChatInput["branchState"];
   /** Generator for the ids of the synthesized branches. */
   newId: () => string;
 };
@@ -70,16 +76,6 @@ function parseRows<TRow>(
   return rows.map((row) => schema.parse(row));
 }
 
-/** Parses JSON text and passes everything else through unchanged. */
-export function decodeLegacyBranchState(value: unknown): unknown {
-  if (typeof value !== "string") return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
-}
-
 /**
  * Applies the legacy branch-state migration for one chat.
  * Returns whether anything was migrated.
@@ -92,9 +88,11 @@ export async function migrateLegacyBranchStateWith(
   const legacy = await options.readLegacyState();
   if (legacy.branchCount > 1 || legacy.branchState == null) return false;
 
-  const decode = options.decodeState ?? decodeLegacyBranchState;
+  const decoded = options.decodeState
+    ? options.decodeState(legacy.branchState)
+    : decodeLegacyBranchState(legacy.branchState);
   const parsedChat = legacyBranchChatInputSchema.safeParse({
-    branchState: decode(legacy.branchState),
+    branchState: decoded,
   });
   if (!parsedChat.success) return false;
   const branchState = parsedChat.data.branchState;

@@ -22,7 +22,9 @@ type ParsedImageOptions =
  * @param options - Raw options object from Lua. Lua의 원본 옵션 객체.
  * @returns Validated options or an error message. 검증된 옵션 또는 오류 메시지.
  */
-function parseImageOptions(options: unknown): ParsedImageOptions {
+function parseImageOptions(
+  options: { orientation?: string } | undefined,
+): ParsedImageOptions {
   const parsed = imageOptionsSchema.safeParse(options ?? {});
   const orientation = parsed.success ? parsed.data.orientation : undefined;
   if (orientation === undefined) return { ok: true, options: undefined };
@@ -79,7 +81,7 @@ export const generateImageApi: ScriptingApiDefinition = {
       id: string,
       value: string,
       negValue: string = "",
-      options?: unknown,
+      options?: { orientation?: string },
     ) => {
       logger.debug(
         "generateImage called: promptLength={promptLength}, mode={mode}",

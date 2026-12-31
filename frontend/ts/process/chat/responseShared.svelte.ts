@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import {
   toLegacyCharacterSnapshot,
   toLegacyChatSnapshot,
@@ -156,9 +157,11 @@ export async function applyOutputTrigger(
     chatId,
     messageSnapshot,
     currentChat.message,
-  ).catch((error) => {
-    console.error("[applyOutputTrigger] Failed to persist rewrites:", error);
-  });
+  ).catch(
+    onBoundaryError((error) => {
+      console.error("[applyOutputTrigger] Failed to persist rewrites:", error);
+    }),
+  );
   return {
     currentChat,
     resendChat: !!triggerResult?.sendAIprompt,

@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { SafeLocalPluginStorage } from "../pluginSafeClass";
 import {
+  foundHostResult,
+  type HostCallOutcome,
+  type RemoteInstance,
+} from "../boundaries/rpc";
+export { extractRemoteInstance } from "../boundaries/rpc";
+export type { RemoteInstance };
+import {
   SafeDocument,
   SafeElement,
   SafeElementArray,
@@ -11,17 +18,7 @@ import {
 } from "./safeDom";
 import type { DeserializedRpcValue } from "./rpcTypes";
 
-/** Union of every host class instance marked `REMOTE_REQUIRED`. */
-export type RemoteInstance =
-  | SafeElement
-  | SafeDocument
-  | SafeElementArray
-  | SafeMutationRecordArray
-  | SafeMutationRecord
-  | SafeMutationObserver
-  | SafeLocalPluginStorage;
-
-type RemoteMethodResult = { found: true; value: unknown } | { found: false };
+type RemoteMethodResult = HostCallOutcome;
 
 const stringArgSchema = z.string();
 const numberArgSchema = z.number();
@@ -60,29 +57,6 @@ const mutationObserverInitSchema = z.object({
 });
 
 /**
- * Checks whether a runtime value is one of the registered `REMOTE_REQUIRED`
- * host instances without relying on structural marker spoofing.
- * 런타임 값이 등록된 `REMOTE_REQUIRED` 호스트 인스턴스 중 하나인지 확인함.
- *
- * @param value - Host return value to inspect. 검사할 호스트 반환 값.
- * @returns Matching remote instance, or null for other values. 일치하는 원격 인스턴스, 아니면 null.
- */
-export function extractRemoteInstance(value: unknown): RemoteInstance | null {
-  if (
-    value instanceof SafeDocument ||
-    value instanceof SafeElement ||
-    value instanceof SafeElementArray ||
-    value instanceof SafeMutationRecordArray ||
-    value instanceof SafeMutationRecord ||
-    value instanceof SafeMutationObserver ||
-    value instanceof SafeLocalPluginStorage
-  ) {
-    return value;
-  }
-  return null;
-}
-
-/**
  * Parses a required `SafeElement` argument from RPC arguments.
  * RPC 인자에서 필수 `SafeElement` 인자를 꺼내 검증함.
  */
@@ -106,21 +80,21 @@ function dispatchElementContentGetters(
 ): RemoteMethodResult {
   switch (method) {
     case "remove":
-      return { found: true, value: el.remove() };
+      return foundHostResult(el.remove());
     case "focus":
-      return { found: true, value: el.focus() };
+      return foundHostResult(el.focus());
     case "innerText":
-      return { found: true, value: el.innerText() };
+      return foundHostResult(el.innerText());
     case "textContent":
-      return { found: true, value: el.textContent() };
+      return foundHostResult(el.textContent());
     case "getStyleAttribute":
-      return { found: true, value: el.getStyleAttribute() };
+      return foundHostResult(el.getStyleAttribute());
     case "getClassName":
-      return { found: true, value: el.getClassName() };
+      return foundHostResult(el.getClassName());
     case "getChildren":
-      return { found: true, value: el.getChildren() };
+      return foundHostResult(el.getChildren());
     case "getParent":
-      return { found: true, value: el.getParent() };
+      return foundHostResult(el.getParent());
     default:
       return dispatchElementHtmlGetters(el, method);
   }
@@ -135,10 +109,10 @@ function dispatchElementHtmlGetters(
   method: string,
 ): RemoteMethodResult {
   if (method === "getInnerHTML") {
-    return { found: true, value: el.getInnerHTML() };
+    return foundHostResult(el.getInnerHTML());
   }
   if (method === "getOuterHTML") {
-    return { found: true, value: el.getOuterHTML() };
+    return foundHostResult(el.getOuterHTML());
   }
   return { found: false };
 }
@@ -154,26 +128,23 @@ function dispatchElementMetrics(
 ): RemoteMethodResult {
   switch (method) {
     case "clientHeight":
-      return { found: true, value: el.clientHeight() };
+      return foundHostResult(el.clientHeight());
     case "clientWidth":
-      return { found: true, value: el.clientWidth() };
+      return foundHostResult(el.clientWidth());
     case "clientTop":
-      return { found: true, value: el.clientTop() };
+      return foundHostResult(el.clientTop());
     case "clientLeft":
-      return { found: true, value: el.clientLeft() };
+      return foundHostResult(el.clientLeft());
     case "nodeName":
-      return { found: true, value: el.nodeName() };
+      return foundHostResult(el.nodeName());
     case "nodeType":
-      return { found: true, value: el.nodeType() };
+      return foundHostResult(el.nodeType());
     case "getClientRects":
-      return { found: true, value: el.getClientRects() };
+      return foundHostResult(el.getClientRects());
     case "getBoundingClientRect":
-      return { found: true, value: el.getBoundingClientRect() };
+      return foundHostResult(el.getBoundingClientRect());
     case "cloneNode":
-      return {
-        found: true,
-        value: el.cloneNode(optionalBooleanSchema.parse(args[0])),
-      };
+      return foundHostResult(el.cloneNode(optionalBooleanSchema.parse(args[0])));
     default:
       return { found: false };
   }
@@ -190,42 +161,21 @@ function dispatchElementSetters(
 ): RemoteMethodResult {
   switch (method) {
     case "setTextContent":
-      return {
-        found: true,
-        value: el.setTextContent(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.setTextContent(stringArgSchema.parse(args[0])));
     case "setInnerText":
-      return {
-        found: true,
-        value: el.setInnerText(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.setInnerText(stringArgSchema.parse(args[0])));
     case "setStyleAttribute":
-      return {
-        found: true,
-        value: el.setStyleAttribute(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.setStyleAttribute(stringArgSchema.parse(args[0])));
     case "addClass":
-      return { found: true, value: el.addClass(stringArgSchema.parse(args[0])) };
+      return foundHostResult(el.addClass(stringArgSchema.parse(args[0])));
     case "removeClass":
-      return {
-        found: true,
-        value: el.removeClass(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.removeClass(stringArgSchema.parse(args[0])));
     case "setClassName":
-      return {
-        found: true,
-        value: el.setClassName(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.setClassName(stringArgSchema.parse(args[0])));
     case "setInnerHTML":
-      return {
-        found: true,
-        value: el.setInnerHTML(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.setInnerHTML(stringArgSchema.parse(args[0])));
     case "setOuterHTML":
-      return {
-        found: true,
-        value: el.setOuterHTML(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.setOuterHTML(stringArgSchema.parse(args[0])));
     default:
       return { found: false };
   }
@@ -242,36 +192,21 @@ function dispatchElementQueries(
 ): RemoteMethodResult {
   switch (method) {
     case "hasClass":
-      return { found: true, value: el.hasClass(stringArgSchema.parse(args[0])) };
+      return foundHostResult(el.hasClass(stringArgSchema.parse(args[0])));
     case "querySelectorAll":
-      return {
-        found: true,
-        value: el.querySelectorAll(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.querySelectorAll(stringArgSchema.parse(args[0])));
     case "querySelector":
-      return {
-        found: true,
-        value: el.querySelector(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.querySelector(stringArgSchema.parse(args[0])));
     case "getElementById":
-      return {
-        found: true,
-        value: el.getElementById(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.getElementById(stringArgSchema.parse(args[0])));
     case "getElementsByClassName":
-      return {
-        found: true,
-        value: el.getElementsByClassName(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.getElementsByClassName(stringArgSchema.parse(args[0])));
     case "matches":
-      return { found: true, value: el.matches(stringArgSchema.parse(args[0])) };
+      return foundHostResult(el.matches(stringArgSchema.parse(args[0])));
     case "getAttribute":
-      return {
-        found: true,
-        value: el.getAttribute(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(el.getAttribute(stringArgSchema.parse(args[0])));
     case "getStyle":
-      return { found: true, value: el.getStyle(stringArgSchema.parse(args[0])) };
+      return foundHostResult(el.getStyle(stringArgSchema.parse(args[0])));
     default:
       return { found: false };
   }
@@ -306,33 +241,18 @@ function dispatchElementMutations(
 ): RemoteMethodResult {
   switch (method) {
     case "appendChild":
-      return {
-        found: true,
-        value: el.appendChild(requireSafeElement(args[0], "child")),
-      };
+      return foundHostResult(el.appendChild(requireSafeElement(args[0], "child")));
     case "removeChild":
-      return {
-        found: true,
-        value: el.removeChild(requireSafeElement(args[0], "child")),
-      };
+      return foundHostResult(el.removeChild(requireSafeElement(args[0], "child")));
     case "prepend":
-      return {
-        found: true,
-        value: el.prepend(requireSafeElement(args[0], "child")),
-      };
+      return foundHostResult(el.prepend(requireSafeElement(args[0], "child")));
     case "replaceWith":
-      return {
-        found: true,
-        value: el.replaceWith(requireSafeElement(args[0], "newElement")),
-      };
+      return foundHostResult(el.replaceWith(requireSafeElement(args[0], "newElement")));
     case "replaceChild":
-      return {
-        found: true,
-        value: el.replaceChild(
+      return foundHostResult(el.replaceChild(
           requireSafeElement(args[0], "newChild"),
           requireSafeElement(args[1], "oldChild"),
-        ),
-      };
+        ));
     default:
       return { found: false };
   }
@@ -351,51 +271,36 @@ function dispatchElementComplex(
   if (mutation.found) return mutation;
   switch (method) {
     case "setAttribute":
-      return {
-        found: true,
-        value: el.setAttribute(
+      return foundHostResult(el.setAttribute(
           stringArgSchema.parse(args[0]),
           stringArgSchema.parse(args[1]),
-        ),
-      };
+        ));
     case "setStyle":
-      return {
-        found: true,
-        value: el.setStyle(
+      return foundHostResult(el.setStyle(
           stringArgSchema.parse(args[0]),
           stringArgSchema.parse(args[1]),
-        ),
-      };
+        ));
     case "scrollIntoView":
-      return {
-        found: true,
-        value: el.scrollIntoView(scrollIntoViewOptionsSchema.parse(args[0])),
-      };
+      return foundHostResult(el.scrollIntoView(scrollIntoViewOptionsSchema.parse(args[0])));
     case "addEventListener": {
       const listener = args[1];
       if (typeof listener !== "function") {
         throw new TypeError("Expected event listener function");
       }
-      return {
-        found: true,
-        value: el.addEventListener(
+      return foundHostResult(el.addEventListener(
           stringArgSchema.parse(args[0]),
           (event: PluginEventData) => {
             void listener(event);
           },
           eventListenerOptionsSchema.parse(args[2]),
-        ),
-      };
+        ));
     }
     case "removeEventListener":
-      return {
-        found: true,
-        value: el.removeEventListener(
+      return foundHostResult(el.removeEventListener(
           stringArgSchema.parse(args[0]),
           stringArgSchema.parse(args[1]),
           eventListenerOptionsSchema.parse(args[2]),
-        ),
-      };
+        ));
     default:
       return { found: false };
   }
@@ -411,13 +316,10 @@ function dispatchSafeDocument(
   args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
   if (method === "createElement") {
-    return { found: true, value: doc.createElement(stringArgSchema.parse(args[0])) };
+    return foundHostResult(doc.createElement(stringArgSchema.parse(args[0])));
   }
   if (method === "createAnchorElement") {
-    return {
-      found: true,
-      value: doc.createAnchorElement(stringArgSchema.parse(args[0])),
-    };
+    return foundHostResult(doc.createAnchorElement(stringArgSchema.parse(args[0])));
   }
   const basic = dispatchElementBasic(doc, method, args);
   return basic.found ? basic : dispatchElementComplex(doc, method, args);
@@ -432,20 +334,20 @@ function dispatchSafeClassArray(
   method: string,
   args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
-  if (method === "length") return { found: true, value: arr.length() };
+  if (method === "length") return foundHostResult(arr.length());
   if (method === "at") {
-    return { found: true, value: arr.at(numberArgSchema.parse(args[0])) };
+    return foundHostResult(arr.at(numberArgSchema.parse(args[0])));
   }
   if (method === "push") {
     if (arr instanceof SafeElementArray) {
       arr.push(requireSafeElement(args[0], "item"));
-      return { found: true, value: undefined };
+      return foundHostResult(undefined);
     }
     if (!(args[0] instanceof SafeMutationRecord)) {
       throw new TypeError("Expected SafeMutationRecord for item");
     }
     arr.push(args[0]);
-    return { found: true, value: undefined };
+    return foundHostResult(undefined);
   }
   return { found: false };
 }
@@ -460,12 +362,12 @@ function dispatchMutation(
   args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
   if (target instanceof SafeMutationRecord) {
-    if (method === "getType") return { found: true, value: target.getType() };
+    if (method === "getType") return foundHostResult(target.getType());
     if (method === "getTarget") {
-      return { found: true, value: target.getTarget() };
+      return foundHostResult(target.getTarget());
     }
     if (method === "getAddedNodes") {
-      return { found: true, value: target.getAddedNodes() };
+      return foundHostResult(target.getAddedNodes());
     }
     return { found: false };
   }
@@ -474,11 +376,11 @@ function dispatchMutation(
       requireSafeElement(args[0], "element"),
       mutationObserverInitSchema.parse(args[1]),
     );
-    return { found: true, value: undefined };
+    return foundHostResult(undefined);
   }
   if (method === "disconnect") {
     target.disconnect();
-    return { found: true, value: undefined };
+    return foundHostResult(undefined);
   }
   return { found: false };
 }
@@ -494,24 +396,15 @@ function dispatchLocalPluginStorage(
 ): RemoteMethodResult {
   switch (method) {
     case "getItem":
-      return {
-        found: true,
-        value: storage.getItem(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(storage.getItem(stringArgSchema.parse(args[0])));
     case "setItem":
-      return {
-        found: true,
-        value: storage.setItem(stringArgSchema.parse(args[0]), args[1]),
-      };
+      return foundHostResult(storage.setItem(stringArgSchema.parse(args[0]), args[1]));
     case "removeItem":
-      return {
-        found: true,
-        value: storage.removeItem(stringArgSchema.parse(args[0])),
-      };
+      return foundHostResult(storage.removeItem(stringArgSchema.parse(args[0])));
     case "keys":
-      return { found: true, value: storage.keys() };
+      return foundHostResult(storage.keys());
     case "clear":
-      return { found: true, value: storage.clear() };
+      return foundHostResult(storage.clear());
     default:
       return { found: false };
   }

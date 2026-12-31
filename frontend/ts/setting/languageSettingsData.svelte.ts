@@ -6,6 +6,8 @@
  */
 
 import { z } from "zod";
+import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import type { SettingItem, SettingContext, SettingsState, SettingKey } from "./types";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
@@ -123,17 +125,6 @@ async function handleUiLanguageChange(
 }
 
 /**
- * Reads the message of a caught value, preferring Error instances.
- * 포획된 값의 메시지를 읽되 Error 인스턴스를 우선함.
- *
- * @param error - Caught value. / 포획된 값.
- * @returns The message string. / 메시지 문자열.
- */
-function caughtMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/**
  * Imports a previously exported translation cache JSON file.
  * 이전에 내보낸 번역 캐시 JSON 파일을 가져옴.
  */
@@ -146,9 +137,8 @@ async function importTranslationCache(): Promise<void> {
       return;
     }
     const text = await files[0].text();
-    const parsed: unknown = JSON.parse(text);
-    const validated = localeMessagesSchema.safeParse(parsed);
-    if (!validated.success) {
+    const validated = safeParseJsonWithSchema(text, localeMessagesSchema);
+    if (!validated?.success) {
       void alertError("Invalid JSON format");
       return;
     }
@@ -174,7 +164,7 @@ async function importTranslationCache(): Promise<void> {
       );
     }
   } catch (e) {
-    void alertError(caughtMessage(e));
+    void alertError(describeBoundaryError(e));
   }
 }
 
@@ -463,7 +453,7 @@ export const languageSettingsItems: SettingItem[] = [
           );
           alertNormal(m.exportTranslationCacheSuccess());
         } catch (e) {
-          void alertError(caughtMessage(e));
+          void alertError(describeBoundaryError(e));
         }
       },
     },
@@ -499,7 +489,7 @@ export const languageSettingsItems: SettingItem[] = [
           await clearLLMCache();
           alertNormal(m.clearTranslationCacheSuccess());
         } catch (e) {
-          void alertError(caughtMessage(e));
+          void alertError(describeBoundaryError(e));
         }
       },
     },

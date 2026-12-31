@@ -33,7 +33,12 @@ import {
   sanitizeSensitiveText,
   startupErrorHint,
 } from "../http/startupDiagnostics.ts";
+import { onBoundaryError } from "../boundaries/error.ts";
 import { toServerError } from "../http/serverError.ts";
+import {
+  normalizePostgresPoolMax,
+  validatePostgresConnectionString,
+} from "../boundaries/storageConfig.ts";
 import type { MaskedDbParams } from "../api/dbConfig/schema.ts";
 
 /** Postgres-compatible connection settings kept for config endpoints. 설정 엔드포인트용 Postgres 호환 연결 설정. */
@@ -89,8 +94,8 @@ export interface StorageRuntime {
     params: VendorConnectionParams,
     options?: { migrate?: boolean },
   ): Promise<DbConfigResponse>;
-  validatePostgresConnectionString(value: unknown): string;
-  normalizePostgresPoolMax(value: unknown): number;
+  validatePostgresConnectionString(value: string): string;
+  normalizePostgresPoolMax(value: number | string): number;
   maskPostgresConnectionString(value: string): string;
 }
 
@@ -206,52 +211,9 @@ function resolveInitialPostgresServerConfig(input: {
   return input.storedConfig;
 }
 
-/** Validates a PostgreSQL connection string payload. PostgreSQL 연결 문자열 페이로드를 검증한다. */
-function validatePostgresConnectionString(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > 4096
-  ) {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string must contain 1 to 4096 characters",
-    );
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string is not a valid URL",
-    );
-  }
-  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string must use postgres:// or postgresql://",
-    );
-  }
-  if (!parsed.hostname || !parsed.pathname || parsed.pathname === "/") {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string must include a host and database name",
-    );
-  }
-  return value;
-}
-
 /** Identity mask kept for response parity. 응답 일관성용 항등 마스킹. */
 function maskPostgresConnectionString(value: string): string {
   return value || "";
-}
-
-/** Validates a PostgreSQL pool size payload. PostgreSQL 풀 크기 페이로드를 검증한다. */
-function normalizePostgresPoolMax(value: unknown): number {
-  const parsed = Number.parseInt(String(value), 10);
-  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 100) {
-    throw new StoragePayloadError(
-      "PostgreSQL pool size must be an integer from 1 to 100",
-    );
-  }
-  return parsed;
 }
 
 /** Builds the API failure record for a primary storage error. 기본 저장소 오류의 API 실패 레코드를 생성한다. */
@@ -403,7 +365,7 @@ function recordInitializeSuccess(
 function recordInitializeFailure(
   state: StorageRuntimeState,
   storage: ServerSqlStorage,
-  error: unknown,
+  error: Error,
 ): void {
   if (storage !== state.postgresStorage) return;
   setPrimaryStorageRuntime(
@@ -448,9 +410,9 @@ async function initializeStorage(
       (ok) => {
         recordInitializeSuccess(state, storage, vendor, ok);
       },
-      (error: unknown) => {
+      onBoundaryError((error) => {
         recordInitializeFailure(state, storage, error);
-      },
+      }),
     )
     .finally(() => {
       if (state.attempt === attempt) state.attempt = null;
@@ -459,7 +421,7 @@ async function initializeStorage(
   try {
     return await guardedPromise;
   } catch (error) {
-    recordInitializeFailure(state, storage, error);
+    recordInitializeFailure(state, storage, toServerError(error));
     throw toRethrowableError(error);
   }
 }

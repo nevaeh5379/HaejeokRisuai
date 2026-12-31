@@ -7,25 +7,10 @@ import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import type {
   SettingScalarRow,
   SettingValueKeyColumns,
-  SettingValueRow,
   SettingValueType,
 } from "./relationalRows.ts";
-import {
-  decodeUtf16LeBase64,
-  encodeUtf16LeBase64,
-  isValidUtf8,
-} from "../sqlite/kysely/binaryEncoding.ts";
-
-/** Returns whether a string can be stored directly as UTF-8 text without NUL or lone surrogates. 문자열이 NUL이나 단독 서로게이트 없이 UTF-8 텍스트로 직접 저장 가능한지 반환한다. */
-function canUseText(value: unknown): boolean {
-  return typeof value === "string" && !value.includes("\0") && isValidUtf8(value);
-}
-
-/** Member columns of one `system.setting_values` row. `system.setting_values` 행의 멤버 컬럼. */
-type SettingMemberColumns = Pick<
-  SettingValueKeyColumns,
-  "member_key" | "encoded_member_key" | "position"
->;
+import { decodeUtf16LeBase64 } from "../sqlite/kysely/binaryEncoding.ts";
+import { encodeMember, splitSetting } from "./boundaries/settingsSplit.ts";
 
 /**
  * Decoded scalar value of one setting leaf.
@@ -75,56 +60,16 @@ export type SettingValueRowLike = SettingValueKeyColumns & {
   boolean_value: boolean | null;
 };
 
-/** Output of `splitSetting`: root row and all value nodes. `splitSetting` 결과(루트 행과 모든 값 노드). */
-type SettingSplit = { setting: SettingKeyRow; values: SettingValueRow[] };
-
-/** Row and depth limits for `splitSetting`. `splitSetting`의 행 수·깊이 제한. */
-type SplitSettingOptions = { maxRows?: number; maxDepth?: number };
-
 /** Position of a value inside its parent: object key or array index. 부모 내 값의 위치(객체 키 또는 배열 인덱스). */
 type SettingMember = string | number;
-
-/** Tree node tracked during `splitSetting`. `splitSetting` 탐색 중 추적하는 트리 노드. */
-type SettingTreeNode = {
-  nodeId: number;
-  memberKey: string | null;
-  position: number | null;
-};
-
-function encodeUtf16(value: string): string {
-  return encodeUtf16LeBase64(value);
-}
 
 function decodeUtf16(value: string): string {
   return decodeUtf16LeBase64(value);
 }
 
-function encodeMember(
-  key: string | null,
-  position: number | null,
-): SettingMemberColumns {
-  if (position !== null) {
-    return { member_key: null, encoded_member_key: null, position };
-  }
-
-  if (key === null) {
-    return { member_key: null, encoded_member_key: null, position: null };
-  }
-
-  if (canUseText(key)) {
-    return { member_key: key, encoded_member_key: null, position: null };
-  }
-
-  return {
-    member_key: null,
-    encoded_member_key: encodeUtf16(key),
-    position: null,
-  };
-}
-
 function decodeMember(row: SettingValueRowLike): SettingMember {
   if (row.position !== null) {
-    return Number(row.position);
+    return row.position;
   }
   if (row.member_key !== null) {
     return row.member_key;
@@ -132,147 +77,6 @@ function decodeMember(row: SettingValueRowLike): SettingMember {
   return row.encoded_member_key === null
     ? ""
     : decodeUtf16(row.encoded_member_key);
-}
-
-/** Empty payload columns spread into every value row. 모든 값 행에 펼치는 빈 페이로드 컬럼. */
-const UNSET_VALUE_COLUMNS = {
-  text_value: null,
-  encoded_text_value: null,
-  number_value: null,
-  boolean_value: null,
-} as const;
-
-/**
- * Encodes one value row, populating only the column matching the value's runtime type.
- * 런타임 타입에 해당하는 컬럼만 채워 값 행 하나를 인코딩한다.
- */
-function encodeValueRow(
-  columns: SettingValueKeyColumns,
-  value: unknown,
-): SettingValueRow {
-  if (value === null || value === undefined) {
-    return { ...columns, value_type: "null", ...UNSET_VALUE_COLUMNS };
-  }
-
-  if (Array.isArray(value)) {
-    return { ...columns, value_type: "array", ...UNSET_VALUE_COLUMNS };
-  }
-
-  if (typeof value === "object") {
-    return { ...columns, value_type: "object", ...UNSET_VALUE_COLUMNS };
-  }
-
-  if (typeof value === "string") {
-    if (canUseText(value)) {
-      return {
-        ...columns,
-        value_type: "text",
-        ...UNSET_VALUE_COLUMNS,
-        text_value: value,
-      };
-    }
-
-    return {
-      ...columns,
-      value_type: "encoded-text",
-      ...UNSET_VALUE_COLUMNS,
-      encoded_text_value: encodeUtf16(value),
-    };
-  }
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return {
-      ...columns,
-      value_type: "number",
-      ...UNSET_VALUE_COLUMNS,
-      number_value: value,
-    };
-  }
-
-  if (typeof value === "boolean") {
-    return {
-      ...columns,
-      value_type: "boolean",
-      ...UNSET_VALUE_COLUMNS,
-      boolean_value: value,
-    };
-  }
-
-  throw new TypeError(`Unsupported PostgreSQL setting value: ${typeof value}`);
-}
-
-function splitSetting(
-  key: string,
-  value: unknown,
-  options: SplitSettingOptions = {},
-): SettingSplit {
-  const maxRows = options.maxRows ?? 250000;
-  const maxDepth = options.maxDepth ?? 128;
-  const rows: SettingValueRow[] = [];
-  let nextNodeId = 0;
-  const visit = (
-    current: unknown,
-    parent: SettingTreeNode | null,
-    depth: number,
-  ): void => {
-    if (depth > maxDepth) {
-      throw new RangeError(
-        `PostgreSQL setting ${key} exceeds the ${maxDepth} level limit`,
-      );
-    }
-
-    if (nextNodeId >= maxRows) {
-      throw new RangeError(
-        `PostgreSQL setting ${key} exceeds the ${maxRows} row limit`,
-      );
-    }
-
-    const nodeId = nextNodeId++;
-    const memberKey = parent?.memberKey ?? null;
-    const position = parent?.position ?? null;
-    rows.push(
-      encodeValueRow(
-        {
-          setting_key: key,
-          node_id: nodeId,
-          parent_node_id: parent?.nodeId ?? null,
-          ...encodeMember(memberKey, position),
-        },
-        current,
-      ),
-    );
-    visitChildren(current, nodeId, depth, visit);
-  };
-  visit(value, null, 0);
-  return {
-    setting: { key },
-    values: rows,
-  };
-}
-
-type VisitFn = (
-  current: unknown,
-  parent: SettingTreeNode | null,
-  depth: number,
-) => void;
-
-function visitChildren(
-  current: unknown,
-  nodeId: number,
-  depth: number,
-  visit: VisitFn,
-): void {
-  if (Array.isArray(current)) {
-    for (let index = 0; index < current.length; index++) {
-      visit(current[index], { nodeId, memberKey: null, position: index }, depth + 1);
-    }
-
-    return;
-  }
-  if (current && typeof current === "object") {
-    for (const [childKey, child] of Object.entries(current)) {
-      visit(child, { nodeId, memberKey: childKey, position: null }, depth + 1);
-    }
-  }
 }
 
 /**
@@ -363,7 +167,7 @@ function attachSettingRow(
   valuesById: Map<number, DecodedSettingNode>,
 ): void {
   const value = decodeValueByKind(row);
-  const nodeId = Number(row.node_id);
+  const nodeId = row.node_id;
   valuesById.set(nodeId, value);
   if (row.parent_node_id === null) return;
   const parent = valuesById.get(row.parent_node_id);
@@ -381,7 +185,7 @@ function rebuildSettingTree(
   rows: readonly SettingValueRowLike[],
 ): SettingValue {
   const sorted = [...rows].sort(
-    (left, right) => Number(left.node_id) - Number(right.node_id),
+    (left, right) => left.node_id - right.node_id,
   );
   const valuesById: Map<number, DecodedSettingNode> = new Map();
   for (const row of sorted) {
@@ -409,14 +213,14 @@ function rebuildSettings(
 function rebuildSettingSubtree(
   rootNodeId: number,
   rows: readonly SettingValueRowLike[],
-): unknown {
+): SettingValue | undefined {
   const sorted = [...rows].sort(
-    (a, b) => Number(a.node_id) - Number(b.node_id),
+    (a, b) => a.node_id - b.node_id,
   );
   const valuesById: Map<number, DecodedSettingNode> = new Map();
   for (const row of sorted) {
     const value = decodeValueByKind(row);
-    const nodeId = Number(row.node_id);
+    const nodeId = row.node_id;
     valuesById.set(nodeId, value);
     if (nodeId === rootNodeId) continue;
 

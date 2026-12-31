@@ -1,4 +1,5 @@
 import * as m from "src/paraglide/messages";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { alertError, alertNormal } from "../../gui/alert";
 import { selectFileByDom } from "../../util/util";
 import { checkCharOrder } from "../order";
@@ -168,7 +169,7 @@ async function importCharxPath(
       name: name.toLowerCase(),
       data: response.body,
     });
-  } catch (error: unknown) {
+  } catch (error) {
     void alertError(String(error));
   }
 }
@@ -202,9 +203,11 @@ const importQueue = Promise.resolve();
 export async function enqueueFiles(paths: string[]) {
   return importQueue
     .then(() => importFiles(paths))
-    .catch((error: unknown) => {
-      void alertError(String(error));
-    });
+    .catch(
+      onBoundaryError((error) => {
+        void alertError(error.message);
+      }),
+    );
 }
 
 /**

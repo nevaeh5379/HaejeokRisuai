@@ -168,7 +168,8 @@ async function decodeAnthropicToolCallBlocks(
       type: "tool_use",
       id: parsed.call.id,
       name: parsed.call.name,
-      input: parsed.call.arg,
+      input:
+        typeof parsed.call.arg === "object" ? parsed.call.arg : null,
     };
     const toolResponse: AnthropicToolResponseBlock = {
       type: "tool_result",
@@ -412,7 +413,7 @@ async function prepareClaudeRequest(
   const preparedConversation = prepareAnthropicConversation(arg.formated, {
     oneHourCaching: config.claude1HourCaching,
   });
-  if (preparedConversation.ok === false) {
+  if (!preparedConversation.ok) {
     return {
       ok: false,
       response: { type: "fail", result: preparedConversation.error },

@@ -307,7 +307,7 @@ async function handleOobaLegacyHttpResponse(
   } catch (error) {
     return {
       type: "fail",
-      result: m.errors_httpError() + `${error}`,
+      result: m.errors_httpError() + String(error),
     };
   }
 }

@@ -44,7 +44,7 @@ export function namespaceLogger(namespace: string) {
  * @param table - Target table name. 대상 테이블 이름.
  * @param rows - Rows to insert. 삽입할 행 목록.
  */
-export async function insertBatched<TB extends keyof SqliteDatabase & string>(
+export async function insertBatched<TB extends keyof SqliteDatabase>(
   trx: Transaction<SqliteDatabase>,
   table: TB,
   rows: readonly Insertable<SqliteDatabase[TB]>[],

@@ -15,7 +15,11 @@ import type {
   FinalizeSessionView,
 } from "./storageSyncShared.ts";
 import type { StorageSyncSqlValidationResult } from "./storageSyncSqlRecords.ts";
-import { errorWithRevisionSchema } from "../http/serverError.ts";
+import {
+  asError,
+  buildTargetChangedError,
+  errorMessage,
+} from "../boundaries/error.ts";
 
 class StorageSyncFinalizeError extends Error {
   readonly code: string;
@@ -255,22 +259,16 @@ class StorageSyncFinalizeGate {
   }
 }
 
-function targetChangedError(
-  error: unknown,
-): StorageSyncFinalizeError | null {
-  const parsed = errorWithRevisionSchema.safeParse(error);
-  if (!parsed.success) return null;
-  const wrapped = new StorageSyncFinalizeError(
-    `Storage sync target changed to revision ${parsed.data.revision} before commit`,
-    "target_changed",
-  );
-  wrapped.cause = error;
-  wrapped.currentRevision = parsed.data.revision;
-  return wrapped;
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function targetChangedError(error: Error): StorageSyncFinalizeError | null {
+  return buildTargetChangedError(error, (revision, cause) => {
+    const wrapped = new StorageSyncFinalizeError(
+      `Storage sync target changed to revision ${revision} before commit`,
+      "target_changed",
+    );
+    wrapped.cause = cause;
+    wrapped.currentRevision = revision;
+    return wrapped;
+  });
 }
 
 interface FinalizeTransactionContext {
@@ -374,7 +372,7 @@ async function rollbackAssets(
   recoveryStore: StorageSyncRecoveryStore,
   sessionId: string,
   assetStorage: RecoveryAssetStorage,
-  cause: unknown,
+  cause: Error,
 ): Promise<void> {
   try {
     await recoveryStore.restoreAssets(
@@ -383,7 +381,7 @@ async function rollbackAssets(
     );
   } catch (restoreError) {
     const rollbackError = new StorageSyncFinalizeError(
-      `Storage sync failed and asset rollback also failed: ${describeError(restoreError)}`,
+      `Storage sync failed and asset rollback also failed: ${errorMessage(restoreError)}`,
       "asset_rollback_failed",
     );
     rollbackError.cause = cause;
@@ -430,10 +428,10 @@ async function finalizeStorageSyncReplacement(
           options.recoveryStore,
           session.id,
           options.assetStorage,
-          error,
+          asError(error),
         );
       }
-      const changed = targetChangedError(error);
+      const changed = targetChangedError(asError(error));
       if (changed) throw changed;
       throw error;
     }
@@ -443,7 +441,7 @@ async function finalizeStorageSyncReplacement(
       await options.recoveryStore.promote(session.id);
     } catch (error) {
       recoveryPromoted = false;
-      recoveryWarning = describeError(error);
+      recoveryWarning = errorMessage(error);
     }
     return {
       status: "completed",

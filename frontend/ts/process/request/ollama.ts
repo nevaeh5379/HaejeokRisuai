@@ -1,3 +1,4 @@
+import { parseOptionalResponse } from "../boundaries/request";
 import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { Ollama, type ChatRequest } from "ollama/dist/browser.mjs";
@@ -354,12 +355,15 @@ async function tryOllamaNodeTransport(
   );
 }
 
-function parseOllamaResponseText(rawResponse: unknown): {
-  thinking: string;
-  content: string;
-} {
-  const parsed = ollamaResponseSchema.safeParse(rawResponse);
-  const message = parsed.success ? parsed.data.message : undefined;
+async function readOllamaNonStreamingMessage(
+  ollama: Ollama,
+  nonStreamingRequest: ChatRequest & { stream: false },
+  remoteTransport: Awaited<ReturnType<typeof tryOllamaNodeTransport>>,
+): Promise<{ thinking: string; content: string }> {
+  const raw = remoteTransport
+    ? remoteTransport.data
+    : await ollama.chat(nonStreamingRequest);
+  const message = parseOptionalResponse(raw, ollamaResponseSchema)?.message;
   return {
     thinking: message?.thinking ?? "",
     content: message?.content ?? "",
@@ -389,9 +393,11 @@ async function handleOllamaNonStreaming(
     };
   }
 
-  const rawResponse: unknown =
-    remoteTransport?.data ?? (await ollama.chat(nonStreamingRequest));
-  const { thinking, content } = parseOllamaResponseText(rawResponse);
+  const { thinking, content } = await readOllamaNonStreamingMessage(
+    ollama,
+    nonStreamingRequest,
+    remoteTransport,
+  );
   return {
     type: "success",
     result: await unstringlizeChat(

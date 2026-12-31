@@ -269,5 +269,5 @@ export const isInStandaloneMode: boolean =
     ? window.matchMedia("(display-mode: standalone)").matches ||
       !!browserNavigator.standalone ||
       (typeof document !== "undefined" &&
-        Boolean(document.referrer.includes("android-app://")))
+        document.referrer.includes("android-app://"))
     : false;

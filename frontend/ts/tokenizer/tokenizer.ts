@@ -17,7 +17,13 @@ import { supportsInlayImage } from "../process/files/inlays";
 import { risuChatParser } from "../parser/parser.svelte";
 import { tokenizeGGUFModel } from "../process/models/local";
 import { forageStorage } from "../core/globalApi.svelte";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
+
+const googleCountTokensSchema = z.strictObject({
+  totalTokens: z.number().finite().optional(),
+});
 import { getModelInfo, LLMTokenizer, type LLMModel } from "../model/modellist";
 import { pluginV2 } from "../plugins/plugins.svelte";
 import { LRUMap } from "mnemonist";
@@ -196,7 +202,7 @@ const pendingServerTokenBatches = new Map<
       offset: number;
       length: number;
       resolve: (counts: number[]) => void;
-      reject: (error: unknown) => void;
+      reject: (error: Error) => void;
     }>;
   }
 >();
@@ -234,11 +240,11 @@ function coalescedServerTokenizeCount(
               );
             }
           },
-          (error) => {
+          onBoundaryError((normalized) => {
             for (const waiter of current.waiters) {
-              waiter.reject(error);
+              waiter.reject(normalized);
             }
-          },
+          }),
         );
       });
     }
@@ -554,11 +560,11 @@ async function tokenizeGoogleCloud(text: string) {
 
   if (res.status !== 200) return await tokenizeWebTokenizers(text, "gemma");
 
-  const json: unknown = await res.json();
-  const parsedCount = z
-    .strictObject({ totalTokens: z.number().finite().optional() })
-    .safeParse(json);
-  const count = parsedCount.success ? (parsedCount.data.totalTokens ?? 0) : 0;
+  const parsedCount = await safeReadJsonResponseWithSchema(
+    res,
+    googleCountTokensSchema,
+  );
+  const count = parsedCount?.success ? (parsedCount.data.totalTokens ?? 0) : 0;
   googleCloudTokenizedCache.set(cacheKey, count);
 
   return new Uint32Array(count);

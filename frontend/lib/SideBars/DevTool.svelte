@@ -2,6 +2,8 @@
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { z } from "zod";
+  import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+  import { formatJsonText } from "src/ts/boundaries/jsonFormat";
   import { get } from "svelte/store";
   import type { OpenAIChat } from "@risuai/chat-core/types.ts";
     import TextInput from "../UI/GUI/TextInput.svelte";
@@ -53,8 +55,7 @@ import { v4 } from "uuid";
     }
 
     function formatPromptBlock(body: string): string {
-        const parsed: unknown = JSON.parse(body)
-        return '```json\n' + JSON.stringify(parsed, null, 2).replaceAll('```', '\\`\\`\\`') + '\n```\n'
+        return '```json\n' + formatJsonText(body).replaceAll('```', '\\`\\`\\`') + '\n```\n'
     }
 
     function joinSameRoleMessages(messages: OpenAIChat[]): OpenAIChat[] {
@@ -304,9 +305,8 @@ import { v4 } from "uuid";
             }
             const file = new TextDecoder().decode(selected.data)
             if(selected.name.endsWith('.json')){
-                const parsed: unknown = JSON.parse(file)
-                const result = z.array(z.string()).safeParse(parsed)
-                if(result.success){
+                const result = safeParseJsonWithSchema(file, z.array(z.string()))
+                if(result?.success){
                     autopilot = result.data
                 }
             }

@@ -1,3 +1,5 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { parseJsonHeaderAndEnvelope } from "../boundaries/json";
 import { z } from "zod";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
 import {
@@ -72,18 +74,16 @@ async function processSocketMessage(
   options: NodeRealtimeWebSocketOptions,
   data: string,
 ): Promise<void> {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(data);
-  } catch {
-    return;
-  }
-  const header = frameHeaderSchema.safeParse(raw);
-  if (!header.success) return;
+  const parsed = parseJsonHeaderAndEnvelope(
+    data,
+    frameHeaderSchema,
+    parseRealtimeEventEnvelope,
+  );
+  if (!parsed) return;
   const frame: NodeRealtimeWebSocketFrame = {
-    ...(header.data.id === undefined ? {} : { id: header.data.id }),
-    event: header.data.event,
-    frame: parseRealtimeEventEnvelope(raw),
+    ...(parsed.header.id === undefined ? {} : { id: parsed.header.id }),
+    event: parsed.header.event,
+    frame: parsed.envelope,
   };
   await options.onFrame(frame);
 }
@@ -115,9 +115,11 @@ function attachMessageHandler(session: WebSocketSession): void {
       .then(async () => {
         await processSocketMessage(session.options, data);
       })
-      .catch((error) => {
-        console.error("[NodeRealtimeSync] WebSocket event failed", error);
-      });
+      .catch(
+        onBoundaryError((error) => {
+          console.error("[NodeRealtimeSync] WebSocket event failed", error);
+        }),
+      );
   });
 }
 

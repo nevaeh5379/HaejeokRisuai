@@ -1,3 +1,5 @@
+import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { parseJsonWithOptionalSchema } from "../boundaries/json";
 import { z } from "zod";
 import { v4 } from "uuid";
 import * as m from "src/paraglide/messages";
@@ -132,22 +134,11 @@ const tavernChatLineSchema = z.strictObject({
   is_user: z.boolean().optional(),
 });
 
-function parseImportedChats(parsedValue: unknown): ImportedChatPayload[] {
-  const probe = z
-    .strictObject({ type: z.string().optional() })
-    .safeParse(parsedValue);
-  if (!probe.success) return [];
-  if (probe.data.type === "risuAllChats") {
-    return risuAllChatsEnvelopeSchema.parse(parsedValue).data;
-  }
-  if (probe.data.type === "risuChat") {
-    return [risuChatEnvelopeSchema.parse(parsedValue).data];
-  }
-  if (Array.isArray(probe.data.message)) {
-    return [bareImportedChatSchema.parse(parsedValue)];
-  }
-  return [];
-}
+const importedChatFileSchema = z.union([
+  risuAllChatsEnvelopeSchema.transform((env) => env.data),
+  risuChatEnvelopeSchema.transform((env) => [env.data]),
+  bareImportedChatSchema.transform((chat) => [chat]),
+]);
 
 async function parseJsonlMessages(
   lines: string[],
@@ -155,8 +146,7 @@ async function parseJsonlMessages(
 ): Promise<Message[]> {
   const messages: Message[] = [];
   for (const [index, line] of lines.entries()) {
-    const parsedValue: unknown = JSON.parse(line);
-    const parsed = tavernChatLineSchema.parse(parsedValue);
+    const parsed = parseJsonWithSchema(line, tavernChatLineSchema);
     if (index === 0 || parsed.mes === undefined) continue;
     messages.push({
       illustrations: [],
@@ -221,8 +211,8 @@ async function importJsonChat(
   chaId: string,
   rawText: string,
 ): Promise<void> {
-  const parsedValue: unknown = JSON.parse(rawText);
-  const chatsToImport = parseImportedChats(parsedValue);
+  const chatsToImport =
+    parseJsonWithOptionalSchema(rawText, importedChatFileSchema) ?? [];
   if (chatsToImport.length === 0) {
     void alertError(m.errors_noData());
     return;

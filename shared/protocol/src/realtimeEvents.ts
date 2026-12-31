@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createRealtimeEventParsers } from "../boundaries/realtimeEvents.ts";
 import type { DurableModelJobRecord } from "../modelJobs.ts";
 
 /**
@@ -355,21 +356,6 @@ const REALTIME_EVENT_NAMES = [
 
 const realtimeEventNameSchema = z.enum(REALTIME_EVENT_NAMES);
 
-type ParsedEventFrame<K extends RealtimeEventName> = {
-  event: K;
-  data: RealtimeEventMap[K];
-};
-
-function parseFrame<K extends RealtimeEventName, TData>(
-  event: K,
-  schema: z.ZodType<RealtimeEventMap[K]>,
-  data: TData,
-): ParsedEventFrame<K> | null {
-  const parsed = schema.safeParse(data);
-  if (!parsed.success) return null;
-  return { event, data: parsed.data };
-}
-
 const realtimeEventEnvelopeSchema = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("illustration-progress"),
@@ -401,53 +387,29 @@ const realtimeEventEnvelopeSchema = z.discriminatedUnion("event", [
   }),
 ]);
 
+const realtimeParsers = createRealtimeEventParsers(
+  realtimeEventNameSchema,
+  realtimeEventEnvelopeSchema,
+  {
+    "illustration-progress": illustrationProgressSchema,
+    "database-change": databaseChangeSchema,
+    "model-job": modelJobEventSchema,
+    "generation-state": generationStateSchema,
+    "local-backup-import-progress": localBackupSchema,
+    ready: readyEventSchema,
+    "resync-required": resyncSchema,
+  },
+);
+
 /**
  * Parses an untrusted realtime WebSocket envelope `{ event, data }` directly.
  * 신뢰할 수 없는 실시간 WebSocket 엔벨로프 `{ event, data }`를 직접 해석한다.
- *
- * @param rawEnvelope - Parsed JSON envelope object. 파싱된 JSON 엔벨로프 객체.
- * @returns Validated event frame, or null when unsupported or malformed. 검증된 이벤트 프레임 또는 지원되지 않거나 잘못된 경우 null.
  */
-export function parseRealtimeEventEnvelope(
-  rawEnvelope: unknown,
-): RealtimeEventFrame | null {
-  const parsed = realtimeEventEnvelopeSchema.safeParse(rawEnvelope);
-  if (!parsed.success) return null;
-  return parsed.data;
-}
+export const parseRealtimeEventEnvelope =
+  realtimeParsers.parseRealtimeEventEnvelope;
 
 /**
  * Parses an untrusted realtime event frame using the shared event schemas.
  * 공유 이벤트 스키마로 신뢰할 수 없는 실시간 이벤트 프레임을 해석한다.
- *
- * @param eventName - Event name from the transport frame. 전송 프레임의 이벤트 이름.
- * @param data - Raw event payload from JSON. JSON에서 온 원시 이벤트 페이로드.
- * @returns Validated event frame, or null when malformed. 검증된 이벤트 프레임 또는 잘못된 경우 null.
  */
-export function parseRealtimeEvent<TData>(
-  eventName: string,
-  data: TData,
-): RealtimeEventFrame | null {
-  const parsedName = realtimeEventNameSchema.safeParse(eventName);
-  if (!parsedName.success) return null;
-  switch (parsedName.data) {
-    case "illustration-progress":
-      return parseFrame(
-        "illustration-progress",
-        illustrationProgressSchema,
-        data,
-      );
-    case "database-change":
-      return parseFrame("database-change", databaseChangeSchema, data);
-    case "model-job":
-      return parseFrame("model-job", modelJobEventSchema, data);
-    case "generation-state":
-      return parseFrame("generation-state", generationStateSchema, data);
-    case "local-backup-import-progress":
-      return parseFrame("local-backup-import-progress", localBackupSchema, data);
-    case "ready":
-      return parseFrame("ready", readyEventSchema, data);
-    case "resync-required":
-      return parseFrame("resync-required", resyncSchema, data);
-  }
-}
+export const parseRealtimeEvent = realtimeParsers.parseRealtimeEvent;

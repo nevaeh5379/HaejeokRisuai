@@ -294,33 +294,18 @@
 
                         {#if expandAll || expandedBookmarks.has(msg.chatId)}
                             <div class="p-1 border-t border-darkborderc">
-                                {#if chara && String(chara.type) === 'group'}
-                                    <Chat
-                                        idx={msg.originalIndex}
-                                        message={msg.data}
-                                        name={msg.speaker?.name}
-                                        img={getBookmarkImage(msg.speaker?.image)}
-                                        role={msg.role}
-                                        messageGenerationInfo={msg.generationInfo}
-                                        rerollIcon={false}
-                                        largePortrait={msg.speaker?.largePortrait}
-                                        character={msg.saying}
-                                        isLastMemory={false}
-                                    />
-                                {:else}
-                                    <Chat
-                                        idx={msg.originalIndex}
-                                        message={msg.data}
-                                        name={msg.role === 'user' ? userName : chara?.name}
-                                        img={msg.role === 'user' ? getUserBookmarkImage() : getBookmarkImage(chara?.image)}
-                                        role={msg.role}
-                                        messageGenerationInfo={msg.generationInfo}
-                                        rerollIcon={false}
-                                        largePortrait={chara?.largePortrait}
-                                        character={simpleChar}
-                                        isLastMemory={false}
-                                    />
-                                {/if}
+                                <Chat
+                                    idx={msg.originalIndex}
+                                    message={msg.data}
+                                    name={msg.role === 'user' ? userName : chara?.name}
+                                    img={msg.role === 'user' ? getUserBookmarkImage() : getBookmarkImage(chara?.image)}
+                                    role={msg.role}
+                                    messageGenerationInfo={msg.generationInfo}
+                                    rerollIcon={false}
+                                    largePortrait={chara?.largePortrait}
+                                    character={simpleChar}
+                                    isLastMemory={false}
+                                />
                             </div>
                         {/if}
                     </div>

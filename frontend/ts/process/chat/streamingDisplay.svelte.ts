@@ -1,3 +1,7 @@
+import {
+  onBoundaryError,
+  toBoundaryError,
+} from "@risuai/protocol/boundaries/error.ts";
 import type {
   Message,
   groupChat,
@@ -78,7 +82,7 @@ interface StreamDisplayState {
   streamAborted: boolean;
   receivedResult: boolean;
   pendingResult: string | null;
-  flushError: unknown;
+  flushError: Error | null;
   removeIncompleteResponse: boolean;
   scriptContext?: ScriptExecutionContext;
   lastPersistedAt: number;
@@ -198,10 +202,12 @@ function scheduleDisplayFlush(
     runtime.timer = null;
     runtime.frame = requestAnimationFrame(() => {
       runtime.frame = null;
-      void flush().catch((error) => {
-        state.flushError ??= error;
-        void options.reader.cancel().catch(() => {});
-      });
+      void flush().catch(
+        onBoundaryError((error) => {
+          state.flushError ??= error;
+          void options.reader.cancel().catch(() => {});
+        }),
+      );
     });
   }, 125);
 }
@@ -324,11 +330,6 @@ interface StreamingFinishOptions {
   flush: () => Promise<void>;
 }
 
-function throwStreamingError(error: unknown): never {
-  if (error instanceof Error) throw error;
-  throw new Error(String(error));
-}
-
 async function finishStreamingDisplay(
   options: StreamDisplayOptions,
   state: StreamDisplayState,
@@ -338,11 +339,11 @@ async function finishStreamingDisplay(
     try {
       await finish.flush();
     } catch (error) {
-      state.flushError ??= error;
+      state.flushError ??= toBoundaryError(error);
     }
   }
 
-  if (state.flushError !== null) throwStreamingError(state.flushError);
+  if (state.flushError !== null) throw state.flushError;
   if (finish.deferPostProcessing && state.receivedResult) {
     await applyFinalPostProcessing(options, state);
   } else if (state.receivedResult) {

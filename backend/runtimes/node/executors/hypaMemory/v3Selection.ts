@@ -6,6 +6,7 @@
 import { randomInt } from "node:crypto";
 import type { HypaAction, HypaActionReply, HypaChatMessage } from "./types.ts";
 import type { V3Data, V3RunState, V3Summary } from "./v3Flow.ts";
+import { describeBoundaryError } from "../../boundaries/error.ts";
 import { rankDocuments } from "./vectorRanking.ts";
 import { summarizeV3 } from "./summarize.ts";
 
@@ -206,7 +207,7 @@ async function* rankV3Similar(
     } catch (error) {
       return {
         ranked: [],
-        error: `[HypaV3] Summarization failed: ${error}`,
+        error: `[HypaV3] Summarization failed: ${describeBoundaryError(error)}`,
       };
     }
   }

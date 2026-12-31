@@ -1,3 +1,7 @@
+import {
+  onBoundaryError,
+  toBoundaryError,
+} from "@risuai/protocol/boundaries/error.ts";
 import { alertError } from "../../gui/alert";
 import { chatTabsStore } from "../../chat/chatTabs.svelte";
 import { changeLanguage } from "../../../lang";
@@ -536,8 +540,10 @@ function handleIllustrationProgress(
   // A saved image must not wait behind full chat hydration or the polling timer.
   void import("../illustration/illustrationApp")
     .then(({ refreshServerIllustration }) => refreshServerIllustration(data))
-    .catch((error) =>
-      console.warn("Illustration progress refresh failed", error),
+    .catch(
+      onBoundaryError((error) =>
+        console.warn("Illustration progress refresh failed", error),
+      ),
     );
 }
 
@@ -854,7 +860,7 @@ async function connectViaSse(
  */
 function finalizeConnectAttempt(
   controller: AbortController,
-  attemptError: unknown,
+  attemptError: Error | null,
   context: {
     storage: ISqlStorage;
     apiClient: NodeApiClient;
@@ -884,7 +890,7 @@ async function connect(
   const controller = new AbortController();
   streamController = controller;
   receivedReadyThisAttempt = false;
-  let attemptError: unknown = null;
+  let attemptError: Error | null = null;
   try {
     if (isTauri || isCapacitor) {
       await connectViaWebSocket(
@@ -902,7 +908,7 @@ async function connect(
       controller.signal,
     );
   } catch (error) {
-    attemptError = error;
+    attemptError = toBoundaryError(error);
     if (!controller.signal.aborted) {
       console.warn("[NodeRealtimeSync] connection lost", error);
     }

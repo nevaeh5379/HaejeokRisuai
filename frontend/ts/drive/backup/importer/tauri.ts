@@ -42,7 +42,7 @@ async function readTauriFileSize(
   handle: Awaited<ReturnType<typeof openFile>>,
 ): Promise<number> {
   try {
-    return Math.max(0, Number((await handle.stat()).size) || 0);
+    return Math.max(0, (await handle.stat()).size || 0);
   } finally {
     await handle.close();
   }

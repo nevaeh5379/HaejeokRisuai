@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeParseJsonWithSchema } from "../../boundaries/json.ts";
 import type { HypaConfig, HypaModel } from "./types.ts";
 import {
   appendEmbeddingsPath,
@@ -60,8 +61,10 @@ export async function fetchJson<T>(
   if (!response.ok) {
     throw new Error(`Embedding HTTP ${response.status}: ${text}`);
   }
-  const raw: unknown = JSON.parse(text);
-  const parsed = schema.safeParse(raw);
+  const parsed = safeParseJsonWithSchema(text, schema);
+  if (parsed === null) {
+    throw new Error("Embedding response is not valid JSON");
+  }
   if (!parsed.success) {
     throw new Error(`Embedding response does not match schema: ${parsed.error.message}`);
   }
@@ -173,7 +176,7 @@ export async function embedVoyageGroups(
   config: HypaConfig,
   inputType: "document" | "query" = "document",
 ): Promise<number[][][]> {
-  const key = String(config.voyageApiKey || "").trim();
+  const key = (config.voyageApiKey || "").trim();
   if (!key) throw new Error("Voyage Context 3 requires a Voyage API Key");
   const output: number[][][] = [];
   for (const inputs of chunkVoyageGroups(groups)) {

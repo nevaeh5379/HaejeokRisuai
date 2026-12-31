@@ -169,7 +169,7 @@ function checkVectorIndexRevision(
   const targetRevision = requireRevision(revision);
   const index = touchIndex(id, false);
   return {
-    ready: Boolean(index !== null && index.revision === targetRevision),
+    ready: index !== null && index.revision === targetRevision,
     missingIds: [],
     size: index?.vectors.size ?? 0,
   };

@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { join, resolve } from "node:path";
-import { z } from "zod";
+import { describeBoundaryError } from "../../../protocol/boundaries/error.ts";
+import {
+  readBackupRecordErrorCode,
+  type LocalBackupDatabaseStreamRecordAdapter,
+} from "../boundaries/nodeBackup.ts";
 import type { LocalBackupDatabaseStreamSession } from "../protocol/api.ts";
+
+export type { LocalBackupDatabaseStreamRecordAdapter };
 import {
   MAX_FRAGMENT_RECORDS,
   Manifest,
@@ -45,18 +51,6 @@ export type LocalBackupDatabaseStreamManifest = Manifest;
 
 export interface LocalBackupDatabaseStreamRecord {
   type: string;
-}
-
-export interface LocalBackupDatabaseStreamRecordAdapter<
-  TRecord extends LocalBackupDatabaseStreamRecord,
-  TState,
-> {
-  createValidationState(): TState;
-  cloneValidationState(state: TState): TState;
-  decodeRecord(value: unknown): TRecord;
-  encodeRecord(record: TRecord): unknown;
-  validateRecord(record: TRecord, index: number, state: TState): void;
-  getSourceRevision(state: TState): number | null;
 }
 
 export interface LocalBackupDatabaseStreamPrepared {
@@ -109,20 +103,6 @@ function serializeSession<TState, TFinalized>(
 
 function isAllowedRecordType(type: string): boolean {
   return LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(type);
-}
-
-const errorCodeSchema = z.object({ code: z.string() });
-
-function translateRecordError(
-  error: unknown,
-): LocalBackupDatabaseStreamError {
-  if (error instanceof LocalBackupDatabaseStreamError) return error;
-  const parsed = errorCodeSchema.safeParse(error);
-  const code = parsed.success ? parsed.data.code : "invalid_record";
-  return new LocalBackupDatabaseStreamError(
-    error instanceof Error ? error.message : String(error),
-    code,
-  );
 }
 
 export class LocalBackupDatabaseStreamStore<
@@ -257,7 +237,7 @@ export class LocalBackupDatabaseStreamStore<
       const record = this.adapter.decodeRecord(encoded);
       if (!isAllowedRecordType(record.type)) {
         throw new LocalBackupDatabaseStreamError(
-          `Unsupported portable database record type '${String(record.type)}'`,
+          `Unsupported portable database record type '${record.type}'`,
           "unsupported_record_type",
         );
       }
@@ -344,8 +324,12 @@ export class LocalBackupDatabaseStreamStore<
         candidateState,
         candidateCounts,
       );
-    } catch (error: unknown) {
-      throw translateRecordError(error);
+    } catch (error) {
+      if (error instanceof LocalBackupDatabaseStreamError) throw error;
+      throw new LocalBackupDatabaseStreamError(
+        describeBoundaryError(error),
+        readBackupRecordErrorCode(error),
+      );
     }
 
     return this.persistFragment({
@@ -438,7 +422,7 @@ export class LocalBackupDatabaseStreamStore<
     }
 
     for (const [type, count] of Object.entries(parsed.counts)) {
-      if (!isAllowedRecordType(type) && Number(count) !== 0) {
+      if (!isAllowedRecordType(type) && count !== 0) {
         throw new LocalBackupDatabaseStreamError(
           `Portable database stream contains unsupported record type '${type}'`,
           "unsupported_record_type",

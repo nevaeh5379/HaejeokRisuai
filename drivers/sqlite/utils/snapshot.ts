@@ -308,7 +308,7 @@ export async function exportDatabaseSnapshot(
       .executeTakeFirst();
 
     if (!meta) return null;
-    const revision = Number(meta.revision);
+    const revision = meta.revision;
     if (!meta.initialized) {
       return { revision, database: null };
     }

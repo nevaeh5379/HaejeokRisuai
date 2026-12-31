@@ -16,6 +16,7 @@ import type {
   requestDataResponse,
 } from "./requestContracts";
 import { tryExecuteNodeProviderTransport } from "./nodeProviderExecutor";
+import { stringifyBoundaryResponse } from "../boundaries/request";
 import { applyAdditionalParameters, getAdditionalParameters } from "./shared";
 import { readPresetFields } from "./openAI/shared";
 
@@ -23,10 +24,6 @@ const novelListResponseSchema = z.strictObject({
   error: z.string().nullable().optional(),
   data: z.array(z.string()).nullable().optional(),
 });
-
-function stringifyJsonValue(value: Parameters<typeof JSON.stringify>[0]): string | undefined {
-  return JSON.stringify(value) || undefined;
-}
 
 async function readNovelListConfig() {
   const sql = await getSqlStorage();
@@ -107,7 +104,7 @@ function parseNovelListResult(
     const errorMessage =
       typeof responseData === "string"
         ? responseData
-        : (stringifyJsonValue(responseData) ?? "Unknown error");
+        : stringifyBoundaryResponse(responseData) || "Unknown error";
     return { ok: false, result: errorMessage };
   }
 
@@ -121,7 +118,7 @@ function parseNovelListResult(
     return {
       ok: false,
       result:
-        stringifyJsonValue(responseData) ?? "Invalid NovelList response",
+        stringifyBoundaryResponse(responseData) || "Invalid NovelList response",
     };
   }
   return { ok: true, result };

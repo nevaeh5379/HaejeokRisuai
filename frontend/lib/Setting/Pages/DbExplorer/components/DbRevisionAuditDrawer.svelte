@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import {
         ChevronDownIcon,
         ChevronRightIcon,
@@ -69,7 +70,7 @@
                 details = null
             }
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             busy = false
         }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { tick, untrack } from "svelte";
   import {
     LanguagesIcon,
@@ -177,7 +178,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     try {
       return await translateHTML(text, false, "", -1, regenerate);
     } catch (error) {
-      return `Translation failed: ${error}`;
+      return `Translation failed: ${describeBoundaryError(error)}`;
     }
   }
 

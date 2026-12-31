@@ -60,9 +60,9 @@ async function readQueueState(
     .executeTakeFirst();
 
   return {
-    sourceRevision: Number(queue.source_revision ?? 0),
-    total: Number(queue.total_records ?? 0),
-    appended: Number(queue.appended_records ?? 0),
+    sourceRevision: queue.source_revision ?? 0,
+    total: queue.total_records ?? 0,
+    appended: queue.appended_records ?? 0,
     remaining: Number(remainingRow?.count ?? 0),
   };
 }
@@ -90,7 +90,7 @@ async function readRestoreBatch(
     .execute();
   if (rows.length === 0) return null;
 
-  const lastSequence = Number(rows[rows.length - 1].sequence_no);
+  const lastSequence = rows[rows.length - 1].sequence_no;
   const records = rows.map(row => restoreRecordSchema.parse(decodeJsonValue(row.payload)));
   return { records, lastSequence };
 }

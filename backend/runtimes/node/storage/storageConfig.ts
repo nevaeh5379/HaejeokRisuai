@@ -11,6 +11,7 @@ import {
   StorageRevisionConflictError,
   StoragePayloadError,
 } from "../../../../drivers/common/storageErrors.ts";
+import { parseUntrustedJson } from "../boundaries/json.ts";
 import {
   describeThrownError,
   parseStoredDbConfig,
@@ -200,7 +201,7 @@ function readStoredDbConfig(savePath?: string): StoredDbConfig {
   }
 
   try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    const parsed = parseUntrustedJson(fs.readFileSync(configPath, "utf8"));
     return parseStoredDbConfig(parsed);
   } catch (error) {
     throw new Error(
@@ -307,7 +308,7 @@ const backupConfigRawSchema = z.strictObject({
 // Returns null when the vendor is unsupported (inactive section).
 // 백업 설정 섹션 정규화 (부족한 필드는 기본값으로 채움).
 // 지원 벤더가 없으면 null (비활성 섹션).
-function normalizeBackupConfigSection(raw?: unknown): BackupSection | null {
+function normalizeBackupConfigSection(raw?: object | null): BackupSection | null {
   const parsed = backupConfigRawSchema.safeParse(raw);
   if (!parsed.success) return null;
 

@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { z } from "zod";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "./nodeClientSession";
@@ -334,7 +335,7 @@ class DurableJobStreamPump {
    * abort 되면 예외를 발생시킴.
    */
   private async attachStream(): Promise<Response> {
-    let lastAttachError: unknown = null;
+    let lastAttachError: Error | null = null;
     let attachAborted = false;
     for (let attempt = 0; attempt < MAX_REATTACH_ATTEMPTS; attempt++) {
       try {
@@ -349,7 +350,7 @@ class DurableJobStreamPump {
           },
         );
       } catch (error) {
-        lastAttachError = error;
+        lastAttachError = toBoundaryError(error);
         if (this.arg.signal?.aborted) {
           attachAborted = true;
           break;
@@ -357,7 +358,7 @@ class DurableJobStreamPump {
       }
     }
     this.detachAndRelease(!attachAborted);
-    if (attachAborted) throw lastAttachError;
+    if (attachAborted) throw lastAttachError ?? abortError();
     throw new Error(
       "The model job is still running, but its result stream disconnected.",
     );
@@ -427,7 +428,7 @@ class DurableJobStreamPump {
    * 읽기 실패를 처리함: abort 하거나, 다시 연결하거나, 예외와 함께 포기함. 재연결에
    * 성공해 읽기를 이어가야 하면 true를 반환함.
    */
-  private async handleReadFailure(error: unknown): Promise<boolean> {
+  private async handleReadFailure(error: Error): Promise<boolean> {
     if (this.arg.signal?.aborted) {
       this.detachAndRelease();
       throw error;
@@ -508,7 +509,7 @@ class DurableJobStreamPump {
     try {
       read = await reader.read();
     } catch (error) {
-      return await this.handleReadFailure(error);
+      return await this.handleReadFailure(toBoundaryError(error));
     }
     if (read.done) return await this.handleStreamEnd(controller);
     return !this.consumeChunk(controller, read.value);

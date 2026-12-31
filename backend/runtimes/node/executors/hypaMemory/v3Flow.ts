@@ -11,6 +11,7 @@ import type {
   V3Data,
   V3Summary,
 } from "./types.ts";
+import { describeBoundaryError } from "../../boundaries/error.ts";
 import { summarizeV3 } from "./summarize.ts";
 import { tokenize } from "./tokenize.ts";
 import { isSubset } from "./legacyFlow.ts";
@@ -169,7 +170,7 @@ async function* summarizeV3Batch(
     });
     return null;
   } catch (error) {
-    return `[HypaV3] Summarization failed: ${error}`;
+    return `[HypaV3] Summarization failed: ${describeBoundaryError(error)}`;
   }
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount, untrack } from 'svelte'
     import {
         CheckIcon,
@@ -9,6 +10,7 @@
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
+    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
     import type { NodePostgresTableRow } from '../types'
     import { formatClipboardValue } from '../dbExplorerHelpers'
     import type {
@@ -251,7 +253,7 @@
                 }
             )
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             busy = false
         }
@@ -358,7 +360,7 @@
         void loadRows()
     }
 
-    function searchThisValue(value: unknown) {
+    function searchThisValue(value: PostgresRowValue | undefined) {
         if (value === null || value === undefined) {
             searchInput = ''
         } else if (typeof value === 'object') {
@@ -384,7 +386,7 @@
             await navigator.clipboard.writeText(text)
             showToast(notice)
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         }
         closeContextMenu()
     }
@@ -401,7 +403,7 @@
                 copiedJson = false
             }, 1500)
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         }
     }
 
@@ -409,7 +411,7 @@
         e: MouseEvent,
         column: NodePostgresColumnInfo,
         row: NodePostgresTableRow,
-        value: unknown
+        value: PostgresRowValue | undefined
     ) {
         e.preventDefault()
         e.stopPropagation()
@@ -639,7 +641,7 @@
                         {isMobile}
                         onClose={() => detailRow = null}
                         onCopyJson={copyDetailJson}
-                        onCopyValue={(v: unknown) => { void copyToClipboard(formatClipboardValue(v, true)) }}
+                        onCopyValue={(v: PostgresRowValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
                         onSearchThisValue={searchThisValue}
                         copiedJson={copiedJson}
                     />
@@ -660,7 +662,7 @@
     {visibleNames}
     hasHiddenColumns={visibleColumns !== null}
     onClose={closeContextMenu}
-    onCopyValue={(v: unknown) => { void copyToClipboard(formatClipboardValue(v, true)) }}
+    onCopyValue={(v: PostgresRowValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
     onCopyRowJson={(row: NodePostgresTableRow) => { void copyToClipboard(JSON.stringify(row, null, 2)) }}
     onViewDetail={(row: NodePostgresTableRow) => {
         toggleDetail(row)

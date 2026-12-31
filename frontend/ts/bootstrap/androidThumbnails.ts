@@ -7,6 +7,7 @@ import {
 import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 import type { folder } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { addImageThumbnailKey } from "../boundaries/android";
 
 const startupThumbnailWarmers: HTMLImageElement[] = [];
 const IMAGE_EXTENSION_PATTERN = /\.(?:png|jpe?g|webp|avif|heic|heif|bmp)$/i;
@@ -24,13 +25,8 @@ function collectThumbnailKeys(
   characterOrder: (string | folder)[],
 ): Set<string> {
   const keys = new Set<string>();
-  const addImage = (value: unknown) => {
-    if (
-      typeof value === "string" &&
-      IMAGE_EXTENSION_PATTERN.test(value)
-    ) {
-      keys.add(value);
-    }
+  const addImage = (value: string | undefined) => {
+    addImageThumbnailKey(keys, IMAGE_EXTENSION_PATTERN, value);
   };
 
   const imageByCharacterId = new Map(

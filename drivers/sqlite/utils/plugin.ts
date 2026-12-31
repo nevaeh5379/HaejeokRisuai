@@ -29,8 +29,8 @@ import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
 
-function assertId(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
+function assertId(value: string, label: string): string {
+  if (value.trim().length === 0) {
     throw new PostgresPayloadError(`${label} must be a non-empty string`);
   }
   return value;
@@ -40,8 +40,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options.offset));
-  const limit = Math.floor(Number(options.limit));
+  const offset = Math.floor(options.offset);
+  const limit = Math.floor(options.limit);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -416,11 +416,11 @@ export async function upsertPluginsInTrx(
     .execute();
   const state: PluginPositionState = {
     positions: new Map(
-      existingRows.map((r) => [r.plugin_id, Number(r.position)]),
+      existingRows.map((r) => [r.plugin_id, r.position]),
     ),
-    occupied: new Set(existingRows.map((r) => Number(r.position))),
+    occupied: new Set(existingRows.map((r) => r.position)),
     maxPosition: existingRows.reduce(
-      (max, r) => Math.max(max, Number(r.position)),
+      (max, r) => Math.max(max, r.position),
       -1,
     ),
   };
@@ -510,7 +510,7 @@ export async function reorderPluginsInTrx(
   }
 
   const maxPosition = existing.reduce(
-    (max, r) => Math.max(max, Number(r.position)),
+    (max, r) => Math.max(max, r.position),
     -1,
   );
   const offset = maxPosition + orderedIds.length + 1;
@@ -584,7 +584,7 @@ export async function setPluginEnabled(
 
     await trx
       .updateTable("system.plugin_records")
-      .set({ enabled: Boolean(enabled), updated_at: sqliteNow() })
+      .set({ enabled, updated_at: sqliteNow() })
       .where("plugin_id", "=", pluginId)
       .execute();
   });

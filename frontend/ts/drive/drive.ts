@@ -29,11 +29,15 @@ import {
   collectColdStorageBackupPayloads,
   confirmIncompleteColdStorageOperation,
   getColdStorageBackupName,
-  isColdStorageBackupData,
   listColdDataKeys,
-  setColdStorageItem,
 } from "../process/coldstorage/coldstorage.svelte";
 import { z } from "zod";
+import {
+  parseLegacyBackupDatabase,
+  readDriveUploadResponse,
+  restoreDriveColdStorageBytes,
+} from "../boundaries/backup";
+import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import {
   buildPortableLocalBackupDatabase,
@@ -89,25 +93,6 @@ const driveFileListResponseSchema = z.strictObject({
   incompleteSearch: z.boolean().optional(),
 });
 
-const driveApiErrorDetailSchema = z.strictObject({
-  message: z.string().optional(),
-  domain: z.string().optional(),
-  reason: z.string().optional(),
-  location: z.string().optional(),
-  locationType: z.string().optional(),
-});
-
-const driveApiErrorResponseSchema = z.strictObject({
-  error: z
-    .strictObject({
-      code: z.number().optional(),
-      message: z.string(),
-      status: z.string().optional(),
-      errors: z.array(driveApiErrorDetailSchema).optional(),
-    })
-    .optional(),
-});
-
 const CLIENT_ID =
   "580075990041-l26k2d3c0nemmqiu3d3aag01npfrkn76.apps.googleusercontent.com";
 const SCOPE =
@@ -148,7 +133,7 @@ export async function checkDriver(type: DriveAuthType) {
     await runInteractiveDriveAuth(type);
   } catch (error) {
     console.error(error);
-    void alertError(`Backup Error: ${error}`);
+    void alertError(`Backup Error: ${String(error)}`);
   }
 }
 
@@ -174,7 +159,7 @@ export async function checkDriverInit() {
     return await handleDriveRedirectCode(loc, code);
   } catch (error) {
     console.error(error);
-    void alertError(`Backup Error: ${error}`);
+    void alertError(`Backup Error: ${String(error)}`);
     const currentURL = new URL(location.href);
     currentURL.search = "";
     window.history.replaceState({}, "", currentURL.href);
@@ -515,11 +500,7 @@ function collectDatabaseCandidates(
   return { candidates, noSyncData };
 }
 
-function parseDriveDatabaseSnapshot(value: unknown) {
-  const parsed = legacyDatabaseSchema.safeParse(value);
-  if (!parsed.success) throw new Error("Invalid database backup");
-  return parsed.data;
-}
+const parseDriveDatabaseSnapshot = parseLegacyBackupDatabase;
 
 type DriveDatabaseSnapshot = ReturnType<typeof parseDriveDatabaseSnapshot>;
 
@@ -532,7 +513,7 @@ async function loadSelectedDriveDatabase(
     const text = Buffer.from(
       await getFileData(ACCESS_TOKEN, candidates[0].file.id),
     ).toString("utf-8");
-    return parseDriveDatabaseSnapshot(JSON.parse(text));
+    return parseJsonWithSchema(text, legacyDatabaseSchema);
   }
   return await selectBackupDriveDatabase(ACCESS_TOKEN, candidates);
 }
@@ -600,14 +581,11 @@ async function restoreDriveColdStorageItem(
   key: string,
 ): Promise<boolean> {
   try {
-    const jsonData: unknown = JSON.parse(
-      new TextDecoder().decode(await getFileData(ACCESS_TOKEN, file.id)),
+    return await restoreDriveColdStorageBytes(
+      await getFileData(ACCESS_TOKEN, file.id),
+      key,
+      file.name,
     );
-    if (!isColdStorageBackupData(jsonData)) {
-      console.warn(`Skipping invalid cold storage Drive item ${file.name}`);
-      return false;
-    }
-    return await setColdStorageItem(key, jsonData);
   } catch (error) {
     console.error(`Failed to restore cold storage item ${key}:`, error);
     return false;
@@ -805,21 +783,7 @@ async function createFileInFolder(
     },
   );
 
-  const result: unknown = await response.json();
-
-  if (response.ok) return result;
-  console.error("Error creating file:", result);
-  throw new Error(readDriveApiErrorMessage(result));
-}
-
-/**
- * Extracts the Drive API error message from an unknown response payload.
- * 알 수 없는 응답 페이로드에서 Drive API 오류 메시지를 추출함.
- */
-function readDriveApiErrorMessage(result: unknown): string {
-  const parsed = driveApiErrorResponseSchema.safeParse(result);
-  if (!parsed.success || !parsed.data.error) return "Drive API error";
-  return parsed.data.error.message;
+  return await readDriveUploadResponse(response);
 }
 
 const baseNameRegex = /\\/g;

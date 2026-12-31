@@ -5,6 +5,10 @@ import {
   CAPTURED_FETCH_STACK_MARKER,
   isCapturedStackMarkerLine,
 } from "./stackTrace";
+import {
+  asErrorInstance,
+  logConsoleErrorWithCause,
+} from "../boundaries/runtime";
 
 export { CAPTURED_ALERT_STACK_MARKER, CAPTURED_FETCH_STACK_MARKER };
 
@@ -81,14 +85,10 @@ function recordFailure(
   failedUrls: Map<string, string>,
   mapUrl: string,
   message: string,
-  cause?: unknown,
+  cause?: Error,
 ): void {
   failedUrls.set(mapUrl, message);
-  if (cause === undefined) {
-    console.error(message);
-  } else {
-    console.error(message, cause);
-  }
+  logConsoleErrorWithCause(message, cause);
 }
 
 interface SourcemapFetchContext {
@@ -118,7 +118,8 @@ async function storeParsedSourcemap(
   } catch (parseError) {
     if (ctx.signal?.aborted) return;
     const errorMsg = `Failed to parse sourcemap: ${getFileName(mapUrl)}`;
-    recordFailure(ctx.failedUrls, mapUrl, errorMsg, parseError);
+    ctx.failedUrls.set(mapUrl, errorMsg);
+    logConsoleErrorWithCause(errorMsg, parseError);
   }
 }
 
@@ -128,11 +129,11 @@ async function storeParsedSourcemap(
  */
 function recordFetchError(
   mapUrl: string,
-  fetchError: unknown,
+  fetchError: Error,
   ctx: SourcemapFetchContext,
 ): void {
   if (ctx.signal?.aborted) return;
-  if (fetchError instanceof Error && fetchError.name === "AbortError") {
+  if (fetchError.name === "AbortError") {
     recordFailure(
       ctx.failedUrls,
       mapUrl,
@@ -146,6 +147,29 @@ function recordFetchError(
     `Failed to fetch sourcemap: ${getFileName(mapUrl)}`,
     fetchError,
   );
+}
+
+/**
+ * Records a sourcemap fetch failure for either an Error or non-Error thrown value.
+ * Error 또는 비-Error 예외 값에 대한 sourcemap 가져오기 실패를 기록함.
+ *
+ * @param mapUrl - Sourcemap URL that failed. 실패한 sourcemap URL.
+ * @param errorInstance - Narrowed Error instance, or null for non-Error throws. 좁혀진 Error 인스턴스 또는 비-Error 예외 시 null.
+ * @param ctx - Fetch context containing cache, failures, and abort signal. 캐시, 실패 맵, 중단 시그널을 담은 컨텍스트.
+ */
+function handleFetchException(
+  mapUrl: string,
+  errorInstance: Error | null,
+  ctx: SourcemapFetchContext,
+): void {
+  if (ctx.signal?.aborted) return;
+  if (errorInstance) {
+    recordFetchError(mapUrl, errorInstance, ctx);
+    return;
+  }
+  const msg = `Failed to fetch sourcemap: ${getFileName(mapUrl)}`;
+  ctx.failedUrls.set(mapUrl, msg);
+  logConsoleErrorWithCause(msg);
 }
 
 /**
@@ -179,7 +203,7 @@ async function fetchSourcemapConsumer(
     }
     await storeParsedSourcemap(mapUrl, mapRes, ctx);
   } catch (fetchError) {
-    recordFetchError(mapUrl, fetchError, ctx);
+    handleFetchException(mapUrl, asErrorInstance(fetchError), ctx);
   } finally {
     clearTimeout(timeoutId);
     ctx.signal?.removeEventListener("abort", onExternalAbort);

@@ -1,11 +1,12 @@
 import { Buffer } from "buffer";
+import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
+  comfyHistoryResponseSchema,
   comfyPromptResponseSchema,
   comfyWorkflowGraphSchema,
   falImageResponseSchema,
   getComfyGenerationConfig,
   openAIImageResponseSchema,
-  parseComfyHistoryResponse,
   randomInt,
   readCharacterImageBase64,
   rethrowAsError,
@@ -645,11 +646,6 @@ function injectComfyPrompts(options: InjectComfyPromptsOptions): void {
   }
 }
 
-function parseComfyWorkflow(value: unknown): ComfyWorkflowGraph | null {
-  const parsed = comfyWorkflowGraphSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
 /**
  * Polls ComfyUI history until the queued prompt appears or the timeout elapses.
  *
@@ -667,8 +663,11 @@ async function waitForComfyHistoryItem(
       headers: { "Content-Type": "application/json" },
       method: "GET",
     });
-    const body: unknown = JSON.parse(await response.text());
-    const history = parseComfyHistoryResponse(body);
+    const parsed = safeParseJsonWithSchema(
+      await response.text(),
+      comfyHistoryResponseSchema,
+    );
+    const history = parsed?.success ? parsed.data : null;
     const historyItem = history?.[promptId];
     if (historyItem) return historyItem;
     if (Date.now() - startTime >= timeoutMs) {
@@ -728,8 +727,11 @@ export async function generateWithComfyUi(
   const createUrl = createComfyUrlBuilder(db.comfyUiUrl);
   return rethrowAsError(async () => {
     const config = getComfyGenerationConfig(db.comfyConfig);
-    const parsedWorkflow: unknown = JSON.parse(config.workflow);
-    const workflow = parseComfyWorkflow(parsedWorkflow);
+    const parsedWorkflow = safeParseJsonWithSchema(
+      config.workflow,
+      comfyWorkflowGraphSchema,
+    );
+    const workflow = parsedWorkflow?.success ? parsedWorkflow.data : null;
     if (!workflow) {
       throwProviderError("ComfyUI workflow is invalid");
     }

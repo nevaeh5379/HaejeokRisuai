@@ -36,7 +36,16 @@ import {
 } from "../../../../shared/protocol/src/imageGeneration.ts";
 import { loadImageGenerationSettings } from "./imageGenerationSettings.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
-import { errorWithCurrentRevisionSchema } from "../http/serverError.ts";
+import {
+  illustrationErrorMessage,
+  illustrationErrorStatus,
+  isRevisionConflict,
+} from "../boundaries/error.ts";
+import { withHonoJsonBody } from "../boundaries/httpJson.ts";
+import {
+  prepareIllustrationAcceptance,
+  type PreparedIllustrationAcceptance,
+} from "../boundaries/illustration.ts";
 import {
   parseTagRequest,
   runTagRequest,
@@ -132,7 +141,7 @@ interface IllustrationRouteOptions {
 
 /** Bound handlers consumed by the route registration. 라우트 등록이 사용하는 바인딩된 핸들러. */
 interface IllustrationRouteHandlers {
-  accept(raw: unknown): Promise<IllustrationJobResponse>;
+  accept(prepared: PreparedIllustrationAcceptance): Promise<IllustrationJobResponse>;
   get(target: IllustrationTarget): Promise<IllustrationJobResponse>;
 }
 
@@ -214,31 +223,6 @@ const illustrationTargetSchema = z.strictObject({
   illustrationId: targetIdSchema,
 });
 
-const illustrationActionSchema = z.enum(["retry", "regenerate", "rewrite"]);
-
-const illustrationTagRequestBodySchema = z.strictObject({
-  stream: z.boolean().optional(),
-});
-
-const illustrationTagRequestSchema = z.strictObject({
-  url: z.string(),
-  headers: z.record(z.string(), z.string()).nullable().optional(),
-  body: illustrationTagRequestBodySchema,
-});
-type ParsedIllustrationTagRequest = z.infer<
-  typeof illustrationTagRequestSchema
->;
-
-const illustrationJobInputSchema = illustrationTargetSchema.extend({
-  version: z.number().int().min(1),
-  action: illustrationActionSchema.optional(),
-  tagRequest: illustrationTagRequestSchema.optional(),
-  selectedImageId: z.string().optional(),
-});
-
-const retryBodySchema = illustrationJobInputSchema.partial();
-type RetryBody = z.infer<typeof retryBodySchema>;
-
 /**
  * Validates target IDs at the HTTP boundary and copies accepted fields.
  * HTTP 입력의 대상 ID를 검증하고 허용된 필드만 복사한다.
@@ -273,14 +257,6 @@ interface PreparedSlotUpdate {
   located: { position: number };
   record: IllustrationRecord;
   previous: { imageId?: string; status: IllustrationStatus };
-}
-
-/** Checks whether a commit failure carries a usable current revision. 커밋 실패에 사용 가능한 현재 리비전이 있는지 확인한다. */
-function isRevisionConflict(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    errorWithCurrentRevisionSchema.safeParse(error).success
-  );
 }
 
 /** Notifies progress only when the image or a non-busy status changes. 이미지 또는 비바쁨 상태가 변경된 경우에만 진행률을 알린다. */
@@ -399,40 +375,6 @@ async function resolveIllustrationContext(
   };
 }
 
-/** Parsed job input fields. 파싱된 잡 입력 필드. */
-interface ParsedJobInput {
-  target: IllustrationTarget;
-  version: number;
-  action?: IllustrationAction;
-  tagRequest: ParsedIllustrationTagRequest | undefined;
-  selectedImageId?: string;
-}
-
-/** Validates target, version, and action of an acceptance request. 접수 요청의 대상, 버전, 액션을 검증한다. */
-function parseIllustrationJobInput(raw: unknown): ParsedJobInput {
-  const parsed = illustrationJobInputSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new TypeError("Invalid illustration request");
-  }
-  const {
-    characterId,
-    chatId,
-    messageId,
-    illustrationId,
-    version,
-    action,
-    tagRequest,
-    selectedImageId,
-  } = parsed.data;
-  return {
-    target: { characterId, chatId, messageId, illustrationId },
-    version,
-    action,
-    tagRequest,
-    selectedImageId,
-  };
-}
-
 /** Finds the currently persisted slot item for a target. 대상의 현재 저장된 슬롯 항목을 찾는다. */
 async function findExistingSlot(
   deps: Dependencies,
@@ -490,10 +432,10 @@ function buildAcceptanceChange(
 async function runAcceptance(
   context: ExecutorContext,
   runner: NodeIllustrationRunner,
-  raw: unknown,
+  prepared: PreparedIllustrationAcceptance,
   accounting: AcceptanceRelease,
 ): Promise<IllustrationJobResponse> {
-  const input = parseIllustrationJobInput(raw);
+  const input = prepared.parse();
   const target = input.target;
   if (runner.has(target, input.version)) {
     return getIllustrationJob(context, runner, target);
@@ -555,14 +497,14 @@ async function runAcceptance(
 function acceptIllustrationJob(
   context: ExecutorContext,
   runner: NodeIllustrationRunner,
-  raw: unknown,
+  prepared: PreparedIllustrationAcceptance,
 ): Promise<IllustrationJobResponse> {
   let requestBytes: number;
   try {
     if (context.pendingJobs >= MAX_PENDING_JOBS) {
       throw new IllustrationQueueFullError();
     }
-    requestBytes = Buffer.byteLength(JSON.stringify(raw));
+    requestBytes = prepared.requestBytes;
     if (requestBytes > MAX_TAG_REQUEST_BYTES + 4096) {
       throw new TypeError("Illustration request exceeds 16 MiB");
     }
@@ -586,7 +528,7 @@ function acceptIllustrationJob(
   };
   const task = context.acceptance
     .catch(() => {})
-    .then(() => runAcceptance(context, runner, raw, accounting))
+    .then(() => runAcceptance(context, runner, prepared, accounting))
     .finally(() => {
       if (!accounting.handedToRunner) accounting.release();
     });
@@ -638,36 +580,6 @@ async function getIllustrationJob(
 }
 
 /**
- * Ensures the retry-route body carries an illustration action, defaulting to `"retry"`.
- * retry 라우트 본문에 삽화 액션을 보장하며 기본값은 `"retry"`로 설정한다.
- */
-function withRetryAction(body: unknown): RetryBody {
-  const parsed = retryBodySchema.safeParse(body);
-  if (!parsed.success) {
-    return { action: "retry" };
-  }
-  return { ...parsed.data, action: parsed.data.action ?? "retry" };
-}
-
-/** Maps a caught acceptance error to a client message. 접수 오류를 클라이언트 메시지로 매핑한다. */
-function illustrationErrorMessage(error: unknown): string {
-  if (
-    error instanceof TypeError ||
-    error instanceof IllustrationQueueFullError
-  ) {
-    return error.message;
-  }
-  return "Unable to start the illustration";
-}
-
-/** Maps a caught acceptance error to its HTTP status. 접수 오류의 HTTP 상태 코드를 결정한다. */
-function illustrationErrorStatus(error: unknown): 400 | 429 | 500 {
-  if (error instanceof IllustrationQueueFullError) return 429;
-  if (error instanceof TypeError) return 400;
-  return 500;
-}
-
-/**
  * Registers authenticated create, retry, and query routes.
  * Accepted POST requests return HTTP 202 and internal errors map to generic messages.
  * 인증이 적용된 생성, 재시도, 조회 라우트를 등록한다.
@@ -686,15 +598,19 @@ function registerIllustrationRoutes(
     if (guards.length) app.use(route, ...guards);
     app.post(route, async (c) => {
       try {
-        const body = await c.req.json().catch(() => undefined);
-        const input = route.endsWith("/retry")
-          ? withRetryAction(body)
-          : body;
-        return c.json(await handlers.accept(input), 202);
+        return await withHonoJsonBody(c, async (body) =>
+          c.json(
+            await handlers.accept(
+              prepareIllustrationAcceptance(body, route.endsWith("/retry")),
+            ),
+            202,
+          ),
+        );
       } catch (error) {
+        const isQueueFull = error instanceof IllustrationQueueFullError;
         return c.json(
-          { error: illustrationErrorMessage(error) },
-          illustrationErrorStatus(error),
+          { error: illustrationErrorMessage(error, isQueueFull) },
+          illustrationErrorStatus(error, isQueueFull),
         );
       }
     });
@@ -775,8 +691,8 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
     inputs: context.inputs,
   };
   const runner = createNodeIllustrationRunner(deps, tagRequests);
-  const accept = (raw: unknown) =>
-    acceptIllustrationJob(context, runner, raw);
+  const accept = (prepared: PreparedIllustrationAcceptance) =>
+    acceptIllustrationJob(context, runner, prepared);
   const get = (target: IllustrationTarget) =>
     getIllustrationJob(context, runner, target);
   return {

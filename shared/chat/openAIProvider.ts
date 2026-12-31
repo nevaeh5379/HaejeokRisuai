@@ -1,4 +1,7 @@
-import { z } from "zod";
+import {
+  collectOpenAIToolCalls,
+  formatOpenAIReasoningText,
+} from "./boundaries/providerResponses.ts";
 import type { OobaChatCompletionRequestParams } from "../protocol/domain/ooba.ts";
 import type { MultiModal } from "./types.ts";
 import { resolveNanoGPTTransportUrl } from "./nanoGPTProvider.ts";
@@ -33,91 +36,6 @@ const DEFAULT_OPENAI_CHAT_COMPLETIONS_URL =
 const DEFAULT_OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_OPENAI_COMPLETIONS_URL =
   "https://api.openai.com/v1/completions";
-
-const openAIToolCallFnSchema = z.strictObject({
-  name: z.string().optional(),
-  arguments: z.string().optional(),
-});
-
-const openAIToolCallSchema = z.strictObject({
-  id: z.string().optional(),
-  type: z.string().optional(),
-  function: openAIToolCallFnSchema.optional(),
-});
-
-const openAIToolCallsResponseSchema = z.strictObject({
-  choices: z.array(
-    z.strictObject({
-      message: z
-        .strictObject({
-          tool_calls: z.array(openAIToolCallSchema).optional(),
-        })
-        .optional(),
-    }),
-  ),
-});
-
-const openAIReasoningContentPartSchema = z.object({
-  type: z.string().optional(),
-  text: z.string().optional(),
-});
-
-const openAIReasoningResponseSchema = z.object({
-  choices: z
-    .array(
-      z
-        .object({
-          reasoning_content: z.string().nullish(),
-          message: z
-            .object({
-              content: z
-                .union([
-                  z.string(),
-                  z.array(openAIReasoningContentPartSchema),
-                  z.null(),
-                ])
-                .optional(),
-              reasoning_content: z.string().nullish(),
-              reasoning: z.string().nullish(),
-            })
-            .optional(),
-        })
-        .optional(),
-    )
-    .optional(),
-});
-
-function toOpenAIToolCallLike(
-  toolCall: z.infer<typeof openAIToolCallSchema>,
-): OpenAIToolCallLike {
-  const like: OpenAIToolCallLike = {};
-  if (toolCall.id !== undefined) like.id = toolCall.id;
-  if (toolCall.type !== undefined) like.type = toolCall.type;
-  if (toolCall.function !== undefined) {
-    const fnResult: { name?: string | null; arguments?: string } = {};
-    if (toolCall.function.name !== undefined) {
-      fnResult.name = toolCall.function.name;
-    }
-    if (toolCall.function.arguments !== undefined) {
-      fnResult.arguments = toolCall.function.arguments;
-    }
-    like.function = fnResult;
-  }
-  return like;
-}
-
-function collectOpenAIToolCalls(data: unknown): OpenAIToolCallLike[] {
-  const parsed = openAIToolCallsResponseSchema.safeParse(data);
-  if (!parsed.success) return [];
-
-  const collected: OpenAIToolCallLike[] = [];
-  for (const choice of parsed.data.choices) {
-    for (const toolCall of choice.message?.tool_calls ?? []) {
-      collected.push(toOpenAIToolCallLike(toolCall));
-    }
-  }
-  return collected;
-}
 
 function appendOpenAIStreamingFragment(
   current: string,
@@ -718,92 +636,6 @@ function applyOpenAIPostParameterBodyPolicies(
     body.n = options.genTime;
   }
   return { body, error: null };
-}
-
-const THINK_CLOSE_TAG = "</think>";
-const THINK_OPEN_TAG = "<think>";
-const THOUGHTS_WRAPPER = "<Thoughts>";
-
-function readFirstChoice(data: unknown) {
-  const parsed = openAIReasoningResponseSchema.safeParse(data);
-  if (!parsed.success) return undefined;
-  return parsed.data.choices?.[0];
-}
-
-function wrapThoughts(text: string, result: string): string {
-  return `${THOUGHTS_WRAPPER}\n${text}\n</Thoughts>\n${result}`;
-}
-
-function extractDeepSeekReasoning(result: string): {
-  reasoning: string;
-  rest: string;
-} {
-  const thinkCloseIndex = result.lastIndexOf(THINK_CLOSE_TAG);
-  if (thinkCloseIndex === -1) return { reasoning: "", rest: result };
-
-  return {
-    reasoning: result.slice(0, thinkCloseIndex),
-    rest: result.slice(thinkCloseIndex + THINK_CLOSE_TAG.length),
-  };
-}
-
-/**
- * Extracts `<think>...</think>` reasoning blocks when DeepSeek thinking output is enabled.
- * DeepSeek 추론 출력이 활성화된 경우 `<think>...</think>` 추론 블록을 추출함.
- */
-function applyDeepSeekReasoningOutput(
-  result: string,
-  enabled: boolean | undefined,
-  reasoningContentField: string | null | undefined,
-): string {
-  if (!enabled || reasoningContentField) return result;
-  const extracted = extractDeepSeekReasoning(result);
-  if (!extracted.reasoning) return extracted.rest;
-  const reasoning = extracted.reasoning.replace(
-    new RegExp(THINK_OPEN_TAG, "gms"),
-    "",
-  );
-  return wrapThoughts(reasoning, extracted.rest);
-}
-
-/**
- * Wraps the result with optional reasoning content and OpenRouter reasoning blocks.
- * 선택적인 추론 콘텐츠와 OpenRouter 추론 블록으로 결과를 감쌈.
- */
-function wrapReasoningFields(
-  result: string,
-  reasoningContentField: string | null | undefined,
-  openRouterReasoning: string | null | undefined,
-): string {
-  let next = result;
-  if (reasoningContentField && !next.startsWith(THOUGHTS_WRAPPER)) {
-    next = wrapThoughts(reasoningContentField, next);
-  }
-  if (openRouterReasoning) next = wrapThoughts(openRouterReasoning, next);
-  return next;
-}
-
-function formatOpenAIReasoningText(
-  data: unknown,
-  options?: { deepSeekThinkingOutput?: boolean },
-): string {
-  const choice = readFirstChoice(data);
-  const message = choice?.message;
-  const initialContent =
-    typeof message?.content === "string" ? message.content : "";
-  const reasoningContentField =
-    choice?.reasoning_content ?? message?.reasoning_content;
-
-  const withDeepSeek = applyDeepSeekReasoningOutput(
-    initialContent,
-    options?.deepSeekThinkingOutput,
-    reasoningContentField,
-  );
-  return wrapReasoningFields(
-    withDeepSeek,
-    reasoningContentField,
-    message?.reasoning,
-  );
 }
 
 export {

@@ -1,3 +1,4 @@
+import type { JsonRpcPayload } from "../mcpParsing.ts";
 import * as m from "src/paraglide/messages";
 import { alertConfirm } from "src/ts/gui/alert";
 import type {
@@ -253,7 +254,7 @@ export class CharacterHandler extends MCPToolHandler {
 
   async handle(
     toolName: string,
-    args: unknown,
+    args: JsonRpcPayload | undefined,
   ): Promise<RPCToolCallContent[] | null> {
     const handler =
       this.getQueryToolHandlers()[toolName] ??

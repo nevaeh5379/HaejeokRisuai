@@ -3,12 +3,17 @@ import type { BackupVendor } from "../api/db/backup/routes.ts";
 import type { GenerationStateInput } from "../http/realtimeEvents.ts";
 import type { StorageSyncFinalizeStatus } from "../sync/storageSyncFinalize.ts";
 
-const generationStateInputSchema = z.strictObject({
+export const generationStateInputSchema = z.strictObject({
   chatId: z.string(),
   lifecycleId: z.string(),
   state: z.enum(["started", "finished", "failed", "aborted"]),
   error: z.string().optional(),
 });
+
+/** Validated generation-state payload accepted at the realtime HTTP boundary. 실시간 HTTP 경계에서 허용되는 검증된 생성 상태 페이로드. */
+export type GenerationStateInputValue = z.infer<
+  typeof generationStateInputSchema
+>;
 
 /** View of the storage-sync finalize gate. 저장소 동기화 finalize 게이트 뷰. */
 export interface FinalizeGateView {
@@ -23,12 +28,12 @@ export function viewFinalizeGate(gate: FinalizeGateView): FinalizeGateView {
 
 /** Converts a value to boolean. 값을 불리언으로 변환한다. */
 export function asBooleanFlag(value: boolean): boolean {
-  return Boolean(value);
+  return value;
 }
 
 /** Converts a value to string. 값을 문자열로 변환한다. */
 export function asText(value: string): string {
-  return String(value);
+  return value;
 }
 
 /** Clones the vendor list. 벤더 목록을 복사한다. */
@@ -46,17 +51,16 @@ export function asTestResult(value: {
   return { ...value };
 }
 
-/** Parses a generation-state body. 생성 상태 본문을 파싱한다. */
+/** Converts a validated generation-state body to the realtime hub input shape. 검증된 생성 상태 본문을 실시간 허브 입력 형태로 변환한다. */
 export function generationStateInput(
-  value: unknown,
+  value: GenerationStateInputValue | null | undefined,
 ): GenerationStateInput | null | undefined {
   if (value === undefined) return undefined;
-  const parsed = generationStateInputSchema.safeParse(value);
-  if (!parsed.success) return null;
+  if (value === null) return null;
   return {
-    chatId: parsed.data.chatId,
-    lifecycleId: parsed.data.lifecycleId,
-    state: parsed.data.state,
-    error: parsed.data.error,
+    chatId: value.chatId,
+    lifecycleId: value.lifecycleId,
+    state: value.state,
+    error: value.error,
   };
 }

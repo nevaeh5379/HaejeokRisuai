@@ -9,6 +9,7 @@ import { createUnzip } from "node:zlib";
 import { Unpackr } from "msgpackr";
 import { z } from "zod";
 import settings from "../../../../protocol/settings.ts";
+import type { BackupRecordEncoder } from "../../boundaries/nodeBackup.ts";
 import type { LegacyBackupSqlRecord } from "../../format/legacyRecords.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
@@ -61,7 +62,7 @@ export class LegacyBackupStreamingUnsupportedError extends Error {
 
 export interface StreamLegacyBackupOptions {
   outputPath: string;
-  encodeRecord: (record: LegacyBackupSqlRecord) => unknown;
+  encodeRecord: BackupRecordEncoder;
   idFactory: () => string;
   sourceRevision?: number;
   onProgress?: (progress: {

@@ -6,6 +6,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { isNodeServer } from "src/ts/core/platform";
 import { changeLanguage } from "src/lang";
 import { WELCOME_USABLE_LANGS } from "./WelcomeRisuConfig";
+import { describeBoundaryError } from "src/ts/boundaries/error";
 
 /** Values collected by the onboarding quick setup flow. 온보딩 빠른 설정 흐름에서 수집한 값. */
 export interface WelcomeSetupState {
@@ -24,26 +25,8 @@ export interface WelcomeSetupState {
 /**
  * Extracts a safe message string from an unknown thrown value.
  * 알 수 없는 예외 값에서 안전한 메시지 문자열을 추출함.
- *
- * @param error - Thrown value to inspect. 검사할 예외 값.
- * @param fallback - Message used when no message is available. 메시지가 없을 때 사용할 문구.
- * @returns Error message text. 오류 메시지 문자열.
  */
-export function getWelcomeErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "object" && error !== null && "message" in error) {
-    const message = error.message;
-    if (typeof message === "string" && message) {
-      return message;
-    }
-  }
-  if (typeof error === "string" && error) {
-    return error;
-  }
-  return fallback;
-}
+export const getWelcomeErrorMessage = describeBoundaryError;
 
 
 /**
@@ -418,8 +401,8 @@ function buildTokenLimitPatch(
   maxContext: number,
   maxResponse: number,
 ): PresetUpdate {
-  const contextTokens = Number(maxContext);
-  const responseTokens = Number(maxResponse);
+  const contextTokens = maxContext;
+  const responseTokens = maxResponse;
   return {
     maxContext: Number.isFinite(contextTokens)
       ? Math.min(2_000_000, Math.max(1_000, contextTokens))

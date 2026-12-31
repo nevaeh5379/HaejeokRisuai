@@ -1,5 +1,7 @@
 //Although these are TECHNICALLY not MCPs, but for the users, we will stick to that name
 
+import type { MCPToolCallContext } from "./mcp.ts";
+import type { JsonRpcPayload } from "./mcpParsing.ts";
 import type {
   MCPServerCapabilities,
   MCPServerInfo,
@@ -39,8 +41,8 @@ export class MCPClientLike {
 
   callTool(
     toolName: string,
-    args: unknown,
-    context?: unknown,
+    args: JsonRpcPayload | undefined,
+    context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     void args;
     void context;

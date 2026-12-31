@@ -516,7 +516,7 @@ async function runStartTrigger(
   active = getActiveMessages(triggeredChat);
   const nextTokens = currentTokens + triggerResult.tokens;
   return {
-    stopSending: !!triggerResult.stopSending,
+    stopSending: triggerResult.stopSending,
     currentChat: triggeredChat,
     currentTokens: nextTokens,
     active,

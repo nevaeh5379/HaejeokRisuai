@@ -10,8 +10,6 @@ import { sleep } from "../../../util/util";
 import {
   collectColdStorageBackupPayloads,
   confirmIncompleteColdStorageOperation,
-  getColdStorageBackupName,
-  isColdStorageBackupData,
   type ColdStorageBackupPayload,
 } from "../../../process/coldstorage/coldstorage.svelte";
 import type { ColdStorageCharacterReference } from "../../../process/coldstorage/coldstorageData";
@@ -56,7 +54,10 @@ import {
   type PortableDatabaseStreamManifest,
 } from "../../../storage/backup/portableDatabaseStream";
 import { Fragment } from "@risuai/backup-core/stream/databaseBackup";
-import { encodeStreamingBackupValue } from "../../streamingBackupEncryption";
+import {
+  createColdStorageBackupWriter,
+  encodeStreamingDatabasePayload,
+} from "../../../boundaries/backup";
 import type { LocalBackupPerformanceSettings } from "../../../storage/backup/localBackupPerformance";
 import {
   buildPortableLocalBackupDatabase,
@@ -333,13 +334,7 @@ async function encodeStreamingDatabaseValue(
   entryName: string,
   encryptionKey?: string,
 ): Promise<Uint8Array> {
-  return await encodeStreamingBackupValue(
-    value,
-    entryName,
-    async (data: unknown): Promise<Uint8Array> =>
-      await encodeRisuSaveLegacyAsync(data, "compression"),
-    encryptionKey,
-  );
+  return await encodeStreamingDatabasePayload(value, entryName, encryptionKey);
 }
 
 function showMissingBackupAssets(
@@ -375,17 +370,7 @@ function createStreamExportHandlers(
       );
       await writer.writeBackup(entryName, encoded);
     },
-    async writeColdStorage(key: string, value: unknown) {
-      if (!isColdStorageBackupData(value)) {
-        inventory.markColdStorageUnavailable(key);
-        return;
-      }
-      inventory.markColdStorageExported(key);
-      await writer.writeBackup(
-        getColdStorageBackupName(key),
-        new TextEncoder().encode(JSON.stringify(value)),
-      );
-    },
+    writeColdStorage: createColdStorageBackupWriter(inventory, writer),
     onRecord(record) {
       inventory.collect(record);
     },

@@ -106,9 +106,10 @@ export class StorageDriverRegistry {
     }
     // Manifests may come from untrusted external drivers, so re-check the
     // runtime value even though the declared type is the literal "1.0".
-    if (String(driver.manifest.apiVersion) !== "1.0") {
+    const apiVersion: string = driver.manifest.apiVersion;
+    if (apiVersion !== "1.0") {
       throw new Error(
-        `Unsupported storage driver apiVersion: ${driver.manifest.apiVersion}`,
+        `Unsupported storage driver apiVersion: ${apiVersion}`,
       );
     }
     this.drivers.set(id, driver);

@@ -594,7 +594,7 @@ export class AssetStorageManager {
       ...this.azureConfig,
       enabled:
         newConfig.enabled !== undefined
-          ? Boolean(newConfig.enabled)
+          ? newConfig.enabled
           : this.azureConfig.enabled,
       server: trimOrKeep(newConfig.azureServer, this.azureConfig.server),
       database: trimOrKeep(newConfig.azureDatabase, this.azureConfig.database),
@@ -695,8 +695,8 @@ export class AssetStorageManager {
       endpoint: this.s3Config.endpoint || "",
       bucket: this.s3Config.bucket || "risuai-assets",
       region: this.s3Config.region || "us-east-1",
-      forcePathStyle: this.s3Config.forcePathStyle !== false,
-      autoCreateBucket: this.s3Config.autoCreateBucket !== false,
+      forcePathStyle: this.s3Config.forcePathStyle,
+      autoCreateBucket: this.s3Config.autoCreateBucket,
       accessKeyId: this.s3Config.accessKeyId || "",
       hasSecretAccessKey: Boolean(this.s3Config.secretAccessKey),
       accessKeyDisplay: this.s3Config.accessKeyId

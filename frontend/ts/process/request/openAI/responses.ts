@@ -1,3 +1,4 @@
+import { stringifyBoundaryResponse } from "../../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
 import { LLMFormat } from "src/ts/model/modellist";
@@ -144,13 +145,16 @@ async function handleResponsesFunctionCalls(
 
 async function formatParsedResponsesData(
   data: NonNullable<ReturnType<typeof parseResponsesData>["parsed"]>,
-  rawData: unknown,
+  rawText: string,
   options: ResponsesHttpOptions,
   requestRetrys: number,
 ): Promise<requestDataResponse> {
   const { arg } = options;
   if (data.status === "failed" || data.error) {
-    return { type: "fail", result: JSON.stringify(data.error ?? rawData) };
+    return {
+      type: "fail",
+      result: data.error ? JSON.stringify(data.error) : rawText,
+    };
   }
   if (data.status === "incomplete") {
     const result = await extractResponsesText(data, arg);
@@ -172,24 +176,24 @@ async function formatParsedResponsesData(
   if (!result) {
     return {
       type: "fail",
-      result: incompleteReason(data) || JSON.stringify(rawData),
+      result: incompleteReason(data) || rawText,
     };
   }
   return { type: "success", result };
 }
 
 async function interpretResponsesHttpData(
-  rawData: unknown,
+  parsed: ReturnType<typeof parseResponsesData>,
+  rawText: string,
   options: ResponsesHttpOptions,
   requestRetrys: number,
 ): Promise<requestDataResponse> {
-  const parsed = parseResponsesData(rawData);
   if (!parsed.valid) {
-    return { type: "fail", result: JSON.stringify(rawData) };
+    return { type: "fail", result: rawText };
   }
   return await formatParsedResponsesData(
     parsed.parsed,
-    rawData,
+    rawText,
     options,
     requestRetrys,
   );
@@ -232,7 +236,8 @@ async function requestHTTPResponsesAPI(
     };
   }
   return await interpretResponsesHttpData(
-    response.data,
+    parseResponsesData(response.data),
+    stringifyBoundaryResponse(response.data),
     options,
     requestRetrys,
   );

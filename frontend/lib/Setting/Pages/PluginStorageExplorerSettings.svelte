@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import {
         CopyIcon,
@@ -103,7 +104,7 @@
             editor = formatForEditor(value)
             dirty = false
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             busy = false
         }
@@ -135,7 +136,7 @@
             editor = formatForEditor(editor)
             dirty = false
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             saving = false
         }
@@ -160,7 +161,7 @@
             dirty = false
             await refreshKeys()
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             saving = false
         }

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import {
         AlertCircleIcon,
@@ -105,7 +106,7 @@
         try {
             vectorCache = await getNodeStorage().vectorCacheStats()
         } catch (error) {
-            vectorCacheError = `${error}`
+            vectorCacheError = describeBoundaryError(error)
         } finally {
             vectorCacheLoading = false
         }

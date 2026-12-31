@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+    parseJsonWithSchema,
+    safeParseJsonWithSchema,
+} from "@risuai/protocol/boundaries/json.ts";
+import { createWaveSpeedPayloadParser } from "src/ts/boundaries/ui";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { HypaV3Settings } from "@risuai/protocol/domain/hypav3Preset.ts";
 import { createDefaultDatabaseSettings } from "src/ts/storage/database/databaseSettingsSchema";
@@ -178,32 +183,35 @@ const wavespeedResponseSchema = z.strictObject({
  * @param payload - Raw decoded API response. 디코딩된 원본 API 응답.
  * @returns Normalized model list, or null when the response is invalid. 정규화된 모델 목록, 응답이 유효하지 않을 시 null.
  */
-export function parseWavespeedModels(payload: unknown): WavespeedModel[] | null {
-    const parsed = wavespeedResponseSchema.safeParse(payload);
-    if (!parsed.success || parsed.data.code !== 200) return null;
-    return parsed.data.data
-        .filter(
-            (model) =>
-                model.type === "text-to-image" ||
-                model.type === "image-to-image",
-        )
-        .map((model) => {
-            const supportsLoras =
-                model.api_schema?.api_schemas?.some(
-                    (schema) =>
-                        schema.request_schema?.properties?.loras !== undefined,
-                ) ?? false;
-            return {
-                model_id: model.model_id,
-                name: model.name,
-                base_price: model.base_price,
-                type: model.type,
-                supportsImageInput: model.type === "image-to-image",
-                supportsLoras,
-            };
-        })
-        .sort((a, b) => a.name.localeCompare(b.model_id));
-}
+export const parseWavespeedModels = createWaveSpeedPayloadParser(
+    wavespeedResponseSchema,
+    (parsed) => {
+        if (parsed.code !== 200) return null;
+        return parsed.data
+            .filter(
+                (model) =>
+                    model.type === "text-to-image" ||
+                    model.type === "image-to-image",
+            )
+            .map((model) => {
+                const supportsLoras =
+                    model.api_schema?.api_schemas?.some(
+                        (schema) =>
+                            schema.request_schema?.properties?.loras !==
+                            undefined,
+                    ) ?? false;
+                return {
+                    model_id: model.model_id,
+                    name: model.name,
+                    base_price: model.base_price,
+                    type: model.type,
+                    supportsImageInput: model.type === "image-to-image",
+                    supportsLoras,
+                };
+            })
+            .sort((a, b) => a.name.localeCompare(b.model_id));
+    },
+);
 
 /**
  * Builds the display label for one WaveSpeed model.
@@ -276,8 +284,7 @@ const naiVibeDataSchema = z.strictObject({
  * @returns Validated vibe data. 검증된 바이브 데이터.
  */
 export function parseNaiVibeData(source: string): NaiVibeData {
-    const raw: unknown = JSON.parse(source);
-    return naiVibeDataSchema.parse(raw);
+    return parseJsonWithSchema(source, naiVibeDataSchema);
 }
 
 /**
@@ -312,7 +319,7 @@ export function getNaiVibeInfoExtracted(
     }
     const firstEncoding = Object.values(vibeData.encodings[model]).at(0);
     if (!firstEncoding) return undefined;
-    return Number(firstEncoding.params.information_extracted);
+    return firstEncoding.params.information_extracted;
 }
 
 /**
@@ -387,9 +394,8 @@ const hypaV3ImportSchema = z.object({
 export function parseHypaV3Import(
     source: string,
 ): { name: string; settings: Partial<HypaV3Settings> } | null {
-    const raw: unknown = JSON.parse(source);
-    const parsed = hypaV3ImportSchema.safeParse(raw);
-    if (!parsed.success) return null;
+    const parsed = safeParseJsonWithSchema(source, hypaV3ImportSchema);
+    if (!parsed || !parsed.success) return null;
     return {
         name: parsed.data.data.name || "Imported Preset",
         settings: parsed.data.data.settings ?? {},

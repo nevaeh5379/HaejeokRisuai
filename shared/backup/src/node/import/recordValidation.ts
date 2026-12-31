@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { matchesSupportedDatabaseRecord } from "../../boundaries/formatValues.ts";
 import type { LegacyBackupSqlRecord } from "../../format/legacyRecords.ts";
 import type { Manifest } from "../../stream/databaseBackup.ts";
 
@@ -33,9 +34,9 @@ const supportedDatabaseRecordSchema = z.object({
  * @param record - Candidate backup record value. 검사할 백업 레코드 후보 값.
  * @returns `true` when `record.type` matches {@link DATABASE_RECORD_TYPES}. `record.type`이 {@link DATABASE_RECORD_TYPES}에 포함되면 `true`.
  */
-export function isSupportedDatabaseRecord(record: unknown): boolean {
-  return supportedDatabaseRecordSchema.safeParse(record).success;
-}
+export const isSupportedDatabaseRecord = (
+  record: Parameters<typeof matchesSupportedDatabaseRecord>[1],
+): boolean => matchesSupportedDatabaseRecord(supportedDatabaseRecordSchema, record);
 
 /**
  * Parses a raw string as a supported backup record type.

@@ -51,7 +51,7 @@ async function handleMissingBucket(
       bucketExists: true,
       message: `Successfully connected to S3 and automatically created bucket "${bucket}".`,
     };
-  } catch (createError: unknown) {
+  } catch (createError) {
     return {
       success: false,
       bucketExists: false,
@@ -74,7 +74,7 @@ export async function probeBucketAccess(
       bucketExists: true,
       message: `Successfully connected to S3. Bucket "${bucket}" is accessible.`,
     };
-  } catch (headError: unknown) {
+  } catch (headError) {
     if (
       errorName(headError) === "NotFound" ||
       errorStatusCode(headError) === 404
@@ -89,7 +89,7 @@ export async function probeBucketAccess(
 
 /** Formats a failed S3 connection attempt into a test result. 실패한 S3 연결 시도를 테스트 결과로 포맷한다. */
 export function formatConnectionFailure(
-  error: unknown,
+  error: Error,
 ): S3ConnectionTestResult {
   let msg = errorMessage(error);
   if (msg.includes("Could not load credentials from any providers")) {

@@ -168,7 +168,7 @@ function handleModelEmotionResponse(
   try {
     commitEmotionFromText(context.currentChar, context.state, response.result);
   } catch (error) {
-    context.throwError(m.errors_httpError() + `${error}`);
+    context.throwError(m.errors_httpError() + String(error));
   }
 }
 

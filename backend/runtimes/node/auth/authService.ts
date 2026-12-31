@@ -5,6 +5,12 @@ import { z } from "zod";
 import type { LoginPublicKey } from "../api/auth/schema.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
+import {
+  decodeBase64UrlJsonSegment,
+  hashJSON,
+} from "../boundaries/json.ts";
+
+export { hashJSON };
 
 const jwtHeaderSchema = z.strictObject({
   alg: z.string().nullable().optional(),
@@ -57,19 +63,6 @@ export interface AuthService {
   getAuthenticatedIndexScope(request: Request): Promise<string>;
 }
 
-/**
- * Hashes a JSON value with SHA-256.
- * JSON 값을 SHA-256으로 해시한다.
- *
- * @param json - Value to hash. 해시할 값.
- * @returns Hex digest. 16진수 다이제스트.
- */
-export function hashJSON(json: unknown): string {
-  const hash = crypto.createHash("sha256");
-  hash.update(JSON.stringify(json));
-  return hash.digest("hex");
-}
-
 /** Extracts the auth token from headers or query parameters. 헤더 또는 쿼리 파라미터에서 인증 토큰을 추출한다. */
 function requestToken(request: Request): string {
   const url = new URL(request.url);
@@ -90,13 +83,6 @@ function splitJwt(token: string): JwtParts | null {
   };
 }
 
-function decodeJsonSegment(text: string): unknown {
-  const parsed: unknown = JSON.parse(
-    Buffer.from(text, "base64url").toString("utf-8"),
-  );
-  return parsed;
-}
-
 function readPublicKey(value: RawPublicKey): TrustedPublicKey {
   return {
     kty: value.kty,
@@ -114,11 +100,12 @@ function readExpiry(value: number | null | undefined): number | null {
 function decodeJwt(token: string): DecodedJwt | null {
   const parts = splitJwt(token);
   if (!parts) return null;
-  const header = jwtHeaderSchema.safeParse(decodeJsonSegment(parts.headerText));
-  const payload = jwtPayloadSchema.safeParse(
-    decodeJsonSegment(parts.payloadText),
+  const header = decodeBase64UrlJsonSegment(parts.headerText, jwtHeaderSchema);
+  const payload = decodeBase64UrlJsonSegment(
+    parts.payloadText,
+    jwtPayloadSchema,
   );
-  if (!header.success || !payload.success) return null;
+  if (!header?.success || !payload?.success) return null;
   const publicKey = readPublicKey(payload.data.pub);
   return {
     headerText: parts.headerText,

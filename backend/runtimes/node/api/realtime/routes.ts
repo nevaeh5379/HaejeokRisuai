@@ -1,6 +1,14 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { RealtimeGenerationState } from "../../../../../shared/protocol/src/realtimeEvents.ts";
+import {
+  readHonoJson,
+  readHonoJsonOrUndefined,
+} from "../../boundaries/httpJson.ts";
+import {
+  generationStateInputSchema,
+  type GenerationStateInputValue,
+} from "../../runtime/appOptionsSupport.ts";
 
 const generationCancelBodySchema = z.strictObject({
   chatId: z.string(),
@@ -18,7 +26,7 @@ export interface RealtimeRouteDependencies {
   requireAuth: MiddlewareHandler;
   /** Applies a generation state payload, or null when invalid. 생성 상태 페이로드를 적용한다 (유효하지 않으면 null). */
   updateGenerationState: (
-    body: unknown,
+    body: GenerationStateInputValue | null | undefined,
     clientId?: string,
   ) => RealtimeGenerationState | null;
   /** Cancels one generation. 생성 하나를 취소한다. */
@@ -54,7 +62,7 @@ export function createRealtimeRoutes(deps: RealtimeRouteDependencies) {
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const body = await c.req.json<unknown>().catch(() => undefined);
+      const body = await readHonoJsonOrUndefined(c, generationStateInputSchema);
       const state = deps.updateGenerationState(
         body,
         c.req.header("x-risu-client-id"),
@@ -71,10 +79,8 @@ export function createRealtimeRoutes(deps: RealtimeRouteDependencies) {
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const parsed = generationCancelBodySchema.safeParse(
-        await c.req.json<unknown>().catch(() => undefined),
-      );
-      const chatId = parsed.success ? parsed.data.chatId.trim() : "";
+      const parsed = await readHonoJson(c, generationCancelBodySchema);
+      const chatId = parsed ? parsed.chatId.trim() : "";
       if (!chatId || chatId.length > 256) {
         return c.json({ error: "Invalid chat id" }, 400);
       }

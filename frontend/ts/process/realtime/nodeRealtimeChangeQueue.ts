@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/src/realtimeEvents.ts";
 
 /**
@@ -205,7 +206,7 @@ export class NodeRealtimeChangeQueue {
 
   constructor(
     private readonly apply: (change: DatabaseChangeEvent) => Promise<void>,
-    private readonly onError: (error: unknown) => void,
+    private readonly onError: (error: Error) => void,
     private readonly coalesceMs = 40,
     private readonly retryMs = 1_000,
   ) {}
@@ -262,7 +263,7 @@ export class NodeRealtimeChangeQueue {
             change,
             this.currentPending() ?? {},
           );
-          this.onError(error);
+          this.onError(toBoundaryError(error));
           break;
         }
       }

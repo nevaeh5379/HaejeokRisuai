@@ -79,8 +79,8 @@ type ChatJsonExportMode = "compatible" | "native";
 type ExportChat = ChatFields & {
   message: Message[];
   /** @deprecated Session-level branching, retained for migration only. */
-  branch?: unknown;
-  branchState?: unknown;
+  branch?: object | null;
+  branchState?: object | null;
 };
 
 /** Character fields needed to render an export. */

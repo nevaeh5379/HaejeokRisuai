@@ -33,7 +33,7 @@ function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
       params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       db.exec({ sql, bind: params ? [...params] : undefined });
-      return Promise.resolve({ changes: Number(db.changes()) });
+      return Promise.resolve({ changes: db.changes() });
     },
 
     execBatch(sql: string): Promise<void> {

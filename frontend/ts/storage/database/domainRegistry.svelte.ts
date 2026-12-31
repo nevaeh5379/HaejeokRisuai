@@ -12,7 +12,7 @@ export interface DomainAssetInfo {
 
 export type DatabaseDraft = Partial<Database>;
 
-export interface DomainHandler<T = unknown> {
+export interface DomainHandler<T> {
   readonly key: CoreDomainKey;
   collectAssets(
     data: T,

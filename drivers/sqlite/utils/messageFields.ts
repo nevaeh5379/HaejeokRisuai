@@ -470,7 +470,7 @@ function buildMessageFields(
     role: row.role ?? "user",
     data,
     saying: row.saying_character_id ?? "",
-    time: row.sent_time != null ? Number(row.sent_time) : 0,
+    time: row.sent_time != null ? row.sent_time : 0,
     generationInfo: mapGenerationRow(maps.genById.get(id)),
     promptInfo: mapPromptRow(id, maps),
     name: row.sender_name ?? "",

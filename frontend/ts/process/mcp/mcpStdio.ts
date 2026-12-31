@@ -1,8 +1,9 @@
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import { isTauri } from "src/ts/core/platform";
 import { sleep } from "src/ts/util/util";
 import { z } from "zod";
-import { parseRpcMessage } from "./mcpParsing.ts";
+import { parseRpcFromText } from "./mcpParsing.ts";
 import { MCPClient, type JsonRPC } from "./mcplib";
 
 export type StdioMcpResolution =
@@ -40,14 +41,8 @@ const stdioMcpConfigSchema = z.strictObject({
 });
 
 function parseStdioMcpConfig(text: string) {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  const parsed = stdioMcpConfigSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
+  const parsed = safeParseJsonWithSchema(text, stdioMcpConfigSchema);
+  return parsed?.success ? parsed.data : null;
 }
 
 type PingState = { gotPong: boolean };
@@ -94,8 +89,7 @@ async function createStdioClient(
     console.log("MCP JSON:", line);
     try {
       const text = typeof line === "string" ? line : String(line);
-      const raw: unknown = JSON.parse(text);
-      const data = parseRpcMessage(raw);
+      const data = parseRpcFromText(text);
       if (!data) return;
       if (typeof data.id === "string" && pingIds.includes(data.id)) {
         pingState.gotPong = true;

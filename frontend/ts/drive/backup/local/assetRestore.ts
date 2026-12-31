@@ -6,13 +6,12 @@ import {
 } from "@risuai/backup-core/restore/batch";
 import { forageStorage } from "../../../core/globalApi.svelte";
 import { NodeStorage } from "../../../storage/files/nodeStorage";
+import {
+  readForageIdbInfo,
+  type ForageIdbInfo,
+} from "../../../boundaries/backup";
 
 export type LocalBackupAssetRestoreMode = "node" | "tauri" | "browser";
-
-interface ForageIdbInfo {
-  db: IDBDatabase;
-  storeName: string;
-}
 
 async function writeTauriAssetBatch(
   batch: RestoredAssetBatch,
@@ -47,33 +46,12 @@ async function writeTauriAssetBatch(
   );
 }
 
-/**
- * Parses forage's private `_dbInfo` record into a validated IndexedDB handle.
- * 포리지의 비공개 `_dbInfo` 레코드를 검증된 IndexedDB 핸들로 파싱함.
- */
-function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
-  if (
-    typeof IDBDatabase !== "function" ||
-    value === null ||
-    typeof value !== "object" ||
-    !("db" in value) ||
-    !("storeName" in value)
-  ) {
-    return null;
-  }
-  if (!(value.db instanceof IDBDatabase) || typeof value.storeName !== "string") {
-    return null;
-  }
-  return { db: value.db, storeName: value.storeName };
-}
-
 async function getLocalForageIdb(): Promise<ForageIdbInfo | null> {
   try {
     const storage = forageStorage.realStorage;
     if (!("setDriver" in storage)) return null;
     await storage.ready();
-    if (!("_dbInfo" in storage)) return null;
-    return parseForageIdbInfo(storage._dbInfo);
+    return readForageIdbInfo(storage);
   } catch {
     return null;
   }
@@ -115,7 +93,7 @@ async function writeBrowserAssetBatch(
       });
       return;
     }
-  } catch (error: unknown) {
+  } catch (error) {
     console.warn(
       "IndexedDB bulk asset write failed, falling back to per-item writes:",
       error,

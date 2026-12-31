@@ -178,7 +178,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       return [];
     }
 
-    const foundIds = rows.map((row) => String(row.id));
+    const foundIds = rows.map((row) => row.id);
     const [attributesByChat, relationsByChat, activeBranchByChat] =
       await Promise.all([
         this.readers.readChatAttributesMany(foundIds, plan.attributeKeys),
@@ -190,7 +190,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
 
     const byId = new Map<string, Pick<ChatFields, K> & { id: string }>();
     for (const row of rows) {
-      const chatId = String(row.id);
+      const chatId = row.id;
       const rebuilt = chat.rebuild(row, keys, {
         ...relationsByChat.get(chatId),
         attributes: attributesByChat.get(chatId) ?? [],
@@ -448,7 +448,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       lastDate:
         row.last_message_time == null
           ? undefined
-          : Number(row.last_message_time),
+          : row.last_message_time,
     }));
   }
 

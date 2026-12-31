@@ -17,12 +17,12 @@ import { runScripted } from "./index";
 import type { LuaHandlerResult } from "./runHelpers";
 import type { Chat, ScriptMeta } from "./types";
 
-const rawTriggerEffectSchema = z.strictObject({
+const rawTriggerEffectSchema = z.object({
   type: z.string(),
   code: z.string().optional(),
 });
 
-const rawTriggerSchema = z.strictObject({
+const rawTriggerSchema = z.object({
   effect: z.array(rawTriggerEffectSchema).optional(),
   lowLevelAccess: z.boolean().optional(),
   subModel: z.string().optional(),

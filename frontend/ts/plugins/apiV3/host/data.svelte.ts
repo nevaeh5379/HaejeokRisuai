@@ -1,5 +1,10 @@
 import { z } from "zod";
 import {
+  serializeRecordEntry,
+  serializeStorageValue,
+} from "../../boundaries/value";
+import type { RpcPayload } from "../rpcTypes";
+import {
   allowedDbKeys,
   type PluginDatabase,
 } from "./databaseTypes";
@@ -568,23 +573,6 @@ async function applyPluginCustomStorageDatabaseField(
 }
 
 /**
- * Reads one arbitrary plugin database entry by key.
- * 키로 임의의 플러그인 데이터베이스 항목 하나를 읽음.
- *
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
- * @param key - Database key to read. 읽을 데이터베이스 키.
- * @returns Stored value for the key, or `undefined` when absent. 키에 저장된 값, 없으면 `undefined`.
- */
-function readPluginDatabaseEntry(value: PluginDatabase, key: string): unknown {
-  for (const [entryKey, rawEntryValue] of Object.entries(value)) {
-    if (entryKey !== key) continue;
-    const entryValue: unknown = rawEntryValue;
-    return entryValue;
-  }
-  return undefined;
-}
-
-/**
  * Applies a non-preset, non-setting database key, falling back to custom
  * storage for unknown keys.
  * 프리셋·설정이 아닌 데이터베이스 키를 적용하고, 알 수 없는 키는 사용자 정의
@@ -624,16 +612,11 @@ async function applyOtherDatabaseField(
       await applyPluginCustomStorageDatabaseField(value, storage);
       break;
     default: {
-      const entryValue = readPluginDatabaseEntry(value, key);
-      if (entryValue === undefined) {
+      const serialized = serializeRecordEntry(value, key);
+      if (serialized === undefined) {
         await storage.pluginCustomStorage.delete(key);
       } else {
-        await storage.pluginCustomStorage.set(
-          key,
-          typeof entryValue === "string"
-            ? entryValue
-            : JSON.stringify(entryValue),
-        );
+        await storage.pluginCustomStorage.set(key, serialized);
       }
     }
   }
@@ -665,22 +648,20 @@ export async function setPluginDatabase(
 }
 
 export const pluginStorage = {
-  getItem: async (key: string): Promise<unknown> => {
+  getItem: async (key: string): Promise<string | null> => {
     logger.debug("pluginStorage.getItem: {key}", { key });
     const sql = await getSqlStorage();
     const value = await sql.pluginCustomStorage.get(key);
     return value === undefined ? null : value;
   },
-  setItem: async (key: string, value: unknown) => {
+  setItem: async (key: string, value: RpcPayload | undefined) => {
     logger.debug("pluginStorage.setItem: {key}", { key });
     const sql = await getSqlStorage();
-    if (value === undefined) {
+    const serialized = serializeStorageValue(value);
+    if (serialized === undefined) {
       return sql.pluginCustomStorage.delete(key);
     }
-    return sql.pluginCustomStorage.set(
-      key,
-      typeof value === "string" ? value : JSON.stringify(value),
-    );
+    return sql.pluginCustomStorage.set(key, serialized);
   },
   removeItem: async (key: string) => {
     logger.debug("pluginStorage.removeItem: {key}", { key });

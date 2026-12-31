@@ -41,10 +41,10 @@ export function projectRuntimeFields<T extends object, K extends keyof T>(
   return projectFields({ ...base, ...values }, keys);
 }
 
-function applyPromptSetting<K extends keyof PromptFields>(
+function applyPromptSetting(
   target: PromptFields,
   values: Partial<PromptFields>,
-  key: K,
+  key: keyof PromptFields,
 ): PromptFields {
   const value = values[key];
   return value === undefined ? target : withProperty(target, key, value);

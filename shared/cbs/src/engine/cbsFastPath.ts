@@ -1,5 +1,6 @@
 import { calcString, calcStringRange } from "../calc";
 import { substituteCalcVarsWithReader } from "../calcVars";
+import { stringifyCbsEntry } from "../boundaries/cbsJson";
 import type { CbsArray, matcherArg } from "../types";
 import { makeArray, parseArray } from "../utils";
 import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
@@ -46,30 +47,12 @@ export function parseEachArrayCached(arrayText: string): CbsArray {
   return parsed;
 }
 
-/**
- * Serializes one `#each` array entry to string form.
- * `#each` 배열 항목 하나를 문자열로 직렬화함.
- *
- * @param entry - JSON array entry. JSON 배열 항목.
- * @returns String representation. 문자열 표현.
- */
-function stringifyEachEntry(entry: unknown): string {
-  return typeof entry === "string" ? entry : JSON.stringify(entry);
-}
-
-/**
- * Renders an `#each` block whose body is exactly the slot token (`{{slot::x}}`).
- * 본문이 정확히 슬롯 토큰(`{{slot::x}}`)인 `#each` 블록을 렌더링함.
- *
- * @param array - Parsed array entries. 파싱된 배열 항목.
- * @returns Concatenated stringified entries. 직렬화된 항목들을 이어 붙인 문자열.
- */
 function renderSlotOnlyEach(array: CbsArray): string {
   const len = array.length;
-  if (len === 1) return stringifyEachEntry(array.at(0));
+  if (len === 1) return stringifyCbsEntry(array.at(0));
   const parts = new Array<string>(len);
   for (let i = 0; i < len; i++) {
-    parts[i] = stringifyEachEntry(array.at(i));
+    parts[i] = stringifyCbsEntry(array.at(i));
   }
   return parts.join("");
 }
@@ -98,12 +81,12 @@ export function renderEachTemplate(
     const prefix = templateParts[0];
     const suffix = templateParts[1];
     for (let i = 0; i < len; i++) {
-      parts[i] = prefix + stringifyEachEntry(array.at(i)) + suffix;
+      parts[i] = prefix + stringifyCbsEntry(array.at(i)) + suffix;
     }
     return parts.join("");
   }
   for (let i = 0; i < len; i++) {
-    parts[i] = templateParts.join(stringifyEachEntry(array.at(i)));
+    parts[i] = templateParts.join(stringifyCbsEntry(array.at(i)));
   }
   return parts.join("");
 }
@@ -327,9 +310,7 @@ function evalFastArrayElement(dat: string): string {
   const idxStr = sep2 === -1 ? dat.slice(idxStart) : dat.slice(idxStart, sep2);
   const element =
     parseEachArrayCached(dat.slice(argStart, sep1)).at(Number(idxStr)) ?? "null";
-  return typeof element === "object"
-    ? JSON.stringify(element)
-    : String(element);
+  return stringifyCbsEntry(element);
 }
 
 /**
@@ -610,7 +591,7 @@ function evalLeafArrayElementSlice(
     parseEachArrayCached(da.slice(argStart, sep1)).at(
       Number(da.slice(idxStart, idxEnd)),
     ) ?? "null";
-  return typeof el === "object" ? JSON.stringify(el) : String(el);
+  return stringifyCbsEntry(el);
 }
 
 /**

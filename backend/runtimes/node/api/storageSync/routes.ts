@@ -26,10 +26,9 @@ import {
 } from "../../sync/storageSyncFinalize.ts";
 import type { StorageSyncFinalizeResponse } from "../../sync/storageSyncService.ts";
 import { StorageSyncRecoveryError } from "../../sync/storageSyncRecovery.ts";
-import {
-  errorWithCodeSchema,
-  toServerError,
-} from "../../http/serverError.ts";
+import { readErrorCode } from "../../boundaries/error.ts";
+import { safeReadHonoJson } from "../../boundaries/httpJson.ts";
+import { toServerError } from "../../http/serverError.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import type { ServerError } from "../../serverTypes.ts";
 
@@ -213,17 +212,6 @@ async function readSession(
   return (await deps.getSyncSession(c.req.param("sessionId") ?? "")) ?? null;
 }
 
-function readErrorCode(error: unknown): string {
-  const parsed = errorWithCodeSchema.safeParse(error);
-  return parsed.success ? parsed.data.code : "storage_sync_error";
-}
-
-function readNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value)
-    ? value
-    : undefined;
-}
-
 function sessionNotFound(c: Context): Response {
   return c.json(
     { error: "Storage sync session not found or expired" },
@@ -237,9 +225,13 @@ async function handleCreateSession(
 ): Promise<Response> {
   try {
     const summary = await deps.getSummary();
-    const parsed = createSessionBodySchema.safeParse(
-      await c.req.json<unknown>().catch(() => undefined),
-    );
+    const parsed = await safeReadHonoJson(c, createSessionBodySchema);
+    if (parsed === null) {
+      return c.json(
+        { error: "Invalid JSON body", code: "invalid_sync_session" },
+        400,
+      );
+    }
     if (!parsed.success) {
       return c.json(
         { error: z.prettifyError(parsed.error), code: "invalid_sync_session" },
@@ -259,7 +251,9 @@ async function handleCreateSession(
         {
           error: toServerError(error).message,
           code: "revision_conflict",
-          currentRevision: readNumber(error.currentRevision),
+          currentRevision: Number.isSafeInteger(error.currentRevision)
+            ? error.currentRevision
+            : undefined,
         },
         409,
       );
@@ -305,9 +299,16 @@ function registerAssetPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies):
       const session = await readSession(deps, c);
       if (!session) return sessionNotFound(c);
       try {
-        const parsed = assetPlanBodySchema.safeParse(
-          await c.req.json<unknown>().catch(() => undefined),
-        );
+        const parsed = await safeReadHonoJson(c, assetPlanBodySchema);
+        if (parsed === null) {
+          return c.json(
+            {
+              error: "Invalid JSON body",
+              code: "invalid_asset_manifest",
+            },
+            400,
+          );
+        }
         if (!parsed.success) {
           return c.json(
             {
@@ -415,9 +416,16 @@ function registerSqlPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies): v
       const session = await readSession(deps, c);
       if (!session) return sessionNotFound(c);
       try {
-        const parsed = sqlPlanBodySchema.safeParse(
-          await c.req.json<unknown>().catch(() => undefined),
-        );
+        const parsed = await safeReadHonoJson(c, sqlPlanBodySchema);
+        if (parsed === null) {
+          return c.json(
+            {
+              error: "Invalid JSON body",
+              code: "invalid_sql_stream",
+            },
+            400,
+          );
+        }
         if (!parsed.success) {
           return c.json(
             {

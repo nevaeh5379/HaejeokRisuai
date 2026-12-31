@@ -436,9 +436,10 @@ async function copyRichMessage(options: CopyMessageOptions): Promise<boolean> {
  *
  * @param options - Copy options for the message. 메시지 복사 옵션.
  */
+import { hasRichClipboardWrite } from "src/ts/boundaries/clipboard";
+
 export async function copyMessage(options: CopyMessageOptions): Promise<void> {
-  const clipboardWrite: unknown = window.navigator.clipboard.write;
-  if (typeof clipboardWrite === "function") {
+  if (hasRichClipboardWrite()) {
     const copied = await copyRichMessage(options);
     if (copied) return;
   }

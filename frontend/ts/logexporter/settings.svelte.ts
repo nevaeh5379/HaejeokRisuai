@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_SETTINGS, type LogExporterSettings } from "./types";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { createSettingsMerger } from "../boundaries/ui";
 
 /**
  * Settings persistence for the Log Exporter.
@@ -179,8 +180,7 @@ export async function saveGlobalExporterSettings(
 }
 
 /** Merges saved character settings onto defaults. */
-export function mergeWithDefaults(saved: unknown): LogExporterSettings {
-  const parsed = settingsPatchSchema.safeParse(saved);
-  if (!parsed.success) return { ...DEFAULT_SETTINGS };
-  return { ...DEFAULT_SETTINGS, ...parsed.data };
-}
+export const mergeWithDefaults = createSettingsMerger<LogExporterSettings>(
+  settingsPatchSchema,
+  DEFAULT_SETTINGS,
+);

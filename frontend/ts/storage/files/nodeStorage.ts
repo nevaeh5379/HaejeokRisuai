@@ -358,7 +358,7 @@ export class NodeStorage {
   }
 
   async startHypaMemorySession(
-    request: unknown,
+    request: object,
   ): Promise<
     Awaited<ReturnType<RemoteComputeClient["startHypaMemorySession"]>>
   > {
@@ -368,7 +368,7 @@ export class NodeStorage {
   async continueHypaMemorySession(
     sessionId: string,
     actionId: string,
-    value: unknown,
+    value: Parameters<RemoteComputeClient["continueHypaMemorySession"]>[2],
   ): Promise<
     Awaited<ReturnType<RemoteComputeClient["continueHypaMemorySession"]>>
   > {

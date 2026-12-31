@@ -11,6 +11,7 @@
         SearchIcon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";
+    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
     import type { NodePostgresTableRow } from '../types'
     import type { TableContextMenuData } from '../types'
 
@@ -20,10 +21,10 @@
         visibleNames: string[]
         hasHiddenColumns?: boolean
         onClose: () => void
-        onCopyValue: (val: unknown) => void
+        onCopyValue: (val: PostgresRowValue | undefined) => void
         onCopyRowJson: (row: NodePostgresTableRow) => void
         onViewDetail: (row: NodePostgresTableRow) => void
-        onSearchValue: (val: unknown) => void
+        onSearchValue: (val: PostgresRowValue | undefined) => void
         onHideColumn: (colName: string) => void
         onShowOnlyColumn: (colName: string) => void
         onShowAllColumns: () => void

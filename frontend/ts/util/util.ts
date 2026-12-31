@@ -98,7 +98,9 @@ export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function checkNullish(data: unknown) {
+export function checkNullish(
+  data: object | string | number | boolean | null | undefined,
+): boolean {
   return data === undefined || data === null;
 }
 
@@ -885,7 +887,7 @@ function simplifySchemaObjectBody(schema: RawJsonSchema): SimplifiedSchema {
 }
 
 export function simplifySchema(
-  schema: unknown,
+  schema: object | null | undefined,
   args: {
     upperType?: boolean;
   } = {},

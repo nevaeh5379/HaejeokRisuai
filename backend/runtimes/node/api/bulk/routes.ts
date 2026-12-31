@@ -220,7 +220,7 @@ function readBulkOptions(c: Context, body: ReadBulkBody): ReadBulkOptions {
 /** One prefetched bulk asset result or load error. 미리 읽은 벌크 자산 결과 또는 로드 오류. */
 type PrefetchEntry =
   | { item: string; value: AssetReadResult }
-  | { item: string; error: unknown };
+  | { item: string; error: Error };
 
 async function streamPrefetched(
   sink: ByteSink,
@@ -332,7 +332,7 @@ function logWriteFailure(
   deps: BulkRouteDependencies,
   accumulator: BulkWriteAccumulator,
   c: Context,
-  error: unknown,
+  error: Error,
 ): void {
   console.error(
     "[Server] write-bulk failed:",
@@ -380,9 +380,9 @@ async function handleWriteBulk(
     const written = await accumulator.finish();
     return c.json({ success: true, written });
   } catch (error) {
-    logWriteFailure(deps, accumulator, c, error);
-    await accumulator.cleanup();
     const failure = toServerError(error);
+    logWriteFailure(deps, accumulator, c, failure);
+    await accumulator.cleanup();
     if (failure.statusCode) {
       return c.json(
         { error: failure.message },

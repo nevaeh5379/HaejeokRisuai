@@ -13,8 +13,10 @@ import {
   type ChatRelationKey,
 } from "../relationalCodec.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
+import { parseBoundaryValue } from "../../../shared/protocol/boundaries/json.ts";
 import { z } from "zod";
 import { projectFields } from "../../common/fieldProjection.ts";
+import { readBigIntNumber } from "../../common/sqlDialect.ts";
 import { chatFieldsBase } from "../../common/projectionBases.ts";
 import {
   chatUpdateObjectSchema,
@@ -57,37 +59,18 @@ type ChatFieldReaders = {
 
 const btwSessionsSchema = chatUpdateObjectSchema.shape.btwSessions.unwrap();
 
-function readRawAttribute<K extends keyof ChatFields>(
-  rows: readonly ChatAttributeValueRow[] | undefined,
-  key: K,
-): unknown {
-  let match: ChatAttributeValueRow | undefined;
-  for (const row of rows ?? []) {
-    if (row.key === key) match = row;
-  }
-  return match ? decodeJsonValue(match.value) : undefined;
-}
-
 function readAttribute<K extends keyof ChatFields>(
   rows: readonly ChatAttributeValueRow[] | undefined,
   key: K,
   schema: z.ZodType<NonNullable<ChatFields[K]>>,
 ): ChatFields[K] | undefined {
-  const decoded = readRawAttribute(rows, key);
-  if (decoded === undefined) return undefined;
-  return schema.parse(decoded);
-}
-
-function readRawMemory<K extends "hypaV2Data" | "hypaV3Data">(
-  rows: readonly ChatMemoryRow[] | undefined,
-  kind: K extends "hypaV2Data" ? "hypa-v2" : "hypa-v3",
-): unknown {
-  let match: ChatMemoryRow | undefined;
-  for (const item of rows ?? []) {
-    const resolvedKind = item.memory_type === "hypa-v2" ? "hypa-v2" : "hypa-v3";
-    if (resolvedKind === kind) match = item;
+  let match: ChatAttributeValueRow | undefined;
+  for (const row of rows ?? []) {
+    if (row.key === key) match = row;
   }
-  return match ? decodeJsonValue(match.payload) : undefined;
+  if (!match) return undefined;
+  const decoded = decodeJsonValue(match.value);
+  return decoded === undefined ? undefined : parseBoundaryValue(decoded, schema);
 }
 
 /**
@@ -99,9 +82,14 @@ function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
   kind: K extends "hypaV2Data" ? "hypa-v2" : "hypa-v3",
   schema: z.ZodType<NonNullable<ChatFields[K]>>,
 ): ChatFields[K] | undefined {
-  const decoded = readRawMemory<K>(rows, kind);
-  if (decoded === undefined) return undefined;
-  return schema.parse(decoded);
+  let match: ChatMemoryRow | undefined;
+  for (const item of rows ?? []) {
+    const resolvedKind = item.memory_type === "hypa-v2" ? "hypa-v2" : "hypa-v3";
+    if (resolvedKind === kind) match = item;
+  }
+  if (!match) return undefined;
+  const decoded = decodeJsonValue(match.payload);
+  return decoded === undefined ? undefined : parseBoundaryValue(decoded, schema);
 }
 
 /**
@@ -117,7 +105,7 @@ function scriptStateValue(
     case "text":
       return item.text_value ?? "";
     case "number":
-      return Number(item.number_value ?? 0);
+      return item.number_value ?? 0;
     default:
       return item.boolean_value ?? false;
   }
@@ -179,7 +167,7 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
     return row.position;
   },
   lastDate: (row) =>
-    row.last_message_time == null ? undefined : Number(row.last_message_time),
+    row.last_message_time == null ? undefined : readBigIntNumber(row.last_message_time),
   activeBranchId: (_row, related) => related.activeBranchId,
   note: (row) => row.note ?? "",
   name: (row) => row.name ?? "",
@@ -335,7 +323,7 @@ export function planChatRead(
         break;
       default: {
         const unhandled: never = storage;
-        throw new Error(`Unhandled chat storage kind: ${unhandled}`);
+        throw new Error(`Unhandled chat storage kind: ${JSON.stringify(unhandled)}`);
       }
     }
   }

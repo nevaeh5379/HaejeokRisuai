@@ -350,7 +350,7 @@ function expandChatBranchGraphForCompatibility(
   const ordered = branches.sort((left, right) => {
     if (left.id === root?.id) return -1;
     if (right.id === root?.id) return 1;
-    return Number(left.createdAt || 0) - Number(right.createdAt || 0);
+    return (left.createdAt || 0) - (right.createdAt || 0);
   });
   let branchIndex = 0;
   let rerollIndex = 0;
@@ -425,7 +425,7 @@ function expandCharacterChatsForCompatibility(
           chats: [stripLegacyBranchFields(cloneValue(chat))],
           activeIndex: 0,
         };
-    if (index === Number(character.chatPage || 0)) {
+    if (index === (character.chatPage || 0)) {
       nextChatPage = nextChats.length + expanded.activeIndex;
     }
 

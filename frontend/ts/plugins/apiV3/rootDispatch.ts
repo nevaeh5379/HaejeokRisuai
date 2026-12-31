@@ -46,13 +46,17 @@ import {
   stringSchema,
   uint8ArraySchema,
 } from "./rootDispatchSchemas";
+import {
+  foundHostResult,
+  type HostCallOutcome,
+} from "../boundaries/rpc";
 import type { PluginV3Api } from "./v3.svelte";
 
-type RootMethodResult = { found: true; value: unknown } | { found: false };
+type RootMethodResult = HostCallOutcome;
 type RootMethodHandler = (
   api: PluginV3Api,
   args: readonly DeserializedRpcValue[],
-) => unknown;
+) => ReturnType<PluginV3Api[keyof PluginV3Api]>;
 
 const scriptHandlerWrappers = new WeakMap<CallbackFunction, EditFunction>();
 const beforeReplacerWrappers = new WeakMap<
@@ -485,5 +489,5 @@ export function invokeRootMethod(
 ): RootMethodResult {
   const handler = ROOT_DISPATCH_MAP.get(method);
   if (!handler) return { found: false };
-  return { found: true, value: handler(api, args) };
+  return foundHostResult(handler(api, args));
 }

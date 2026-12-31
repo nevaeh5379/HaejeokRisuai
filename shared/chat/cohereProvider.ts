@@ -1,5 +1,4 @@
-import { z } from "zod";
-import type { ChatModelResponse, OpenAIChat } from "./types.ts";
+import type { OpenAIChat } from "./types.ts";
 
 export interface CohereChatHistoryItem {
   role: "CHATBOT" | "SYSTEM" | "USER";
@@ -119,26 +118,7 @@ function prepareCohereConversation(
   return { ok: true, body };
 }
 
-const cohereResponseSchema = z.strictObject({
-  text: z.string(),
-});
-
-function readResponseText(data: unknown): string {
-  const parsed = cohereResponseSchema.safeParse(data);
-  return parsed.success ? parsed.data.text : "";
-}
-
-function decodeCohereResponse(
-  ok: boolean,
-  data: unknown,
-): ChatModelResponse {
-  if (!ok) return { type: "fail", result: JSON.stringify(data) };
-
-  const result = readResponseText(data);
-  if (!result) return { type: "fail", result: JSON.stringify(data) };
-
-  return { type: "success", result };
-}
+import { decodeCohereResponse } from "./boundaries/providerResponses.ts";
 
 export {
   DEFAULT_COHERE_CHAT_URL,

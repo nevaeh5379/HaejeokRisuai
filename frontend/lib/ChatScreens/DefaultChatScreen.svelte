@@ -416,7 +416,7 @@
       hasOlderMessages,
       loadPages,
       additionalLoadPages: getAdditionalChatLoadPages(appSettings),
-      fixedChatTextarea: Boolean(appSettings.fixedChatTextarea),
+      fixedChatTextarea: appSettings.fixedChatTextarea,
       setLoadPages: (v) => { loadPagesUserExpanded = true; loadPages = v; },
       setShowNewMessageButton: (v) => { showNewMessageButton = v; },
     });
@@ -717,7 +717,7 @@
       {#if appSettings.chatEdgeFade}
         <div
           class="pointer-events-none absolute left-0 right-0 z-20 rs-chat-edge-fade-top"
-          class:top-0={!showTabBar || appSettings.showChatTabs === false}
+          class:top-0={!showTabBar || !appSettings.showChatTabs}
           class:top-10={showTabBar && appSettings.showChatTabs}
           style={topFadeStyle}
           aria-hidden="true"

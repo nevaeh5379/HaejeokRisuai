@@ -3,6 +3,7 @@
  * 애플리케이션 데이터 저장 위치를 결정하는 설정.
  */
 
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 const storageProfileRawSchema = z.discriminatedUnion("mode", [
@@ -371,7 +372,7 @@ export class StorageProfileFactory {
    * @param value - The data to parse. / 파싱할 데이터.
    * @returns A `StorageProfile` instance, or `null` if the data cannot be parsed. / `StorageProfile` 인스턴스 또는 파싱 실패 시 `null`.
    */
-  static parse(value: unknown): StorageProfile | null {
+  static parse(value: StorageProfile | object): StorageProfile | null {
     const parsed = storageProfileRawSchema.safeParse(value);
     if (!parsed.success) return null;
     if (parsed.data.mode === "local") return StorageProfileFactory.local();
@@ -398,7 +399,7 @@ export class StorageProfileFactory {
    * @param value - The value to check. / 확인할 값.
    * @returns `true` if the value is a valid `StorageProfile`. / 유효한 `StorageProfile`이면 `true`.
    */
-  static isStorageProfile(value: unknown): boolean {
+  static isStorageProfile(value: StorageProfile | object): boolean {
     return StorageProfileFactory.parse(value) !== null;
   }
 }
@@ -478,11 +479,9 @@ export class StorageProfileRepository {
   load(): StorageProfile | null {
     const encoded = this.store.getItem(this.key);
     if (!encoded) return null;
-    try {
-      return StorageProfileFactory.parse(JSON.parse(encoded));
-    } catch {
-      return null;
-    }
+    const parsed = safeParseJsonWithSchema(encoded, storageProfileRawSchema);
+    if (!parsed?.success) return null;
+    return StorageProfileFactory.parse(parsed.data);
   }
 
   /**

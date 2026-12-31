@@ -20,7 +20,7 @@ export interface LocalBackupExportServiceCreateInput {
   fragmentRecords?: string | number;
 }
 
-export interface LocalBackupExportAdapter<TContext = unknown> {
+export interface LocalBackupExportAdapter<TContext = undefined> {
   stream(
     job: LocalBackupExportJob,
     context: TContext,
@@ -43,7 +43,7 @@ function normalizeMode(value: string | undefined): LocalBackupMode {
   return value === "compatible" || value === "partial" ? value : "native";
 }
 
-export class LocalBackupExportService<TContext = unknown> {
+export class LocalBackupExportService<TContext = undefined> {
   readonly jobs: LocalBackupExportJobStore;
   private readonly adapter: LocalBackupExportAdapter<TContext>;
   constructor(

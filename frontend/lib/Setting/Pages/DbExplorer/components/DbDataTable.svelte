@@ -9,6 +9,7 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
+    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
     import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, getObjectKeyCount, readRowValue } from '../dbExplorerHelpers'
 
@@ -23,7 +24,7 @@
             e: MouseEvent,
             column: NodePostgresColumnInfo,
             row: NodePostgresTableRow,
-            value: unknown
+            value: PostgresRowValue | undefined
         ) => void
         onHeaderContextMenu: (
             e: MouseEvent,
@@ -142,7 +143,7 @@
                                 </span>
                             {:else}
                                 <span class="text-textcolor/90">
-                                    {String(value)}
+                                    {value}
                                 </span>
                             {/if}
                         </td>

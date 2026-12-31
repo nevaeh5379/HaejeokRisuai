@@ -1,3 +1,7 @@
+import {
+  readJsonResponseWithSchema,
+  safeReadJsonResponseWithSchema,
+} from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import { fetchNative, openURL } from "../../core/globalApi.svelte";
 import { alertInput } from "../../gui/alert";
@@ -54,8 +58,10 @@ async function tryRefreshToken(client: MCPClient): Promise<boolean> {
     }).toString(),
   });
   if (tokenResponse.status === 200) return false;
-  const raw: unknown = await tokenResponse.json();
-  const data = tokenResponseSchema.parse(raw);
+  const data = await readJsonResponseWithSchema(
+    tokenResponse,
+    tokenResponseSchema,
+  );
   client.accessToken = data.access_token ?? null;
   return true;
 }
@@ -74,8 +80,10 @@ async function discoverUrls(discoveryUrl: URL): Promise<DiscoveryUrls> {
     registration_endpoint: discoveryUrl.origin + "/register",
   };
   if (oauthResponse.status !== 200) return defaults;
-  const raw: unknown = await oauthResponse.json();
-  const data = discoveryResponseSchema.parse(raw);
+  const data = await readJsonResponseWithSchema(
+    oauthResponse,
+    discoveryResponseSchema,
+  );
   return {
     authorization_endpoint:
       data.authorization_endpoint ?? defaults.authorization_endpoint,
@@ -106,9 +114,11 @@ async function registerClient(
   if (registerResponse.status !== 201) {
     throw new Error("Failed to register client with OAuth server");
   }
-  const raw: unknown = await registerResponse.json();
-  const parsed = registerClientResponseSchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsed = await safeReadJsonResponseWithSchema(
+    registerResponse,
+    registerClientResponseSchema,
+  );
+  if (!parsed?.success) {
     throw new Error("Failed to register client with OAuth server");
   }
   return {
@@ -159,9 +169,11 @@ async function requestAuthorizationCode(): Promise<string> {
     },
   );
 
-  const raw: unknown = await authHelperResponse.json();
-  const parsed = authHelperResponseSchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsed = await safeReadJsonResponseWithSchema(
+    authHelperResponse,
+    authHelperResponseSchema,
+  );
+  if (!parsed?.success) {
     throw new Error("Failed to get authorization code from helper");
   }
   return parsed.data.payload?.code ?? "";
@@ -207,8 +219,10 @@ async function exchangeAuthorizationCode(
     throw new Error("Failed to exchange authorization code for access token");
   }
 
-  const raw: unknown = await tokenResponse.json();
-  const data = tokenResponseSchema.parse(raw);
+  const data = await readJsonResponseWithSchema(
+    tokenResponse,
+    tokenResponseSchema,
+  );
   const refreshToken = data.refresh_token ?? "";
   if (client.registerRefreshToken) {
     client.registerRefreshToken({

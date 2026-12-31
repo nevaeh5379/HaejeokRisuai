@@ -1,17 +1,12 @@
 //TODO Files requiring code review
 import { z } from "zod";
 import type { SqlBindValue } from "../../common/sqlDialect.ts";
+import {
+  toSqlCellValue,
+  type SqliteCellValue,
+} from "../boundaries/sqlCells.ts";
 
-/**
- * Scalar or byte-array cell value returned by a SQLite adapter query.
- * SQLite 어댑터 쿼리가 반환하는 스칼라 또는 바이트 배열 셀 값.
- */
-export type SqliteCellValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly number[];
+export type { SqliteCellValue };
 
 /**
  * One normalized row returned by a SQLite adapter query.
@@ -91,21 +86,6 @@ export interface ISqliteExecutor {
   close(): Promise<void>;
 }
 
-function toSqlCellValue(value: unknown): SqliteCellValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === "bigint") return Number(value);
-  return null;
-}
-
 /**
  * Shallow-copies SQLite runtime row objects into normalized SQLite row objects
  * at the database boundary without recursing into serialized JSON strings.
@@ -173,7 +153,7 @@ export async function executeStatements(
  * `SQLITE_BUSY` lock contention across concurrent domain store flushes.
  */
 export class SqliteWriteQueue {
-  private tail: Promise<unknown> = Promise.resolve();
+  private tail: Promise<void> = Promise.resolve();
 
   /**
    * Enqueues an asynchronous operation to run strictly after all prior queued tasks.
@@ -183,7 +163,10 @@ export class SqliteWriteQueue {
    */
   run<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.tail.then(fn, fn);
-    this.tail = next.catch(() => {});
+    this.tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
     return next;
   }
 }

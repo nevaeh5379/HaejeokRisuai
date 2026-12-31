@@ -1,5 +1,10 @@
 import { z } from "zod";
 import {
+  createFragmentReader,
+  createManifestReader,
+  createParsedFragmentReader,
+} from "../boundaries/streamBoundary.ts";
+import {
   authorNoteRecordSchema,
   branchRecordSchema,
 } from "../../../protocol/domain/restoreRecord.ts";
@@ -267,21 +272,20 @@ function toManifestCounts(rawCounts: Record<string, number>): Manifest["counts"]
  * Validates a fragment envelope and returns records with concrete Zod-inferred payload types.
  * 프래그먼트 엔벨로프를 검증하고 Zod로 추론된 구체 페이로드 타입의 레코드를 반환한다.
  */
-export function readParsedFragment(
-  value: unknown,
-  { expectedIndex }: ReadFragmentOptions = {},
-): ParsedFragment | null {
-  const parsed = fragmentEnvelopeSchema.safeParse(value);
-  if (!parsed.success) return null;
-  if (expectedIndex !== undefined && parsed.data.index !== expectedIndex) {
-    return null;
-  }
-  return {
-    format: "haejeok-stream-fragment",
-    index: parsed.data.index,
-    records: parsed.data.records,
-  };
-}
+export const readParsedFragment = createParsedFragmentReader(
+  fragmentEnvelopeSchema,
+);
+
+const readFragment = createFragmentReader(fragmentEnvelopeSchema);
+
+const readManifest = createManifestReader(manifestSchema, (parsed) =>
+  Manifest.create({
+    revision: parsed.revision,
+    totalFragments: parsed.totalFragments,
+    totalRecords: parsed.totalRecords,
+    counts: toManifestCounts(parsed.counts),
+  }),
+);
 
 export const Fragment = {
   name(index: number): string {
@@ -313,12 +317,7 @@ export const Fragment = {
   },
 
   /** Restore consumers validate individual records and sequencing. */
-  read(
-    value: unknown,
-    options: ReadFragmentOptions = {},
-  ): Fragment | null {
-    return readParsedFragment(value, options);
-  },
+  read: readFragment,
 };
 
 export const Manifest = {
@@ -341,14 +340,5 @@ export const Manifest = {
   },
 
   /** Restore consumers reconcile the summary with received records. */
-  read(value: unknown): Manifest | null {
-    const parsed = manifestSchema.safeParse(value);
-    if (!parsed.success) return null;
-    return Manifest.create({
-      revision: parsed.data.revision,
-      totalFragments: parsed.data.totalFragments,
-      totalRecords: parsed.data.totalRecords,
-      counts: toManifestCounts(parsed.data.counts),
-    });
-  },
+  read: readManifest,
 };

@@ -11,6 +11,7 @@ import {
   saveChatSnapshot,
 } from "../plugins/legacyStorageBridge";
 import { toLegacyChatSnapshot } from "../plugins/legacyObjects";
+import { createNullableBoundaryParser } from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import {
   alertError,
@@ -101,15 +102,8 @@ type SafeResponseMessage = Extract<ReciveData, { type: "response-chat-safe" }>;
 /**
  * Parses an unknown peer message into a validated {@link ReciveData}.
  * 알 수 없는 피어 메시지를 검증된 {@link ReciveData}로 파싱함.
- *
- * @param data - Raw message payload. 원시 메시지 페이로드.
- * @returns Parsed message or `null` when invalid. 검증된 메시지이며
- *   유효하지 않으면 `null`.
  */
-function parseReciveData(data: unknown): ReciveData | null {
-  const parsed = reciveDataSchema.safeParse(data);
-  return parsed.success ? parsed.data : null;
-}
+const parseReciveData = createNullableBoundaryParser(reciveDataSchema);
 
 let conn: DataConnection | null = null;
 const connections: DataConnection[] = [];
@@ -303,7 +297,7 @@ function handleSafeResponseFromRoom(message: SafeResponseMessage): void {
  */
 async function handleRoomData(
   connection: DataConnection,
-  data: unknown,
+  data: PeerDataInput,
 ): Promise<void> {
   const message = parseReciveData(data);
   if (!message) return;
@@ -323,6 +317,9 @@ async function handleRoomData(
     case "response-chat-safe":
       handleSafeResponseFromRoom(message);
       break;
+    case "receive-asset":
+    case "receive-chat":
+      break;
   }
 }
 
@@ -334,7 +331,7 @@ function installRoomConnectionHandlers(connection: DataConnection): void {
   connections.push(connection);
   console.log("new connection", connection);
 
-  connection.on("data", (data: unknown) => {
+  connection.on("data", (data) => {
     void handleRoomData(connection, data);
   });
 
@@ -419,7 +416,7 @@ async function applyReceivedChat(incoming: LegacyChat): Promise<void> {
  * Dispatches one validated message received on the join-side connection.
  * 조인 측 연결에서 수신한 검증된 메시지 하나를 디스패치함.
  */
-async function handleJoinData(data: unknown): Promise<void> {
+async function handleJoinData(data: PeerDataInput): Promise<void> {
   const message = parseReciveData(data);
   if (!message) return;
   switch (message.type) {
@@ -447,6 +444,8 @@ async function handleJoinData(data: unknown): Promise<void> {
         waitingMultiuserSafe = message.data;
       }
       break;
+    default:
+      break;
   }
 }
 
@@ -466,7 +465,7 @@ async function waitForJoinConnection(
     });
   });
 
-  connection.on("data", (data: unknown) => {
+  connection.on("data", (data) => {
     void handleJoinData(data);
   });
 

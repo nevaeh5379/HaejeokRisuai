@@ -435,7 +435,10 @@ async function runSupaSubModelSummary(
     da.type === "streaming" ||
     da.type === "multiline"
   ) {
-    return supaError(state, "SupaMemory: HTTP: " + da.result);
+    return supaError(
+      state,
+      "SupaMemory: HTTP: " + (da.type === "fail" ? da.result : da.type),
+    );
   }
 
   return da.result;
@@ -456,7 +459,7 @@ async function runSupaSummarize(
       const sum = await runSummarizer(stringlizedChat);
       return sum;
     } catch (error) {
-      return supaError(state, "SupaMemory: Summarizer: " + `${error}`);
+      return supaError(state, "SupaMemory: Summarizer: " + String(error));
     }
   }
 

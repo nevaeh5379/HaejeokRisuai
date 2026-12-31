@@ -1,3 +1,5 @@
+import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { parseJsonWithOptionalSchema } from "../boundaries/json";
 import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
@@ -15,6 +17,7 @@ import type { CharacterRuntimeFields } from "../../character/characterParseField
 import type {
   customscript,
   groupChat,
+  triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -266,10 +269,12 @@ export async function importRegex(
   if (!filedata) return target;
 
   try {
-    const raw: unknown = JSON.parse(Buffer.from(filedata).toString("utf-8"));
-    const imported = importedRegexSchema.safeParse(raw);
-    if (imported.success) {
-      appendScripts(target, imported.data.data);
+    const imported = parseJsonWithOptionalSchema(
+      Buffer.from(filedata).toString("utf-8"),
+      importedRegexSchema,
+    );
+    if (imported) {
+      appendScripts(target, imported.data);
       return target;
     }
     void alertError("File invaid or corrupted");
@@ -406,7 +411,9 @@ const displayTriggerObjectCache = new WeakMap<object, boolean>();
 const displayTriggerStringCache = new Map<string, boolean>();
 const MAX_DISPLAY_TRIGGER_STRING_CACHE = 128;
 
-function evaluateDisplayTriggerCandidate(value: unknown): boolean {
+function evaluateDisplayTriggerCandidate(
+  value: triggerscript | z.infer<typeof displayTriggerCandidateSchema>,
+): boolean {
   const parsed = displayTriggerCandidateSchema.safeParse(value);
   if (!parsed.success || parsed.data.type !== "display") return false;
   return Boolean(
@@ -421,10 +428,10 @@ function evaluateDisplayTriggerCandidate(value: unknown): boolean {
 function isRunnableDisplayTriggerString(raw: string): boolean {
   const cached = displayTriggerStringCache.get(raw);
   if (cached !== undefined) return cached;
-  let result = false;
-  try {
-    result = evaluateDisplayTriggerCandidate(JSON.parse(raw));
-  } catch { /* invalid JSON is not runnable */ }
+  const parsed = safeParseJsonWithSchema(raw, displayTriggerCandidateSchema);
+  const result = parsed?.success
+    ? evaluateDisplayTriggerCandidate(parsed.data)
+    : false;
   if (displayTriggerStringCache.size >= MAX_DISPLAY_TRIGGER_STRING_CACHE) {
     const oldest = displayTriggerStringCache.keys().next().value;
     if (oldest !== undefined) displayTriggerStringCache.delete(oldest);
@@ -433,7 +440,9 @@ function isRunnableDisplayTriggerString(raw: string): boolean {
   return result;
 }
 
-function isRunnableDisplayTriggerEntry(raw: unknown): boolean {
+function isRunnableDisplayTriggerEntry(
+  raw: triggerscript | string | null | undefined,
+): boolean {
   if (typeof raw === "string") return isRunnableDisplayTriggerString(raw);
   if (typeof raw !== "object" || raw === null) return false;
   const cached = displayTriggerObjectCache.get(raw);

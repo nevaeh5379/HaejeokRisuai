@@ -205,7 +205,7 @@ export async function migrateLocalDirectory(options: {
         hexName,
         key,
       });
-    } catch (err: unknown) {
+    } catch (err) {
       errors.push(`Failed to migrate ${key}: ${errorMessage(err)}`);
     } finally {
       state.completed++;
@@ -255,7 +255,7 @@ export async function rollbackRemoteDirectory(options: {
   const worker = async (key: string): Promise<void> => {
     try {
       if (await downloadKey(key)) state.downloaded++;
-    } catch (err: unknown) {
+    } catch (err) {
       errors.push(`Failed to rollback ${key}: ${errorMessage(err)}`);
     } finally {
       state.completed++;
@@ -302,7 +302,7 @@ async function runBackfillAttempt(
 ): Promise<BackfillAttemptResult> {
   try {
     return { kind: "outcome", outcome: await attemptThumbnail(key, hexPath) };
-  } catch (err: unknown) {
+  } catch (err) {
     return {
       kind: "error",
       message: `Error generating thumbnail for ${key}: ${errorMessage(err)}`,

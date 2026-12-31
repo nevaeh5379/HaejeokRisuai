@@ -490,7 +490,7 @@ export class RemoteComputeClient {
   }
 
   async startHypaMemorySession(
-    request: unknown,
+    request: object,
   ): Promise<HypaMemorySessionResponse> {
     const response = await this.apiClient.request("/api/hypa-memory/start", {
       method: "POST",
@@ -517,7 +517,7 @@ export class RemoteComputeClient {
   async continueHypaMemorySession(
     sessionId: string,
     actionId: string,
-    value: unknown,
+    value: object | string | number | boolean | null | undefined,
   ): Promise<HypaMemorySessionResponse> {
     const response = await this.apiClient.request(
       `/api/hypa-memory/${encodeURIComponent(sessionId)}/continue`,

@@ -12,6 +12,7 @@ import {
   isReadOnlyRequestMethod,
 } from "../http/localBackupRequestRouting.ts";
 import { isSecurePostgresConfigRequest } from "../http/requestSecurity.ts";
+import { onBoundaryError } from "../boundaries/error.ts";
 import { toServerError } from "../http/serverError.ts";
 import { createStorageSyncSummary } from "../sync/storageSync.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
@@ -365,7 +366,7 @@ function buildDbConfigSection(
     },
     replaceConfiguration: async (body) =>
       storage.replaceConfiguration(body.vendor, body.params, {
-        migrate: body.migrate === true,
+        migrate: body.migrate,
       }),
     retryConnection: async () => {
       await storage.initialize(
@@ -438,7 +439,7 @@ function buildSimpleSections(
     realtime: {
       limiter: services.authenticatedLimiter,
       requireAuth: services.requireAuth,
-      updateGenerationState: (body: unknown, clientId?: string) =>
+      updateGenerationState: (body, clientId) =>
         services.realtime.updateGenerationState(
           generationStateInput(body),
           clientId,
@@ -480,14 +481,14 @@ function buildPostgresConfigSection(
     getRuntime: () => storage.getRuntimeResponse(),
     getConnectionString: () => storage.getServerConfig().connectionString,
     getPoolMax: () => storage.getServerConfig().poolMax,
-    normalizePoolMax: (value: unknown) =>
+    normalizePoolMax: (value) =>
       storage.normalizePostgresPoolMax(value),
-    validateConnectionString: (value: unknown) => {
+    validateConnectionString: (value) => {
       storage.validatePostgresConnectionString(value);
     },
     replaceConfiguration: (params: ReplacePostgresConfigParams) =>
       storage.replaceConfiguration("postgres", params),
-    createFailure: (error: unknown) => storage.createFailure(toServerError(error)),
+    createFailure: (error) => storage.createFailure(toServerError(error)),
   };
 }
 
@@ -530,7 +531,7 @@ function buildStorageSyncSection(
 
 /** Encodes one logical asset name to its hex storage key. 논리 자산 이름을 16진수 저장소 키로 인코딩한다. */
 function hexAssetKey(key: string): string {
-  return String(keyToHex(key));
+  return keyToHex(key);
 }
 
 /** Removes active-storage assets for one delete operation. 삭제 작업의 활성 저장소 자산을 제거한다. */
@@ -639,12 +640,14 @@ function buildAssetOperations(
     resyncCatalogAfterMigration: async () => {
       const active = assetStorage.getStorage();
       if (active.type === "s3" && services.assetCatalog.canUse()) {
-        await services.assetCatalog.resyncFull().catch((error) => {
-          console.warn(
-            "[asset-catalog] Post-migration catalog resync failed:",
-            toServerError(error).message,
-          );
-        });
+        await services.assetCatalog.resyncFull().catch(
+          onBoundaryError((error) => {
+            console.warn(
+              "[asset-catalog] Post-migration catalog resync failed:",
+              error.message,
+            );
+          }),
+        );
       }
     },
     getAssetStorageForTarget: (target: string) =>
@@ -680,7 +683,7 @@ function buildAssetSection(
     getCatalogedAssetDetails: () =>
       services.assetCatalog.getCatalogedDetails(),
     canUseAssetCatalog: () => services.assetCatalog.canUse(),
-    isHexPath: (value: unknown) => services.bulk.isHexPath(value),
+    isHexPath: (value) => services.bulk.isHexPath(value),
     resyncAssetCatalog: () => services.assetCatalog.resyncFull(),
     isRemoteAssetStorage: () => {
       const type = assetStorage.getStorage().type;

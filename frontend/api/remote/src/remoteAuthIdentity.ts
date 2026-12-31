@@ -19,7 +19,7 @@ export type RemoteKeyPairLoader = (
 export type RemoteKeyPairSaver = (
   name: string,
   keyPair: RemoteAuthKeyPair,
-) => Promise<unknown>;
+) => Promise<boolean | void>;
 
 /**
  * Converts a stored key-pair record into a {@link RemoteAuthKeyPair},
@@ -68,6 +68,8 @@ export function base64UrlEncode(source: Uint8Array | ArrayBuffer): string {
     .replace(/\//g, "_");
 }
 
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+
 export function remoteAuthKeyStoreName(origin: string): string {
   // Invalidate the former non-extractable CryptoKey cache. The next login
   // registers a new key; no conversion of old keys is needed.
@@ -89,10 +91,12 @@ export class RemoteAuthIdentity {
 
   async getKeyPair(): Promise<RemoteAuthKeyPair> {
     if (!this.keyPairPromise) {
-      this.keyPairPromise = this.loadOrCreateKeyPair().catch((error) => {
-        this.keyPairPromise = null;
-        throw error;
-      });
+      this.keyPairPromise = this.loadOrCreateKeyPair().catch(
+        onBoundaryError((error) => {
+          this.keyPairPromise = null;
+          throw error;
+        }),
+      );
     }
 
     return await this.keyPairPromise;

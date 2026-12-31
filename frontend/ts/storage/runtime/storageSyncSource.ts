@@ -73,7 +73,7 @@ export interface StorageSyncSqlSourcePlan {
   requiresPluginRecords: boolean;
 }
 export type StorageSyncSqlRecord =
-  LegacyBackupSqlRecord | { type: "cold-storage"; key: string; value: unknown };
+  LegacyBackupSqlRecord | { type: "cold-storage"; key: string; value: string };
 export class StorageSyncSourceRevisionChangedError extends Error {
   constructor(
     readonly expectedRevision: number,

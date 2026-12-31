@@ -5,11 +5,7 @@ import * as fsp from "fs/promises";
 import * as path from "path";
 import webpush from "web-push";
 import { z } from "zod";
-
-const pushErrorSchema = z.strictObject({
-  code: z.string().optional(),
-  statusCode: z.number().optional(),
-});
+import { parsePushError, toLoggableError } from "../boundaries/error.ts";
 
 const pushSubscriptionSchema = z.strictObject({
   endpoint: z.string().startsWith("https://"),
@@ -130,22 +126,6 @@ function generateVapidKeys(): VapidKeyPair {
   return webpush.generateVAPIDKeys();
 }
 
-/**
- * Extracts known error properties from an unknown thrown error object.
- * 알 수 없는 예외 객체에서 알려진 오류 속성을 추출한다.
- *
- * @param error - Unknown error value. 알 수 없는 예외 값.
- * @returns Parsed error fields, or null when not an object. 파싱된 오류 필드, 객체가 아니면 null.
- */
-function parsePushError(error: unknown) {
-  const parsed = pushErrorSchema.safeParse(error);
-  return parsed.success ? parsed.data : null;
-}
-
-function toLoggable(value: unknown): Error | string {
-  return value instanceof Error ? value : String(value);
-}
-
 function loadVapidKeys(state: PushManagerState): VapidKeyPair | null {
   if (state.vapidKeys) return state.vapidKeys;
   try {
@@ -244,7 +224,7 @@ function readPersistedSubscriptions(
     if (parsePushError(error)?.code !== "ENOENT") {
       state.logger.warn?.(
         "[push] failed to load subscriptions",
-        toLoggable(error),
+        toLoggableError(error),
       );
     }
     return null;
@@ -307,7 +287,7 @@ async function sendNotification(
     }
     state.logger.warn?.(
       "[push] send failed",
-      statusCode ?? toLoggable(error),
+      statusCode ?? toLoggableError(error),
     );
     return false;
   }

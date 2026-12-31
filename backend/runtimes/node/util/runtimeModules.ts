@@ -1,12 +1,16 @@
+import { onBoundaryError } from "../../../../shared/protocol/boundaries/error.ts";
+
 // Cache the in-flight import as well as the resolved module. Failed imports are
 // retried by later requests, while concurrent callers receive the same failure.
 export function lazyModule<T>(loader: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | undefined;
   return () =>
-    (pending ??= loader().catch((error) => {
-      pending = undefined;
-      throw error;
-    }));
+    (pending ??= loader().catch(
+      onBoundaryError((error) => {
+        pending = undefined;
+        throw error;
+      }),
+    ));
 }
 
 export const loadPostgres = lazyModule(() =>

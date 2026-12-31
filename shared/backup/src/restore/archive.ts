@@ -1,88 +1,35 @@
+import { toBoundaryError } from "../../../protocol/boundaries/error.ts";
+import {
+  decodeAndAcceptStreamEntry,
+  decodeRawDatabaseObject,
+  readEncryptionParseDiagnostic,
+  type AbortableSink,
+  type ArchiveDiagnostic,
+  type ArchiveHost,
+  type EncryptionState,
+} from "../boundaries/restoreBoundary.ts";
 import { ArchiveReader, type ArchiveItem } from "../container/stream.ts";
 import {
   iterateLocalBackupSource,
   type LocalBackupSource,
 } from "../container/importSource.ts";
 import type { InlayRestoreResult } from "./inlay.ts";
-import {
-  EncryptionMetaError,
-  EntryDecoder,
-  type DecodedEntry,
-} from "./entry.ts";
+import { EntryDecoder, type DecodedEntry } from "./entry.ts";
 import {
   collectStreamingInventoryRecord,
   createStreamingColdStorageInventory,
   type StreamingColdStorageInventory,
 } from "../stream/inventory.ts";
 import { type BackupRecord, type Fragment } from "../stream/databaseBackup.ts";
-import {
-  StreamRestore,
-  type FragmentSink,
-  type SinkFactory,
-} from "../stream/restore.ts";
+import { StreamRestore } from "../stream/restore.ts";
 
-export interface AbortableSink extends FragmentSink {
-  abort(): Promise<void>;
-}
+export type { AbortableSink, ArchiveDiagnostic, ArchiveHost, EncryptionState };
 
 export interface ReadProgress {
   entryName: string;
   totalBytesRead: number;
   totalBytes: number;
 }
-
-export interface EncryptionState {
-  type: "none" | "account";
-  time?: number;
-}
-
-/**
- * Host persistence and decoding port consumed by {@link ArchiveRestorer}.
- * {@link ArchiveRestorer}가 쓰는 호스트 영속화·디코딩 포트.
- *
- * @typeParam TSink - Abortable streaming fragment sink type. 중단 가능한 스트리밍 프래그먼트 싱크 타입.
- */
-export interface ArchiveHost<TSink extends AbortableSink>
-  extends SinkFactory<TSink> {
-  decodeStreamValue(
-    data: Uint8Array,
-    entryName: string,
-    encryption: EncryptionState,
-  ): Promise<unknown>;
-  decodeRawDatabase(data: Uint8Array): Promise<unknown>;
-  restoreInlay(key: string, data: Uint8Array): Promise<InlayRestoreResult>;
-  restoreColdStorage(key: string, value: unknown): Promise<boolean>;
-  restorePluginColdStorage?(key: string, value: unknown): Promise<boolean>;
-  restoreAsset(path: string, data: Uint8Array): Promise<void>;
-  flushAssets(): Promise<void>;
-  resetStreamStorage?(): void;
-}
-
-export type ArchiveDiagnostic =
-  | { readonly kind: "encryptionParseError"; readonly error: unknown }
-  | {
-      readonly kind: "invalidInlay";
-      readonly key: string;
-      readonly error: unknown;
-    }
-  | {
-      readonly kind: "inlayStorageError";
-      readonly key: string;
-      readonly error: unknown;
-    }
-  | {
-      readonly kind: "invalidColdStorage";
-      readonly key: string;
-      readonly entryName: string;
-    }
-  | {
-      readonly kind: "coldStorageParseError";
-      readonly key: string;
-      readonly entryName: string;
-      readonly error: unknown;
-    }
-  | { readonly kind: "extensionEntry"; readonly name: string }
-  | { readonly kind: "containerFallback"; readonly error: unknown };
 
 /**
  * Observer receiving progress snapshots and non-fatal diagnostics during archive restore.
@@ -154,14 +101,14 @@ class RestorePass<TSink extends AbortableSink> {
   private async handleDatabaseStream(
     decoded: Extract<DecodedEntry, { kind: "databaseStream" }>,
   ): Promise<void> {
-    const value: unknown = await this.host.decodeStreamValue(
-      decoded.data,
-      decoded.name,
-      this.encryption,
-    );
-    const accepted: Fragment | null = await this.streamRestore.acceptEntry(
-      decoded.normalizedName,
-      value,
+    const accepted: Fragment | null = await decodeAndAcceptStreamEntry(
+      this.host,
+      {
+        data: decoded.data,
+        entryName: decoded.name,
+        encryption: this.encryption,
+      },
+      (value) => this.streamRestore.acceptEntry(decoded.normalizedName, value),
     );
     if (!accepted) return;
     accepted.records.forEach((record: BackupRecord): void => {
@@ -181,16 +128,18 @@ class RestorePass<TSink extends AbortableSink> {
   }
 
   private async handlePluginColdStorage(
-    key: string,
-    name: string,
-    value: unknown,
+    decoded: Extract<DecodedEntry, { kind: "pluginColdStorage" }>,
   ): Promise<void> {
     if (!this.host.restorePluginColdStorage) {
-      this.emit({ kind: "invalidColdStorage", key, entryName: name });
+      this.emit({
+        kind: "invalidColdStorage",
+        key: decoded.key,
+        entryName: decoded.name,
+      });
       return;
     }
-    if (await this.host.restorePluginColdStorage(key, value)) {
-      this.restoredColdKeys.add(key);
+    if (await this.host.restorePluginColdStorage(decoded.key, decoded.value)) {
+      this.restoredColdKeys.add(decoded.key);
     }
   }
 
@@ -215,11 +164,7 @@ class RestorePass<TSink extends AbortableSink> {
         }
         return;
       case "pluginColdStorage":
-        await this.handlePluginColdStorage(
-          decoded.key,
-          decoded.name,
-          decoded.value,
-        );
+        await this.handlePluginColdStorage(decoded);
         return;
       case "coldStorageParseError":
         this.emit({
@@ -260,10 +205,9 @@ class RestorePass<TSink extends AbortableSink> {
         item.data,
         item.classification,
       );
-    } catch (error: unknown) {
-      if (error instanceof EncryptionMetaError && error.reason === "parse") {
-        this.emit({ kind: "encryptionParseError", error: error.cause });
-      }
+    } catch (error) {
+      const diagnostic = readEncryptionParseDiagnostic(error);
+      if (diagnostic) this.emit(diagnostic);
       throw error;
     }
     await this.applyEntry(decoded);
@@ -271,7 +215,7 @@ class RestorePass<TSink extends AbortableSink> {
 
   private async fallbackToRawDatabase(
     source: LocalBackupSource,
-    error: unknown,
+    error: Error,
   ): Promise<void> {
     const sink: TSink | null = this.streamRestore.sink;
     if (sink) await sink.abort().catch((): void => {});
@@ -280,8 +224,8 @@ class RestorePass<TSink extends AbortableSink> {
     this.emit({ kind: "containerFallback", error });
     try {
       const rawBytes = new Uint8Array(await source.arrayBuffer());
-      const rawDatabase: unknown = await this.host.decodeRawDatabase(rawBytes);
-      if (!rawDatabase || typeof rawDatabase !== "object") throw error;
+      const rawDatabase = await decodeRawDatabaseObject(this.host, rawBytes);
+      if (!rawDatabase) throw error;
       this.pendingDatabase = rawBytes;
       this.decodedDatabase = rawDatabase;
     } catch {
@@ -303,7 +247,6 @@ class RestorePass<TSink extends AbortableSink> {
    *
    * @param source - Backup archive source to iterate. 순회할 백업 아카이브 소스.
    * @returns Restored archive state summary. 복원된 아카이브 상태 요약.
-   * @throws Error when container parsing fails without a valid fallback or inlay storage writes fail. 유효한 폴백 없는 파싱 실패 또는 인레이 저장소 쓰기 실패 시.
    */
   async run(source: LocalBackupSource): Promise<RestoredArchive<TSink>> {
     const reader = new ArchiveReader({
@@ -314,8 +257,8 @@ class RestorePass<TSink extends AbortableSink> {
       for await (const item of reader.read(iterateLocalBackupSource(source))) {
         await this.handleItem(item, source.size);
       }
-    } catch (error: unknown) {
-      await this.fallbackToRawDatabase(source, error);
+    } catch (error) {
+      await this.fallbackToRawDatabase(source, toBoundaryError(error));
     }
 
     await this.host.flushAssets();
@@ -338,18 +281,8 @@ class RestorePass<TSink extends AbortableSink> {
  * Restores a backup archive using pull-based container iteration and typed entry
  * decoding while delegating persistence and decoding details to a host port.
  * 풀 기반 컨테이너 순회와 타입 지정 디코딩으로 아카이브 복원. 영속화·디코딩 세부는 호스트 포트 위임.
- * @typeParam TSink - Abortable streaming fragment sink type. 중단 가능한 스트리밍 프래그먼트 싱크 타입.
  *
- * @example
- * ```ts
- * // Restore a backup source via a host port / 호스트 포트로 백업 소스 복원
- * const restorer = new ArchiveRestorer(host, {
- *   onProgress: (p) => console.info(p.entryName, p.totalBytesRead),
- *   onDiagnostic: (event) => console.warn(event.kind),
- * });
- * const archive = await restorer.restore(source);
- * const fallbackDb = archive.streamRestore.finishCollected();
- * ```
+ * @typeParam TSink - Abortable streaming fragment sink type. 중단 가능한 스트리밍 프래그먼트 싱크 타입.
  */
 export class ArchiveRestorer<TSink extends AbortableSink> {
   private readonly host: ArchiveHost<TSink>;
@@ -373,7 +306,6 @@ export class ArchiveRestorer<TSink extends AbortableSink> {
    *
    * @param source - Backup archive source to restore. 복원할 백업 아카이브 소스.
    * @returns Restored archive state summary. 복원된 아카이브 상태 요약.
-   * @throws Error when reading fails without a raw database fallback or inlay storage writes fail. 원시 DB 폴백 없는 읽기 실패 또는 인레이 저장 실패 시.
    */
   async restore(source: LocalBackupSource): Promise<RestoredArchive<TSink>> {
     return await new RestorePass<TSink>(this.host, this.observer).run(source);

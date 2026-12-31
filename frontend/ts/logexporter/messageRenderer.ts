@@ -51,8 +51,8 @@ export function applyStyleProperties(
   style: Partial<CSSStyleDeclaration>,
 ): void {
   for (const [property, value] of Object.entries(style)) {
-    if (value === undefined) continue;
-    element.style.setProperty(cssPropertyName(property), String(value));
+    if (typeof value !== "string") continue;
+    element.style.setProperty(cssPropertyName(property), value);
   }
 }
 

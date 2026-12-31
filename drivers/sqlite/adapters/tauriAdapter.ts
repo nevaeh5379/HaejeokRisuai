@@ -47,7 +47,7 @@ export async function createTauriSqliteExecutor(
       params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       const res = await db.execute(sql, params ? [...params] : []);
-      return { changes: Number(res.rowsAffected) };
+      return { changes: res.rowsAffected };
     },
 
     async execBatch(sql: string): Promise<void> {
