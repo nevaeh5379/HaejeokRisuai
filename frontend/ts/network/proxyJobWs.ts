@@ -31,8 +31,7 @@ const proxyJobWsEventSchema = z.discriminatedUnion("type", [
 
 export function parseProxyJobWsEvent(raw: string): ProxyJobWsEvent | null {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    const result = proxyJobWsEventSchema.safeParse(parsed);
+    const result = proxyJobWsEventSchema.safeParse(JSON.parse(raw));
     return result.success ? result.data : null;
   } catch {
     return null;

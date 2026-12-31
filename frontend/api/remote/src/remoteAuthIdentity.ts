@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { errorBodyMessage, readJsonBody } from "./jsonBody";
+import { errorBodyMessage, readErrorBody } from "./jsonBody";
 import { getKeypairStore, saveKeypairStore, type StoredKeyPair } from "./keypairStore";
 import type { NodeApiClient } from "./nodeApiClient";
 
@@ -74,7 +74,7 @@ export function remoteAuthKeyStoreName(origin: string): string {
   return `node:noble-p256-v1:${base64UrlEncode(new TextEncoder().encode(origin))}`;
 }
 
-function encodeJson(value: unknown): string {
+function encodeJson(value: object): string {
   return base64UrlEncode(new TextEncoder().encode(JSON.stringify(value)));
 }
 
@@ -153,7 +153,7 @@ export async function digestRemotePassword(
   });
   if (!response.ok) {
     const errorMessage = errorBodyMessage(
-      await readJsonBody(response),
+      await readErrorBody(response),
       `Password crypto failed (${response.status})`,
     );
     throw new Error(errorMessage);

@@ -18,9 +18,8 @@ import {
 } from "./nodeApiClient";
 import {
   errorBodyMessage,
-  parseErrorBody,
   parseSchema,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import { forEachNdjsonEvent } from "./ndjsonStream";
@@ -90,7 +89,7 @@ const nodeS3ThumbnailsEventSchema = z.discriminatedUnion("type", [
 ]);
 
 async function responseError(response: Response, fallback: string) {
-  const body = await readJsonBody(response);
+  const body = await readErrorBody(response);
   return new Error(errorBodyMessage(body, `${fallback} (${response.status})`));
 }
 
@@ -189,7 +188,7 @@ export class NodeS3Storage {
       },
     });
     if (response.status < 200 || response.status >= 300) {
-      const body = parseErrorBody(await readJsonBody(response));
+      const body = await readErrorBody(response);
       return {
         success: false,
         bucketExists: false,

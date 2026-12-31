@@ -1,10 +1,9 @@
 import { z } from "zod";
 import type { AssetStorageTarget } from "@risuai/protocol/storageConfig.ts";
 import {
-  parseErrorBody,
   parseJsonText,
   parseSchema,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
@@ -286,7 +285,7 @@ export class RemoteAssetClient {
     if (!response.ok) throw new Error(`listItem Error: ${response.status}`);
     const body = parseSchema(
       assetListResponseSchema,
-      await readJsonBody(response),
+      await readRequiredJsonBody(response),
       "The storage server returned an invalid asset list.",
     );
     if (body.error) throw new Error(body.error);
@@ -303,7 +302,7 @@ export class RemoteAssetClient {
       },
     });
     if (!response.ok) throw new Error(`removeItem Error: ${response.status}`);
-    const body = parseErrorBody(await readJsonBody(response));
+    const body = await readErrorBody(response);
     const error = body?.error;
     if (error) throw new Error(error);
   }

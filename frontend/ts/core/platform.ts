@@ -3,19 +3,19 @@ import { isTauri as detectTauri } from "@tauri-apps/api/core";
 import * as tauriOs from "@tauri-apps/plugin-os";
 import { z } from "zod";
 
-const ChromeWebViewHostSchema = z.strictObject({
-  chrome: z.strictObject({
-    webview: z.unknown(),
+const ChromeWebViewHostSchema = z.object({
+  chrome: z.object({
+    webview: z.union([z.object({}), z.literal(true)]),
   }),
 });
 
-const NodeServerGlobalSchema = z.strictObject({
-  __NODE__: z.unknown(),
+const NodeServerGlobalSchema = z.object({
+  __NODE__: z.literal(true),
 });
 
-const TauriInternalsSchema = z.strictObject({
-  __TAURI_INTERNALS__: z.strictObject({
-    invoke: z.unknown(),
+const TauriInternalsSchema = z.object({
+  __TAURI_INTERNALS__: z.object({
+    invoke: z.function(),
   }),
 });
 
@@ -54,8 +54,7 @@ const browserNavigator: BrowserNavigator =
  */
 function isWindowsWebViewHost(): boolean {
   if (typeof window === "undefined") return false;
-  const parsed = ChromeWebViewHostSchema.safeParse(window);
-  return parsed.success && Boolean(parsed.data.chrome.webview);
+  return ChromeWebViewHostSchema.safeParse(window).success;
 }
 
 export const isTauri: boolean = detectTauri() || isWindowsWebViewHost();
@@ -80,9 +79,8 @@ export const isTauriLinux: boolean = tauriOsType === "linux";
 export const isCapacitor: boolean = !isTauri && Capacitor.isNativePlatform();
 export const isCapacitorAndroid: boolean =
   isCapacitor && Capacitor.getPlatform() === "android";
-const nodeGlobalParsed = NodeServerGlobalSchema.safeParse(globalThis);
 export const isNodeServer: boolean =
-  nodeGlobalParsed.success && Boolean(nodeGlobalParsed.data.__NODE__);
+  NodeServerGlobalSchema.safeParse(globalThis).success;
 export const isWeb: boolean =
   typeof location !== "undefined" &&
   !isTauri &&
@@ -98,21 +96,15 @@ export const isFirefox: boolean =
   browserNavigator.userAgent.includes("Firefox");
 
 /**
- * Reads the Tauri `invoke` function from the private `__TAURI_INTERNALS__`
- * bridge attached to the window object.
- * window 객체에 부착된 `__TAURI_INTERNALS__` 브리지에서 Tauri `invoke`
- * 함수를 읽음.
+ * Checks whether Tauri's private `__TAURI_INTERNALS__.invoke` bridge is ready
+ * on the window object.
+ * window 객체에 Tauri의 비공개 `__TAURI_INTERNALS__.invoke` 브리지가
+ * 준비되었는지 확인함.
  */
-function getTauriInvoke(): unknown {
-  if (typeof window === "undefined") return undefined;
-  const parsed = TauriInternalsSchema.safeParse(window);
-  return parsed.success ? parsed.data.__TAURI_INTERNALS__.invoke : undefined;
-}
-
 export function isTauriRuntimeReady(): boolean {
   if (!isTauri) return true;
   if (typeof window === "undefined") return false;
-  return typeof getTauriInvoke() === "function";
+  return TauriInternalsSchema.safeParse(window).success;
 }
 
 export async function waitForTauriRuntimeReady(

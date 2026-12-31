@@ -47,10 +47,9 @@ async function resolveColdCharacter(
   const { getColdStorageItem } = await import(
     "../../../process/coldstorage/coldstorage.svelte"
   );
-  const coldData: unknown = await getColdStorageItem(coldKey);
   const parsedWrapper = z
     .strictObject({ character: coldCharacterSchema })
-    .safeParse(coldData);
+    .safeParse(await getColdStorageItem(coldKey));
   if (!parsedWrapper.success) return cha;
   if (parsedWrapper.data.character.chaId !== cha.chaId) return cha;
   return parsedWrapper.data.character;

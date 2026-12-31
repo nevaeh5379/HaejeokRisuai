@@ -51,10 +51,9 @@ async function createProxyStreamJob(
     );
   }
 
-  const createdRaw: unknown = await createRes.json();
   const created = z
     .strictObject({ jobId: z.string().min(1) })
-    .safeParse(createdRaw);
+    .safeParse(await createRes.json());
   if (!created.success) {
     throw new Error("Proxy stream job creation returned no jobId");
   }

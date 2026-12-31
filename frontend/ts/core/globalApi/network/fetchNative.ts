@@ -122,38 +122,14 @@ const tauriStreamedFetchResultSchema = z.strictObject({
   body: z.string().optional(),
 });
 
-/**
- * Validates an unknown streamed fetch payload into a concrete chunk object,
- * returning null when the payload does not match any known chunk shape.
- * 알려지지 않은 스트리밍 페치 페이로드를 구체적인 청크 객체로 검증하고,
- * 알려진 청크 형태와 일치하지 않으면 null을 반환함.
- */
-function parseStreamedFetchChunk(value: unknown): StreamedFetchChunk | null {
-  const parsed = streamedFetchChunkEnvelopeSchema.safeParse(value);
-  if (!parsed.success) return null;
-  if (parsed.data.type === "chunk") {
-    return { type: "chunk", body: parsed.data.body, id: parsed.data.id };
-  }
-  if (parsed.data.type === "headers") {
-    return {
-      type: "headers",
-      body: parsed.data.body,
-      id: parsed.data.id,
-      status: parsed.data.status,
-    };
-  }
-  const chunk: StreamedFetchEndData = { type: "end", id: parsed.data.id };
-  if (parsed.data.success !== undefined) chunk.success = parsed.data.success;
-  if (parsed.data.error !== undefined) chunk.error = parsed.data.error;
-  return chunk;
-}
-
 if (isTauri) {
   void listen("streamed_fetch", (event) => {
     try {
-      const raw: unknown = JSON.parse(String(event.payload));
-      const chunk = parseStreamedFetchChunk(raw);
-      if (!chunk) return;
+      const parsed = streamedFetchChunkEnvelopeSchema.safeParse(
+        JSON.parse(String(event.payload)),
+      );
+      if (!parsed.success) return;
+      const chunk = parsed.data;
       const queue = nativeFetchData.get(chunk.id);
       if (queue) queue.push(chunk);
       const notify = nativeFetchNotify.get(chunk.id);

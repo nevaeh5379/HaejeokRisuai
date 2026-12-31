@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "./nodeClientSession";
-import type {
-  CreateModelJobRequest,
-  DurableModelJobRecord,
+import {
+  createModelJobResponseSchema,
+  durableModelJobRecordSchema,
+  type CreateModelJobRequest,
+  type DurableModelJobRecord,
 } from "../../../shared/protocol/modelJobs.ts";
 
 export interface DurableGenerationContext {
@@ -84,33 +86,34 @@ function inferProtocol(interceptor?: string): string {
   return "openai";
 }
 
-const StreamFlagSchema = z.strictObject({
+const StreamFlagSchema = z.object({
   stream: z.literal(true),
 });
 
-const ToolsFieldSchema = z.strictObject({
-  tools: z.array(z.unknown()).min(1),
+const ToolsFieldSchema = z.object({
+  tools: z.array(z.object({})).min(1),
 });
 
-const CreatedJobIdSchema = z.strictObject({
+const CreatedJobIdSchema = createModelJobResponseSchema.extend({
   jobId: z.string().min(1),
 });
 
-const JobSnapshotSchema = z.strictObject({
-  status: z.string(),
-  error: z.string().nullable().catch(null),
+const JobSnapshotSchema = durableModelJobRecordSchema.pick({
+  status: true,
+  error: true,
 });
 
 /**
- * Parses a JSON string safely, returning null when parsing fails.
- * JSON 문자열을 안전하게 파싱하며, 파싱에 실패하면 null을 반환함.
+ * Checks whether a JSON request body string matches the given Zod schema,
+ * returning false when parsing or validation fails.
+ * JSON 요청 바디 문자열이 주어진 Zod 스키마와 일치하는지 확인하며,
+ * 파싱 또는 검증 실패 시 false를 반환함.
  */
-function parseJsonSafe(body: string): unknown {
+function matchesRequestBody(schema: z.ZodType, body: string): boolean {
   try {
-    const parsed: unknown = JSON.parse(body);
-    return parsed;
+    return schema.safeParse(JSON.parse(body)).success;
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -119,11 +122,11 @@ function isStreamingRequest(
   body: string,
 ): boolean {
   if (interceptor?.toLowerCase().includes("stream")) return true;
-  return StreamFlagSchema.safeParse(parseJsonSafe(body)).success;
+  return matchesRequestBody(StreamFlagSchema, body);
 }
 
 function isRecoverableRequest(body: string): boolean {
-  return !ToolsFieldSchema.safeParse(parseJsonSafe(body)).success;
+  return !matchesRequestBody(ToolsFieldSchema, body);
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -238,8 +241,7 @@ function assertJobCreationSucceeded(created: Response): void {
  * 성공한 생성 응답에서 생성된 job id를 추출하며, job id가 없으면 예외를 발생시킴.
  */
 async function parseCreatedJobId(created: Response): Promise<string> {
-  const parsed: unknown = await created.json();
-  const result = CreatedJobIdSchema.safeParse(parsed);
+  const result = CreatedJobIdSchema.safeParse(await created.json());
   if (!result.success) {
     throw new Error("Model job creation returned no job id.");
   }
@@ -247,21 +249,7 @@ async function parseCreatedJobId(created: Response): Promise<string> {
 }
 
 /** Minimal job snapshot used to decide how the durable stream should end. */
-interface JobSnapshot {
-  status: string;
-  error: string | null;
-}
-
-/**
- * Parses a job record payload into a minimal status/error snapshot, returning
- * null when the payload is not a usable object.
- * job 레코드 페이로드를 최소한의 status/error 스냅샷으로 파싱하며, 사용 가능한 객체가 아니면
- * null을 반환함.
- */
-function parseJobSnapshot(value: unknown): JobSnapshot | null {
-  const parsed = JobSnapshotSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
+type JobSnapshot = z.infer<typeof JobSnapshotSchema>;
 
 /**
  * Owns one durable model job stream: attaches to the upstream stream, pumps
@@ -325,8 +313,8 @@ class DurableJobStreamPump {
         },
       );
       if (!response.ok) return null;
-      const parsed: unknown = await response.json();
-      return parseJobSnapshot(parsed);
+      const parsed = JobSnapshotSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data : null;
     } catch {
       return null;
     }

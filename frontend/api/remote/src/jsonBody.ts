@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const errorBodySchema = z.strictObject({
+export const errorBodySchema = z.strictObject({
   error: z.string().optional(),
   code: z.string().optional(),
   message: z.string().optional(),
@@ -33,31 +33,21 @@ export function parseJsonText(text: string): unknown | null {
 }
 
 /**
- * Parses a server error body with the error schema, returning `null` when the
- * value is not an object matching the error body shape.
+ * Reads a response body once and validates it against `errorBodySchema`,
+ * returning `null` when the body cannot be read, is not valid JSON, or does
+ * not match the error body shape. Never throws.
  *
- * 서버 에러 본문을 에러 스키마로 파싱하며, 에러 본문 형태의 객체가
- * 아니면 `null`을 반환함.
+ * 응답 본문을 한 번 읽어 `errorBodySchema`로 검증하며, 본문을 읽을 수 없거나
+ * 유효한 JSON이 아니거나 에러 본문 형태가 아니면 `null`을 반환함. 예외를 던지지 않음.
  */
-export function parseErrorBody(body: unknown): ErrorBody | null {
-  const result = errorBodySchema.safeParse(body);
-  return result.success ? result.data : null;
-}
-
-/**
- * Reads a response body as unvalidated JSON, returning `null` when the body
- * cannot be read or is not valid JSON. Never throws.
- *
- * 응답 본문을 검증되지 않은 JSON으로 읽으며, 본문을 읽을 수 없거나
- * 유효한 JSON이 아니면 `null`을 반환함. 예외를 던지지 않음.
- */
-export async function readJsonBody(
+export async function readErrorBody(
   response: Response,
-): Promise<unknown | null> {
+): Promise<ErrorBody | null> {
   try {
     const text = await response.text();
     if (!text.trim()) return null;
-    return parseJsonText(text);
+    const result = errorBodySchema.safeParse(JSON.parse(text));
+    return result.success ? result.data : null;
   } catch {
     return null;
   }
@@ -100,45 +90,45 @@ export function parseSchema<T>(
 }
 
 /**
- * Extracts the human-readable `error` message from a parsed JSON error
- * body, falling back to the given message.
+ * Extracts the human-readable `error` message from a validated error body,
+ * falling back to the given message.
  *
- * 파싱된 JSON 에러 본문에서 사람이 읽을 수 있는 `error` 메시지를
- * 추출하고, 없으면 주어진 메시지를 대체 값으로 사용함.
+ * 검증된 에러 본문에서 사람이 읽을 수 있는 `error` 메시지를 추출하고,
+ * 없으면 주어진 메시지를 대체 값으로 사용함.
  */
-export function errorBodyMessage(body: unknown, fallback: string): string {
-  const error = parseErrorBody(body)?.error;
-  if (error) return error;
-  return fallback;
+export function errorBodyMessage(
+  body: ErrorBody | null,
+  fallback: string,
+): string {
+  return body?.error || fallback;
 }
 
 /**
- * Extracts the machine-readable `code` field from a parsed JSON error
- * body, falling back to the given code.
+ * Extracts the machine-readable `code` field from a validated error body,
+ * falling back to the given code.
  *
- * 파싱된 JSON 에러 본문에서 기계 판독 가능한 `code` 필드를 추출하고,
+ * 검증된 에러 본문에서 기계 판독 가능한 `code` 필드를 추출하고,
  * 없으면 주어진 코드를 대체 값으로 사용함.
  */
-export function errorBodyCode(body: unknown, fallback: string): string {
-  const code = parseErrorBody(body)?.code;
-  if (code) return code;
-  return fallback;
+export function errorBodyCode(
+  body: ErrorBody | null,
+  fallback: string,
+): string {
+  return body?.code || fallback;
 }
 
 /**
- * Extracts an optional non-negative safe-integer `expectedOffset` field
- * from a parsed JSON error body.
+ * Extracts an optional non-negative safe-integer `expectedOffset` field from
+ * a validated error body.
  *
- * 파싱된 JSON 에러 본문에서 선택적 음수가 아닌 안전 정수
- * `expectedOffset` 필드를 추출함.
+ * 검증된 에러 본문에서 선택적 음수가 아닌 안전 정수 `expectedOffset` 필드를
+ * 추출함.
  */
-export function errorBodyExpectedOffset(body: unknown): number | undefined {
-  const offset = parseErrorBody(body)?.expectedOffset;
-  if (
-    offset !== undefined &&
-    Number.isSafeInteger(offset) &&
-    offset >= 0
-  ) {
+export function errorBodyExpectedOffset(
+  body: ErrorBody | null,
+): number | undefined {
+  const offset = body?.expectedOffset;
+  if (offset !== undefined && Number.isSafeInteger(offset) && offset >= 0) {
     return offset;
   }
 

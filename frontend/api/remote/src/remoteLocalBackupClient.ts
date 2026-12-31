@@ -26,8 +26,8 @@ import {
   errorBodyCode,
   errorBodyExpectedOffset,
   errorBodyMessage,
-  parseJsonText,
-  readJsonBody,
+  errorBodySchema,
+  readErrorBody,
 } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
 
@@ -196,7 +196,7 @@ export class RemoteLocalBackupClient {
   }
 
   private async error(response: Response, fallback: string): Promise<never> {
-    const body = await readJsonBody(response);
+    const body = await readErrorBody(response);
     throw new RemoteLocalBackupError(
       errorBodyMessage(body, `${fallback} (HTTP ${response.status})`),
       errorBodyCode(body, "local_backup_api_error"),
@@ -465,16 +465,27 @@ export class RemoteLocalBackupClient {
     status: number,
     body: string,
   ): LocalBackupImportJobCompletion {
-    const parsed: unknown = body.trim() ? parseJsonText(body) : null;
+    const raw = body.trim();
     if (status < 200 || status >= 300) {
+      let parsedError = null;
+      if (raw) {
+        try {
+          const result = errorBodySchema.safeParse(JSON.parse(raw));
+          parsedError = result.success ? result.data : null;
+        } catch {
+          parsedError = null;
+        }
+      }
       throw new Error(
         errorBodyMessage(
-          parsed,
+          parsedError,
           `Could not import local backup (${status})`,
         ),
       );
     }
-    return validateLocalBackupImportJobCompletion(parsed);
+    return validateLocalBackupImportJobCompletion(
+      raw ? JSON.parse(raw) : null,
+    );
   }
 
   async uploadImportFile(

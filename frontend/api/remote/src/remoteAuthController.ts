@@ -1,8 +1,7 @@
 import { z } from "zod";
 import {
-  parseErrorBody,
   parseSchema,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import type { NodeApiClient, NodeApiRequestInit } from "./nodeApiClient";
@@ -138,7 +137,7 @@ export class RemoteAuthController {
     });
     if (!response.ok) {
       let message = `Login failed (${response.status})`;
-      const body = parseErrorBody(await readJsonBody(response));
+      const body = await readErrorBody(response);
       const error = body?.error;
       if (error) message = error;
       await this.options.reportError?.(message, true);

@@ -13,7 +13,7 @@ import type { NodeApiClient } from "./nodeApiClient";
 import {
   errorBodyMessage,
   parseSchema,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import { forEachNdjsonEvent } from "./ndjsonStream";
@@ -115,7 +115,7 @@ export class RemoteDatabaseBackupClient {
   }
 
   private async error(response: Response, fallback: string): Promise<Error> {
-    const body = await readJsonBody(response);
+    const body = await readErrorBody(response);
     return new Error(errorBodyMessage(body, `${fallback} (${response.status})`));
   }
 
@@ -203,7 +203,7 @@ export class RemoteDatabaseBackupClient {
       },
     });
     if (response.status < 200 || response.status >= 300) {
-      const body = await readJsonBody(response);
+      const body = await readErrorBody(response);
       throw new Error(errorBodyMessage(body, fallback));
     }
     const reader = response.body?.getReader();

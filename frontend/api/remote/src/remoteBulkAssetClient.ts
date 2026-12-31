@@ -195,27 +195,25 @@ function buildBulkWriteParts(
 }
 
 /**
- * Extracts a non-empty error message from a bulk write error body.
- *
- * (KO) 벌크 쓰기 에러 본문에서 비어 있지 않은 에러 메시지를 추출한다.
- */
-function bulkWriteErrorMessage(value: unknown): string {
-  const parsed = bulkWriteErrorSchema.safeParse(value);
-  return parsed.success ? parsed.data.error : "";
-}
-
-/**
  * Builds the error for a failed bulk write, preferring server messages.
  *
  * (KO) 실패한 벌크 쓰기 에러를 구성하며, 서버 메시지를 우선한다.
  */
 function bulkWriteError(request: XMLHttpRequest): Error {
-  let message: string = bulkWriteErrorMessage(request.response);
-  if (!message && request.responseText) {
-    message = bulkWriteErrorMessage(parseJsonText(request.responseText));
+  const fromResponse = bulkWriteErrorSchema.safeParse(request.response);
+  if (fromResponse.success && fromResponse.data.error) {
+    return new Error(fromResponse.data.error);
+  }
+  if (request.responseText) {
+    const fromText = bulkWriteErrorSchema.safeParse(
+      parseJsonText(request.responseText),
+    );
+    if (fromText.success && fromText.data.error) {
+      return new Error(fromText.data.error);
+    }
   }
 
-  return new Error(message || `setItems Error: ${request.status}`);
+  return new Error(`setItems Error: ${request.status}`);
 }
 
 /**

@@ -194,8 +194,7 @@ export function readTauriSidebarMenuPopupPayload(
     const raw = localStorage.getItem(popupStorageKey(popupWindowLabel));
     if (!raw) return null;
     localStorage.removeItem(popupStorageKey(popupWindowLabel));
-    const parsed: unknown = JSON.parse(raw);
-    const result = sidebarMenuPayloadSchema.safeParse(parsed);
+    const result = sidebarMenuPayloadSchema.safeParse(JSON.parse(raw));
     return result.success ? result.data : null;
   } catch {
     return null;

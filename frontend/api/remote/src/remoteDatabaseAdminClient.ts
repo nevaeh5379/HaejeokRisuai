@@ -20,7 +20,7 @@ import type { NodeApiClient } from "./nodeApiClient";
 import {
   errorBodyMessage,
   parseSchema,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import {
@@ -69,7 +69,7 @@ async function responseError(
   response: Response,
   fallback: string,
 ): Promise<Error> {
-  const body = await readJsonBody(response);
+  const body = await readErrorBody(response);
   return new Error(
     errorBodyMessage(body, `${fallback} (${response.status})`),
   );
