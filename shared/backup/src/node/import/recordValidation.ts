@@ -44,21 +44,25 @@ export interface DatabaseImportState {
   manifest: Manifest | null;
 }
 
+/**
+ * Validates that the first record is a valid `meta` record and returns its revision.
+ * 첫 레코드가 유효한 `meta` 레코드인지 검증하고 리비전을 반환한다.
+ *
+ * @param record - First backup record in the stream. 스트림의 첫 백업 레코드.
+ * @returns Validated non-negative source revision. 검증된 비음수 원본 리비전.
+ */
 function acceptFirstRecordMeta(record: LegacyBackupSqlRecord): number {
-  const metaRecord = record.type === "meta" ? record : null;
-  const recordFormatVersion: unknown = metaRecord?.formatVersion;
   if (
-    !metaRecord ||
-    recordFormatVersion !== 1 ||
-    !Number.isSafeInteger(metaRecord.revision) ||
-    metaRecord.revision < 0
+    record.type !== "meta" ||
+    !Number.isSafeInteger(record.revision) ||
+    record.revision < 0
   ) {
     throw new Error(
       "Portable database stream must begin with valid metadata",
     );
   }
 
-  return metaRecord.revision;
+  return record.revision;
 }
 
 export function acceptDatabaseRecords(

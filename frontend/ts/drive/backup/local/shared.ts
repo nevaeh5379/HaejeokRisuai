@@ -138,12 +138,12 @@ export { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/container/entryP
  * Reports whether the active storage is the remote Node storage client.
  * 활성 스토리지가 원격 Node 스토리지 클라이언트인지 반환함.
  */
-export function usesRemoteBackupApi(storage: unknown): boolean {
+export function usesRemoteBackupApi(storage: object): boolean {
   return storage instanceof NodeStorage;
 }
 
 export function selectLocalBackupAssetRestoreMode(
-  storage: unknown,
+  storage: object,
   tauri = isTauri,
 ): "node" | "tauri" | "browser" {
   if (usesRemoteBackupApi(storage)) return "node";

@@ -450,7 +450,7 @@ interface BranchPageState {
 }
 
 /** Strips the routing chatId from a branch message payload. 분기 메시지 페이로드에서 라우팅 chatId를 제거한다. */
-function branchMessageData(message: object): unknown {
+function branchMessageData(message: object): object {
   const entries = Object.entries(message).filter(
     ([key]) => key !== "chatId",
   );

@@ -122,9 +122,11 @@ export class EntryDecoder {
   }
 
   private decodeEncryption(data: Uint8Array): DecodedEntry {
-    let value: unknown;
+    let parsed: ReturnType<typeof encryptionMetaSchema.safeParse>;
     try {
-      value = JSON.parse(this.decoder.decode(data));
+      parsed = encryptionMetaSchema.safeParse(
+        JSON.parse(this.decoder.decode(data)),
+      );
     } catch (error: unknown) {
       throw new EncryptionMetaError(
         "This backup is encrypted, but its encryption metadata is invalid.",
@@ -133,7 +135,6 @@ export class EntryDecoder {
       );
     }
 
-    const parsed = encryptionMetaSchema.safeParse(value);
     if (!parsed.success) {
       throw new EncryptionMetaError(
         "This backup is encrypted, but its encryption metadata is incomplete.",

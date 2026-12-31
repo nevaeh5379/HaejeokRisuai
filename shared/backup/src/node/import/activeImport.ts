@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
+import { z } from "zod";
 import type { LocalBackupImportProgress } from "../../protocol/api.ts";
 import {
   getColdStorageBackupKey,
@@ -11,7 +12,10 @@ import {
   type LegacyBackupSqlRecord,
 } from "../../format/legacyRecords.ts";
 import { Fragment, Manifest, MANIFEST_NAME } from "../../stream/databaseBackup.ts";
-import { restoreUpstreamPluginStorage } from "../../format/upstreamPluginStorage.ts";
+import {
+  hasUpstreamColdPluginPointers,
+  restoreUpstreamPluginStorage,
+} from "../../format/upstreamPluginStorage.ts";
 import { decodeLegacyBackupDatabase } from "../legacy/format.ts";
 import {
   BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES,
@@ -73,19 +77,9 @@ interface LegacyDatabase {
   pluginCustomStorage?: object;
 }
 
-/**
- * Narrows an unknown decoded value to a non-array legacy database object view.
- * 미지 디코딩 값을 비배열 레거시 DB 객체 뷰로 좁힘.
- *
- * @param value - Decoded legacy database value. 디코딩된 레거시 DB 값.
- * @returns Legacy database view, or `null` for non-objects and arrays. 레거시 DB 뷰, 비객체·배열이면 `null`.
- */
-function asLegacyDatabase(value: unknown): LegacyDatabase | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
+const legacyDatabaseSchema = z.looseObject({
+  pluginCustomStorage: z.looseObject({}).optional(),
+});
 
 /**
  * Creates initial mutable validation state for one import job's database records.
@@ -213,7 +207,7 @@ export class ActiveImport implements StreamConsumer {
    * @returns Committed restore revision and record count summary. 커밋된 복원 리비전·레코드 수 요약.
    * @throws Error when parsing completion, validation, or commit fails. 파싱 완료·검증·커밋 실패 시.
    */
-  async complete(sourceClientId: unknown): Promise<RestoreResult> {
+  async complete(sourceClientId: string | undefined): Promise<RestoreResult> {
     this.finalizing = true;
     await this.requireParser().finish();
     const prepared = validateDatabase(this.database);
@@ -359,7 +353,7 @@ export class ActiveImport implements StreamConsumer {
   }
 
   private async decodeLegacyDb(entry: BufferedEntry): Promise<LegacyDatabase> {
-    const decoded = asLegacyDatabase(
+    const parsed = legacyDatabaseSchema.safeParse(
       decodeLegacyBackupDatabase(
         new Uint8Array(await fs.readFile(entry.filePath)),
         {
@@ -367,10 +361,10 @@ export class ActiveImport implements StreamConsumer {
         },
       ),
     );
-    if (decoded === null) {
+    if (!parsed.success) {
       throw new Error("Legacy backup database must be an object");
     }
-    return decoded;
+    return parsed.data;
   }
 
   private async deferLegacyEntry(entry: BufferedEntry): Promise<void> {
@@ -431,16 +425,7 @@ export class ActiveImport implements StreamConsumer {
     this.database.mode = "legacy";
     const decoded = await this.decodeLegacyDb(entry);
     const pluginStorage = decoded.pluginCustomStorage;
-    if (
-      pluginStorage &&
-      (Boolean(
-        Object.getOwnPropertyDescriptor(pluginStorage, "_coldpluginIndex")
-          ?.value,
-      ) ||
-        Boolean(
-          Object.getOwnPropertyDescriptor(pluginStorage, "_coldplugin")?.value,
-        ))
-    ) {
+    if (pluginStorage && hasUpstreamColdPluginPointers(pluginStorage)) {
       if (!this.finalizing) {
         await this.deferLegacyEntry(entry);
         return;

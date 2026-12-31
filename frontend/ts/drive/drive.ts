@@ -532,8 +532,7 @@ async function loadSelectedDriveDatabase(
     const text = Buffer.from(
       await getFileData(ACCESS_TOKEN, candidates[0].file.id),
     ).toString("utf-8");
-    const parsed: unknown = JSON.parse(text);
-    return parseDriveDatabaseSnapshot(parsed);
+    return parseDriveDatabaseSnapshot(JSON.parse(text));
   }
   return await selectBackupDriveDatabase(ACCESS_TOKEN, candidates);
 }
@@ -554,10 +553,9 @@ async function selectBackupDriveDatabase(
       ? 0
       : Number.parseInt(await alertSelect(selectables));
   const selectedDb = candidates[selectedIndex].file;
-  const decoded: unknown = await decodeRisuSave(
-    await getFileData(ACCESS_TOKEN, selectedDb.id),
+  return parseDriveDatabaseSnapshot(
+    await decodeRisuSave(await getFileData(ACCESS_TOKEN, selectedDb.id)),
   );
-  return parseDriveDatabaseSnapshot(decoded);
 }
 
 async function restoreDriveColdStorage(

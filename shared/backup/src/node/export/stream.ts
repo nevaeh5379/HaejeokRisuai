@@ -55,7 +55,7 @@ export async function writeBackupContainerEntry(
   }
 }
 
-function normalizeFragmentRecords(value: unknown): number {
+function normalizeFragmentRecords(value: number | undefined): number {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) {
     return PORTABLE_DATABASE_STREAM_DEFAULT_FRAGMENT_RECORDS;

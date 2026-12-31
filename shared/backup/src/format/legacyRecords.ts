@@ -219,11 +219,11 @@ function resolveOriginBranchId(
 }
 
 function resolveMessagePosition(
-  linkPosition: unknown,
+  linkPosition: number | undefined,
   fallback: number,
 ): number {
-  if (Number.isSafeInteger(linkPosition) && Number(linkPosition) >= 0) {
-    return Number(linkPosition);
+  if (linkPosition !== undefined && Number.isSafeInteger(linkPosition) && linkPosition >= 0) {
+    return linkPosition;
   }
   return fallback;
 }

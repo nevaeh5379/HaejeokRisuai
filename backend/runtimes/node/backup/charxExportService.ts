@@ -201,9 +201,11 @@ function prepareEntry(
 }
 
 /** Resolves the download file name. 다운로드 파일 이름을 결정한다. */
-function resolveDownloadName(filename: unknown, isJpeg: boolean): string {
-  const requested =
-    typeof filename === "string" ? filename : "character.charx";
+function resolveDownloadName(
+  filename: string | undefined,
+  isJpeg: boolean,
+): string {
+  const requested = filename ?? "character.charx";
   const safeName =
     requested
       .split(/[\\/]/)

@@ -20,23 +20,6 @@ import {
   type ParsedFragment,
 } from "./databaseBackup.ts";
 
-/**
- * Ensures an opaque setting or plugin-storage value can be serialized as JSON.
- * 불투명한 설정·플러그인 저장소 값이 JSON으로 직렬화 가능한지 검증한다.
- */
-function requireSerializableValue(value: unknown, message: string): unknown {
-  if (
-    value === undefined ||
-    typeof value === "function" ||
-    typeof value === "symbol" ||
-    typeof value === "bigint" ||
-    (typeof value === "number" && !Number.isFinite(value))
-  ) {
-    throw new Error(message);
-  }
-  return value;
-}
-
 type PersistedRecordType = ParsedBackupRecord["type"];
 
 type MetaRecord = Extract<ParsedBackupRecord, { type: "meta" }>;
@@ -139,11 +122,11 @@ interface PendingGraph {
 }
 
 /** Insertion-ordered key/value table supporting O(1) overwrite without copying. */
-class KeyValueEntries {
+class KeyValueEntries<TValue> {
   private readonly indexByKey = new Map<string, number>();
-  private readonly entries: Array<[string, unknown]> = [];
+  private readonly entries: Array<[string, TValue]> = [];
 
-  set(key: string, value: unknown): void {
+  set(key: string, value: TValue): void {
     const existing = this.indexByKey.get(key);
     if (existing !== undefined) {
       this.entries[existing] = [key, value];
@@ -153,7 +136,7 @@ class KeyValueEntries {
     this.entries.push([key, value]);
   }
 
-  get(key: string): unknown {
+  get(key: string): TValue | undefined {
     const index = this.indexByKey.get(key);
     return index === undefined ? undefined : this.entries[index][1];
   }
@@ -213,8 +196,10 @@ function sortPositionedEntries<T>(entries: PositionedEntry<T>[]): T[] {
  * beyond the reconstructed aggregate itself are made.
  */
 export class PortableDatabaseStreamCollector {
-  private readonly settings = new KeyValueEntries();
-  private readonly pluginStorage = new KeyValueEntries();
+  private readonly settings = new KeyValueEntries<SettingEntry["value"]>();
+  private readonly pluginStorage = new KeyValueEntries<
+    PluginStorageEntry["value"]
+  >();
   private readonly characters = new Map<string, PendingCharacter>();
   private readonly chats = new Set<string>();
   private readonly graphs = new Map<string, PendingGraph>();
@@ -266,19 +251,11 @@ export class PortableDatabaseStreamCollector {
   }
 
   private addSettingRecord(record: SettingEntry): void {
-    const value = requireSerializableValue(
-      record.value,
-      "Invalid streamed setting value",
-    );
-    this.settings.set(record.key, value);
+    this.settings.set(record.key, record.value);
   }
 
   private addPluginStorageRecord(record: PluginStorageEntry): void {
-    const value = requireSerializableValue(
-      record.value,
-      "Invalid streamed plugin storage value",
-    );
-    this.pluginStorage.set(record.key, value);
+    this.pluginStorage.set(record.key, record.value);
   }
 
   private addModuleRecord(record: ModuleEntry): void {

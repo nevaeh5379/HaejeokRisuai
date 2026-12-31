@@ -86,8 +86,7 @@ async function loadSnapshotModules(sql: SqlStorage): Promise<RisuModule[]> {
  * external API boundaries. For full character/chat data, use
  * `ISqlStorage.exportSnapshot()`.
  */
-export async function createDatabaseSnapshot(): Promise<Database>;
-export async function createDatabaseSnapshot(): Promise<unknown> {
+export async function createDatabaseSnapshot(): Promise<Database> {
   const sql = await getSqlStorage();
   const settings = await loadSnapshotSettings(sql);
   const activePreset = await loadActivePreset(sql);

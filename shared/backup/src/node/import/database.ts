@@ -1,4 +1,8 @@
-import { restoreUpstreamPluginStorage } from "../../format/upstreamPluginStorage.ts";
+import { z } from "zod";
+import {
+  hasUpstreamColdPluginPointers,
+  restoreUpstreamPluginStorage,
+} from "../../format/upstreamPluginStorage.ts";
 import { getColdStorageBackupKey } from "../../format/coldStorage.ts";
 import { once } from "node:events";
 import { createWriteStream, promises as fs } from "node:fs";
@@ -39,34 +43,18 @@ export interface LocalBackupDatabasePreparationOptions {
   onProgress?: (progress: LocalBackupDatabasePreparationProgress) => void;
 }
 
-function isJsonObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** Decoded legacy database shape; only the cold-storage slot needs a record view. */
 interface LegacyDatabaseWithColdStorage {
   pluginCustomStorage?: object;
 }
 
-function parseLegacyDatabase(
-  value: unknown,
-): LegacyDatabaseWithColdStorage | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
-
-function requireObject(value: unknown, label: string): void {
-  if (!isJsonObject(value)) {
-    throw new Error(`${label} must be an object`);
-  }
-}
+const legacyDatabaseWithColdStorageSchema = z.looseObject({
+  pluginCustomStorage: z.looseObject({}).optional(),
+});
 
 function decodeManifest(data: unknown): Manifest {
-  requireObject(data, "Portable database stream manifest");
   const parsed: Manifest | null = Manifest.read(data);
-  if (!parsed || Array.isArray(parsed.counts)) {
+  if (!parsed) {
     throw new Error("Portable database stream manifest is invalid");
   }
 
@@ -78,7 +66,6 @@ function decodeFragment(
   expectedIndex: number,
   name: string,
 ): Fragment {
-  requireObject(data, `Portable database fragment ${name}`);
   const parsed: Fragment | null = Fragment.read(data, {
     expectedIndex,
   });
@@ -168,7 +155,7 @@ async function restoreColdPluginStorage(
   database: LegacyDatabaseWithColdStorage,
 ): Promise<void> {
   const pluginStorage = database.pluginCustomStorage;
-  if (!pluginStorage || !(pluginStorage._coldpluginIndex || pluginStorage._coldplugin)) {
+  if (!hasUpstreamColdPluginPointers(pluginStorage)) {
     return;
   }
 
@@ -241,14 +228,15 @@ async function prepareLegacyDatabase(
     detail: "Decoding legacy compatibility format",
   });
 
-  const database = parseLegacyDatabase(
+  const parsedDatabase = legacyDatabaseWithColdStorageSchema.safeParse(
     decodeLegacyBackupDatabase(
       new Uint8Array(await fs.readFile(databaseEntry.filePath)),
     ),
   );
-  if (database === null) {
+  if (!parsedDatabase.success) {
     throw new Error("Legacy backup database payload is invalid");
   }
+  const database: LegacyDatabaseWithColdStorage = parsedDatabase.data;
 
   await restoreColdPluginStorage(plan, database);
 
@@ -275,27 +263,17 @@ interface StreamPreparationContext {
   totalRecords: number;
 }
 
-function requireSupportedFragmentRecord(record: unknown, name: string): void {
-  if (
-    !record ||
-    typeof record !== "object" ||
-    !("type" in record) ||
-    typeof record.type !== "string" ||
-    !LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(record.type)
-  ) {
-    throw new Error(
-      `Portable database fragment ${name} contains an unsupported record`,
-    );
-  }
-}
-
 async function writeFragmentRecords(
   context: StreamPreparationContext,
   fragment: Fragment,
   entryName: string,
 ): Promise<void> {
   for (const record of fragment.records) {
-    requireSupportedFragmentRecord(record, entryName);
+    if (!LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(record.type)) {
+      throw new Error(
+        `Portable database fragment ${entryName} contains an unsupported record`,
+      );
+    }
     await writeRecordLine(
       context.stream.output,
       context.options.encodeRecord(record),

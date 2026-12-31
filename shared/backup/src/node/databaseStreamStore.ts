@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { join, resolve } from "node:path";
 import type { LocalBackupDatabaseStreamSession } from "../protocol/api.ts";
-import { MAX_FRAGMENT_RECORDS, Manifest } from "../stream/databaseBackup.ts";
+import {
+  MAX_FRAGMENT_RECORDS,
+  Manifest,
+  type StreamManifestInput,
+} from "../stream/databaseBackup.ts";
 
 /**
  * Compatibility alias of the canonical streamed-fragment record bound in
@@ -62,7 +66,7 @@ export interface LocalBackupDatabaseStreamPrepared {
   counts: Record<string, number>;
 }
 
-interface InternalSession<TState> {
+interface InternalSession<TState, TFinalized> {
   id: string;
   directoryPath: string;
   filePath: string;
@@ -74,7 +78,7 @@ interface InternalSession<TState> {
   counts: Record<string, number>;
   validationState: TState;
   writeInProgress: boolean;
-  finalizedResult?: unknown;
+  finalizedResult?: TFinalized;
 }
 
 export class LocalBackupDatabaseStreamError extends Error {
@@ -90,8 +94,8 @@ function cloneCounts(counts: Record<string, number>): Record<string, number> {
   return { ...counts };
 }
 
-function serializeSession<TState>(
-  session: InternalSession<TState>,
+function serializeSession<TState, TFinalized>(
+  session: InternalSession<TState, TFinalized>,
 ): LocalBackupDatabaseStreamSession {
   return {
     id: session.id,
@@ -126,10 +130,14 @@ function translateRecordError(
 export class LocalBackupDatabaseStreamStore<
   TRecord extends LocalBackupDatabaseStreamRecord,
   TState,
+  TFinalized extends object = object,
 > {
   private readonly rootPath: string;
   private readonly ttlMs: number;
-  private readonly sessions = new Map<string, InternalSession<TState>>();
+  private readonly sessions = new Map<
+    string,
+    InternalSession<TState, TFinalized>
+  >();
 
   private readonly adapter: LocalBackupDatabaseStreamRecordAdapter<
     TRecord,
@@ -154,7 +162,7 @@ export class LocalBackupDatabaseStreamStore<
     const directoryPath = join(this.rootPath, id);
     const filePath = join(directoryPath, "database.ndjson.part");
     const createdAt = Date.now();
-    const session: InternalSession<TState> = {
+    const session: InternalSession<TState, TFinalized> = {
       id,
       directoryPath,
       filePath,
@@ -173,7 +181,7 @@ export class LocalBackupDatabaseStreamStore<
     return serializeSession(session);
   }
 
-  private require(id: string): InternalSession<TState> {
+  private require(id: string): InternalSession<TState, TFinalized> {
     const session = this.sessions.get(id);
     if (!session) {
       throw new LocalBackupDatabaseStreamError(
@@ -196,7 +204,7 @@ export class LocalBackupDatabaseStreamStore<
     return session;
   }
 
-  private requireWritable(session: InternalSession<TState>): void {
+  private requireWritable(session: InternalSession<TState, TFinalized>): void {
     if (session.finalizedResult) {
       throw new LocalBackupDatabaseStreamError(
         "Local backup database stream session is already finalized",
@@ -213,7 +221,7 @@ export class LocalBackupDatabaseStreamStore<
   }
 
   private requireFragmentOrder(
-    session: InternalSession<TState>,
+    session: InternalSession<TState, TFinalized>,
     fragmentIndex: number,
   ): void {
     if (
@@ -240,7 +248,7 @@ export class LocalBackupDatabaseStreamStore<
   }
 
   private encodeFragmentLines(
-    session: InternalSession<TState>,
+    session: InternalSession<TState, TFinalized>,
     encodedRecords: readonly object[],
     candidateState: TState,
     candidateCounts: Record<string, number>,
@@ -265,7 +273,7 @@ export class LocalBackupDatabaseStreamStore<
   }
 
   private async persistFragment(options: {
-    session: InternalSession<TState>;
+    session: InternalSession<TState, TFinalized>;
     lines: string[];
     addedRecords: number;
     fragmentComplete: boolean;
@@ -301,9 +309,9 @@ export class LocalBackupDatabaseStreamStore<
   async appendRecords(
     id: string,
     input: {
-      fragmentIndex?: unknown;
-      records?: unknown;
-      fragmentComplete?: unknown;
+      fragmentIndex?: number;
+      records?: readonly object[];
+      fragmentComplete?: boolean;
     },
   ): Promise<LocalBackupDatabaseStreamSession> {
     const session = this.require(id);
@@ -354,11 +362,11 @@ export class LocalBackupDatabaseStreamStore<
     });
   }
 
-  getFinalizedResult(id: string): unknown | null {
+  getFinalizedResult(id: string): TFinalized | null {
     return this.require(id).finalizedResult ?? null;
   }
 
-  async markFinalized(id: string, result: unknown): Promise<void> {
+  async markFinalized(id: string, result: TFinalized): Promise<void> {
     const session = this.require(id);
     session.finalizedResult = result;
     session.expiresAt = Date.now() + this.ttlMs;
@@ -370,7 +378,7 @@ export class LocalBackupDatabaseStreamStore<
 
   prepareFinalize(
     id: string,
-    manifest: unknown,
+    manifest: StreamManifestInput | undefined,
   ): LocalBackupDatabaseStreamPrepared {
     const session = this.require(id);
     if (session.finalizedResult) {
@@ -399,7 +407,7 @@ export class LocalBackupDatabaseStreamStore<
 
   private requireManifestCompleteness(
     parsed: Manifest,
-    session: InternalSession<TState>,
+    session: InternalSession<TState, TFinalized>,
   ): void {
     if (session.currentFragmentRecords !== 0) {
       throw new LocalBackupDatabaseStreamError(
@@ -422,7 +430,7 @@ export class LocalBackupDatabaseStreamStore<
 
   private requireManifestCounts(
     parsed: Manifest,
-    session: InternalSession<TState>,
+    session: InternalSession<TState, TFinalized>,
   ): void {
     for (const type of LOCAL_BACKUP_DATABASE_RECORD_TYPES) {
       if ((parsed.counts[type] ?? 0) !== (session.counts[type] ?? 0)) {
@@ -444,8 +452,8 @@ export class LocalBackupDatabaseStreamStore<
   }
 
   private validateManifest(
-    manifest: unknown,
-    session: InternalSession<TState>,
+    manifest: StreamManifestInput | undefined,
+    session: InternalSession<TState, TFinalized>,
   ): Manifest {
     const parsed = Manifest.read(manifest);
     if (!parsed) {

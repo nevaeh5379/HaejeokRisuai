@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { legacyDatabaseSchema } from "../../../storage/database/legacyDatabaseSchema";
 import { forageStorage } from "../../../core/globalApi.svelte";
 import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
@@ -60,10 +59,6 @@ import {
   selectLocalBackupAssetRestoreMode,
   type LocalBackupSqlStorage,
 } from "./shared";
-
-const promptTemplateSchema = z.strictObject({
-  promptTemplate: z.unknown(),
-});
 
 export interface RestoreOptions {
   beforeDatabaseApply?: () => Promise<void>;
@@ -393,17 +388,6 @@ interface LegacySnapshotBytes {
 type ArchiveResult = RestoredArchive<PortableDatabaseStreamRestoreSession>;
 
 /**
- * Returns array length or `null` when absent.
- * 배열 길이 반환. 배열이 아니면 `null`.
- *
- * @param value - Candidate snapshot field value. 검사할 스냅샷 필드 값.
- * @returns Array length when `value` is an array, otherwise `null`. 배열이면 길이, 아니면 `null`.
- */
-function countSnapshotArray(value: unknown): number | null {
-  return Array.isArray(value) ? value.length : null;
-}
-
-/**
  * Logs skipped unsupported extension entry count when non-zero.
  * 건너뛴 미지원 확장 엔트리 수가 0 초과 시 로그 기록.
  *
@@ -432,7 +416,7 @@ async function findMissingColdKeys(
   const missingColdKeys: string[] = [];
   for (const key of keys) {
     if (restoredColdKeys.has(key)) continue;
-    const existingColdStorage: unknown = await getColdStorageItem(key);
+    const existingColdStorage = await getColdStorageItem(key);
     if (!isColdStorageBackupData(existingColdStorage)) {
       missingColdKeys.push(key);
     }
@@ -636,34 +620,31 @@ export class LocalRestoreSession {
     restoredColdKeys: Set<string>,
     databaseByteLength: number,
   ) {
-    let sourceValue: unknown = decodedDatabase;
-    if (sourceValue === null) {
-      if (pendingDatabase === null) {
-        throw new Error("Backup does not contain a database entry");
-      }
-      sourceValue = await decodeRisuSave(pendingDatabase);
+    let decodedDb: ReturnType<typeof parseLegacyDb>;
+    if (decodedDatabase !== null) {
+      decodedDb = parseLegacyDb(decodedDatabase);
+    } else if (pendingDatabase !== null) {
+      decodedDb = parseLegacyDb(await decodeRisuSave(pendingDatabase));
+    } else {
+      throw new Error("Backup does not contain a database entry");
     }
-    const decodedDb = parseLegacyDb(sourceValue);
     const prepared = preparePortableDatabaseForBranchRestore(
       normalizePortableBackupSnapshot(decodedDb),
     );
     const dbData = prepared.database;
-    const promptTemplateField = promptTemplateSchema.safeParse(dbData);
     console.info("[LocalBackupRestore] Decoded database summary", {
       databaseBytes: databaseByteLength,
-      characters: countSnapshotArray(dbData.characters),
-      personas: countSnapshotArray(dbData.personas),
-      modules: countSnapshotArray(dbData.modules),
-      botPresets: countSnapshotArray(dbData.botPresets),
-      promptTemplate: promptTemplateField.success
-        ? countSnapshotArray(promptTemplateField.data.promptTemplate)
-        : null,
+      characters: dbData.characters.length,
+      personas: dbData.personas.length,
+      modules: dbData.modules.length,
+      botPresets: dbData.botPresets.length,
+      promptTemplate: null,
     });
     normalizeDatabaseDefaults(dbData);
     dbData.pluginCustomStorage = await restoreUpstreamPluginStorage(
       dbData.pluginCustomStorage,
       async (key) => {
-        const value: unknown = await getColdStorageItem(key);
+        const value = await getColdStorageItem(key);
         return value === null && !restoredColdKeys.has(key)
           ? undefined
           : value;

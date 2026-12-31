@@ -1,8 +1,6 @@
 /**
  * Configuration that determines where the application stores its data.
  * 애플리케이션 데이터 저장 위치를 결정하는 설정.
- *
- * @module storageProfile
  */
 
 import { z } from "zod";
@@ -226,7 +224,7 @@ export class RemoteStorageUrl {
    * @param input - The URL string to parse. Leading/trailing whitespace is trimmed. / 파싱할 URL 문자열. 앞뒤 공백 제거됨.
    * @param options - Validation options. / 검증 옵션.
    * @returns A validated `RemoteStorageUrl` instance. / 검증된 `RemoteStorageUrl` 인스턴스.
-   * @throws {StorageProfileError} If the input is empty, not a valid URL, or fails validation rules. / 입력값이 비어 있거나, 유효하지 않은 URL이거나, 검증 규칙 위반 시 발생.
+   * @throws {@link StorageProfileError} If the input is empty, not a valid URL, or fails validation rules. / 입력값이 비어 있거나, 유효하지 않은 URL이거나, 검증 규칙 위반 시 발생.
    */
   static parse(
     input: string,
@@ -257,10 +255,9 @@ export class RemoteStorageUrl {
    * @returns A validated `RemoteStorageUrl` instance, or `null` if validation fails. / 검증된 `RemoteStorageUrl` 인스턴스 또는 검증 실패 시 `null`.
    */
   static tryParse(
-    input: unknown,
+    input: string,
     options: RemoteStorageUrlOptions,
   ): RemoteStorageUrl | null {
-    if (typeof input !== "string") return null;
     try {
       return RemoteStorageUrl.parse(input, options);
     } catch {
@@ -277,7 +274,7 @@ export class RemoteStorageUrl {
    *
    * @param url - The URL to validate. / 검증할 URL.
    * @param options - Validation options. / 검증 옵션.
-   * @throws {StorageProfileError} On the first validation failure. / 첫 검증 실패 시 발생.
+   * @throws {@link StorageProfileError} On the first validation failure. / 첫 검증 실패 시 발생.
    */
   private static assertAllowed(
     url: URL,
@@ -350,7 +347,7 @@ export class StorageProfileFactory {
    * @param baseUrl - The URL of the remote storage server. / 원격 저장 서버 URL.
    * @param options - Validation options for the server URL. / 서버 URL 검증 옵션.
    * @returns A `RemoteStorageProfile` instance. / `RemoteStorageProfile` 인스턴스.
-   * @throws {StorageProfileError} If the `baseUrl` is invalid or fails validation. / `baseUrl`이 유효하지 않거나 검증 실패 시 발생.
+   * @throws {@link StorageProfileError} If the `baseUrl` is invalid or fails validation. / `baseUrl`이 유효하지 않거나 검증 실패 시 발생.
    */
   static remote(
     baseUrl: string,
@@ -453,7 +450,7 @@ export class StorageProfileRepository {
    * `globalThis.localStorage`를 사용하는 Repository 생성.
    *
    * @returns A `StorageProfileRepository` using `localStorage`. / `localStorage` 기반 `StorageProfileRepository` 인스턴스.
-   * @throws {StorageProfileError} If `localStorage` is not available in the environment. / `localStorage` 사용 불가 시 발생.
+   * @throws {@link StorageProfileError} If `localStorage` is not available in the environment. / `localStorage` 사용 불가 시 발생.
    */
   static default(): StorageProfileRepository {
     try {
@@ -493,7 +490,7 @@ export class StorageProfileRepository {
    * 설정을 파싱하여 저장소에 저장.
    *
    * @param profile - The profile to save. / 저장할 설정.
-   * @throws {StorageProfileError} If the profile is invalid and cannot be saved. / 설정이 유효하지 않아 저장 불가 시 발생.
+   * @throws {@link StorageProfileError} If the profile is invalid and cannot be saved. / 설정이 유효하지 않아 저장 불가 시 발생.
    */
   save(profile: StorageProfile): void {
     const parsed = StorageProfileFactory.parse(profile);

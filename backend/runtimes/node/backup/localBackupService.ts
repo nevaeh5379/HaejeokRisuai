@@ -5,6 +5,7 @@ import { RESTORE_APPLY_BATCH_RECORDS } from "../../../../drivers/common/restoreR
 import {
   LocalBackupDatabaseStreamStore,
 } from "../../../../shared/backup/src/node/databaseStreamStore.ts";
+import type { StreamManifestInput } from "../../../../shared/backup/src/stream/databaseBackup.ts";
 import { LocalBackupExportJobStore } from "../../../../shared/backup/src/node/export/jobStore.ts";
 import { LocalBackupExportService } from "../../../../shared/backup/src/node/export/service.ts";
 import {
@@ -74,13 +75,6 @@ export interface LocalBackupDbStreamFinalizeResponse {
   recordCount: number;
 }
 
-const dbStreamFinalizeResponseSchema = z.strictObject({
-  status: z.literal("completed"),
-  revision: z.number(),
-  sourceRevision: z.number(),
-  recordCount: z.number(),
-});
-
 const dbStreamRecordsInputSchema = z.strictObject({
   fragmentIndex: z.number().int().min(0).optional(),
   records: z.array(storageSyncSqlRecordSchema).optional(),
@@ -125,8 +119,8 @@ export interface LocalBackupService {
   ): Promise<LocalBackupDatabaseStreamSession>;
   finalizeDbStreamSession(
     sessionId: string,
-    manifest: unknown,
-    sourceClientId: unknown,
+    manifest: StreamManifestInput | undefined,
+    sourceClientId: string | undefined,
   ): Promise<LocalBackupDbStreamFinalizeResponse>;
   cleanupDbStreamSession(sessionId: string): Promise<void>;
   mapError(error: unknown): LocalBackupErrorMapping | null;
@@ -223,7 +217,11 @@ function dbStreamRecordsInput(value: unknown) {
  * @returns Configured database stream store instance. 구성된 DB 스트림 저장소 인스턴스.
  */
 function createDatabaseStreamStore(savePath: string) {
-  return new LocalBackupDatabaseStreamStore(
+  return new LocalBackupDatabaseStreamStore<
+    StorageSyncSqlRecord,
+    SqlValidationState,
+    LocalBackupDbStreamFinalizeResponse
+  >(
     path.join(savePath, "__local_backup_database_stream"),
     {
       createValidationState: (): SqlValidationState => ({
@@ -343,12 +341,10 @@ async function finalizeLocalBackupDatabaseStreamSession(
   context: LocalBackupSqlContext,
   store: ReturnType<typeof createDatabaseStreamStore>,
   sessionId: string,
-  manifest: unknown,
+  manifest: StreamManifestInput | undefined,
 ): Promise<LocalBackupDbStreamFinalizeResponse> {
   const finalized = store.getFinalizedResult(sessionId);
-  if (finalized) {
-    return dbStreamFinalizeResponseSchema.parse(finalized);
-  }
+  if (finalized) return finalized;
 
   const preparedStream = store.prepareFinalize(sessionId, manifest);
   const prepared = {
@@ -465,7 +461,7 @@ class ServerRestoreSession implements RestoreSession {
    */
   async complete(
     prepared: { sourceRevision: number; databaseRecordCount: number },
-    _sourceClientId: unknown,
+    _sourceClientId: string | undefined,
     onProgress?: RestoreProgressSink,
   ) {
     await this.catalog.finish();

@@ -52,7 +52,7 @@ export interface RestoreSession {
   openAsset(key: string, size: number): Promise<EntryWriter>;
   complete(
     prepared: PreparedRestore,
-    sourceClientId: unknown,
+    sourceClientId: string | undefined,
     onProgress?: (progress: FinalizeProgress) => void,
   ): Promise<RestoreResult>;
   abort(): Promise<void>;
@@ -64,7 +64,7 @@ export interface ImportAdapter {
 
 export interface ImportOptions {
   totalBytes?: number;
-  sourceClientId?: unknown;
+  sourceClientId?: string;
 }
 
 interface ImportServiceOptions {
@@ -352,7 +352,7 @@ export class BackupImportService implements ProgressReporter {
 
   private async completeActive(
     id: string,
-    sourceClientId: unknown,
+    sourceClientId: string | undefined,
   ): Promise<LocalBackupImportJobCompletion> {
     const activePromise = this.active.get(id);
     if (!activePromise) {

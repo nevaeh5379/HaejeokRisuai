@@ -1,4 +1,6 @@
 
+import { z } from "zod";
+
 export type InlayAsset = {
   data: string | Blob;
   ext: string;
@@ -8,10 +10,17 @@ export type InlayAsset = {
   width?: number;
 };
 
-type InlayBackupMetadata = Omit<InlayAsset, "data"> & {
-  dataType: "blob" | "text";
-  mime?: string;
-};
+const inlayBackupMetadataSchema = z.object({
+  name: z.string(),
+  ext: z.string(),
+  type: z.enum(["image", "video", "audio", "signature"]),
+  dataType: z.enum(["blob", "text"]),
+  mime: z.string().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+});
+
+type InlayBackupMetadata = z.infer<typeof inlayBackupMetadataSchema>;
 
 export async function encodeInlayAssetBackup(
   asset: InlayAsset,
@@ -36,75 +45,28 @@ export async function encodeInlayAssetBackup(
   return output;
 }
 
-const INLAY_ASSET_TYPES = ["image", "video", "audio", "signature"] as const;
-
-function parseInlayAssetType(value: unknown): InlayAsset["type"] | null {
-  const match = INLAY_ASSET_TYPES.find((type) => type === value);
-  return match ?? null;
-}
-
-interface InlayMetadataFields {
-  name: unknown;
-  ext: unknown;
-  type: unknown;
-  dataType: unknown;
-  mime: unknown;
-  width: unknown;
-  height: unknown;
-}
-
-function parseInlayOptionalFields(
-  value: object,
-): Pick<InlayMetadataFields, "mime" | "width" | "height"> {
-  return {
-    mime: "mime" in value ? value.mime : undefined,
-    width: "width" in value ? value.width : undefined,
-    height: "height" in value ? value.height : undefined,
-  };
-}
-
-function parseInlayMetadataFields(
-  value: unknown,
-): InlayMetadataFields | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return {
-    name: "name" in value ? value.name : undefined,
-    ext: "ext" in value ? value.ext : undefined,
-    type: "type" in value ? value.type : undefined,
-    dataType: "dataType" in value ? value.dataType : undefined,
-    ...parseInlayOptionalFields(value),
-  };
-}
-
+/**
+ * Builds an {@link InlayAsset} from validated backup metadata and raw payload bytes.
+ * 검증된 백업 메타데이터와 원본 페이로드 바이트로 {@link InlayAsset}을 생성한다.
+ *
+ * @param metadata - Validated inlay backup metadata. 검증된 인레이 백업 메타데이터.
+ * @param payload - Raw binary or UTF-8 text payload. 원본 바이너리 또는 UTF-8 텍스트 페이로드.
+ * @returns Reconstructed inlay asset object. 복원된 인레이 에셋 객체.
+ */
 function buildInlayAsset(
-  fields: InlayMetadataFields,
+  metadata: InlayBackupMetadata,
   payload: Uint8Array,
 ): InlayAsset {
-  const { name, ext, type, dataType, mime, width, height } = fields;
-  if (typeof name !== "string" || typeof ext !== "string") {
-    throw new Error("Invalid inlay backup metadata");
-  }
-  const parsedType = parseInlayAssetType(type);
-  if (parsedType === null) {
-    throw new Error("Invalid inlay backup metadata");
-  }
-  if (dataType !== "blob" && dataType !== "text") {
-    throw new Error("Invalid inlay backup metadata");
-  }
   const restoredData =
-    dataType === "blob"
-      ? new Blob([new Uint8Array(payload)], {
-          type: typeof mime === "string" ? mime : "",
-        })
+    metadata.dataType === "blob"
+      ? new Blob([new Uint8Array(payload)], { type: metadata.mime ?? "" })
       : new TextDecoder().decode(payload);
   return {
-    name,
-    ext,
-    type: parsedType,
-    ...(typeof width === "number" ? { width } : {}),
-    ...(typeof height === "number" ? { height } : {}),
+    name: metadata.name,
+    ext: metadata.ext,
+    type: metadata.type,
+    ...(metadata.width !== undefined ? { width: metadata.width } : {}),
+    ...(metadata.height !== undefined ? { height: metadata.height } : {}),
     data: restoredData,
   };
 }
@@ -126,14 +88,20 @@ function readInlayMetadataLength(data: Uint8Array): number {
   return metadataLength;
 }
 
+/**
+ * Decodes a length-prefixed inlay backup payload into an {@link InlayAsset}.
+ * 길이 접두 인레이 백업 페이로드를 {@link InlayAsset}으로 디코딩한다.
+ *
+ * @param data - Raw inlay backup bytes. 원본 인레이 백업 바이트.
+ * @returns Decoded inlay asset. 디코딩된 인레이 에셋.
+ */
 export function decodeInlayAssetBackup(data: Uint8Array): InlayAsset {
   const metadataLength = readInlayMetadataLength(data);
-  const metadata: unknown = JSON.parse(
-    new TextDecoder().decode(data.subarray(4, 4 + metadataLength)),
+  const parsed = inlayBackupMetadataSchema.safeParse(
+    JSON.parse(new TextDecoder().decode(data.subarray(4, 4 + metadataLength))),
   );
-  const fields = parseInlayMetadataFields(metadata);
-  if (fields === null) {
+  if (!parsed.success) {
     throw new Error("Invalid inlay backup metadata");
   }
-  return buildInlayAsset(fields, data.subarray(4 + metadataLength));
+  return buildInlayAsset(parsed.data, data.subarray(4 + metadataLength));
 }
