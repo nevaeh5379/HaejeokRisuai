@@ -327,51 +327,6 @@ const readyEventSchema = z.strictObject({
   activeGenerations: z.array(generationStateSchema).optional().default([]),
 });
 
-function parseKnown<T extends string>(
-  values: readonly T[],
-  value: unknown,
-): T | null {
-  return typeof value === "string"
-    ? values.find((candidate) => candidate === value) ?? null
-    : null;
-}
-
-function parseFrame<T>(
-  schema: z.ZodType<T>,
-  value: unknown,
-): T | null {
-  const parsed = schema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-function parseDatabaseChangeEvent(
-  value: unknown,
-): RealtimeDatabaseChangeEvent | null {
-  return parseFrame(databaseChangeSchema, value);
-}
-
-function parseModelJobEvent(
-  value: unknown,
-): RealtimeModelJobEvent | null {
-  return parseFrame(modelJobEventSchema, value);
-}
-
-function parseGenerationState(
-  value: unknown,
-): RealtimeGenerationState | null {
-  return parseFrame(generationStateSchema, value);
-}
-
-function parseLocalBackupImportProgress(
-  value: unknown,
-): RealtimeLocalBackupImportProgressEvent | null {
-  return parseFrame(localBackupSchema, value);
-}
-
-function parseReadyEvent(value: unknown): RealtimeReadyEvent | null {
-  return parseFrame(readyEventSchema, value);
-}
-
 function hasControlCharacter(value: string): boolean {
   return Array.from(value).some((character) => character.charCodeAt(0) < 32);
 }
@@ -388,12 +343,6 @@ const illustrationProgressSchema = z.strictObject({
   illustrationId: wireId,
 });
 
-function parseIllustrationProgress(
-  value: unknown,
-): RealtimeEventMap["illustration-progress"] | null {
-  return parseFrame(illustrationProgressSchema, value);
-}
-
 const REALTIME_EVENT_NAMES = [
   "illustration-progress",
   "database-change",
@@ -404,47 +353,55 @@ const REALTIME_EVENT_NAMES = [
   "resync-required",
 ] as const;
 
-const realtimeParsers: Record<
-  RealtimeEventName,
-  (data: unknown) => RealtimeEventFrame | null
-> = {
-  "illustration-progress": (data) => {
-    const payload = parseIllustrationProgress(data);
-    return payload ? { event: "illustration-progress", data: payload } : null;
-  },
-  "database-change": (data) => {
-    const payload = parseDatabaseChangeEvent(data);
-    return payload ? { event: "database-change", data: payload } : null;
-  },
-  "model-job": (data) => {
-    const payload = parseModelJobEvent(data);
-    return payload ? { event: "model-job", data: payload } : null;
-  },
-  "generation-state": (data) => {
-    const payload = parseGenerationState(data);
-    return payload ? { event: "generation-state", data: payload } : null;
-  },
-  "local-backup-import-progress": (data) => {
-    const payload = parseLocalBackupImportProgress(data);
-    return payload
-      ? { event: "local-backup-import-progress", data: payload }
-      : null;
-  },
-  ready: (data) => {
-    const payload = parseReadyEvent(data);
-    return payload ? { event: "ready", data: payload } : null;
-  },
-  "resync-required": (data) => {
-    const payload = parseFrame(resyncSchema, data);
-    return payload ? { event: "resync-required", data: payload } : null;
-  },
+const realtimeEventNameSchema = z.enum(REALTIME_EVENT_NAMES);
+
+type ParsedEventFrame<K extends RealtimeEventName> = {
+  event: K;
+  data: RealtimeEventMap[K];
 };
 
-export function parseRealtimeEvent(
+function parseFrame<K extends RealtimeEventName, TData>(
+  event: K,
+  schema: z.ZodType<RealtimeEventMap[K]>,
+  data: TData,
+): ParsedEventFrame<K> | null {
+  const parsed = schema.safeParse(data);
+  if (!parsed.success) return null;
+  return { event, data: parsed.data };
+}
+
+/**
+ * Parses an untrusted realtime event frame using the shared event schemas.
+ * 공유 이벤트 스키마로 신뢰할 수 없는 실시간 이벤트 프레임을 해석한다.
+ *
+ * @param eventName - Event name from the transport frame. 전송 프레임의 이벤트 이름.
+ * @param data - Raw event payload from JSON. JSON에서 온 원시 이벤트 페이로드.
+ * @returns Validated event frame, or null when malformed. 검증된 이벤트 프레임 또는 잘못된 경우 null.
+ */
+export function parseRealtimeEvent<TData>(
   eventName: string,
-  data: unknown,
+  data: TData,
 ): RealtimeEventFrame | null {
-  const name = parseKnown(REALTIME_EVENT_NAMES, eventName);
-  if (!name) return null;
-  return realtimeParsers[name](data);
+  const parsedName = realtimeEventNameSchema.safeParse(eventName);
+  if (!parsedName.success) return null;
+  switch (parsedName.data) {
+    case "illustration-progress":
+      return parseFrame(
+        "illustration-progress",
+        illustrationProgressSchema,
+        data,
+      );
+    case "database-change":
+      return parseFrame("database-change", databaseChangeSchema, data);
+    case "model-job":
+      return parseFrame("model-job", modelJobEventSchema, data);
+    case "generation-state":
+      return parseFrame("generation-state", generationStateSchema, data);
+    case "local-backup-import-progress":
+      return parseFrame("local-backup-import-progress", localBackupSchema, data);
+    case "ready":
+      return parseFrame("ready", readyEventSchema, data);
+    case "resync-required":
+      return parseFrame("resync-required", resyncSchema, data);
+  }
 }

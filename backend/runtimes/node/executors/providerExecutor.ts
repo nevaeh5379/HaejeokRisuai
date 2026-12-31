@@ -39,11 +39,15 @@ import { LLM_FORMATS } from "../../../../shared/protocol/modelFormat.ts";
 import {
   normalizeNodeProviderExecutionRequest,
   normalizeNodeProviderTransportRequest,
+  providerTransportDataSchema,
   type NodeProviderExecutionPayload,
+  type NodeProviderExecutionRequestInput,
   type NodeProviderExecutionResult,
   type NodeProviderSerializableResponse,
   type NodeProviderTransportPayload,
+  type NodeProviderTransportRequestInput,
   type NodeProviderTransportResult,
+  type ProviderTransportData,
 } from "../../../../shared/protocol/providerExecution.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
 
@@ -745,7 +749,7 @@ function supportsFormat(
  */
 async function executeProvider(
   surface: ProviderExecutorSurface,
-  rawInput: unknown,
+  rawInput: NodeProviderExecutionRequestInput | undefined,
   context: ProviderExecutionContext = {},
 ): Promise<NodeProviderExecutionResult> {
   const normalized = normalizeNodeProviderExecutionRequest(rawInput);
@@ -827,10 +831,11 @@ function buildTransportRequest(
  * @param text - Raw response text. 원시 응답 텍스트.
  * @returns Parsed JSON or the raw text. 파싱된 JSON 또는 원문 텍스트.
  */
-function parseTransportData(text: string): unknown {
+function parseTransportData(text: string): ProviderTransportData {
   try {
     const parsed: unknown = JSON.parse(text);
-    return parsed;
+    const validated = providerTransportDataSchema.safeParse(parsed);
+    return validated.success ? validated.data : text;
   } catch {
     return text;
   }
@@ -848,7 +853,7 @@ function parseTransportData(text: string): unknown {
  */
 async function executeTransportProvider(
   surface: ProviderExecutorSurface,
-  rawInput: unknown,
+  rawInput: NodeProviderTransportRequestInput | undefined,
   context: ProviderExecutionContext = {},
 ): Promise<NodeProviderTransportResult> {
   const normalized = normalizeNodeProviderTransportRequest(rawInput);
@@ -924,7 +929,9 @@ function registerProviderRoutes(
   if (guards.length) app.use("/api/chat-executor/provider", ...guards);
   app.post("/api/chat-executor/provider", async (c) => {
     try {
-      const body = await c.req.json().catch(() => undefined);
+      const body = await c.req
+        .json<NodeProviderExecutionRequestInput | undefined>()
+        .catch(() => undefined);
       return c.json(
         await executeProvider(surface, body, {
           signal: c.req.raw.signal,
@@ -941,7 +948,9 @@ function registerProviderRoutes(
   if (guards.length) app.use("/api/chat-executor/transport", ...guards);
   app.post("/api/chat-executor/transport", async (c) => {
     try {
-      const body = await c.req.json().catch(() => undefined);
+      const body = await c.req
+        .json<NodeProviderTransportRequestInput | undefined>()
+        .catch(() => undefined);
       return c.json(
         await executeTransportProvider(surface, body, {
           signal: c.req.raw.signal,
@@ -1001,10 +1010,12 @@ export function createNodeProviderExecutor(
     supports: (format: number) => supportsFormat(surface, format),
     supportsTransport: (format: number) =>
       surface.supportedTransportFormats.has(format),
-    execute: (rawInput: unknown, context?: ProviderExecutionContext) =>
-      executeProvider(surface, rawInput, context),
+    execute: (
+      rawInput: NodeProviderExecutionRequestInput | undefined,
+      context?: ProviderExecutionContext,
+    ) => executeProvider(surface, rawInput, context),
     executeTransport: (
-      rawInput: unknown,
+      rawInput: NodeProviderTransportRequestInput | undefined,
       context?: ProviderExecutionContext,
     ) => executeTransportProvider(surface, rawInput, context),
     registerRoutes: (app: Hono, routeOptions: ProviderRouteOptions = {}) =>

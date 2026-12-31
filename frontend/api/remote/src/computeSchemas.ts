@@ -4,94 +4,11 @@ import type {
   NodeVectorCacheStats,
 } from "./remoteComputeClient";
 
-/**
- * Mirrors the `ProviderRoute` union from `shared/chat/providerRouting.ts`;
- * that module does not export a runtime list, so the values are repeated
- * here for schema validation.
- *
- * `shared/chat/providerRouting.ts`의 `ProviderRoute` 유니언을 미러링함.
- * 해당 모듈은 런타임 목록을 내보내지 않으므로 스키마 검증을 위해 값을
- * 여기에 반복 정의함.
- */
-const providerRoutes = [
-  "openai",
-  "openai-responses",
-  "openai-legacy",
-  "anthropic",
-  "google",
-  "novelai",
-  "novellist",
-  "cohere",
-  "ooba-legacy",
-  "ooba",
-  "plugin",
-  "kobold",
-  "ollama",
-  "horde",
-  "webllm",
-  "echo",
-] as const;
-
-const chatResponseExtras = {
-  noRetry: z.boolean().optional(),
-  special: z
-    .strictObject({ emotion: z.string().optional() })
-    .optional(),
-  model: z.string().optional(),
-};
-
-export const providerCapabilitiesSchema = z.strictObject({
-  formats: z.array(z.number().int()),
-  routes: z.array(z.enum(providerRoutes)),
-  transportFormats: z.array(z.number().int()).optional(),
-});
-
-export const providerExecutionResultSchema = z.union([
-  z.strictObject({ handled: z.literal(false) }),
-  z.strictObject({
-    handled: z.literal(true),
-    response: z.union([
-      z.strictObject({ type: z.literal("success"), result: z.string(), ...chatResponseExtras }),
-      z.strictObject({
-        type: z.literal("fail"),
-        result: z.string(),
-        failByServerError: z.boolean().optional(),
-        ...chatResponseExtras,
-      }),
-    ]),
-  }),
-]);
-
-type TransportDataValue =
-  | string
-  | number
-  | boolean
-  | null
-  | TransportDataValue[]
-  | { [key: string]: TransportDataValue };
-
-const transportDataValueSchema: z.ZodType<TransportDataValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(transportDataValueSchema),
-    z.record(z.string(), transportDataValueSchema),
-  ]),
-);
-
-export const providerTransportResultSchema = z.union([
-  z.strictObject({ handled: z.literal(false) }),
-  z.strictObject({
-    handled: z.literal(true),
-    response: z.strictObject({
-      ok: z.boolean(),
-      status: z.number().int(),
-      data: transportDataValueSchema,
-    }),
-  }),
-]);
+export {
+  nodeProviderCapabilitiesSchema as providerCapabilitiesSchema,
+  nodeProviderExecutionResultSchema as providerExecutionResultSchema,
+  nodeProviderTransportResultSchema as providerTransportResultSchema,
+} from "@risuai/protocol/providerExecution.ts";
 
 export const chatContinuationDecisionSchema = z.strictObject({
   shouldContinue: z.boolean(),

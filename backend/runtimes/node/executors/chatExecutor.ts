@@ -13,8 +13,10 @@ import {
   normalizeChatPlanRequest,
   normalizeChatContinuationRequest,
   type NodeChatContinuationDecision,
+  type NodeChatContinuationRequestInput,
   type NodeChatGenerationPlan,
   type NodeChatPlanRequest,
+  type NodeChatPlanRequestInput,
 } from "../../../../shared/protocol/chatExecutor.ts";
 import type { Hono, MiddlewareHandler } from "hono";
 import { countTokensBatch as defaultCountTokensBatch } from "../util/tokenizeCount.ts";
@@ -34,9 +36,11 @@ interface ChatRouteOptions {
 
 /** Handlers consumed by route registration. 라우트 등록이 사용하는 핸들러. */
 interface ChatRouteHandlers {
-  planGeneration(rawInput: unknown): Promise<NodeChatGenerationPlan>;
+  planGeneration(
+    rawInput: NodeChatPlanRequestInput | undefined,
+  ): Promise<NodeChatGenerationPlan>;
   planContinuation(
-    rawInput: unknown,
+    rawInput: NodeChatContinuationRequestInput | undefined,
   ): Promise<NodeChatContinuationDecision>;
 }
 
@@ -98,7 +102,7 @@ function createPlanRuntime(
  */
 async function planGeneration(
   options: NodeChatExecutorOptions,
-  rawInput: unknown,
+  rawInput: NodeChatPlanRequestInput | undefined,
 ): Promise<NodeChatGenerationPlan> {
   const normalized = normalizeChatPlanRequest(rawInput);
   if (normalized.error !== undefined) {
@@ -132,7 +136,7 @@ async function planGeneration(
  */
 async function planContinuation(
   options: NodeChatExecutorOptions,
-  rawInput: unknown,
+  rawInput: NodeChatContinuationRequestInput | undefined,
 ): Promise<NodeChatContinuationDecision> {
   const normalized = normalizeChatContinuationRequest(rawInput);
   if (normalized.error !== undefined) {
@@ -170,7 +174,9 @@ function registerChatRoutes(
   if (guards.length) app.use("/api/chat-executor/plan", ...guards);
   app.post("/api/chat-executor/plan", async (c) => {
     try {
-      const body = await c.req.json().catch(() => undefined);
+      const body = await c.req
+        .json<NodeChatPlanRequestInput | undefined>()
+        .catch(() => undefined);
       return c.json({ plan: await handlers.planGeneration(body) });
     } catch (error) {
       if (
@@ -186,7 +192,9 @@ function registerChatRoutes(
   if (guards.length) app.use("/api/chat-executor/continuation", ...guards);
   app.post("/api/chat-executor/continuation", async (c) => {
     try {
-      const body = await c.req.json().catch(() => undefined);
+      const body = await c.req
+        .json<NodeChatContinuationRequestInput | undefined>()
+        .catch(() => undefined);
       return c.json({ decision: await handlers.planContinuation(body) });
     } catch (error) {
       if (

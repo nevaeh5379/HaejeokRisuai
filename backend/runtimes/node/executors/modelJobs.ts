@@ -14,6 +14,7 @@ import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
 import {
   MODEL_JOB_TERMINAL_STATUSES,
   normalizeModelJobCreateRequest,
+  type CreateModelJobRequest,
   type DurableModelJobRecord,
   type ModelJobStatus,
   type NormalizedCreateModelJobRequest,
@@ -113,7 +114,7 @@ export interface ModelJobManagerOptions {
 export interface ModelJobManager {
   registerRoutes(app: Hono, options?: RouteOptions): void;
   createJob(
-    arg: unknown,
+    arg: CreateModelJobRequest | undefined,
     eventContext?: { sourceClientId?: unknown },
   ): CreateJobResult;
   getJob(jobId: string): DurableModelJobRecord | null;
@@ -468,7 +469,7 @@ function findRunningForChat(
 /** Validates a create request and starts the job unless one is already running. 생성 요청을 검증하고 이미 실행 중이 아니면 잡을 시작한다. */
 function createJobRecord(
   context: ModelJobContext,
-  arg: unknown,
+  arg: CreateModelJobRequest | undefined,
   eventContext: { sourceClientId?: unknown } = {},
 ): CreateJobResult {
   const normalized = normalizeModelJobCreateRequest(arg);
@@ -691,7 +692,9 @@ function registerCollectionRoutes(
 ): void {
   if (guards.length) app.use("/api/model-jobs", ...guards);
   app.post("/api/model-jobs", async (c) => {
-    const body = await c.req.json().catch(() => undefined);
+    const body = await c.req
+      .json<CreateModelJobRequest | undefined>()
+      .catch(() => undefined);
     const result = manager.createJob(body, {
       sourceClientId: c.req.header("x-risu-client-id"),
     });

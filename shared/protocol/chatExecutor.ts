@@ -103,6 +103,11 @@ const continuationSchema = z.strictObject({
   continueIncomplete: z.literal(true).optional(),
 });
 
+export type NodeChatPlanRequestInput = z.input<typeof planSchema>;
+export type NodeChatContinuationRequestInput = z.input<
+  typeof continuationSchema
+>;
+
 type NormalizedChatPlanRequest =
   | { value: NodeChatPlanRequest; error?: never }
   | { value?: never; error: string };
@@ -111,11 +116,15 @@ type NormalizedChatContinuationRequest =
   | { value: NodeChatContinuationRequest; error?: never }
   | { value?: never; error: string };
 
+/**
+ * Validates and normalizes a Node chat generation planning request.
+ * Node 채팅 생성 계획 요청을 검증하고 정규화한다.
+ *
+ * @param input - Raw chat planning request. 원시 채팅 계획 요청.
+ * @returns Normalized plan request or a validation error. 정규화된 계획 요청 또는 검증 오류.
+ */
 function normalizeChatPlanRequest(
-  input: unknown,
-): NormalizedChatPlanRequest;
-function normalizeChatPlanRequest(
-  input?: unknown,
+  input: NodeChatPlanRequestInput | undefined,
 ): NormalizedChatPlanRequest {
   const parsed = planSchema.safeParse(input);
   if (!parsed.success) {
@@ -138,11 +147,15 @@ function normalizeChatPlanRequest(
   };
 }
 
+/**
+ * Validates and normalizes a Node chat continuation request.
+ * Node 채팅 이어쓰기 요청을 검증하고 정규화한다.
+ *
+ * @param input - Raw continuation request. 원시 이어쓰기 요청.
+ * @returns Normalized continuation request or a validation error. 정규화된 이어쓰기 요청 또는 검증 오류.
+ */
 function normalizeChatContinuationRequest(
-  input: unknown,
-): NormalizedChatContinuationRequest;
-function normalizeChatContinuationRequest(
-  input?: unknown,
+  input: NodeChatContinuationRequestInput | undefined,
 ): NormalizedChatContinuationRequest {
   const parsed = continuationSchema.safeParse(input);
   if (!parsed.success) {
