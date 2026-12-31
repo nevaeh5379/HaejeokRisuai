@@ -1,3 +1,6 @@
+import type { CharacterCreate } from "../../../shared/protocol/domain/storageWrites.ts";
+import { insertCharacterInTrx } from "../utils/insertRecords.ts";
+import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { sql, type Selectable, type Transaction } from "kysely";
 import {
   Character,
@@ -28,7 +31,7 @@ import type { Rows as CharacterRelationPatchRows } from "../patch/character/rela
 import * as characterUtils from "../utils/character.ts";
 import { typedKeys } from "../utils/keys.ts";
 import { beginRevision } from "../utils/revision.ts";
-import { type ISqlStorageDomain,
+import { writeBatch, type ISqlStorageDomain,
   insertBatched,
   namespaceLogger,
   type PostgresDomainContext,
@@ -443,42 +446,26 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     });
     return this.ref(id);
   }
-  async create(name: string, chaId?: string): Promise<Character> {
-    const startedAt = Date.now();
-    characterLog.debug("character.create start", {
-      name,
-      chaId: chaId ?? null,
-    });
-    const { id, revision } = await this.ctx.db
-      .transaction()
-      .execute(async (trx) => {
-        const nextRevision = await beginRevision(trx, "character:create");
-        const maxRow = await trx
-          .selectFrom("character.characters")
-          .select((eb) =>
-            eb.fn.coalesce(eb.fn.max<number>("position"), eb.lit(-1)).as("max"),
-          )
-          .executeTakeFirstOrThrow();
-        const nextPosition = Number(maxRow.max) + 1;
-        const nextId = chaId && chaId.length > 0 ? chaId : randomUuid();
-        await trx
-          .insertInto("character.characters")
-          .values({
-            id: nextId,
-            position: nextPosition,
-            kind: "character",
-            name,
-          })
-          .execute();
-        return { id: nextId, revision: nextRevision };
-      });
-    this.ctx.setCurrentRevision(revision);
-    characterLog.debug("character.create done", {
-      id,
-      ms: Date.now() - startedAt,
-    });
+  /** Inserts a character with its initial fields. 초기 필드를 포함해 캐릭터를 삽입한다. */
+  async create(name: string, initial?: CharacterCreate | string): Promise<Character> {
+    const fields = typeof initial === "string" ? { chaId: initial } : initial;
+    const id = fields?.chaId || randomUuid();
+    await this.createMany([{ ...fields, name, chaId: id }]);
     return this.ref(id);
   }
+
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"character">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "character:create", async trx => {
+      await insertOrdered(trx.$pickTables<keyof WriteTables>(), "character.characters", rows,
+        ({ chaId, ...fields }, position) =>
+          insertCharacterInTrx(trx, {
+            id: chaId ?? randomUuid(), position, data: { ...fields, type: "character" },
+          }));
+    });
+  }
+
   async read<K extends keyof CharacterFields>(
       id: string,
       ...keys: K[]

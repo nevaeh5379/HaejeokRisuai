@@ -10,7 +10,7 @@ export type MessageFields = Message;
  * Partial update payload for a message.
  * 메시지 부분 수정 페이로드.
  */
-export type MessagePatch = Partial<Omit<MessageFields, "chatId">>;
+export type MessagePatch = Partial<MessageFields>;
 
 /**
  * Constrains a message patch type so excess keys outside {@link MessagePatch} fail type-checking.

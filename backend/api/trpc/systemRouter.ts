@@ -1,3 +1,8 @@
+import {
+  branchGraphWriteSchema,
+  branchLinkSchema,
+  storageEntrySchema,
+} from "../../../shared/protocol/domain/storageWrites.ts";
 import { z } from "zod";
 import { createStorageRouter, storageProcedure } from "./init.ts";
 import {
@@ -15,7 +20,6 @@ import {
   promptUpdateSchema,
   replaceDatabaseInputSchema,
   restoreRecordSchema,
-  sqlCommitInputSchema,
   tableDataOptionsSchema,
 } from "./schemas.ts";
 
@@ -36,13 +40,11 @@ export const systemTrpcRouters = {
     exportSnapshot: storageProcedure.query(({ ctx }) =>
       ctx.storage.exportSnapshot(),
     ),
-    commit: storageProcedure
-      .input(sqlCommitInputSchema)
-      .mutation(async ({ ctx, input }) => {
-        const result = await ctx.storage.commit(input);
-        ctx.emitCommit(input, result.revision);
-        return result;
-      }),
+    reset: storageProcedure.mutation(async ({ ctx }) => {
+      await ctx.storage.reset();
+      ctx.emitMutation({ action: "database-reset", replaceAll: true });
+      return ctx.storage.getRevision();
+    }),
     replace: storageProcedure
       .input(replaceDatabaseInputSchema)
       .mutation(async ({ ctx, input }) => {
@@ -100,6 +102,25 @@ export const systemTrpcRouters = {
   }),
 
   branch: createStorageRouter({
+    replaceGraphs: storageProcedure
+      .input(branchGraphWriteSchema)
+      .mutation(async ({ ctx, input }) => {
+        await ctx.storage.branch.replaceGraphs(input);
+        ctx.emitMutation({
+          action: "chat-branch-replace",
+          chatsChanged: true,
+          chatIds: [...new Set(input.branches.map((row) => row.chatId))],
+        });
+      }),
+    upsertLinks: storageProcedure
+      .input(z.array(branchLinkSchema))
+      .mutation(async ({ ctx, input }) => {
+        await ctx.storage.branch.upsertLinks(input);
+        ctx.emitMutation({
+          action: "chat-branch-links",
+          chatIds: [...new Set(input.map((row) => row.chatId))],
+        });
+      }),
     list: storageProcedure
       .input(z.strictObject({ chatId: z.string() }))
       .query(({ ctx, input }) => ctx.storage.branch.list(input.chatId)),
@@ -321,6 +342,15 @@ export const systemTrpcRouters = {
   }),
 
   pluginCustomStorage: createStorageRouter({
+    setMany: storageProcedure
+      .input(z.array(storageEntrySchema))
+      .mutation(async ({ ctx, input }) => {
+        await ctx.storage.pluginCustomStorage.setMany(input);
+        ctx.emitMutation({
+          action: "pluginCustomStorage-set-many",
+          pluginStorageUpsertKeys: input.map((row) => row.key),
+        });
+      }),
     count: storageProcedure.query(({ ctx }) =>
       ctx.storage.pluginCustomStorage.count(),
     ),
@@ -360,6 +390,12 @@ export const systemTrpcRouters = {
   }),
 
   coldStorage: createStorageRouter({
+    setMany: storageProcedure
+      .input(z.array(storageEntrySchema))
+      .mutation(async ({ ctx, input }) => {
+        await ctx.storage.coldStorage.setMany(input);
+        ctx.emitMutation({ action: "coldStorage-set-many" });
+      }),
     count: storageProcedure.query(({ ctx }) => ctx.storage.coldStorage.count()),
     keys: storageProcedure
       .input(pagingOptionsSchema)
@@ -394,9 +430,11 @@ export const systemTrpcRouters = {
     append: storageProcedure
       .input(z.strictObject({ records: z.array(restoreRecordSchema) }))
       .mutation(({ ctx, input }) => ctx.storage.restore.append(input.records)),
-    applyStaged: storageProcedure.mutation(({ ctx }) =>
-      ctx.storage.restore.apply(),
-    ),
+    applyStaged: storageProcedure.mutation(async ({ ctx }) => {
+      const result = await ctx.storage.restore.apply();
+      ctx.emitMutation({ action: "database-restore", replaceAll: true });
+      return result;
+    }),
     abort: storageProcedure.mutation(({ ctx }) => ctx.storage.restore.abort()),
     status: storageProcedure.query(({ ctx }) => ctx.storage.restore.status()),
   }),

@@ -4,10 +4,6 @@ import * as path from "node:path";
 import { StorageDriverRegistry } from "../../../../shared/storage/src/driverSpi.ts";
 import { postgresDriver } from "../../../../drivers/postgres/driver.ts";
 import type { AssetReadResult } from "../serverTypes.ts";
-import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../../../shared/protocol/src/sqlCommit.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { StorageTrpcContext } from "../../../api/trpc/init.ts";
 import { STORAGE_TRPC_ENDPOINT } from "../../../api/router.ts";
@@ -218,7 +214,7 @@ function createRpcStorageView(active: ISqlStorage): ISqlStorage {
     close: async () => {},
     getStorageSyncSummary: () => active.getStorageSyncSummary(),
     exportSnapshot: () => active.exportSnapshot(),
-    commit: (commit) => active.commit(commit),
+    reset: () => active.reset(),
     replace: (database, onProgress) => active.replace(database, onProgress),
   };
 }
@@ -272,7 +268,6 @@ export interface NodeServices {
     config: import("openid-client").Configuration | null;
     code_verifier: string;
   };
-  commitFromServer(commit: SqlCommit): Promise<SqlCommitResult>;
   reconcileLocalBackupRestoreState(): Promise<void>;
   close(): Promise<void>;
 }
@@ -359,7 +354,7 @@ function createHttpGuards(auth: AuthService) {
   };
 }
 
-/** Builds the executor services and server commit hook. 실행기 서비스와 서버 커밋 훅을 생성한다. */
+/** Builds the executor services. 실행기 서비스를 생성한다. */
 function createExecutorServices(deps: {
   storage: StorageRuntime;
   storageObserver: ReturnType<typeof createStorageMutationObserver>;
@@ -381,18 +376,14 @@ function createExecutorServices(deps: {
     deps.assetCatalog.upsertEntries,
     deps.assetCatalog.removeKeys,
   );
-  const commitFromServer = async (
-    commit: SqlCommit,
-  ): Promise<SqlCommitResult> => {
-    const result = await deps.storage.getStorage().commit(commit);
-    deps.storageObserver.notifyCommit(commit, result.revision, null);
-    return result;
-  };
   const illustrationExecutor = createNodeIllustrationExecutor({
     onProgress: (target) =>
       deps.realtime.broadcast("illustration-progress", target),
     getStorage: () => createIllustrationStorageView(deps.storage.getStorage()),
-    commit: commitFromServer,
+    onMessageUpdated: chatId => deps.storageObserver.onMutation(
+      { action: "message-update", chatIds: [chatId] },
+      deps.storage.getStorage().getRevision(), null,
+    ),
     imageRuntime: illustrationImages.runtime,
     storeImage: illustrationImages.storeImage,
     removeImage: illustrationImages.removeImage,
@@ -402,7 +393,6 @@ function createExecutorServices(deps: {
     providerExecutor,
     hypaMemoryExecutor,
     illustrationExecutor,
-    commitFromServer,
   };
 }
 
@@ -423,8 +413,6 @@ function createStorageRpcRouting(
     setStorage: (nextStorage) => storage.setStorage(nextStorage),
     onMutation: (event, revision, sourceClientId) =>
       storageObserver.onMutation(event, revision, sourceClientId),
-    onCommit: (commit, revision, sourceClientId) =>
-      storageObserver.notifyCommit(commit, revision, sourceClientId),
   });
 
   let largeJsonTail: Promise<void> = Promise.resolve();
@@ -458,8 +446,6 @@ function createStorageRpcRouting(
     sourceClientId,
     onMutation: (event, revision, clientId) =>
       storageObserver.onMutation(event, revision, clientId),
-    onCommit: (commit, revision, clientId) =>
-      storageObserver.notifyCommit(commit, revision, clientId),
   });
   return { storageRpcFetch, createStorageTrpcContext };
 }
@@ -512,11 +498,6 @@ function createSyncCluster(deps: {
   );
   const storageObserver = createStorageMutationObserver({
     broadcast: (event) => deps.realtime.broadcast("database-change", event),
-    mirrorCommit: (commit) => {
-      void backup.awaitBackgroundMirror(() =>
-        backup.mirrorCommitToBackup(commit),
-      );
-    },
   });
   const storageSync = createStorageSyncService(
     deps.savePath,
@@ -631,7 +612,6 @@ export async function createNodeServices(): Promise<NodeServices> {
     createStorageTrpcContext: rpc.createStorageTrpcContext,
     bulk: createBulkSettings(),
     oauthData: { client_id: "", client_secret: "", config: null, code_verifier: "" },
-    commitFromServer: executors.commitFromServer,
     reconcileLocalBackupRestoreState: lifecycle.reconcileLocalBackupRestoreState,
     close: lifecycle.close,
   };

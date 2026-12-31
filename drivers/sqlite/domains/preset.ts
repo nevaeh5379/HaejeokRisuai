@@ -1,3 +1,4 @@
+import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { sql, type RawBuilder } from "kysely";
 import {
   Preset,
@@ -14,7 +15,7 @@ import { randomUuid } from "../kysely/binaryEncoding.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import * as presetUtils from "../utils/preset.ts";
 import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
-import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
+import { writeBatch, type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
 const presetLog = namespaceLogger("preset");
 
@@ -256,8 +257,10 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
       id,
       patchKeys: Object.keys(patch),
     });
-    const parsed = presetUtils.parseUpdatePatch(patch);
-    if (parsed.setEntries.length === 0 && parsed.clearedKeys.length === 0) {
+    const { id: suppliedId, position, ...fields } = patch;
+    if (suppliedId !== undefined && suppliedId !== id) throw new Error("Preset ID mismatch");
+    const parsed = presetUtils.parseUpdatePatch(fields);
+    if (position === undefined && parsed.setEntries.length === 0 && parsed.clearedKeys.length === 0) {
       presetLog.debug("preset.update skipped: empty patch", { id });
       return;
     }
@@ -283,6 +286,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .updateTable("system.bot_presets")
         .set({
           ...next.columnUpdates,
+          position,
           data: next.serializedData,
           content_hash: next.contentHash,
           updated_at: sqliteNow(),
@@ -300,30 +304,25 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
    * Creates a new preset.
    * 새 프리셋을 생성한다.
    */
-  async create(name: string): Promise<Preset> {
-    const startedAt = Date.now();
-    presetLog.debug("preset.create start", { name });
-    presetUtils.validateCreateName(name);
+  async create(name: string, initial?: PresetUpdate): Promise<Preset> {
+    const id = initial?.id ?? randomUuid();
+    await this.createMany([{ ...initial, name, id }]);
+    return this.ref(id);
+  }
 
-    const id = randomUuid();
-    const record = await presetUtils.buildInitialPresetRecord(name);
-
-    await this.ctx.db.transaction().execute(async (trx) => {
-      await lockStorageRevision(trx);
-
-      const maxRow = await trx
-        .selectFrom("system.bot_presets")
-        .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
-        .executeTakeFirstOrThrow();
-      const nextPosition = (Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : -1) + 1;
-
-      await beginRevision(trx, "preset:create");
-
-      await trx
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"preset">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "preset:create", async trx => {
+      await insertOrdered(trx.$pickTables<keyof WriteTables>(), "system.bot_presets", rows,
+        async ({ id = randomUuid(), ...fields }, position) => {
+          presetUtils.validateCreateName(fields.name);
+          const record = await presetUtils.buildInitialPresetRecord(fields);
+          await trx
         .insertInto("system.bot_presets")
         .values({
           preset_id: id,
-          position: nextPosition,
+          position,
           name: record.nameColumn,
           image: record.imageColumn,
           api_type: record.apiTypeColumn,
@@ -333,14 +332,10 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
           updated_at: sqliteNow(),
         })
         .execute();
+        });
     });
-
-    presetLog.debug("preset.create done", {
-      id,
-      ms: Date.now() - startedAt,
-    });
-    return this.ref(id);
   }
+
 
   /**
    * Deletes a preset.

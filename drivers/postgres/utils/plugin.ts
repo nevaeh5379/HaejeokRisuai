@@ -14,7 +14,6 @@ import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   decodeJsonValue,
   decodeScript,
-  encodeJsonValue,
   encodeScript,
 } from "../jsonCodec.ts";
 import { splitSetting } from "../settingsCodec.ts";
@@ -666,40 +665,6 @@ export async function getPluginCustomStorageValue(
   const decoded = decodeJsonValue(row.value);
   if (decoded === undefined) return undefined;
   return typeof decoded === "string" ? decoded : JSON.stringify(decoded);
-}
-
-/**
- * Upserts a string key-value entry in `system.plugin_custom_storage`.
- * `system.plugin_custom_storage`에 문자열 키-값 항목을 업서트한다.
- *
- * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
- * @param key - Storage key. 저장소 키.
- * @param value - String value to store. 저장할 문자열 값.
- * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백.
- */
-export async function setPluginCustomStorageValue(
-  db: Kysely<PostgresDatabase>,
-  key: string,
-  value: string,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-    const rev = await beginRevision(trx, "pluginCustomStorage:set");
-    onRevision?.(rev);
-
-    const encoded = JSON.stringify(encodeJsonValue(value));
-    await trx
-      .insertInto("system.plugin_custom_storage")
-      .values({ key, value: encoded, updated_at: sql`now()` })
-      .onConflict((oc) =>
-        oc.column("key").doUpdateSet({
-          value: encoded,
-          updated_at: sql`now()`,
-        }),
-      )
-      .execute();
-  });
 }
 
 /**

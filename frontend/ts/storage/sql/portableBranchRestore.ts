@@ -5,7 +5,6 @@ import type {
 } from "@risuai/backup-core/format/portableBranches";
 import { portableBranchPath } from "@risuai/backup-core/format/portableBranches";
 import { messageSchema } from "../../../../drivers/common/domainSchemas.ts";
-import { createEmptySqlCommit, sqlMessageData } from "./sqlCommit";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 type Branch = PortableBranchGraph["branches"][number];
@@ -50,8 +49,7 @@ function parentFirstBranches(graph: PortableBranchGraph): Branch[] {
 function parsePathMessages(graph: PortableBranchGraph, branchId: string): Message[] {
   const messages: Message[] = [];
   for (const item of portableBranchPath(graph, branchId)) {
-    const parsed = messageSchema.safeParse(item);
-    if (parsed.success) messages.push(parsed.data);
+    messages.push(messageSchema.parse(item));
   }
   return messages;
 }
@@ -67,7 +65,8 @@ function collectStoredMessageIds(
   return storedMessageIds;
 }
 
-function resolveTargetRoot(existing: Branch[], chatId: string): Branch {
+/** Selects the root created for the destination chat. 대상 채팅에 생성된 루트 분기를 선택한다. */
+function selectTargetRoot(existing: Branch[], chatId: string): Branch {
   const fallback = existing.length > 0 ? existing[0] : undefined;
   const targetRoot =
     existing.find((branch) => branch.reason === "root") ?? fallback;
@@ -88,7 +87,8 @@ interface BranchRestoreContext {
   storedMessageIds: Set<string>;
 }
 
-function resolveParentBranchId(
+/** Selects the restored parent branch ID. 복원된 상위 분기 ID를 선택한다. */
+function selectParentBranchId(
   branch: Branch,
   context: BranchRestoreContext,
 ): string {
@@ -120,25 +120,21 @@ function collectBranchSuffix(
   return { forkIndex, suffix };
 }
 
-async function commitBranchSuffix(
+/** Writes only new messages after the fork. 분기점 이후의 새 메시지만 기록한다. */
+async function saveBranchSuffix(
   context: BranchRestoreContext,
   forkIndex: number,
   suffix: Array<{ message: Message; id: string }>,
 ): Promise<void> {
   if (suffix.length === 0) return;
-  const commit = createEmptySqlCommit(
-    context.storage.getRevision(),
-    "restore-branch-graph",
-  );
-  commit.messages.push(
-    ...suffix.map(({ message, id }, index) => ({
+  await context.storage.message.createMany(
+    suffix.map(({ message, id }, index) => ({
       id,
       chatId: context.chatId,
       position: forkIndex + 1 + index,
-      data: sqlMessageData(message),
+      data: message,
     })),
   );
-  await context.storage.commit(commit);
   for (const { id } of suffix) context.storedMessageIds.add(id);
 }
 
@@ -147,7 +143,7 @@ async function restoreSingleBranch(
   branch: Branch,
 ): Promise<void> {
   if (branch.id === context.rootId) return;
-  const parentBranchId = resolveParentBranchId(branch, context);
+  const parentBranchId = selectParentBranchId(branch, context);
   let targetBranchId = branch.id;
   if (context.existingIds.has(targetBranchId)) {
     targetBranchId = crypto.randomUUID();
@@ -156,7 +152,7 @@ async function restoreSingleBranch(
     id: targetBranchId,
     chatId: context.chatId,
     parentBranchId,
-    forkMessageId: branch.forkMessageId,
+    forkMessageId: branch.forkMessageId ?? undefined,
     reason: branch.reason === "reroll" ? "reroll" : "manual",
     createdAt: Number(branch.createdAt || 0),
   });
@@ -166,10 +162,10 @@ async function restoreSingleBranch(
   const path = parsePathMessages(context.graph, branch.id);
   const { forkIndex, suffix } = collectBranchSuffix(
     path,
-    branch.forkMessageId,
+    branch.forkMessageId ?? undefined,
     context.storedMessageIds,
   );
-  await commitBranchSuffix(context, forkIndex, suffix);
+  await saveBranchSuffix(context, forkIndex, suffix);
 }
 
 export async function restorePortableChatBranchGraph(
@@ -182,7 +178,7 @@ export async function restorePortableChatBranchGraph(
   if (!root) return;
 
   const existing = await storage.branch.list(chatId);
-  const targetRoot = resolveTargetRoot(existing, chatId);
+  const targetRoot = selectTargetRoot(existing, chatId);
   const context: BranchRestoreContext = {
     storage,
     chatId,

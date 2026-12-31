@@ -1,9 +1,5 @@
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../shared/protocol/src/sqlCommit.ts";
-import type {
   IPluginStorage,
   ISqlStorage,
   SqlBackendKind,
@@ -177,10 +173,9 @@ export class RpcSqlStorage implements ISqlStorage {
     return snap;
   }
 
-  async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    const res = await this.trpc.root.commit.mutate(commit);
-    this.currentRevision = res.revision;
-    return res;
+  /** Clears live data and records the server revision. 현재 데이터를 비우고 서버 리비전을 기록한다. */
+  async reset(): Promise<void> {
+    this.currentRevision = await this.trpc.root.reset.mutate();
   }
 
   async replace(

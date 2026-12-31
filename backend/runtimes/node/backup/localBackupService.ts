@@ -1,6 +1,7 @@
+import { parseLegacyRestoreBatch, type LegacyBackupSqlRecord } from "../../../../shared/backup/src/format/legacyRecords.ts";
 import * as fsSync from "node:fs";
 import * as path from "node:path";
-import { RESTORE_APPLY_BATCH_RECORDS } from "../../../../drivers/common/restoreRecords.ts";
+import { RESTORE_APPLY_BATCH_RECORDS } from "../../../../drivers/common/restoreRecordPlan.ts";
 import {
   LocalBackupDatabaseStreamStore,
 } from "../../../../shared/backup/src/node/databaseStreamStore.ts";
@@ -306,13 +307,7 @@ async function finalizePreparedLocalBackupSql(
       {},
       {
         onRecord: async (record) => {
-          const parsed = parseRestoreRecord(record);
-          if (!parsed) {
-            throw new StoragePayloadError(
-              "Local backup stream record has no restore type",
-            );
-          }
-          batch.push(parsed);
+          batch.push(parseRestoreRecord(record));
           if (batch.length >= RESTORE_APPLY_BATCH_RECORDS) {
             await context.storageRuntime.getStorage().restore.append(batch);
             batch = [];
@@ -425,8 +420,8 @@ class ServerRestoreSession implements RestoreSession {
    *
    * @param records - Batch of validated restore records. 검증된 복원 레코드 배치.
    */
-  async stageDatabaseRecords(records: readonly RestoreRecord[]): Promise<void> {
-    await this.sqlStorage.restore.append(records);
+  async stageDatabaseRecords(records: readonly LegacyBackupSqlRecord[]): Promise<void> {
+    await this.sqlStorage.restore.append(parseLegacyRestoreBatch(records));
   }
 
   /**

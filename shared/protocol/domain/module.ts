@@ -3,7 +3,7 @@ import type { RisuModule } from "./modules.ts";
 export interface ModuleFields extends RisuModule {
   position: number;
 }
-export type ModuleUpdate = Partial<Omit<ModuleFields, "id" | "position">>;
+export type ModuleUpdate = Partial<ModuleFields>;
 
 /** Stateless module handle. The storage layer owns values and write serialization. */
 export class Module {

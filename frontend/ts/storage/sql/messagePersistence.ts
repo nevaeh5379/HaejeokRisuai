@@ -4,8 +4,6 @@ import isEqual from "lodash/isEqual";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { FULL_MESSAGE_KEYS } from "@risuai/protocol/domain/message.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { createEmptySqlCommit } from "./sqlCommit";
-import { commitSqlChanges } from "./sqlCommitCoordinator";
 import { getSqlStorage } from "./sqlStorageFactory";
 
 const logger = getLogger(["haejeok", "storage", "messagePersistence"]);
@@ -253,19 +251,10 @@ export async function commitChatMessages(
 
     const positionById = buildPositionById(msgs, existing, currentIds);
     const upserts = buildMessageUpserts(msgs, positionById, existing.length);
-    const commit = createEmptySqlCommit(storage.getRevision());
-    for (const { id, message, position } of upserts) {
-      commit.messages.push({
-        id,
-        chatId,
-        position,
-        data: { ...message, position },
-      });
-    }
-    if (removedIds.length > 0) {
-      commit.messageDeletes = [{ chatId, ids: removedIds }];
-    }
-    await commitSqlChanges(storage, commit);
+    await storage.message.createMany(
+      upserts.map(({ id, message, position }) => ({ id, chatId, position, data: message })),
+      removedIds.length ? [{ chatId, ids: removedIds }] : [],
+    );
     logger.debug(
       "commitChatMessages committed: {chatId} upserts={upserts} removed={removed} total={total} existing={existing} ms={ms}",
       {

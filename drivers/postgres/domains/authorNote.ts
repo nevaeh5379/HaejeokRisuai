@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { insertNotes, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import {
   AuthorNote,
   type AuthorNoteFields,
@@ -7,8 +7,7 @@ import {
 import { AuthorNoteError } from "../../../shared/protocol/src/authorNotes.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import * as authorNoteUtils from "../utils/authorNote.ts";
-import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
-import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
+import { writeBatch, type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
 const authorNoteLog = namespaceLogger("authorNote");
 
@@ -100,6 +99,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
       contentLength: patch.content?.length ?? null,
     });
     authorNoteUtils.assertMutableAuthorNoteId(id);
+    if (patch.id !== undefined && patch.id !== id) throw new Error("Author note ID mismatch");
     if (!authorNoteUtils.validateUpdatePatch(patch)) {
       authorNoteLog.debug("authorNote.update skipped: empty patch", { id });
       return;
@@ -110,8 +110,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         ? await authorNoteUtils.computeContentHash(patch.content)
         : undefined;
 
-    await this.ctx.db.transaction().execute(async (trx) => {
-      await lockStorageRevision(trx);
+    await writeBatch(this.ctx, "authorNote:update", async (trx) => {
 
       const existing = await trx
         .selectFrom("system.global_author_notes")
@@ -123,7 +122,6 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         throw new AuthorNoteError("missing", id);
       }
 
-      await beginRevision(trx, "authorNote:update");
 
       const updates: {
         name?: string;
@@ -131,7 +129,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         content_hash?: string;
         updated_at: number;
       } = {
-        updated_at: Date.now(),
+        updated_at: patch.updatedAt ?? Date.now(),
       };
       if (patch.name !== undefined) updates.name = patch.name;
       if (patch.content !== undefined && contentHash !== undefined) {
@@ -155,40 +153,25 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
    * Creates a new author note.
    * 새 작가 노트를 생성한다.
    */
-  async create(name: string, content = ""): Promise<AuthorNote> {
-    const startedAt = Date.now();
-    authorNoteLog.debug("authorNote.create start", {
-      name,
-      contentLength: content.length,
-    });
-    authorNoteUtils.validateCreateInput(name, content);
-
-    const id = randomUUID();
-    const contentHash = await authorNoteUtils.computeContentHash(content);
-    const updatedAt = Date.now();
-
-    await this.ctx.db.transaction().execute(async (trx) => {
-      await lockStorageRevision(trx);
-      await beginRevision(trx, "authorNote:create");
-
-      await trx
-        .insertInto("system.global_author_notes")
-        .values({
-          id,
-          name,
-          content,
-          content_hash: contentHash,
-          updated_at: updatedAt,
-        })
-        .execute();
-    });
-
-    authorNoteLog.debug("authorNote.create done", {
-      id,
-      ms: Date.now() - startedAt,
-    });
+  async create(name: string, initial?: AuthorNoteUpdate | string): Promise<AuthorNote> {
+    const fields = typeof initial === "string" ? { content: initial } : initial;
+    const id = fields?.id ?? crypto.randomUUID();
+    await this.createMany([{ ...fields, name, id }]);
     return this.ref(id);
   }
+
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"authorNote">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "authorNote:create", async trx => {
+      for (const row of rows) {
+        if (row.id !== undefined) authorNoteUtils.assertMutableAuthorNoteId(row.id);
+        authorNoteUtils.validateCreateInput(row.name, row.content ?? "");
+      }
+      await insertNotes(trx.$pickTables<keyof WriteTables>(), rows, authorNoteUtils.computeContentHash);
+    });
+  }
+
 
   /**
    * Deletes an author note by ID.
@@ -199,8 +182,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
     authorNoteLog.debug("authorNote.delete start", { id });
     authorNoteUtils.assertMutableAuthorNoteId(id);
 
-    await this.ctx.db.transaction().execute(async (trx) => {
-      await lockStorageRevision(trx);
+    await writeBatch(this.ctx, "authorNote:delete", async (trx) => {
 
       const existing = await trx
         .selectFrom("system.global_author_notes")
@@ -212,7 +194,6 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
         throw new AuthorNoteError("missing", id);
       }
 
-      await beginRevision(trx, "authorNote:delete");
 
       await trx
         .deleteFrom("system.global_author_notes")
@@ -324,9 +305,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
       }
 
       const updatedAt = Date.now();
-      await this.ctx.db.transaction().execute(async (trx) => {
-        await lockStorageRevision(trx);
-        await beginRevision(trx, "authorNote:scriptWrite");
+      await writeBatch(this.ctx, "authorNote:scriptWrite", async (trx) => {
 
         await trx
           .insertInto("system.global_author_note_settings")

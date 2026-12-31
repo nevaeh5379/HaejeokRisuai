@@ -114,7 +114,7 @@ export type DatabaseSnapshot = {
 export type SnapshotOptions = {
   /** Reads `revision`/`initialized` inside the same transaction. */
   readMeta: () => Promise<{ revision: number; initialized: boolean }>;
-  /** Reads the author notes rows through the vendor's `authorNoteSql` adapter. */
+  /** Reads stored author notes. 저장된 작가 노트를 읽는다. */
   readAuthorNotes: () => Promise<DatabaseGraphSnapshot>;
   /**
    * Decodes a stored plugin script. Postgres encodes scripts; the other two

@@ -1,3 +1,4 @@
+import type { ChatRelatedRows } from "../../common/sqlStorageGraph.ts";
 import {
   sql,
   type Selectable,
@@ -497,15 +498,15 @@ const ALL_CHAT_FIELD_KEYS = typedKeys(CHAT_FIELD_READERS);
  */
 export function rebuildChatSnapshot(
   row: SqlRow,
-  related: SqlRow,
-): SqlRow {
+  related: ChatRelatedRows,
+) {
   return {
     ...rebuild(
       chatSnapshotRow(row),
       ALL_CHAT_FIELD_KEYS,
       chatSnapshotRelations(related),
     ),
-    message: relationObjects(related, "messages"),
+    message: related.messages,
   };
 }
 

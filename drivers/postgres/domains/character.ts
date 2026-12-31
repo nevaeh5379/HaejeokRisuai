@@ -1,3 +1,6 @@
+import type { CharacterCreate } from "../../../shared/protocol/domain/storageWrites.ts";
+import { insertCharacterInTrx } from "../utils/insertRecords.ts";
+import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { sql, type Selectable, type Transaction } from "kysely";
 import {
   Character,
@@ -12,7 +15,6 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import type { CharacterTables, CharactersTable } from "../../../shared/protocol/tables/character.ts";
 import type { AttributeRow } from "../../common/relationalRows.ts";
-import { encodeJsonValue } from "../jsonCodec.ts";
 import { characterPatch } from "../patch/character/index.ts";
 import type { Rows as CharacterAttributePatchRows } from "../patch/character/attributes.ts";
 import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
@@ -27,7 +29,7 @@ import type { PostgresDatabase } from "../type.ts";
 import * as characterUtils from "../utils/character.ts";
 import { typedKeys } from "../utils/keys.ts";
 import { beginRevision } from "../utils/revision.ts";
-import { type ISqlStorageDomain,
+import { writeBatch, type ISqlStorageDomain,
   insertBatched,
   namespaceLogger,
   type PostgresDomainContext,
@@ -444,27 +446,26 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     });
     return this.ref(id);
   }
-  async create(name: string, chaId?: string): Promise<Character> {
-    const startedAt = Date.now();
-    characterLog.debug("character.create start", {
-      name,
-      chaId: chaId ?? null,
-    });
-    const query = this.ctx.db
-      .selectFrom(
-        sql<{ id: string; storage_revision: string }>`
-      system.character_apply_create(${JSON.stringify(encodeJsonValue(name))}::jsonb, ${JSON.stringify(encodeJsonValue(chaId ?? ""))}::jsonb)
-    `.as("result"),
-      )
-      .selectAll()
-      .compile();
-    const { id } = (await this.ctx.db.executeQuery(query)).rows[0];
-    characterLog.debug("character.create done", {
-      id,
-      ms: Date.now() - startedAt,
-    });
+  /** Inserts a character with its initial fields. 초기 필드를 포함해 캐릭터를 삽입한다. */
+  async create(name: string, initial?: CharacterCreate | string): Promise<Character> {
+    const fields = typeof initial === "string" ? { chaId: initial } : initial;
+    const id = fields?.chaId || crypto.randomUUID();
+    await this.createMany([{ ...fields, name, chaId: id }]);
     return this.ref(id);
   }
+
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"character">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "character:create", async trx => {
+      await insertOrdered(trx.$pickTables<keyof WriteTables>(), "character.characters", rows,
+        ({ chaId, ...fields }, position) =>
+          insertCharacterInTrx(trx, {
+            id: chaId ?? crypto.randomUUID(), position, data: { ...fields, type: "character" },
+          }));
+    });
+  }
+
   async read<K extends keyof CharacterFields>(
       id: string,
       ...keys: K[]

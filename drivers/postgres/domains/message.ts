@@ -1,3 +1,4 @@
+import type { MessageCreate, MessageWrite, MessageRemoval } from "../../../shared/protocol/domain/storageWrites.ts";
 import type { NodePostgresMessageSearchResult } from "../../../shared/protocol/databaseApi.ts";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type {
@@ -7,7 +8,7 @@ import type {
 import type { SqlMessagePage } from "../../../shared/storage/src/sqlStorage.ts";
 import * as messageFields from "../utils/messageFields.ts";
 import * as messageUtils from "../utils/message.ts";
-import {
+import { writeBatch,
   type ISqlStorageDomain,
   namespaceLogger,
   type PostgresDomainContext,
@@ -30,7 +31,7 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
    * Creates one message in a chat and links it to the active branch.
    * 채팅에 메시지 하나를 생성하고 활성 브랜치에 연결한다.
    */
-  async create(chatId: string, message: Message): Promise<Message> {
+  async create(chatId: string, message: MessageCreate): Promise<Message> {
     const startedAt = Date.now();
     messageLog.debug("message.create start", { chatId, role: message.role });
     const created = await messageFields.createMessage(
@@ -45,6 +46,12 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
       ms: Date.now() - startedAt,
     });
     return created;
+  }
+
+  /** Saves positioned messages and detaches removals in the same transaction. 한 트랜잭션에서 위치가 지정된 메시지를 저장하고 삭제 대상의 연결을 끊는다. */
+  async createMany(rows: readonly MessageWrite[], removals: readonly MessageRemoval[] = []): Promise<void> {
+    if (rows.length + removals.length === 0) return;
+    await writeBatch(this.ctx, "message:save", trx => messageUtils.writeMessages(trx, rows, removals));
   }
 
   /**
@@ -104,14 +111,14 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
    * Partially updates fields on an existing message by ID.
    * ID로 기존 메시지의 필드를 부분 수정한다.
    */
-  async update<T extends MessageUpdate<T>>(id: string, patch: T): Promise<void> {
+  async update<T extends MessageUpdate<T>>(id: string, patch: T, expectedRevision?: number): Promise<void> {
     const startedAt = Date.now();
     messageLog.debug("message.update start", { id });
     await messageFields.updateMessage(
       this.ctx.db,
       id,
       patch,
-      this.ctx.setCurrentRevision,
+      { onRevision: this.ctx.setCurrentRevision, expectedRevision },
     );
     messageLog.debug("message.update done", { id, ms: Date.now() - startedAt });
   }

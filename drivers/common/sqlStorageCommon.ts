@@ -1,7 +1,5 @@
 "use strict";
 
-import { z } from "zod";
-import type { NormalizedSqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { Message } from "../../shared/protocol/domain/database.ts";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
@@ -58,44 +56,6 @@ const SETTINGS_STORE_EXCLUDED_KEYS: readonly string[] = [
  */
 function readRowProperty(value: object, key: string): unknown {
   return Object.getOwnPropertyDescriptor(value, key)?.value;
-}
-
-const legacyModuleSchema = z.strictObject({ id: z.string() });
-const legacyModuleListSchema = z.array(legacyModuleSchema);
-
-function mergeLegacyModulesIntoPayload(
-  payload: NormalizedSqlCommit,
-  legacyModules: unknown,
-): void {
-  if (!payload.modules || legacyModules === undefined || legacyModules === null) {
-    return;
-  }
-  const modules = legacyModuleListSchema.parse(legacyModules);
-  const deleted = new Set<string>(payload.modules.deletes);
-  const changed = new Set<string>(
-    payload.modules.upserts.map((entry) => entry.id),
-  );
-  const inferredOrder: string[] = [
-    ...modules.map((module) => module.id).filter((id) => !deleted.has(id)),
-    ...payload.modules.upserts
-      .map((entry) => entry.id)
-      .filter((id) => !deleted.has(id)),
-  ];
-  const order: string[] = payload.modules.order || [...new Set(inferredOrder)];
-  const positions = new Map<string, number>(
-    order.map((id, position): [string, number] => [id, position]),
-  );
-  const migrated = modules.flatMap((module) => {
-    if (deleted.has(module.id) || changed.has(module.id)) return [];
-    return [
-      { id: module.id, position: positions.get(module.id) || 0, data: module },
-    ];
-  });
-  payload.modules.upserts = [...migrated, ...payload.modules.upserts];
-  payload.modules.order = order;
-  if (!payload.rootDeletes.includes("modules")) {
-    payload.rootDeletes.push("modules");
-  }
 }
 
 /** Settings snapshot plus its content hash, as each vendor returns it. */
@@ -708,7 +668,6 @@ export {
   createChatRelations,
   createMessageRelations,
   rebuildDatabaseGraph,
-  mergeLegacyModulesIntoPayload,
   pluginExtensionData,
   rebuildPluginRecords,
   createSettingColumnMappers,

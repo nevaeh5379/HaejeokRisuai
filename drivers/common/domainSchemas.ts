@@ -1,30 +1,20 @@
+import { triggerscriptSchema } from "../../shared/protocol/domain/triggerSchema.ts";
+import { risuModuleSchema } from "../../shared/protocol/domain/moduleSchema.ts";
 import { z } from "zod";
-import type { OpenAIChat } from "../../shared/chat/types.ts";
-import type { SerializableHypaV2Data } from "../../shared/protocol/domain/hypaV2Data.ts";
-import type { SerializableHypaV3Data } from "../../shared/protocol/domain/hypaV3Data.ts";
 import {
   customScriptSchema,
   loreBookSchema,
   loreCacheSchema,
 } from "../../shared/protocol/domain/moduleSchema.ts";
 import { presetSchema } from "../../shared/protocol/domain/presetSchema.ts";
-import {
-  settingKeySchema,
-  settingValueSchema,
-} from "../../shared/protocol/domain/settingSchema.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
-import { illustrationSchema } from "../../shared/protocol/src/illustration.ts";
-import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
 import type { PluginRecordRow } from "./relationalRows.ts";
 import { decodeJsonValue } from "../postgres/jsonCodec.ts";
-import {
-  characterDataSchema,
-  chatDataSchema,
-  messageDataSchema,
-  moduleDataSchema,
-  pluginDataSchema,
-  presetDataSchema,
-} from "../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
+import { hypaV2DataSchema, hypaV3DataSchema } from "../../shared/protocol/domain/restoreRecord.ts";
+export {
+  openAIChatSchema, hypaV2DataSchema, hypaV3DataSchema, characterUpdateObjectSchema,
+  groupChatUpdateObjectSchema, chatUpdateObjectSchema, messageSchema, restoreRecordSchema,
+} from "../../shared/protocol/domain/restoreRecord.ts";
 
 export type { SqlRow as SqlResultRow } from "./sqlDialect.ts";
 export { customScriptSchema, loreBookSchema, loreCacheSchema };
@@ -65,82 +55,6 @@ export function parseStoredBotPresetData(
   );
 }
 
-const multiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-
-/** One stored OpenAI chat message payload. */
-export const openAIChatSchema: z.ZodType<OpenAIChat> = z.strictObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  multimodals: z.array(multiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
-
-/** Stored HYPA V2 memory payload. */
-export const hypaV2DataSchema: z.ZodType<SerializableHypaV2Data> =
-  z.strictObject({
-    lastMainChunkID: z.number(),
-    mainChunks: z.array(
-      z.strictObject({
-        id: z.number(),
-        text: z.string(),
-        chatMemos: z.array(z.string().nullable()),
-        lastChatMemo: z.string().nullable(),
-      }),
-    ),
-    chunks: z.array(
-      z.strictObject({
-        mainChunkID: z.number(),
-        text: z.string(),
-      }),
-    ),
-  });
-
-/** Stored HYPA V3 memory payload. */
-export const hypaV3DataSchema: z.ZodType<SerializableHypaV3Data> =
-  z.strictObject({
-    summaries: z.array(
-      z.strictObject({
-        text: z.string(),
-        chatMemos: z.array(z.string().nullable()),
-        isImportant: z.boolean(),
-        categoryId: z.string().optional(),
-        tags: z.array(z.string()).optional(),
-      }),
-    ),
-    categories: z
-      .array(z.strictObject({ id: z.string(), name: z.string() }))
-      .optional(),
-    lastSelectedSummaries: z.array(z.number()).optional(),
-    metrics: z
-      .strictObject({
-        lastImportantSummaries: z.array(z.number()),
-        lastRecentSummaries: z.array(z.number()),
-        lastSimilarSummaries: z.array(z.number()),
-        lastRandomSummaries: z.array(z.number()),
-      })
-      .optional(),
-    modalSettings: z
-      .strictObject({
-        displayMode: z.enum(["All", "Range", "Recent"]),
-        displayRangeFrom: z.number(),
-        displayRangeTo: z.number(),
-        displayRecentCount: z.number(),
-        displayImportant: z.boolean(),
-        displaySelected: z.boolean(),
-      })
-      .optional(),
-  });
-
 /** Stored memory payload of a chat; the row's `memory_type` selects the variant. */
 export const chatMemoryPayloadSchema = z.union([
   hypaV2DataSchema,
@@ -148,15 +62,7 @@ export const chatMemoryPayloadSchema = z.union([
 ]);
 export type ChatMemoryPayload = z.infer<typeof chatMemoryPayloadSchema>;
 
-/** Stored trigger script payload; trigger action fields remain open. */
-export const triggerScriptPayloadSchema = z.strictObject({
-  comment: z.string(),
-  type: z.enum(["start", "manual", "output", "input", "display", "request"]),
-  conditions: z.array(z.strictObject({ type: z.string() })),
-  effect: z.array(z.strictObject({ type: z.string() })),
-  lowLevelAccess: z.boolean().optional(),
-  subModel: z.string().optional(),
-});
+export const triggerScriptPayloadSchema = triggerscriptSchema;
 export type TriggerScriptPayload = z.infer<typeof triggerScriptPayloadSchema>;
 
 const personaCoreShape = {
@@ -170,12 +76,14 @@ const personaCoreShape = {
 /** Stored persona payload; `embeddedModule` and other extras stay intact. */
 export const risuPersonaSchema = z.strictObject({
   ...personaCoreShape,
+  embeddedModule: risuModuleSchema.optional(),
   id: z.string().optional(),
 });
 
 /** Persona payload after the driver normalizes its required identity. */
 export const normalizedPersonaSchema = z.strictObject({
   ...personaCoreShape,
+  embeddedModule: risuModuleSchema.optional(),
   id: z.string(),
 });
 
@@ -264,146 +172,3 @@ export const pluginMetadataSchema = z.strictObject({
   enabled: z.boolean().optional(),
   ...pluginExtensionShape,
 });
-
-const messageGenerationInfoSchema = z.strictObject({
-  model: z.string().optional(),
-  generationId: z.string().optional(),
-  inputTokens: z.number().optional(),
-  outputTokens: z.number().optional(),
-  maxContext: z.number().optional(),
-  stageTiming: z
-    .strictObject({
-      stage1: z.number().optional(),
-      stage2: z.number().optional(),
-      stage3: z.number().optional(),
-      stage4: z.number().optional(),
-    })
-    .optional(),
-});
-
-const messagePresetInfoSchema = z.strictObject({
-  promptName: z.string().optional(),
-  promptToggles: z
-    .array(z.strictObject({ key: z.string(), value: z.string() }))
-    .optional(),
-  promptText: z.array(openAIChatSchema).optional(),
-});
-
-/** Message payload stored inside chat or branch records. */
-export const messageSchema = z.strictObject({
-  illustrations: z.array(illustrationSchema),
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-  saying: z.string(),
-  chatId: z.string(),
-  time: z.number(),
-  generationInfo: messageGenerationInfoSchema,
-  promptInfo: messagePresetInfoSchema,
-  name: z.string(),
-  otherUser: z.boolean(),
-  disabled: z.union([z.boolean(), z.literal("allBefore")]),
-  isComment: z.boolean(),
-});
-
-const authorNoteRecordSchema = z.strictObject({
-  id: z.string(),
-  name: z.string(),
-  content: z.string(),
-  contentHash: z.string(),
-  updatedAt: z.number(),
-});
-
-const branchRecordSchema = z.strictObject({
-  id: z.string(),
-  chatId: z.string().optional(),
-  parentBranchId: z.string().nullish(),
-  forkMessageId: z.string().nullish(),
-  headMessageId: z.string().nullish(),
-  reason: z.enum(["root", "manual", "reroll"]),
-  createdAt: z.number().optional(),
-});
-
-/** Concrete discriminated schema of a staged backup restore record. */
-export const restoreRecordSchema: z.ZodType<RestoreRecord> =
-  z.discriminatedUnion("type", [
-    z.strictObject({
-      type: z.literal("author-note"),
-      data: authorNoteRecordSchema,
-    }),
-    z.strictObject({
-      type: z.literal("author-note-settings"),
-      allowScriptWrite: z.boolean(),
-    }),
-    z.strictObject({
-      type: z.literal("meta"),
-      formatVersion: z.literal(1),
-      revision: z.number(),
-    }),
-    z.strictObject({
-      type: z.literal("setting"),
-      key: settingKeySchema,
-      value: settingValueSchema,
-    }),
-    z.strictObject({
-      type: z.literal("plugin-storage"),
-      key: z.string(),
-      value: z.string(),
-    }),
-    z.strictObject({
-      type: z.literal("plugin"),
-      position: z.number(),
-      id: z.string(),
-      data: pluginDataSchema,
-      script: z.string(),
-    }),
-    z.strictObject({
-      type: z.literal("module"),
-      position: z.number(),
-      id: z.string(),
-      data: moduleDataSchema,
-    }),
-    z.strictObject({
-      type: z.literal("preset"),
-      position: z.number(),
-      id: z.string(),
-      data: presetDataSchema,
-    }),
-    z.strictObject({
-      type: z.literal("character"),
-      position: z.number(),
-      id: z.string(),
-      data: characterDataSchema,
-    }),
-    z.strictObject({
-      type: z.literal("chat"),
-      characterId: z.string(),
-      position: z.number(),
-      id: z.string(),
-      data: chatDataSchema,
-    }),
-    z.strictObject({
-      type: z.literal("branch"),
-      chatId: z.string(),
-      data: branchRecordSchema,
-    }),
-    z.strictObject({
-      type: z.literal("active-branch"),
-      chatId: z.string(),
-      branchId: z.string(),
-    }),
-    z.strictObject({
-      type: z.literal("message"),
-      chatId: z.string(),
-      id: z.string(),
-      position: z.number(),
-      parentMessageId: z.string().optional(),
-      originBranchId: z.string(),
-      data: messageDataSchema,
-    }),
-    z.strictObject({
-      type: z.literal("cold-storage"),
-      key: z.string(),
-      value: z.string(),
-    }),
-  ]);
-

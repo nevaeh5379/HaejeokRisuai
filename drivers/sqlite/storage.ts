@@ -2,10 +2,6 @@ import { getLogger } from "@logtape/logtape";
 import { sql, type Kysely } from "kysely";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../shared/protocol/src/sqlCommit.ts";
-import type {
   ISqlStorage,
   SqlBackendKind,
   SqlDatabaseSnapshotResult,
@@ -60,7 +56,10 @@ export type { SqliteMigrationProgress, SqliteMigrationProgressCallback };
 export interface SqliteStorageOptions {
   readonly onMigrationProgress?: SqliteMigrationProgressCallback;
 }
-import * as commitUtils from "./utils/commit.ts";
+import { exportDatabaseSnapshot } from "./utils/snapshot.ts";
+import { clearRecords, type WriteTables } from "../common/writes/records.ts";
+import { replaceDatabase } from "../common/replaceDatabase.ts";
+import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
 import * as restoreUtils from "./utils/restore.ts";
 
 /**
@@ -311,7 +310,7 @@ export class SqliteStorage
     async (): Promise<SqlDatabaseSnapshotResult | null> => {
     const startedAt = Date.now();
     driverLog.debug("exportSnapshot start");
-    const snapshot = await commitUtils.exportDatabaseSnapshot(this.db);
+    const snapshot = await exportDatabaseSnapshot(this.db);
     if (snapshot) {
       this.setCurrentRevision(snapshot.revision);
     }
@@ -323,60 +322,22 @@ export class SqliteStorage
     return snapshot;
   };
 
-  /**
-   * Commits atomic storage mutations using SQLite transaction write batching.
-   * SQLite 트랜잭션 쓰기 배치를 사용해 원자적 저장소 변경을 커밋한다.
-   *
-   * @param commit - Storage mutation commit payload. 저장소 변경 커밋 페이로드.
-   * @returns Commit result with updated revision. 갱신된 리비전을 포함한 커밋 결과.
-   */
-  readonly commit = async (commit: SqlCommit): Promise<SqlCommitResult> => {
-    const startedAt = Date.now();
-    driverLog.debug("commit start", {
-      baseRevision: commit.baseRevision,
-      action: commit.action ?? null,
-      replaceAll: commit.replaceAll ?? false,
-      characters: commit.characters.length,
-      chats: commit.chats.length,
-      messages: commit.messages.length,
+  /** Clears live domain data in one revision. 단일 리비전에서 현재 도메인 데이터를 비운다. */
+  readonly reset = async (): Promise<void> => {
+    const revision = await this.db.transaction().execute(async trx => {
+      await lockStorageRevision(trx);
+      const next = await beginRevision(trx, "reset");
+      await trx.deleteFrom("chat.messages").execute();
+      await trx.deleteFrom("cold.archives").execute();
+      await clearRecords(trx.$pickTables<keyof WriteTables>());
+      return next;
     });
-    const result = await commitUtils.commitChanges(
-      this.db,
-      commit,
-      this.setCurrentRevision,
-      this.batchController,
-    );
-    driverLog.debug("commit done", {
-      revision: result.revision,
-      ms: Date.now() - startedAt,
-    });
-    return result;
+    this.setCurrentRevision(revision);
   };
 
-  /**
-   * Replaces database contents entirely from a snapshot.
-   * 스냅샷으로 데이터베이스 전체 내용을 교체한다.
-   *
-   * @param database - Source database snapshot. 원본 데이터베이스 스냅샷.
-   * @param onProgress - Optional progress callback. 선택적 진행률 콜백.
-   * @returns `true` once replacement succeeds. 교체 성공 시 `true`.
-   */
-  readonly replace = async (
+  /** Replaces data from a snapshot. 스냅샷으로 데이터를 교체한다. */
+  readonly replace = (
     database: Database,
     onProgress?: (status: string, progress?: number) => void,
-  ): Promise<boolean> => {
-    const startedAt = Date.now();
-    driverLog.debug("replace start");
-    const replaced = await commitUtils.replaceDatabase(this.db, database, {
-      onProgress,
-      onRevision: this.setCurrentRevision,
-      batchController: this.batchController,
-    });
-    driverLog.debug("replace done", {
-      replaced,
-      revision: this.currentRevision,
-      ms: Date.now() - startedAt,
-    });
-    return replaced;
-  };
+  ): Promise<boolean> => replaceDatabase(this, database, onProgress);
 }

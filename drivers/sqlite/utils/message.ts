@@ -1,9 +1,9 @@
+import { recomputeSqliteLastMessageTime, setSqliteWriteGuard } from "../kysely/sqlHelpers.ts";
+import type { MessageWrite, MessageRemoval } from "../../../shared/protocol/domain/storageWrites.ts";
 //TODO Files requiring code review
 import { sql, type Kysely, type Transaction } from "kysely";
-import { z } from "zod";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type { NodePostgresMessageSearchResult } from "../../../shared/protocol/databaseApi.ts";
-import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
 import type {
   RecentChat,
   SqlMessagePage,
@@ -21,11 +21,11 @@ import { sqliteIlike, sqliteNow } from "../kysely/sqlHelpers.ts";
 import {
   detachMessagesFromBranchGraph,
   ensureChatBranchGraph,
+  ensureChatBranchGraphs,
   linkIncomingMessagesToActiveBranches,
   loadActiveBranchMessagesMany,
   loadBranchPage,
 } from "./branch.ts";
-import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 /** Aggregate row of a recent chat summary. 최근 채팅 요약 집계 행. */
 type RecentChatRow = {
@@ -110,7 +110,7 @@ type UpsertMessageInput = {
   chatId: string;
   messageId: string;
   position: number;
-  data: unknown;
+  data: Partial<Message>;
 };
 
 /** Core `chat.messages` columns written by a message upsert. 메시지 업서트가 기록하는 `chat.messages` 핵심 컬럼. */
@@ -696,83 +696,34 @@ export async function bulkUpsertMessagesInTransaction(
   return batches.saved;
 }
 
-const legacyMessageIdSchema = z.strictObject({
-  id: z.string(),
-});
-
-/**
- * Saves one message atomically through the revision-guarded write path and links it to the active branch.
- * 리비전 검증 쓰기 경로로 메시지 하나를 원자적으로 저장하고 활성 브랜치에 연결한다.
- */
-export async function saveMessage(
-  db: Kysely<PostgresDatabase>,
-  chatId: string,
-  message: Message & { position: number },
-  onRevision?: (rev: number) => void,
-): Promise<SqlCommitResult> {
-  if (typeof chatId !== "string" || chatId.trim().length === 0) {
-    throw new PostgresPayloadError("chatId must be a non-empty string");
+/** Maintains branch links and chat timestamps for bounded message batches. 크기가 제한된 메시지 배치의 분기 연결과 채팅 시각을 관리한다. */
+export async function writeMessages(
+  trx: Transaction<PostgresDatabase>,
+  rows: readonly MessageWrite[],
+  removals: readonly MessageRemoval[],
+): Promise<void> {
+  await setSqliteWriteGuard(trx, "last_message_time", true);
+  try {
+    await detachMessagesFromBranchGraph(trx, removals);
+    for (const { chatId, ids } of removals) {
+      for (let i = 0; i < ids.length; i += 500) {
+        await trx.deleteFrom("chat.messages").where("chat_id", "=", chatId)
+          .where("id", "in", ids.slice(i, i + 500)).execute();
+      }
+    }
+    for (let i = 0; i < rows.length; i += 400) {
+      const inputs = rows.slice(i, i + 400).map(({ id, chatId, position, data }) => ({
+        messageId: id, chatId, position, data,
+      }));
+      const saved = await bulkUpsertMessagesInTransaction(trx, inputs);
+      await ensureChatBranchGraphs(trx, [...new Set(saved.map(row => row.chatId))]);
+      await linkIncomingMessagesToActiveBranches(trx, saved);
+    }
+    const chats = new Set([...rows.map(row => row.chatId), ...removals.map(row => row.chatId)]);
+    await recomputeSqliteLastMessageTime(trx, [...chats]);
+  } finally {
+    await setSqliteWriteGuard(trx, "last_message_time", false);
   }
-  const chatIdText =
-    typeof message.chatId === "string" && message.chatId.length > 0
-      ? message.chatId
-      : undefined;
-  const parsedId = legacyMessageIdSchema.safeParse(message);
-  const fallbackId = parsedId.success ? parsedId.data.id : undefined;
-  const messageId = chatIdText ?? fallbackId;
-  if (messageId === undefined || messageId.trim().length === 0) {
-    throw new PostgresPayloadError("message must have a non-empty chatId");
-  }
-
-  return db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-    const revision = await beginRevision(trx, "message:save");
-    onRevision?.(revision);
-
-    const saved = await upsertMessageInTransaction(trx, {
-      chatId,
-      messageId,
-      position: message.position,
-      data: message,
-    });
-    await ensureChatBranchGraph(trx, chatId);
-    await linkIncomingMessagesToActiveBranches(trx, [saved]);
-
-    return { revision };
-  });
-}
-
-/**
- * Deletes a message from a chat after detaching it from the branch graph.
- * 브랜치 그래프에서 분리한 뒤 채팅에서 메시지를 삭제한다.
- */
-export async function deleteMessage(
-  db: Kysely<PostgresDatabase>,
-  chatId: string,
-  messageId: string,
-  onRevision?: (rev: number) => void,
-): Promise<SqlCommitResult> {
-  if (typeof chatId !== "string" || chatId.trim().length === 0) {
-    throw new PostgresPayloadError("chatId must be a non-empty string");
-  }
-  if (typeof messageId !== "string" || messageId.trim().length === 0) {
-    throw new PostgresPayloadError("messageId must be a non-empty string");
-  }
-
-  return db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-    const revision = await beginRevision(trx, "message:delete");
-    onRevision?.(revision);
-
-    await detachMessagesFromBranchGraph(trx, [{ chatId, ids: [messageId] }]);
-    await trx
-      .deleteFrom("chat.messages")
-      .where("chat_id", "=", chatId)
-      .where("id", "=", messageId)
-      .execute();
-
-    return { revision };
-  });
 }
 
 /**

@@ -5,11 +5,6 @@ import {
   parseRealtimeEvent,
   type RealtimeDatabaseChangeEvent,
 } from "@risuai/protocol/src/realtimeEvents.ts";
-import {
-  createSqlCommitValidator,
-  deriveSqlCommitImpact,
-} from "@risuai/protocol/src/sqlCommit.ts";
-import { StoragePayloadError } from "../../../drivers/common/storageErrors.ts";
 import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
 import { storageTrpcRouter } from "../../../backend/api/trpc/router.ts";
@@ -26,7 +21,6 @@ import {
   messagesQueryCache,
   messagesSqlCache,
 } from "src/ts/storage/sql/chatScreenQueryCaches";
-import { createEmptySqlCommit } from "src/ts/storage/sql/sqlCommit";
 import { createSqlQuery, type SqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import {
   getSqlStorage,
@@ -56,12 +50,12 @@ async function waitForQuerySettled<T>(query: SqlQuery<T>): Promise<void> {
 }
 
 /**
- * Verifies that `root.commit` invalidates `messagesQueryCache`,
+ * Verifies that `domain writes` invalidates `messagesQueryCache`,
  * `DBCache`, and reactive `storageVersion` counters.
- * `root.commit`이 `messagesQueryCache`, `DBCache` 및
+ * `domain writes`이 `messagesQueryCache`, `DBCache` 및
  * 반응형 `storageVersion` 카운터를 무효화하는지 검증한다.
  */
-async function verifyRootCommitInvalidation(): Promise<void> {
+async function verifyDomainInvalidation(): Promise<void> {
   const handle = await openInMemorySqlStorage();
   try {
     setSqlStorageForTesting(handle.storage);
@@ -96,22 +90,13 @@ async function verifyRootCommitInvalidation(): Promise<void> {
     const chatVersionBefore = storageVersion.chat;
     const personaVersionBefore = storageVersion.persona;
     const moduleVersionBefore = storageVersion.module;
-    const commit = createEmptySqlCommit(sql.getRevision(), "illustration");
-    commit.root.upserts.push({ key: "personas", value: [] });
-    commit.root.deletes.push("enabledModules");
-    commit.messages.push({
-      id: "msg-1",
-      chatId: chat.id,
-      position: 0,
-      data: { chatId: "msg-1", role: "user", data: "after commit" },
-    });
-    commit.chats.push({
-      id: chat.id,
-      characterId: character.id,
-      position: 0,
-      data: { id: chat.id, name: "Committed Chat" },
-    });
-    await sql.commit(commit);
+    await sql.setting.setMany({ personas: [] });
+    await sql.setting.delete("enabledModules");
+    await sql.message.createMany([{
+      id: "msg-1", chatId: chat.id, position: 0,
+      data: { role: "user", data: "after commit" },
+    }]);
+    await sql.chat.update(chat.id, { name: "Committed Chat" });
 
     expect(storageVersion.message).toBeGreaterThan(messageVersionBefore);
     expect(storageVersion.chat).toBeGreaterThan(chatVersionBefore);
@@ -347,32 +332,6 @@ async function verifyRealtimeMessageOnlyMutationEvents(): Promise<void> {
 }
 
 /**
- * Verifies that commit impact includes chat manifests and character touches.
- * 커밋 영향도에 채팅 매니페스트와 캐릭터 터치를 반영하는지 검증함.
- */
-function verifyCommitImpactIncludesAllChangedRecords(): void {
-  const validateCommit = createSqlCommitValidator({
-    PayloadError: StoragePayloadError,
-  });
-  const chatImpact = deriveSqlCommitImpact(
-    validateCommit({
-      ...createEmptySqlCommit(0),
-      chatManifests: [{ characterId: "char-1", ids: [] }],
-    }),
-  );
-  expect(chatImpact.chatsChanged).toBe(true);
-
-  const touchImpact = deriveSqlCommitImpact(
-    validateCommit({
-      ...createEmptySqlCommit(0),
-      characterTouches: [{ id: "char-1", lastInteraction: 123 }],
-    }),
-  );
-  expect(touchImpact.charactersChanged).toBe(true);
-  expect(touchImpact.characterIds).toEqual(["char-1"]);
-}
-
-/**
  * Verifies that `resetSqlStorage` releases `DBCache` entries and listeners so
  * a freshly attached storage never observes stale cached values.
  * `resetSqlStorage`가 `DBCache` 항목과 구독을 해제해 새로 연결된 저장소가
@@ -403,10 +362,9 @@ async function verifyResetReleasesDBCache(): Promise<void> {
 }
 
 describe("SQL storage invalidation, branch activation, realtime chat events, and listener lifecycle (ISqlStorage)", () => {
-  test("root.commit invalidates messagesQueryCache, DBCache, and storageVersion counters", verifyRootCommitInvalidation);
+  test("domain writes invalidates messagesQueryCache, DBCache, and storageVersion counters", verifyDomainInvalidation);
   test("branch.activate invalidates activeChatQueryCache and updates activeChatQuery", verifyBranchActivationInvalidation);
   test("realtime mutation events mark chatsChanged for chat.create and chat.folder.* and survive coalescing", verifyRealtimeChatMutationEvents);
   test("message-only realtime mutations keep chatsChanged false unless merged with chat changes", verifyRealtimeMessageOnlyMutationEvents);
-  test("commit impact includes chat manifests and character touches", verifyCommitImpactIncludesAllChangedRecords);
   test("resetSqlStorage releases DBCache state and listeners", verifyResetReleasesDBCache);
 });

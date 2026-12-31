@@ -405,7 +405,7 @@ export function planPresetRead(
  * Builds default column and serialized JSONB values for a new preset row.
  * 새 프리셋 행의 기본 컬럼과 직렬화된 JSONB 값을 생성한다.
  */
-export function buildInitialPresetRecord(name: string): {
+export function buildInitialPresetRecord(fields: PresetUpdate & { name: string }): {
   nameColumn: string;
   imageColumn: string;
   apiTypeColumn: string;
@@ -414,16 +414,17 @@ export function buildInitialPresetRecord(name: string): {
   contentHash: string;
 } {
   const settings = presetSchema.parse({});
-  const data = { name, ...settings };
+  const { name } = fields;
+  const data = settings;
 
-  const encoded = encodeJsonValue(data);
+  const encoded = encodeJsonValue({ ...data, ...fields });
   const serializedData = JSON.stringify(encoded);
-  const apiType = settings.apiType;
-  const aiModel = settings.aiModel;
+  const apiType = fields.apiType ?? settings.apiType;
+  const aiModel = fields.aiModel ?? settings.aiModel;
 
   return {
     nameColumn: canUseText(name) ? name : "",
-    imageColumn: "",
+    imageColumn: fields.image ?? "",
     apiTypeColumn: canUseText(apiType) ? apiType : "",
     aiModelColumn: canUseText(aiModel) ? aiModel : "",
     serializedData,

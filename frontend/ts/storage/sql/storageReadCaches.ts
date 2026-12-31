@@ -372,11 +372,11 @@ class DBCacheStorageContext {
     patch: DBCacheFieldPatch<T>;
     dropPatch?: DBCacheFieldPatch<T>;
     writePatch?: DBCacheFieldPatch<T>;
-    commit: () => Promise<void>;
+    write: () => Promise<void>;
   }): Promise<void> {
     const domainVersion = this.cache.captureVersions([options.domain]);
     options.fields.drop(options.id, options.dropPatch ?? options.patch);
-    await options.commit();
+    await options.write();
     if (this.cache.areVersionsCurrent([options.domain], domainVersion)) {
       options.fields.write(options.id, options.writePatch ?? options.patch);
     }
@@ -405,7 +405,7 @@ class DBCacheStorageContext {
         fields: this.presets,
         id,
         patch,
-        commit: () => preset.update(id, patch),
+        write: () => preset.update(id, patch),
       });
     const wrapRef = (id: string): Preset =>
       new Preset(
@@ -436,8 +436,8 @@ class DBCacheStorageContext {
         },
         set: (id) => preset.active.set(id),
       },
-      create: async (name) => {
-        const created = await preset.create(name);
+      create: async (name, initial) => {
+        const created = await preset.create(name, initial);
         return wrapRef(created.id);
       },
     };
@@ -475,8 +475,8 @@ class DBCacheStorageContext {
         },
         set: (id) => persona.active.set(id),
       },
-      create: async (name) => {
-        const created = await persona.create(name);
+      create: async (name, initial) => {
+        const created = await persona.create(name, initial);
         return wrapRef(created.id);
       },
     };
@@ -491,7 +491,7 @@ class DBCacheStorageContext {
         fields: this.characters,
         id,
         patch,
-        commit: () => character.update(id, patch),
+        write: () => character.update(id, patch),
       });
     const wrapRef = (id: string): Character =>
       new Character(
@@ -551,7 +551,7 @@ class DBCacheStorageContext {
             }
           : patch,
         writePatch: rebuildsMembers ? omitGroupMembershipFields(patch) : patch,
-        commit: () => group.update(id, patch),
+        write: () => group.update(id, patch),
       });
     };
     const wrapRef = (id: string): GroupChat =>
@@ -587,7 +587,7 @@ class DBCacheStorageContext {
         fields: this.chats,
         id,
         patch,
-        commit: () => chat.update(id, patch),
+        write: () => chat.update(id, patch),
       });
     const wrapRef = (id: string): Chat =>
       new Chat(
@@ -600,7 +600,7 @@ class DBCacheStorageContext {
             fields: this.chats,
             id,
             patch,
-            commit: () => chat.update(id, patch),
+            write: () => chat.update(id, patch),
           }),
       );
     return {
@@ -654,8 +654,8 @@ class DBCacheStorageContext {
         await module.load(id);
         return wrapRef(id);
       },
-      create: async (name) => {
-        const created = await module.create(name);
+      create: async (name, initial) => {
+        const created = await module.create(name, initial);
         return wrapRef(created.id);
       },
       read: readModule,

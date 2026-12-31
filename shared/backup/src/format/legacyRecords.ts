@@ -1,3 +1,4 @@
+import { restoreRecordSchema, type RestoreRecord } from "../../../protocol/domain/restoreRecord.ts";
 import settings from "../../../protocol/settings.ts";
 import {
   preparePortableDatabaseForBranchRestore,
@@ -72,6 +73,8 @@ interface LegacyChatRecord {
   message?: LegacyMessageRecord[];
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
+  messageOffset?: number;
+  messageTotal?: number;
   detailsLoaded?: boolean;
 }
 
@@ -99,12 +102,12 @@ interface LegacyAuthorNoteRecord {
 /** Portable database subset consumed by legacy record conversion. */
 export interface LegacyBackupSourceDatabase {
   characters?: LegacyCharacterRecord[];
-  botPresets?: Array<{ id?: string }>;
+  botPresets?: Array<{ id?: string; name?: string }>;
   botPresetsId?: number | string;
   globalAuthorNotes?: LegacyAuthorNoteRecord[];
   globalAuthorNoteSettings?: { allowScriptWrite?: boolean };
   pluginCustomStorage?: object;
-  modules?: Array<{ id?: string }>;
+  modules?: Array<{ id?: string; name?: string }>;
   moduleIntergration?: string;
 }
 
@@ -130,6 +133,8 @@ function chatData(chat: LegacyChatRecord): object {
   delete data.id;
   delete data.messagesLoaded;
   delete data.messagesFullyLoaded;
+  delete data.messageOffset;
+  delete data.messageTotal;
   delete data.detailsLoaded;
   return data;
 }
@@ -373,7 +378,7 @@ function* characterRecords(
 function isSkippedSetting(
   key: string,
   value: unknown,
-  presets: Array<{ id?: string }>,
+  presets: Array<{ id?: string; name?: string }>,
 ): boolean {
   if (
     EXCLUDED_SETTING_KEYS.has(key) ||
@@ -388,7 +393,7 @@ function isSkippedSetting(
 
 function* settingRecords(
   database: LegacyBackupSourceDatabase,
-  presets: Array<{ id?: string }>,
+  presets: Array<{ id?: string; name?: string }>,
   presetIds: string[],
   activePresetIndex: number,
 ): Generator<LegacyBackupSqlRecord> {
@@ -453,7 +458,7 @@ function* moduleRecords(
 
 function presetData(
   database: LegacyBackupSourceDatabase,
-  presets: Array<{ id?: string }>,
+  presets: Array<{ id?: string; name?: string }>,
   position: number,
   activePresetIndex: number,
 ): object {
@@ -468,7 +473,7 @@ function presetData(
 
 function* presetRecords(
   database: LegacyBackupSourceDatabase,
-  presets: Array<{ id?: string }>,
+  presets: Array<{ id?: string; name?: string }>,
   presetIds: string[],
   activePresetIndex: number,
 ): Generator<LegacyBackupSqlRecord> {
@@ -514,7 +519,7 @@ export function* iterateLegacyBackupSqlRecords(
   );
 
   const presets = Array.isArray(database.botPresets) ? database.botPresets : [];
-  const presetIds = presets.map(() => idFactory());
+  const presetIds = presets.map(preset => resolveId(preset.id, idFactory));
   const activePresetIndex =
     presets.length > 0
       ? Math.max(
@@ -535,4 +540,8 @@ export function* iterateLegacyBackupSqlRecords(
     ? database.characters
     : [];
   yield* characterRecords(characters, branchGraphs, idFactory);
+}
+/** Validates a bounded legacy batch before staging it for replacement. 교체를 위해 스테이징하기 전에 크기가 제한된 레거시 배치를 검증한다. */
+export function parseLegacyRestoreBatch(records: readonly LegacyBackupSqlRecord[]): RestoreRecord[] {
+  return records.map(record => restoreRecordSchema.parse(record));
 }

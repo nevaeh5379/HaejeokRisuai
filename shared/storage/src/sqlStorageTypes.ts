@@ -1,7 +1,6 @@
 import type { ChatFields } from "../../protocol/domain/chat.ts";
 import type { botPreset, Message } from "../../protocol/domain/database.ts";
 import type { Database } from "../../protocol/domain/legacy/database.ts";
-import type { LegacyBackupSqlRecord } from "../../backup/src/format/legacyRecords.ts";
 
 export type SqlBackendKind =
   "node" | "web-sqlite" | "tauri-sqlite" | "capacitor-sqlite";
@@ -130,15 +129,14 @@ export interface BotPresetSummary {
  * Self-describing record in a portable backup restore queue.
  * 포터블 백업 복원 큐의 자기 서술적 레코드.
  */
-export type RestoreRecord =
-  LegacyBackupSqlRecord | { type: "cold-storage"; key: string; value: string };
+export type { RestoreRecord } from "../../protocol/domain/restoreRecord.ts";
 
 /**
  * Progress reported while staged restore records are applied.
  * 스테이징된 복원 레코드 적용 진행 상황.
  */
 export interface RestoreApplyProgress {
-  /** `applying` writes records; `committing` is the final revision bump. */
+  /** Reports domain writes and queue finalization. 도메인 쓰기와 큐 마무리 진행 상황을 보고한다. */
   phase: "applying" | "committing";
   applied: number;
   total: number;
@@ -258,7 +256,6 @@ export type { Module, ModuleFields, ModuleUpdate } from "../../protocol/domain/m
 export type { PromptFields, PromptUpdate } from "../../protocol/domain/prompt.ts";
 export type { SettingFields } from "../../protocol/domain/setting.ts";
 export type { IPluginStorage } from "../../protocol/domain/pluginStorage.ts";
-export type { SqlCommit, SqlCommitResult } from "../../protocol/src/sqlCommit.ts";
 export type { LegacyBackupSqlRecord } from "../../backup/src/format/legacyRecords.ts";
 export type {
   NodePostgresRevision,

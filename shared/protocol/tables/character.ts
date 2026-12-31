@@ -135,7 +135,7 @@ export interface LoreEntriesTable {
   insert_order: Generated<number>;
   comment: Generated<string>;
   content: Generated<string>;
-  mode: Generated<string>;
+  mode: Generated<loreBook["mode"]>;
   always_active: Generated<boolean>;
   selective: Generated<boolean>;
   case_sensitive: boolean | null;

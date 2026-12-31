@@ -1,7 +1,6 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { z } from "zod";
 import type { RealtimeDatabaseChangeEvent } from "../../shared/protocol/src/realtimeEvents.ts";
-import type { SqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
 import type {
   DriverConfig,
   DriverPlatform,
@@ -28,12 +27,6 @@ export interface BackendApiContext {
   onMutation?: (
     event: RealtimeDatabaseChangeEvent,
     revision: number | null,
-    sourceClientId: string | null,
-  ) => void;
-  /** Optional typed observer invoked after every `root.commit` procedure. 모든 `root.commit` 프로시저 이후 호출되는 선택적 타입 관찰자. */
-  onCommit?: (
-    commit: SqlCommit,
-    revision: number,
     sourceClientId: string | null,
   ) => void;
 }
@@ -196,7 +189,6 @@ export function createBackendApiRouter(
               getStorage: ctx.getStorage,
               sourceClientId: req.headers.get("x-risu-client-id"),
               onMutation: ctx.onMutation,
-              onCommit: ctx.onCommit,
             }),
           });
         }

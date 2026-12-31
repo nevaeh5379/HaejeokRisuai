@@ -1,3 +1,6 @@
+import type { MessageCreate } from "../../../shared/protocol/domain/storageWrites.ts";
+import { buildMessage } from "../../common/writes/records.ts";
+import { PostgresRevisionConflictError } from "../../common/storageErrors.ts";
 import type { Kysely, Selectable, Transaction, Updateable } from "kysely";
 import type { OpenAIChat } from "../../../shared/chat/types.ts";
 import type {
@@ -250,23 +253,25 @@ async function replaceIllustrations(
 export async function createMessage(
   db: Kysely<PostgresDatabase>,
   chatId: string,
-  message: Message,
+  message: MessageCreate,
   onRevision?: (rev: number) => void,
 ): Promise<Message> {
-  const id = message.chatId || crypto.randomUUID();
-  const created: Message = { ...message, chatId: id };
-  await db.transaction().execute(async (trx) => {
+  const { created, position: requested } = buildMessage(message);
+  const id = created.chatId;
+  const revision = await db.transaction().execute(async (trx) => {
     await lockStorageRevision(trx);
-    const revision = await beginRevision(trx, "message:create");
-    onRevision?.(revision);
-    const last = await trx
-      .selectFrom("chat.messages")
-      .select("position")
-      .where("chat_id", "=", chatId)
-      .orderBy("position", "desc")
-      .limit(1)
-      .executeTakeFirst();
-    const position = last ? last.position + 1 : 0;
+    const next = await beginRevision(trx, "message:create");
+    let position = requested;
+    if (position === undefined) {
+      const last = await trx
+        .selectFrom("chat.messages")
+        .select("position")
+        .where("chat_id", "=", chatId)
+        .orderBy("position", "desc")
+        .limit(1)
+        .executeTakeFirst();
+      position = last ? last.position + 1 : 0;
+    }
     const isBinary = created.data.includes("\0");
     await trx
       .insertInto("chat.messages")
@@ -290,7 +295,9 @@ export async function createMessage(
     await replaceIllustrations(trx, chatId, id, created.illustrations);
     await ensureChatBranchGraph(trx, chatId);
     await linkIncomingMessagesToActiveBranches(trx, [{ chatId, id, position }]);
+    return next;
   });
+  onRevision?.(revision);
   return created;
 }
 
@@ -530,19 +537,24 @@ export async function updateMessage(
   db: Kysely<PostgresDatabase>,
   id: string,
   patch: MessagePatch,
-  onRevision?: (rev: number) => void,
+  { onRevision, expectedRevision }: { onRevision: (rev: number) => void; expectedRevision?: number },
 ): Promise<void> {
+  if (patch.chatId !== undefined && patch.chatId !== id) {
+    throw new Error("Message ID mismatch");
+  }
   if (Object.keys(patch).length === 0) return;
-  await db.transaction().execute(async (trx) => {
+  const revision = await db.transaction().execute(async (trx) => {
+    const current = await lockStorageRevision(trx);
+    if (expectedRevision !== undefined && current !== expectedRevision) {
+      throw new PostgresRevisionConflictError(current);
+    }
     const existing = await trx
       .selectFrom("chat.messages")
       .select("chat_id")
       .where("id", "=", id)
       .executeTakeFirst();
     if (!existing) throw new Error(`Message not found: ${id}`);
-    await lockStorageRevision(trx);
     const revision = await beginRevision(trx, "message:update");
-    onRevision?.(revision);
     const columns = toMessageColumnUpdate(patch);
     if (Object.keys(columns).length > 0) {
       await trx
@@ -561,5 +573,7 @@ export async function updateMessage(
     if (patch.illustrations !== undefined) {
       await replaceIllustrations(trx, existing.chat_id, id, patch.illustrations);
     }
+    return revision;
   });
+  onRevision(revision);
 }

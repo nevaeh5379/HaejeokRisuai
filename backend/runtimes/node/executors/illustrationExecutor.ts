@@ -12,7 +12,6 @@ import {
   type Illustration,
   type IllustrationAction,
   type IllustrationJobResponse,
-  type IllustrationMessage,
   type IllustrationOverrides,
   type IllustrationSettings,
   type IllustrationStatus,
@@ -21,10 +20,6 @@ import {
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { SettingFields } from "../../../../shared/protocol/domain/setting.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
-import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../../../shared/protocol/src/sqlCommit.ts";
 import {
   canUpdateIllustration,
   createIllustrationRunner,
@@ -87,7 +82,8 @@ type Storage = IllustrationStorageReader & {
    * Reads the SQL revision used to reject stale message commits.
    * 오래된 메시지 저장을 거부하기 위한 SQL 리비전을 읽는다.
    */
-  getStorageSyncSummary(): Promise<{ revision: number }>;
+  getState: ISqlStorage["getState"];
+  updateMessage: ISqlStorage["message"]["update"];
 };
 
 /**
@@ -97,11 +93,7 @@ type Storage = IllustrationStorageReader & {
 interface Dependencies {
   /** Resolves the currently active SQL storage backend. 현재 활성 SQL 저장소를 반환한다. */
   getStorage(): Storage;
-  /**
-   * Commits a revision-guarded mutation through the SQL notification path.
-   * SQL 변경 알림 경로로 리비전 검증 변경을 저장한다.
-   */
-  commit(commit: SqlCommit): Promise<SqlCommitResult>;
+  onMessageUpdated?(chatId: string): void;
   imageRuntime: ImageGenerationRuntime;
   /** Saves image data durably and returns its inlay ID. 이미지 데이터를 영구 저장하고 인레이 ID를 반환한다. */
   storeImage(data: string): Promise<string>;
@@ -196,8 +188,8 @@ export function createIllustrationStorageView(storage: ISqlStorage): Storage {
     loadSettingKey: <K extends keyof SettingFields>(key: K) =>
       storage.setting.get(key),
     loadCharacter: (id: string) => readCharacterView(storage, id),
-    getStorageSyncSummary: () =>
-      Promise.resolve({ revision: storage.getRevision() }),
+    getState: () => storage.getState(),
+    updateMessage: (id, patch, revision) => storage.message.update(id, patch, revision),
   };
 }
 
@@ -288,49 +280,6 @@ function isRevisionConflict(error: unknown): boolean {
   return Number.isSafeInteger(error.currentRevision);
 }
 
-/** Builds the message payload for an illustration commit without the chat key. 채팅 키를 제외한 삽화 커밋 메시지 페이로드를 생성한다. */
-function illustrationMessageData(message: IllustrationMessage): {
-  role: IllustrationMessage["role"];
-  data: string;
-  illustrations?: Illustration[];
-} {
-  const data: {
-    role: IllustrationMessage["role"];
-    data: string;
-    illustrations?: Illustration[];
-  } = { role: message.role, data: message.data };
-  if (message.illustrations !== undefined) {
-    data.illustrations = message.illustrations;
-  }
-  return data;
-}
-
-/** Builds the revision-guarded commit for a slot transition. 슬롯 전환용 리비전 검증 커밋을 생성한다. */
-function buildIllustrationCommit(
-  target: IllustrationTarget,
-  revision: number,
-  located: { position: number },
-  record: IllustrationRecord,
-): SqlCommit {
-  return {
-    baseRevision: revision,
-    action: "illustration",
-    root: { upserts: [], deletes: [] },
-    characters: [],
-    chats: [],
-    chatManifests: [],
-    messages: [
-      {
-        id: target.messageId,
-        chatId: target.chatId,
-        position: located.position,
-        data: illustrationMessageData(record.message),
-      },
-    ],
-    messageManifests: [],
-  };
-}
-
 /** Notifies progress only when the image or a non-busy status changes. 이미지 또는 비바쁨 상태가 변경된 경우에만 진행률을 알린다. */
 function notifyIllustrationProgress(
   deps: Dependencies,
@@ -376,18 +325,15 @@ async function attemptUpdate(
   attempt: number,
 ): Promise<UpdateOutcome> {
   const storage = deps.getStorage();
-  const { revision } = await storage.getStorageSyncSummary();
+  const { revision } = await storage.getState();
   const prepared = await prepareSlotUpdate(deps, options);
   if (!prepared) return { kind: "missing" };
   try {
-    await deps.commit(
-      buildIllustrationCommit(
-        prepared.target,
-        revision,
-        prepared.located,
-        prepared.record,
-      ),
-    );
+    await storage.updateMessage(prepared.target.messageId, {
+      data: prepared.record.message.data,
+      illustrations: prepared.record.message.illustrations,
+    }, revision);
+    deps.onMessageUpdated?.(prepared.target.chatId);
     notifyIllustrationProgress(
       deps,
       prepared.target,

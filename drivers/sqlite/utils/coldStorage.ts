@@ -1,3 +1,4 @@
+import type { StorageEntry } from "../../../shared/protocol/domain/storageWrites.ts";
 //TODO Files requiring code review
 
 import { type Kysely, type Transaction } from "kysely";
@@ -162,15 +163,12 @@ function coldChatMirror(value: string): ColdChatMirror | null {
  * 감사 리비전 추적과 함께 UUID 키로 콜드 스토리지 아카이브 문자열 페이로드를 업서트한다.
  *
  * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
- * @param key - Archive UUID key. 아카이브 UUID 키.
- * @param value - String archive payload to persist. 저장할 문자열 아카이브 페이로드.
+ * @param entries - Archive keys and payloads. 아카이브 키와 페이로드 목록.
  */
-export async function setColdStorageItem(
+export async function setColdStorageItems(
   db: Kysely<PostgresDatabase>,
-  key: string,
-  value: string,
+  entries: readonly StorageEntry[],
 ): Promise<void> {
-  const normalizedKey = normalizeColdKey(key);
 
   await db.transaction().execute(async (trx) => {
     await beginAuditRevision(trx, {
@@ -180,46 +178,48 @@ export async function setColdStorageItem(
       action: "coldStorage:set",
       restoredFrom: null,
     });
-
-    await trx
-      .insertInto("cold.archives")
-      .values({
-        id: normalizedKey,
-        kind: "legacy",
-        revision: 1,
-        created_at: sqliteNow(),
-        updated_at: sqliteNow(),
-      })
-      .onConflict((oc) =>
-        oc.column("id").doUpdateSet((eb) => ({
+    for (const { key, value } of entries) {
+      const normalizedKey = normalizeColdKey(key);
+      await trx
+        .insertInto("cold.archives")
+        .values({
+          id: normalizedKey,
           kind: "legacy",
-          revision: eb("revision", "+", 1),
+          revision: 1,
+          created_at: sqliteNow(),
           updated_at: sqliteNow(),
-        })),
-      )
-      .execute();
+        })
+        .onConflict((oc) =>
+          oc.column("id").doUpdateSet((eb) => ({
+            kind: "legacy",
+            revision: eb("revision", "+", 1),
+            updated_at: sqliteNow(),
+          })),
+        )
+        .execute();
 
-    await trx
-      .deleteFrom("cold.archive_attributes")
-      .where("archive_id", "=", normalizedKey)
-      .execute();
+      await trx
+        .deleteFrom("cold.archive_attributes")
+        .where("archive_id", "=", normalizedKey)
+        .execute();
 
-    const encoded = JSON.stringify(encodeJsonValue(value));
-    await trx
-      .insertInto("cold.archive_attributes")
-      .values({
-        archive_id: normalizedKey,
-        key: "legacy",
-        value: encoded,
-      })
-      .execute();
+      const encoded = JSON.stringify(encodeJsonValue(value));
+      await trx
+        .insertInto("cold.archive_attributes")
+        .values({
+          archive_id: normalizedKey,
+          key: "legacy",
+          value: encoded,
+        })
+        .execute();
 
-    await trx
-      .deleteFrom("cold.chats")
-      .where("archive_id", "=", normalizedKey)
-      .execute();
+      await trx
+        .deleteFrom("cold.chats")
+        .where("archive_id", "=", normalizedKey)
+        .execute();
 
-    await mirrorColdChats(trx, normalizedKey, value);
+      await mirrorColdChats(trx, normalizedKey, value);
+    }
   });
 }
 

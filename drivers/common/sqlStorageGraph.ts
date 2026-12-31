@@ -84,6 +84,8 @@ type MessageRowGroups = {
   promptItems: Map<string, MessagePromptItemRow[]>;
 };
 
+type SnapshotMessageRow = Omit<MessageCoreRow, "content_binary"> & { content_binary: Uint8Array | null };
+
 type RebuiltMessageRow = {
   chatId: string;
   illustrations: Message["illustrations"];
@@ -103,7 +105,7 @@ type RebuiltMessageRow = {
 };
 
 type RebuiltChatRow = ChatFields & {
-  message: Message[];
+  message: RebuiltMessageRow[];
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
   detailsLoaded?: boolean;
@@ -120,7 +122,7 @@ type CharacterRelatedRows = {
   [K in keyof CharacterRelationRows]: CharacterRelationRows[K][number][];
 } & { chats: RebuiltChatRow[] };
 
-type ChatRelatedRows = {
+export type ChatRelatedRows = {
   [K in keyof ChatRelationRows]: ChatRelationRows[K][number][];
 } & { messages: RebuiltMessageRow[] };
 
@@ -139,7 +141,7 @@ type RebuildChat = (
 ) => RebuiltChatRow;
 
 type RebuildMessage = (
-  row: MessageCoreRow,
+  row: SnapshotMessageRow,
   related: MessageRelatedRows,
 ) => RebuiltMessageRow;
 
@@ -152,7 +154,7 @@ interface RebuildDatabaseGraphOptions {
   database: DatabaseGraphSnapshot;
   characters: readonly CharacterCoreRow[];
   chats: readonly ChatCoreRow[];
-  messages?: readonly MessageCoreRow[];
+  messages?: readonly SnapshotMessageRow[];
   characterRelations: CharacterRowGroups;
   chatRelations: ChatRowGroups;
   messageRelations?: MessageRowGroups | null;
@@ -202,7 +204,7 @@ function messageRelatedRows(
 }
 
 function buildMessagesByChat(
-  messages: readonly MessageCoreRow[],
+  messages: readonly SnapshotMessageRow[],
   messageRelations: MessageRowGroups | null,
   shallow: boolean,
   rebuildMessage: RebuildMessage,

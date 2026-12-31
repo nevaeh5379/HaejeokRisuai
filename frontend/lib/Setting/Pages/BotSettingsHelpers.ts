@@ -116,7 +116,7 @@ export type BotPresetSettings = Omit<PresetSettings, "providerModelOverrides"> &
 export type NanoGPTInputMode = "list" | "manual";
 
 /** Every key that may appear in a preset update patch. 프리셋 업데이트 패치에 나타날 수 있는 모든 키. */
-export const ALL_PRESET_UPDATE_KEYS: ReadonlyArray<keyof PresetUpdate> = [
+export const ALL_PRESET_UPDATE_KEYS: ReadonlyArray<keyof BotPresetSettings> = [
   ...PRESET_SETTING_KEYS,
   "name",
   "image",
@@ -594,7 +594,7 @@ export function findChangedKeys<T extends object, K extends keyof T>(
  * @param key - Field key to assign. 기록할 필드 키.
  * @param value - Current field value. 현재 필드 값.
  */
-function assignPresetUpdateField<K extends keyof PresetUpdate>(
+function assignPresetUpdateField<K extends keyof BotPresetSettings>(
   patch: PresetUpdate,
   key: K,
   value: BotPresetSettings[K],
@@ -612,7 +612,7 @@ function assignPresetUpdateField<K extends keyof PresetUpdate>(
  */
 export function buildPresetUpdatePatch(
   current: BotPresetSettings,
-  changedKeys: readonly (keyof PresetUpdate)[],
+  changedKeys: readonly (keyof BotPresetSettings)[],
 ): PresetUpdate {
   const patch: PresetUpdate = {};
   for (const key of changedKeys) {

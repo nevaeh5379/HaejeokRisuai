@@ -404,7 +404,7 @@ export function planPresetRead(
  * Builds default column and serialized JSONB values for a new preset row.
  * 새 프리셋 행의 기본 컬럼과 직렬화된 JSONB 값을 생성한다.
  */
-export async function buildInitialPresetRecord(name: string): Promise<{
+export async function buildInitialPresetRecord(fields: PresetUpdate & { name: string }): Promise<{
   nameColumn: string;
   imageColumn: string;
   apiTypeColumn: string;
@@ -412,6 +412,7 @@ export async function buildInitialPresetRecord(name: string): Promise<{
   serializedData: string;
   contentHash: string;
 }> {
+  const { name } = fields;
   let data: object = { name };
   for (const key of PRESET_SETTING_KEY_LIST) {
     const value = PRESET_SETTING_DEFAULTS[key]();
@@ -420,14 +421,14 @@ export async function buildInitialPresetRecord(name: string): Promise<{
     }
   }
 
-  const encoded = encodeJsonValue(data);
+  const encoded = encodeJsonValue({ ...data, ...fields });
   const serializedData = JSON.stringify(encoded);
-  const apiType = String(PRESET_SETTING_DEFAULTS.apiType());
-  const aiModel = String(PRESET_SETTING_DEFAULTS.aiModel());
+  const apiType = fields.apiType ?? String(PRESET_SETTING_DEFAULTS.apiType());
+  const aiModel = fields.aiModel ?? String(PRESET_SETTING_DEFAULTS.aiModel());
 
   return {
     nameColumn: canUseText(name) ? name : "",
-    imageColumn: "",
+    imageColumn: fields.image ?? "",
     apiTypeColumn: canUseText(apiType) ? apiType : "",
     aiModelColumn: canUseText(aiModel) ? aiModel : "",
     serializedData,

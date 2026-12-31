@@ -1,5 +1,4 @@
 import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/src/realtimeEvents.ts";
-import type { SqlCommit } from "../../../../shared/protocol/src/sqlCommit.ts";
 import type { BackendApiRouter } from "../../../api/router.ts";
 import { createBackendApiRouter } from "../../../api/router.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
@@ -22,12 +21,6 @@ export interface StorageRouterOptions {
     revision: number | null,
     sourceClientId: string | null,
   ) => void;
-  /** Reports completed commits to the runtime write observer. 완료된 커밋을 런타임 쓰기 관찰자에게 보고한다. */
-  onCommit?: (
-    commit: SqlCommit,
-    revision: number,
-    sourceClientId: string | null,
-  ) => void;
 }
 
 /**
@@ -48,6 +41,5 @@ export function createStorageRouter(
     getStorage: options.getStorage,
     setStorage: options.setStorage,
     onMutation: options.onMutation,
-    onCommit: options.onCommit,
   });
 }

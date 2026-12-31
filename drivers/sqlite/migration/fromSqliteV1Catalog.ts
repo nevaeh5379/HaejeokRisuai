@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
 import { storedModulePayloadSchema } from "../../../shared/protocol/domain/moduleSchema.ts";
-import { pluginDataSchema } from "../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
+import { pluginDataSchema } from "../../../shared/protocol/domain/recordSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { encodeScript } from "../../postgres/jsonCodec.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";

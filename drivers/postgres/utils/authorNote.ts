@@ -98,7 +98,7 @@ export function validateUpdatePatch(patch: AuthorNoteUpdate): boolean {
   if (patch.content !== undefined && typeof patch.content !== "string") {
     throw new PostgresPayloadError("content must be a string");
   }
-  return patch.name !== undefined || patch.content !== undefined;
+  return patch.name !== undefined || patch.content !== undefined || patch.updatedAt !== undefined;
 }
 
 /**

@@ -7,7 +7,6 @@ import type {
   SqlChatBranchGraphLink,
   SqlStorageSyncSummary,
 } from "@risuai/storage-core/sqlStorage";
-import { sqlMessageData } from "../sql/sqlCommit";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type {
   CharacterFields,
@@ -275,7 +274,7 @@ function* yieldPageMessages(
 ): Generator<StorageSyncSqlRecord> {
   const links = linkByMessageId(page.links);
   for (const message of page.messages) {
-    const id = message.chatId;
+    const { chatId: id, ...data } = message;
     if (!id) {
       throw new Error(
         `Storage sync encountered a message without an id in chat ${chatId}.`,
@@ -298,7 +297,7 @@ function* yieldPageMessages(
       position: Number(link.position),
       parentMessageId: link.parentMessageId,
       originBranchId: link.originBranchId,
-      data: sqlMessageData(message),
+      data,
     };
   }
 }

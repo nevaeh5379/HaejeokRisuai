@@ -97,7 +97,9 @@ export const risuModuleSchema: z.ZodType<RisuModule> = z.strictObject({
 });
 
 /** Concrete schema for a `ModuleUpdate` patch. `ModuleUpdate` 패치의 구체 스키마. */
-export const moduleUpdateSchema: z.ZodType<ModuleUpdate> = z.strictObject({
+export const moduleUpdateSchema = z.strictObject({
+  id: z.string().optional(),
+  position: z.number().int().nonnegative().optional(),
   name: z.string().optional(),
   description: z.string().optional(),
   lorebook: z.array(loreBookSchema).optional(),
@@ -115,7 +117,7 @@ export const moduleUpdateSchema: z.ZodType<ModuleUpdate> = z.strictObject({
   folderId: z.string().optional(),
   subModel: z.string().optional(),
   subModelRequestRules: z.array(moduleRequestRuleSchema).optional(),
-});
+}) satisfies z.ZodType<ModuleUpdate>;
 
 /** Concrete schema for a persisted module payload rebuilt from `system.module_values` or commits. `system.module_values` 또는 커밋에서 복원된 저장 모듈 페이로드의 구체 스키마. */
 export const storedModulePayloadSchema = z.strictObject({

@@ -1,6 +1,5 @@
 import { initTRPC, TRPCError } from "@trpc/server";
 import type { RealtimeDatabaseChangeEvent } from "../../../shared/protocol/src/realtimeEvents.ts";
-import type { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
 
 /**
@@ -16,12 +15,6 @@ export interface StorageTrpcContext {
   onMutation?: (
     event: RealtimeDatabaseChangeEvent,
     revision: number | null,
-    sourceClientId: string | null,
-  ) => void;
-  /** Optional typed commit observer for realtime broadcast and backup mirroring. 실시간 전파 및 백업 미러링용 선택적 타입 커밋 관찰자. */
-  onCommit?: (
-    commit: SqlCommit,
-    revision: number,
     sourceClientId: string | null,
   ) => void;
 }
@@ -112,21 +105,11 @@ export const storageProcedure = t.procedure.use(async ({ ctx, next }) => {
     }
   };
 
-  const emitCommit = (commit: SqlCommit, revision: number): void => {
-    if (!ctx.onCommit) return;
-    try {
-      ctx.onCommit(commit, revision, ctx.sourceClientId);
-    } catch (error) {
-      console.warn("[storage-trpc] commit observer failed:", error);
-    }
-  };
-
   const result = await next({
     ctx: {
       ...ctx,
       storage,
       emitMutation,
-      emitCommit,
     },
   });
 

@@ -1,3 +1,5 @@
+import type { SystemTables } from "../../../shared/protocol/tables/system.ts";
+import { readSnapshotSettings } from "../../common/snapshotSettings.ts";
 import type { Kysely, Transaction } from "kysely";
 import type { z } from "zod";
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
@@ -7,11 +9,8 @@ import {
   createChatRelations,
   createMessageRelations,
   rebuildDatabaseGraph,
-  rebuildPluginRecords,
 } from "../../common/sqlStorageCommon.ts";
-import { parseStoredBotPresetData } from "../../common/domainSchemas.ts";
 import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
 import {
   characterAssetRowSchema,
   characterAttributeRowSchema,
@@ -38,119 +37,14 @@ import {
   messagePromptItemRowSchema,
   messagePromptToggleRowSchema,
 } from "../../common/rowSchemas.ts";
-import { decodeJsonValue, decodeScript } from "../jsonCodec.ts";
 import { rebuildCharacter, rebuildMessage } from "../relationalCodec.ts";
-import { rebuildSettings } from "../settingsCodec.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { rebuildChatSnapshot } from "./chat.ts";
-import { storedModulePayloadSchema } from "./module.ts";
 
-/** Scalar fallback of one `system.settings` row. */
-function scalarSettingValue(row: {
-  text_val: string | null;
-  num_val: number | null;
-  bool_val: boolean | null;
-}): string | number | boolean | null {
-  if (row.bool_val !== null) return row.bool_val;
-  if (row.num_val !== null) return row.num_val;
-  if (row.text_val === null) return null;
-  return row.text_val;
-}
-
-/** Settings, setting values and preset rows of the snapshot. */
-async function loadSnapshotCore(trx: Transaction<PostgresDatabase>) {
-  const [settingsRows, settingValueRows, botPresetRows] = await Promise.all([
-    trx.selectFrom("system.settings").selectAll().orderBy("key", "asc").execute(),
-    trx
-      .selectFrom("system.setting_values")
-      .selectAll()
-      .orderBy("setting_key", "asc")
-      .orderBy("node_id", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.bot_presets")
-      .selectAll()
-      .orderBy("position", "asc")
-      .execute(),
-  ]);
-  return { settingsRows, settingValueRows, botPresetRows };
-}
-
-/** Module records and value rows of the snapshot. */
-async function loadSnapshotModules(trx: Transaction<PostgresDatabase>) {
-  const [moduleRecords, moduleValues] = await Promise.all([
-    trx
-      .selectFrom("system.module_records")
-      .selectAll()
-      .orderBy("position", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.module_values")
-      .select([
-        "module_id as setting_key",
-        "node_id",
-        "parent_node_id",
-        "member_key",
-        "encoded_member_key",
-        "position",
-        "value_type",
-        "text_value",
-        "encoded_text_value",
-        "number_value",
-        "boolean_value",
-      ])
-      .orderBy("module_id", "asc")
-      .orderBy("node_id", "asc")
-      .execute(),
-  ]);
-  return { moduleRecords, moduleValues };
-}
-
-/** Plugin storage, records, values and scripts of the snapshot. */
-async function loadSnapshotPlugins(trx: Transaction<PostgresDatabase>) {
-  const [
-    pluginCustomStorageRows,
-    pluginRecords,
-    pluginValues,
-    pluginScripts,
-  ] = await Promise.all([
-    trx
-      .selectFrom("system.plugin_custom_storage")
-      .selectAll()
-      .orderBy("key", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.plugin_records")
-      .selectAll()
-      .orderBy("position", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.plugin_values")
-      .select([
-        "plugin_id as setting_key",
-        "node_id",
-        "parent_node_id",
-        "member_key",
-        "encoded_member_key",
-        "position",
-        "value_type",
-        "text_value",
-        "encoded_text_value",
-        "number_value",
-        "boolean_value",
-      ])
-      .orderBy("plugin_id", "asc")
-      .orderBy("node_id", "asc")
-      .execute(),
-    trx.selectFrom("system.plugin_scripts").selectAll().execute(),
-  ]);
-  return { pluginCustomStorageRows, pluginRecords, pluginValues, pluginScripts };
-}
-
-/** Core character rows of the snapshot. */
+/** Core character rows of the snapshot. 스냅샷의 캐릭터 기본 행. */
 async function loadSnapshotCharacterCore(trx: Transaction<PostgresDatabase>) {
-  const [characters, charAttributes, charTags, charGreetings, charBiases, charEmotions] =
-    await Promise.all([
+  const [characters, charAttributes, charTags, charGreetings, charBiases, charEmotions] = await Promise.all(
+    [
       trx
         .selectFrom("character.characters")
         .selectAll()
@@ -188,14 +82,20 @@ async function loadSnapshotCharacterCore(trx: Transaction<PostgresDatabase>) {
         .orderBy("character_id", "asc")
         .orderBy("position", "asc")
         .execute(),
-    ]);
-  return { characters, charAttributes, charTags, charGreetings, charBiases, charEmotions };
+    ],
+  );
+  return {
+    characters,
+    charAttributes,
+    charTags,
+    charGreetings,
+    charBiases,
+    charEmotions,
+  };
 }
 
-/** Relation character rows of the snapshot. */
-async function loadSnapshotCharacterRelations(
-  trx: Transaction<PostgresDatabase>,
-) {
+/** Relation character rows of the snapshot. 스냅샷의 캐릭터 관계 행. */
+async function loadSnapshotCharacterRelations(trx: Transaction<PostgresDatabase>) {
   const [charModules, charGroupMembers, charChatFolders, charScripts, charSdData, charAssets, charLore] =
     await Promise.all([
       trx
@@ -242,10 +142,18 @@ async function loadSnapshotCharacterRelations(
         .orderBy("position", "asc")
         .execute(),
     ]);
-  return { charModules, charGroupMembers, charChatFolders, charScripts, charSdData, charAssets, charLore };
+  return {
+    charModules,
+    charGroupMembers,
+    charChatFolders,
+    charScripts,
+    charSdData,
+    charAssets,
+    charLore,
+  };
 }
 
-/** Core chat rows of the snapshot. */
+/** Core chat rows of the snapshot. 스냅샷의 채팅 기본 행. */
 async function loadSnapshotChatCore(trx: Transaction<PostgresDatabase>) {
   const [chats, chatAttributes, chatSuggestions, chatModules, chatScriptState, chatBookmarks] =
     await Promise.all([
@@ -287,10 +195,17 @@ async function loadSnapshotChatCore(trx: Transaction<PostgresDatabase>) {
         .orderBy("position", "asc")
         .execute(),
     ]);
-  return { chats, chatAttributes, chatSuggestions, chatModules, chatScriptState, chatBookmarks };
+  return {
+    chats,
+    chatAttributes,
+    chatSuggestions,
+    chatModules,
+    chatScriptState,
+    chatBookmarks,
+  };
 }
 
-/** Memory and lore rows of the snapshot chats. */
+/** Memory and lore rows of the snapshot chats. 스냅샷 채팅의 메모리 및 로어 행. */
 async function loadSnapshotChatRelations(trx: Transaction<PostgresDatabase>) {
   const [chatMemory, chatLore] = await Promise.all([
     trx
@@ -309,7 +224,7 @@ async function loadSnapshotChatRelations(trx: Transaction<PostgresDatabase>) {
   return { chatMemory, chatLore };
 }
 
-/** Message rows and their relations in the snapshot. */
+/** Message rows and their relations in the snapshot. 스냅샷의 메시지 행과 관련 행. */
 async function loadSnapshotMessages(trx: Transaction<PostgresDatabase>) {
   const [messages, msgAttributes, msgGeneration, msgPromptInfo, msgPromptToggles, msgPromptItems] =
     await Promise.all([
@@ -344,111 +259,17 @@ async function loadSnapshotMessages(trx: Transaction<PostgresDatabase>) {
         .orderBy("position", "asc")
         .execute(),
     ]);
-  return { messages, msgAttributes, msgGeneration, msgPromptInfo, msgPromptToggles, msgPromptItems };
+  return {
+    messages,
+    msgAttributes,
+    msgGeneration,
+    msgPromptInfo,
+    msgPromptToggles,
+    msgPromptItems,
+  };
 }
 
-/** System rows of one snapshot load. */
-type SnapshotSystemRows = Awaited<ReturnType<typeof loadSnapshotCore>> &
-  Awaited<ReturnType<typeof loadSnapshotModules>> &
-  Awaited<ReturnType<typeof loadSnapshotPlugins>>;
-
-/**
- * Reads one own property from an opaque object.
- * 불투명한 객체에서 자체 속성 하나를 읽는다.
- *
- * @param value - Object to inspect. 검사할 객체.
- * @param key - Property name to read. 읽을 속성 이름.
- * @returns The property value, or `undefined` when absent. 속성 값 또는 없으면 `undefined`.
- */
-function readProperty(value: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(value, key)?.value;
-}
-
-/** Collects scalar settings entries of the snapshot database. */
-function collectScalarSettingEntries(
-  settingsRows: SnapshotSystemRows["settingsRows"],
-  settingValueRows: SnapshotSystemRows["settingValueRows"],
-): Array<[string, unknown]> {
-  const entries: Array<[string, unknown]> = [];
-  const complexKeys = new Set(settingValueRows.map((r) => r.setting_key));
-  const complexSettings = settingsRows.filter((r) => complexKeys.has(r.key));
-  const rebuilt = rebuildSettings(
-    complexSettings.map((r) => ({ key: r.key })),
-    settingValueRows,
-  );
-  for (const key of Object.keys(rebuilt)) {
-    entries.push([key, readProperty(rebuilt, key)]);
-  }
-  for (const row of settingsRows) {
-    if (!complexKeys.has(row.key)) {
-      entries.push([row.key, scalarSettingValue(row)]);
-    }
-  }
-  return entries;
-}
-
-/** Collects the plugin-related sections of the snapshot database. */
-function collectSnapshotPluginEntries(
-  rows: Pick<
-    SnapshotSystemRows,
-    "pluginCustomStorageRows" | "moduleRecords" | "moduleValues" |
-    "pluginRecords" | "pluginValues" | "pluginScripts" | "botPresetRows"
-  >,
-): Array<[string, unknown]> {
-  const entries: Array<[string, unknown]> = [];
-  if (rows.pluginCustomStorageRows.length > 0) {
-    const storageEntries: Array<[string, unknown]> =
-      rows.pluginCustomStorageRows.map((r) => [r.key, decodeJsonValue(r.value)]);
-    entries.push(["pluginCustomStorage", Object.fromEntries(storageEntries)]);
-  }
-
-  if (rows.botPresetRows.length > 0) {
-    entries.push([
-      "botPresets",
-      rows.botPresetRows.map((row) => ({
-        name: row.name,
-        ...parseStoredBotPresetData(row.data),
-        id: row.preset_id,
-      })),
-    ]);
-  }
-
-  if (rows.moduleRecords.length > 0) {
-    const rebuiltModules = rebuildSettings(
-      rows.moduleRecords.map((r) => ({ key: r.module_id })),
-      rows.moduleValues,
-    );
-    entries.push([
-      "modules",
-      rows.moduleRecords.map((r) => {
-        const stored = storedModulePayloadSchema.parse(
-          readProperty(rebuiltModules, r.module_id),
-        );
-        return { ...stored, id: r.module_id };
-      }),
-    ]);
-  }
-
-  if (rows.pluginRecords.length > 0) {
-    const scriptMap = new Map(
-      rows.pluginScripts.map((r) => [r.plugin_id, decodeScript(r.script)]),
-    );
-    const rebuiltPlugins = rebuildPluginRecords(
-      [...rows.pluginRecords],
-      rows.pluginValues,
-    );
-    entries.push([
-      "plugins",
-      rebuiltPlugins.map((p) => ({
-        ...p,
-        script: scriptMap.get(String(p.id)) ?? "",
-      })),
-    ]);
-  }
-  return entries;
-}
-
-/** Relational snapshot rows grouped by domain. */
+/** Relational snapshot rows grouped by domain. 도메인별로 묶은 관계형 스냅샷 행. */
 type SnapshotGraphRows = {
   charCore: Awaited<ReturnType<typeof loadSnapshotCharacterCore>>;
   charRelations: Awaited<ReturnType<typeof loadSnapshotCharacterRelations>>;
@@ -458,42 +279,27 @@ type SnapshotGraphRows = {
 };
 
 /** Parses raw SQL rows with a concrete row schema. 구체 행 스키마로 원시 SQL 행을 파싱한다. */
-function parseRows<TRow>(
-  rows: readonly object[],
-  schema: z.ZodType<TRow>,
-): TRow[] {
+function parseRows<TRow>(rows: readonly object[], schema: z.ZodType<TRow>): TRow[] {
   return rows.map((row) => schema.parse(row));
 }
 
-/** Snapshot database assembled before the relational graph is attached. */
+/** Snapshot database assembled before the relational graph is attached. 관계 그래프 연결 전에 조립한 스냅샷 데이터베이스. */
 type SnapshotDatabase = Omit<Partial<Database>, "characters">;
 
-/** Builds the character relation row groups from snapshot rows. */
+/** Builds the character relation row groups from snapshot rows. 스냅샷에서 캐릭터 관계 행을 묶는다. */
 function buildCharacterRelations(
   core: SnapshotGraphRows["charCore"],
   relations: SnapshotGraphRows["charRelations"],
 ): ReturnType<typeof createCharacterRelations> {
   return createCharacterRelations({
-    attributes: parseRows(
-      core.charAttributes,
-      characterAttributeRowSchema,
-    ),
+    attributes: parseRows(core.charAttributes, characterAttributeRowSchema),
     tags: parseRows(core.charTags, characterTagRowSchema),
     greetings: parseRows(core.charGreetings, characterGreetingRowSchema),
     biases: parseRows(core.charBiases, characterBiasRowSchema),
     emotions: parseRows(core.charEmotions, characterEmotionRowSchema),
-    modules: parseRows(
-      relations.charModules,
-      characterModuleRowSchema,
-    ),
-    groupMembers: parseRows(
-      relations.charGroupMembers,
-      characterGroupMemberRowSchema,
-    ),
-    chatFolders: parseRows(
-      relations.charChatFolders,
-      characterChatFolderRowSchema,
-    ),
+    modules: parseRows(relations.charModules, characterModuleRowSchema),
+    groupMembers: parseRows(relations.charGroupMembers, characterGroupMemberRowSchema),
+    chatFolders: parseRows(relations.charChatFolders, characterChatFolderRowSchema),
     scripts: parseRows(relations.charScripts, characterScriptRowSchema),
     sdData: parseRows(relations.charSdData, characterSdRowSchema),
     assets: parseRows(relations.charAssets, characterAssetRowSchema),
@@ -501,7 +307,7 @@ function buildCharacterRelations(
   });
 }
 
-/** Builds the chat relation row groups from snapshot rows. */
+/** Builds the chat relation row groups from snapshot rows. 스냅샷에서 채팅 관계 행을 묶는다. */
 function buildChatRelations(
   core: SnapshotGraphRows["chatCore"],
   relations: SnapshotGraphRows["chatRelations"],
@@ -510,17 +316,14 @@ function buildChatRelations(
     attributes: parseRows(core.chatAttributes, chatAttributeRowSchema),
     suggestions: parseRows(core.chatSuggestions, chatSuggestionRowSchema),
     modules: parseRows(core.chatModules, chatModuleRowSchema),
-    scriptState: parseRows(
-      core.chatScriptState,
-      chatScriptStateRowSchema,
-    ),
+    scriptState: parseRows(core.chatScriptState, chatScriptStateRowSchema),
     bookmarks: parseRows(core.chatBookmarks, chatBookmarkRowSchema),
     memory: parseRows(relations.chatMemory, chatMemoryRowSchema),
     lore: parseRows(relations.chatLore, chatLoreRowSchema),
   });
 }
 
-/** Builds the message relation row groups from snapshot rows. */
+/** Builds the message relation row groups from snapshot rows. 스냅샷에서 메시지 관계 행을 묶는다. */
 function buildMessageRelations(
   rows: SnapshotGraphRows["messageRows"],
 ): ReturnType<typeof createMessageRelations> {
@@ -528,28 +331,21 @@ function buildMessageRelations(
     attributes: parseRows(rows.msgAttributes, messageAttributeRowSchema),
     generations: parseRows(rows.msgGeneration, messageGenerationRowSchema),
     promptInfos: parseRows(rows.msgPromptInfo, messagePromptInfoRowSchema),
-    promptToggles: parseRows(
-      rows.msgPromptToggles,
-      messagePromptToggleRowSchema,
-    ),
+    promptToggles: parseRows(rows.msgPromptToggles, messagePromptToggleRowSchema),
     promptItems: parseRows(rows.msgPromptItems, messagePromptItemRowSchema),
   });
 }
 
-/** Rebuilds the relational graph sections of the snapshot database. */
-function rebuildSnapshotGraph(
-  database: SnapshotDatabase,
-  rows: SnapshotGraphRows,
-): SnapshotDatabase {
+/** Rebuilds the relational graph sections of the snapshot database. 스냅샷 데이터베이스의 관계 그래프를 재구성한다. */
+function rebuildSnapshotGraph(database: SnapshotDatabase, rows: SnapshotGraphRows): SnapshotDatabase {
   const { charCore, charRelations, chatCore, chatRelations, messageRows } = rows;
   return rebuildDatabaseGraph({
     database,
-    characters: [...charCore.characters],
-    chats: [...chatCore.chats],
+    characters: charCore.characters,
+    chats: chatCore.chats,
     messages: messageRows.messages.map((row) => ({
       ...row,
-      content_binary:
-        row.content_binary === null ? null : Buffer.from(row.content_binary),
+      content_binary: row.content_binary === null ? null : Buffer.from(row.content_binary),
     })),
     characterRelations: buildCharacterRelations(charCore, charRelations),
     chatRelations: buildChatRelations(chatCore, chatRelations),
@@ -561,10 +357,10 @@ function rebuildSnapshotGraph(
 }
 
 /**
- * Exports a full legacy aggregate `Database` snapshot in a single transaction.
+ * Exports a full legacy aggregate `Database` snapshot in a single transaction. 단일 트랜잭션에서 전체 레거시 데이터베이스 스냅샷을 내보낸다.
  *
- * @param db - Kysely database instance.
- * @returns Snapshot result containing revision and database object, or `null` if metadata is missing.
+ * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
+ * @returns Snapshot result containing revision and database object, or `null` if metadata is missing. 리비전과 데이터베이스를 담은 스냅샷 결과 또는 메타데이터가 없을 때 null.
  */
 export async function exportDatabaseSnapshot(
   db: Kysely<PostgresDatabase>,
@@ -582,30 +378,16 @@ export async function exportDatabaseSnapshot(
       return { revision, database: null };
     }
 
-    const [core, modules, plugins, charCore, charRelations, chatCore, chatRelations, messageRows] =
-      await Promise.all([
-        loadSnapshotCore(trx),
-        loadSnapshotModules(trx),
-        loadSnapshotPlugins(trx),
-        loadSnapshotCharacterCore(trx),
-        loadSnapshotCharacterRelations(trx),
-        loadSnapshotChatCore(trx),
-        loadSnapshotChatRelations(trx),
-        loadSnapshotMessages(trx),
-      ]);
+    const settings = await readSnapshotSettings(trx.$pickTables<keyof SystemTables>());
+    const [charCore, charRelations, chatCore, chatRelations, messageRows] = await Promise.all([
+      loadSnapshotCharacterCore(trx),
+      loadSnapshotCharacterRelations(trx),
+      loadSnapshotChatCore(trx),
+      loadSnapshotChatRelations(trx),
+      loadSnapshotMessages(trx),
+    ]);
 
-    const snapshotEntries: Array<[string, unknown]> = [
-      ...collectScalarSettingEntries(core.settingsRows, core.settingValueRows),
-      ...collectSnapshotPluginEntries({
-        ...core,
-        ...modules,
-        ...plugins,
-      }),
-    ];
-    let database: SnapshotDatabase = {};
-    for (const [key, value] of snapshotEntries) {
-      database = withProperty(database, key, value);
-    }
+    const database = decodeDatabaseSnapshot(settings);
     const completeDatabase = rebuildSnapshotGraph(database, {
       charCore,
       charRelations,

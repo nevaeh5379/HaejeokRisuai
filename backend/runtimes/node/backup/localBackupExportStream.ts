@@ -257,7 +257,7 @@ async function loadServerBackupColdStorageItems(storageRuntime: StorageRuntime) 
   const items = [];
   for (const key of await listServerBackupColdStorageKeys(storageRuntime)) {
     const loaded = await storageRuntime.getStorage().coldStorage.get(key);
-    if (loaded === null || loaded === undefined) continue;
+    if (loaded === null) continue;
     items.push({ key, value: loaded });
   }
   return items;
@@ -698,7 +698,7 @@ function createExportAdapter(
       listServerBackupColdStorageKeys(deps.storageRuntime),
     async loadColdStorage(key: string) {
       const loaded = await deps.storageRuntime.getStorage().coldStorage.get(key);
-      return loaded === null || loaded === undefined
+      return loaded === null
         ? { exists: false }
         : { exists: true, value: loaded };
     },

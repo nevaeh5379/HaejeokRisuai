@@ -1,4 +1,5 @@
-import type { AuthorNote, AuthorNoteFields, AuthorNoteUpdate, Chat, ChatFields, ChatFolder, ChatFolderUpdate, ExactChatUpdate, GroupChat, GroupChatFields, GroupChatUpdate, Message, MessageFields, MessageUpdate, customscript, Database, Persona, PersonaFields, PersonaUpdate, Preset, PresetFields, PresetUpdate, LorebookFields, LorebookUpdate, Module, ModuleFields, ModuleUpdate, PromptFields, PromptUpdate, SettingFields, IPluginStorage, SqlCommit, SqlCommitResult, Character, CharacterFields, CharacterUpdate, NodePostgresTableInfo, NodePostgresTableData, NodePostgresTokenUsage, NodePostgresBotChatStats, NodePostgresRevision, NodePostgresRevisionDetails, NodePostgresRevisionDiff, NodePostgresRestorePreview, NodePostgresMessageSearchResult, NodePostgresCharacterSearchResult, SqlBackendKind, State, SqlDatabaseSnapshotResult, SqlStorageSyncSummary, SqlMessagePage, SqlChatBranchSummary, SqlChatBranchGraphData, SqlChatBranchGraphPage, SqlCreateChatBranchInput, SqlCharacterListItem, SqlChatListItem, RecentChat, RestoreRecord, RestoreApplyProgress, RestoreApplyResult, RestoreStagingStatus, AssetCatalogInput, AssetCatalogPage, AssetCatalogState, AssetCatalogStats } from "./sqlStorageTypes.ts";
+import type { CharacterCreate, GroupCreate, ChatCreate, MessageCreate, MessageWrite, MessageRemoval, BranchGraphWrite, BranchLink, StorageEntry } from "../../protocol/domain/storageWrites.ts";
+import type { AuthorNote, AuthorNoteFields, AuthorNoteUpdate, Chat, ChatFields, ChatFolder, ChatFolderUpdate, ExactChatUpdate, GroupChat, GroupChatFields, GroupChatUpdate, Message, MessageFields, MessageUpdate, customscript, Database, Persona, PersonaFields, PersonaUpdate, Preset, PresetFields, PresetUpdate, LorebookFields, LorebookUpdate, Module, ModuleFields, ModuleUpdate, PromptFields, PromptUpdate, SettingFields, IPluginStorage, Character, CharacterFields, CharacterUpdate, NodePostgresTableInfo, NodePostgresTableData, NodePostgresTokenUsage, NodePostgresBotChatStats, NodePostgresRevision, NodePostgresRevisionDetails, NodePostgresRevisionDiff, NodePostgresRestorePreview, NodePostgresMessageSearchResult, NodePostgresCharacterSearchResult, SqlBackendKind, State, SqlDatabaseSnapshotResult, SqlStorageSyncSummary, SqlMessagePage, SqlChatBranchSummary, SqlChatBranchGraphData, SqlChatBranchGraphPage, SqlCreateChatBranchInput, SqlCharacterListItem, SqlChatListItem, RecentChat, RestoreRecord, RestoreApplyProgress, RestoreApplyResult, RestoreStagingStatus, AssetCatalogInput, AssetCatalogPage, AssetCatalogState, AssetCatalogStats } from "./sqlStorageTypes.ts";
 
 /**
  * Core SQL storage interface that every backend (Node server, web SQLite WASM,
@@ -73,7 +74,9 @@ export interface ISqlStorage {
       characterId: string,
       options?: { offset?: number; limit?: number },
     ): Promise<SqlChatListItem[]>;
-    create(characterId: string, name: string, position?: number): Promise<Chat>;
+    create(characterId: string, name: string, initial?: ChatCreate | number): Promise<Chat>;
+    /** Creates records atomically. 레코드를 원자적으로 일괄 생성한다. */
+    createMany(rows: readonly (ChatCreate & { characterId: string } & { name: string })[]): Promise<void>;
     delete(id: string): Promise<void>;
     move(id: string, position: number): Promise<void>;
     listRecent(limit?: number, activeChatId?: string): Promise<RecentChat[]>;
@@ -125,12 +128,14 @@ export interface ISqlStorage {
   };
 
   message: {
-    /** Saves one message through the revision-guarded commit path. */
+    /** Creates a positioned message on the active branch. 활성 분기의 지정 위치에 메시지를 생성한다. */
     create(
       chatId: string,
-      message: Message,
+      message: MessageCreate,
     ): Promise<Message>;
 
+    /** Saves positioned messages and removes obsolete IDs atomically. 위치가 지정된 메시지 저장과 기존 ID 삭제를 원자적으로 수행한다. */
+    createMany(rows: readonly MessageWrite[], removals?: readonly MessageRemoval[]): Promise<void>;
     delete(id: string): Promise<void>;
 
     /**
@@ -153,7 +158,7 @@ export interface ISqlStorage {
       ids: readonly string[],
       keys: readonly [K, ...K[]],
     ): Promise<Array<Pick<MessageFields, K>>>;
-    update<T extends MessageUpdate<T>>(id: string, patch: T): Promise<void>;
+    update<T extends MessageUpdate<T>>(id: string, patch: T, expectedRevision?: number): Promise<void>;
 
     page(
       chatId: string,
@@ -185,6 +190,10 @@ export interface ISqlStorage {
       },
     ): Promise<Message[]>;
     create(input: SqlCreateChatBranchInput): Promise<SqlChatBranchSummary>;
+    /** Replaces branch metadata and active pointers. 분기 메타데이터와 활성 포인터를 교체한다. */
+    replaceGraphs(input: BranchGraphWrite): Promise<void>;
+    /** Writes message ancestry in batches. 메시지의 상위 관계를 일괄 저장한다. */
+    upsertLinks(links: readonly BranchLink[]): Promise<void>;
     activate(chatId: string, branchId: string): Promise<void>;
   };
 
@@ -212,7 +221,8 @@ export interface ISqlStorage {
   getStorageSyncSummary(): Promise<SqlStorageSyncSummary | null>;
   exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null>;
 
-  commit(commit: SqlCommit): Promise<SqlCommitResult>;
+  /** Clears application data while retaining staging and audit history. 스테이징과 감사 기록을 보존하고 앱 데이터를 비운다. */
+  reset(): Promise<void>;
 
   replace(
     database: Database,
@@ -239,7 +249,9 @@ export interface ISqlStorage {
     ref(id: string): Character;
     /** Loads the canonical handle for the id; rejects if the ID is not a character. */
     load(id: string): Promise<Character>;
-    create(name: string, chaId?: string): Promise<Character>;
+    create(name: string, initial?: CharacterCreate | string): Promise<Character>;
+    /** Creates records atomically. 레코드를 원자적으로 일괄 생성한다. */
+    createMany(rows: readonly (CharacterCreate & { name: string })[]): Promise<void>;
     /** Reads exactly the requested fields in one SQL statement (or zero on cache hit). */
     read<K extends keyof CharacterFields>(
       id: string,
@@ -274,7 +286,9 @@ export interface ISqlStorage {
      * Creates a new group chat row (`kind = 'group'`) and returns its handle.
      * 새 그룹 채팅 행(`kind = 'group'`)을 생성하고 핸들을 반환한다.
      */
-    create(name: string, chaId?: string): Promise<GroupChat>;
+    create(name: string, initial?: GroupCreate | string): Promise<GroupChat>;
+    /** Creates records atomically. 레코드를 원자적으로 일괄 생성한다. */
+    createMany(rows: readonly (GroupCreate & { name: string })[]): Promise<void>;
     /**
      * Reads only the requested fields of a group chat in one query.
      * 단일 쿼리로 그룹 채팅의 요청된 필드만 읽는다.
@@ -312,7 +326,9 @@ export interface ISqlStorage {
     read(id: string): Promise<AuthorNoteFields>;
     /** Atomic patch; unspecified fields are preserved. Uses the shared revision-guarded write path. */
     update(id: string, patch: AuthorNoteUpdate): Promise<void>;
-    create(name: string, content?: string): Promise<AuthorNote>;
+    create(name: string, initial?: AuthorNoteUpdate | string): Promise<AuthorNote>;
+    /** Creates records atomically. 레코드를 원자적으로 일괄 생성한다. */
+    createMany(rows: readonly (AuthorNoteUpdate & { name: string })[]): Promise<void>;
     /** Reserved NO_AUTHOR_NOTE cannot be modified or deleted. */
     delete(id: string): Promise<void>;
     count(): Promise<number>;
@@ -333,7 +349,7 @@ export interface ISqlStorage {
     load(id: string): Promise<Persona>;
     read(id: string): Promise<PersonaFields>;
     update(id: string, patch: PersonaUpdate): Promise<void>;
-    create(name: string): Promise<Persona>;
+    create(name: string, initial?: PersonaUpdate): Promise<Persona>;
     delete(id: string): Promise<void>;
     count(): Promise<number>;
     /** Ordered by position then ID. No icon or embedded module is read unless requested. */
@@ -361,7 +377,9 @@ export interface ISqlStorage {
       ...keys: [K, ...K[]]
     ): Promise<Pick<PresetFields, K>>;
     update(id: string, patch: PresetUpdate): Promise<void>;
-    create(name: string): Promise<Preset>;
+    create(name: string, initial?: PresetUpdate): Promise<Preset>;
+    /** Creates records atomically. 레코드를 원자적으로 일괄 생성한다. */
+    createMany(rows: readonly (PresetUpdate & { name: string })[]): Promise<void>;
     delete(id: string): Promise<void>;
     count(): Promise<number>;
     /** Ordered by position then ID; always includes identity and ordering. */
@@ -404,7 +422,9 @@ export interface ISqlStorage {
      */
     readMany(ids: readonly string[]): Promise<ModuleFields[]>;
     update(id: string, patch: ModuleUpdate): Promise<void>;
-    create(name: string): Promise<Module>;
+    create(name: string, initial?: ModuleUpdate): Promise<Module>;
+    /** Creates records atomically. 레코드를 원자적으로 일괄 생성한다. */
+    createMany(rows: readonly (ModuleUpdate & { name: string })[]): Promise<void>;
     delete(id: string): Promise<void>;
     count(): Promise<number>;
     /** Ordered by position then ID. Scripts, lore and assets are read only if requested. */
@@ -448,6 +468,8 @@ export interface ISqlStorage {
     /** Missing keys return undefined. */
     get(key: string): Promise<string | undefined>;
     set(key: string, value: string): Promise<void>;
+    /** Stores a batch in one transaction. 단일 트랜잭션으로 항목을 일괄 저장한다. */
+    setMany(entries: readonly StorageEntry[]): Promise<void>;
     /** Missing keys are a no-op. */
     delete(key: string): Promise<void>;
     clear(): Promise<void>;
@@ -502,6 +524,8 @@ export interface ISqlStorage {
     /** Missing archives return null. */
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
+    /** Stores a batch in one transaction. 단일 트랜잭션으로 항목을 일괄 저장한다. */
+    setMany(entries: readonly StorageEntry[]): Promise<void>;
     /** Deletes specified archives and returns the number removed; duplicate keys count once. */
     delete(keys: readonly string[]): Promise<number>;
     prune(retainedKeys: readonly string[]): Promise<number>;
@@ -509,9 +533,9 @@ export interface ISqlStorage {
 
   /**
    * Durable queue for portable backup restore.
-   * Records are staged before applying via the ordinary domain write path (`commit()`, `branch.*`, `coldStorage.set`).
+   * Records are staged before applying via the ordinary domain write path.
    * 포터블 백업 복원을 위한 영속 큐.
-   * 레코드는 스테이징 후 일반 도메인 쓰기 경로(`commit()`, `branch.*`, `coldStorage.set`)로 적용한다.
+   * 레코드는 스테이징 후 일반 도메인 쓰기 경로로 적용한다.
    */
   restore: {
     /**

@@ -12,10 +12,6 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../shared/protocol/src/sqlCommit.ts";
-import type {
   ISqlStorage,
   SqlBackendKind,
   SqlDatabaseSnapshotResult,
@@ -53,7 +49,10 @@ import {
 } from "../../shared/storage/src/sqlDomainStorageBase.ts";
 import type { PostgresDatabase } from "./type.ts";
 import { runAttributesFallbackMigration } from "./migrations/attributesFallback.ts";
-import * as commitUtils from "./utils/commit.ts";
+import { exportDatabaseSnapshot } from "./utils/snapshot.ts";
+import { clearRecords, type WriteTables } from "../common/writes/records.ts";
+import { replaceDatabase } from "../common/replaceDatabase.ts";
+import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
 import * as restoreUtils from "./utils/restore.ts";
 
 const POSTGRES_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -377,7 +376,7 @@ export class PostgresStorage
   async exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null> {
     const startedAt = Date.now();
     driverLog.debug("exportSnapshot start");
-    const snapshot = await commitUtils.exportDatabaseSnapshot(this.db);
+    const snapshot = await exportDatabaseSnapshot(this.db);
     if (snapshot) {
       this.setCurrentRevision(snapshot.revision);
     }
@@ -389,52 +388,22 @@ export class PostgresStorage
     return snapshot;
   }
 
-  /**
-   * Commits atomic storage mutations.
-   * 원자적 저장소 변경을 커밋한다.
-   */
-  async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    const startedAt = Date.now();
-    driverLog.debug("commit start", {
-      baseRevision: commit.baseRevision,
-      action: commit.action ?? null,
-      replaceAll: commit.replaceAll ?? false,
-      characters: commit.characters.length,
-      chats: commit.chats.length,
-      messages: commit.messages.length,
+  /** Clears live domain data in one revision. 단일 리비전에서 현재 도메인 데이터를 비운다. */
+  readonly reset = async (): Promise<void> => {
+    const revision = await this.db.transaction().execute(async trx => {
+      await lockStorageRevision(trx);
+      const next = await beginRevision(trx, "reset");
+      await trx.deleteFrom("chat.messages").execute();
+      await trx.deleteFrom("cold.archives").execute();
+      await clearRecords(trx.$pickTables<keyof WriteTables>());
+      return next;
     });
-    const result = await commitUtils.commitChanges(
-      this.db,
-      commit,
-      this.setCurrentRevision,
-    );
-    driverLog.debug("commit done", {
-      revision: result.revision,
-      ms: Date.now() - startedAt,
-    });
-    return result;
-  }
+    this.setCurrentRevision(revision);
+  };
 
-  /**
-   * Replaces database contents entirely from a snapshot.
-   * 스냅샷으로 데이터베이스 전체 내용을 교체한다.
-   */
-  async replace(
+  /** Replaces data from a snapshot. 스냅샷으로 데이터를 교체한다. */
+  readonly replace = (
     database: Database,
     onProgress?: (status: string, progress?: number) => void,
-  ): Promise<boolean> {
-    const startedAt = Date.now();
-    driverLog.debug("replace start");
-    const replaced = await commitUtils.replaceDatabase(
-      this.db,
-      database,
-      onProgress,
-      this.setCurrentRevision,
-    );
-    driverLog.debug("replace done", {
-      replaced,
-      ms: Date.now() - startedAt,
-    });
-    return replaced;
-  }
+  ): Promise<boolean> => replaceDatabase(this, database, onProgress);
 }

@@ -1,31 +1,13 @@
 import { AuthorNote } from "../../../shared/protocol/domain/authorNote.ts";
-import {
-  Character,
-  type CharacterFields,
-} from "../../../shared/protocol/domain/character.ts";
+import { Character, type CharacterFields } from "../../../shared/protocol/domain/character.ts";
 import { Chat, type ChatFields } from "../../../shared/protocol/domain/chat.ts";
-import {
-  GroupChat,
-  type GroupChatFields,
-} from "../../../shared/protocol/domain/groupChat.ts";
-import {
-  Module,
-  type ModuleFields,
-} from "../../../shared/protocol/domain/module.ts";
-import {
-  Persona,
-  type PersonaFields,
-} from "../../../shared/protocol/domain/persona.ts";
-import {
-  Preset,
-  type PresetFields,
-} from "../../../shared/protocol/domain/preset.ts";
+import { GroupChat, type GroupChatFields } from "../../../shared/protocol/domain/groupChat.ts";
+import { Module, type ModuleFields } from "../../../shared/protocol/domain/module.ts";
+import { Persona, type PersonaFields } from "../../../shared/protocol/domain/persona.ts";
+import { Preset, type PresetFields } from "../../../shared/protocol/domain/preset.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
-import {
-  projectFields,
-  projectRuntimeFields,
-} from "../../../drivers/common/fieldProjection.ts";
+import { projectFields, projectRuntimeFields } from "../../../drivers/common/fieldProjection.ts";
 import {
   authorNoteFieldsBase,
   characterFieldsBase,
@@ -56,16 +38,17 @@ function projectRow<T extends object, K extends keyof T>(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The character domain. 캐릭터 도메인.
  */
-export function createCharacterDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["character"] {
+export function createCharacterDomain(trpc: StorageTrpcClient): ISqlStorage["character"] {
   const readFields = async <K extends keyof CharacterFields>(
     id: string,
     keys: readonly [K, ...K[]],
   ): Promise<Pick<CharacterFields, K>> =>
     projectRow(
       characterFieldsBase(),
-      await trpc.character.read.query({ id, keys: [keys[0], ...keys.slice(1)] }),
+      await trpc.character.read.query({
+        id,
+        keys: [keys[0], ...keys.slice(1)],
+      }),
       keys,
     );
 
@@ -81,16 +64,23 @@ export function createCharacterDomain(
         (patch) => trpc.character.update.mutate({ id, patch }),
       ),
     load: async (id) => character.ref((await trpc.character.load.query({ id })).id),
-    create: async (name, chaId) =>
-      character.ref((await trpc.character.create.mutate({ name, chaId })).id),
-    read: <K extends keyof CharacterFields>(id: string, ...keys: [K, ...K[]]) =>
-      readFields(id, keys),
-    readMany: async <K extends keyof CharacterFields>(
-      ids: readonly string[],
-      keys: readonly K[],
-    ) => {
+    createMany: (rows) => trpc.character.createMany.mutate([...rows]),
+    create: async (name, initial) =>
+      character.ref(
+        (
+          await trpc.character.create.mutate({
+            name,
+            initial: typeof initial === "string" ? { chaId: initial } : initial,
+          })
+        ).id,
+      ),
+    read: <K extends keyof CharacterFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
+    readMany: async <K extends keyof CharacterFields>(ids: readonly string[], keys: readonly K[]) => {
       if (ids.length === 0) return [];
-      const rows = await trpc.character.readMany.query({ ids: [...ids], keys: [...keys] });
+      const rows = await trpc.character.readMany.query({
+        ids: [...ids],
+        keys: [...keys],
+      });
       return rows.map((row) => ({
         ...projectRow(characterFieldsBase(), row, keys),
         chaId: row.chaId,
@@ -110,9 +100,7 @@ export function createCharacterDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The group domain. 그룹 도메인.
  */
-export function createGroupDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["group"] {
+export function createGroupDomain(trpc: StorageTrpcClient): ISqlStorage["group"] {
   const readFields = async <K extends keyof GroupChatFields>(
     id: string,
     keys: readonly [K, ...K[]],
@@ -141,18 +129,16 @@ export function createGroupDomain(
       const res = await trpc.group.load.query({ id });
       return group.ref(res.id);
     },
-    create: async (name, chaId) => {
-      const res = await trpc.group.create.mutate({ name, chaId });
+    createMany: (rows) => trpc.group.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.group.create.mutate({
+        name,
+        initial: typeof initial === "string" ? { chaId: initial } : initial,
+      });
       return group.ref(res.id);
     },
-    read: <K extends keyof GroupChatFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ) => readFields(id, keys),
-    readMany: async <K extends keyof GroupChatFields>(
-      ids: readonly string[],
-      keys: readonly K[],
-    ) => {
+    read: <K extends keyof GroupChatFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
+    readMany: async <K extends keyof GroupChatFields>(ids: readonly string[], keys: readonly K[]) => {
       if (ids.length === 0) return [];
       const rows = await trpc.group.readMany.query({
         ids: [...ids],
@@ -176,17 +162,14 @@ export function createGroupDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The chat domain. 채팅 도메인.
  */
-function createChatFolderDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["chat"]["folder"] {
+function createChatFolderDomain(trpc: StorageTrpcClient): ISqlStorage["chat"]["folder"] {
   return {
     list: (characterId) => trpc.chat.folder.list.query({ characterId }),
     create: (characterId, name, position) =>
       trpc.chat.folder.create.mutate({ characterId, name, position }),
     update: (characterId, folderId, patch) =>
       trpc.chat.folder.update.mutate({ characterId, folderId, patch }),
-    delete: (characterId, folderId) =>
-      trpc.chat.folder.delete.mutate({ characterId, folderId }),
+    delete: (characterId, folderId) => trpc.chat.folder.delete.mutate({ characterId, folderId }),
     move: (characterId, folderId, position) =>
       trpc.chat.folder.move.mutate({ characterId, folderId, position }),
   };
@@ -199,9 +182,7 @@ function createChatFolderDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The chat domain. 채팅 도메인.
  */
-export function createChatDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["chat"] {
+export function createChatDomain(trpc: StorageTrpcClient): ISqlStorage["chat"] {
   const readFields = async <K extends keyof ChatFields>(
     id: string,
     keys: readonly [K, ...K[]],
@@ -220,24 +201,32 @@ export function createChatDomain(
         (patch) => trpc.chat.update.mutate({ id, patch }),
       ),
     load: async (id) => chat.ref((await trpc.chat.load.query({ id })).id),
-    read: <K extends keyof ChatFields>(id: string, ...keys: [K, ...K[]]) =>
-      readFields(id, keys),
-    readMany: async <K extends keyof ChatFields>(
-      ids: readonly string[],
-      keys: readonly [K, ...K[]],
-    ) => {
+    read: <K extends keyof ChatFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
+    readMany: async <K extends keyof ChatFields>(ids: readonly string[], keys: readonly [K, ...K[]]) => {
       if (ids.length === 0) return [];
       const rows = await trpc.chat.readMany.query({
         ids: [...ids],
         keys: [keys[0], ...keys.slice(1)],
       });
-      return rows.map((row) => ({ ...projectRow(chatFieldsBase(), row, keys), id: row.id }));
+      return rows.map((row) => ({
+        ...projectRow(chatFieldsBase(), row, keys),
+        id: row.id,
+      }));
     },
     update: (id, patch) => trpc.chat.update.mutate({ id, patch }),
     count: (characterId) => trpc.chat.count.query({ characterId }),
     list: (characterId, options) => trpc.chat.list.query({ characterId, options }),
-    create: async (characterId, name, position) =>
-      chat.ref((await trpc.chat.create.mutate({ characterId, name, position })).id),
+    createMany: (rows) => trpc.chat.createMany.mutate([...rows]),
+    create: async (characterId, name, initial) =>
+      chat.ref(
+        (
+          await trpc.chat.create.mutate({
+            characterId,
+            name,
+            initial: typeof initial === "number" ? { position: initial } : initial,
+          })
+        ).id,
+      ),
     delete: (id) => trpc.chat.delete.mutate({ id }),
     move: (id, position) => trpc.chat.move.mutate({ id, position }),
     listRecent: (limit, activeChatId) => trpc.chat.listRecent.query({ limit, activeChatId }),
@@ -254,9 +243,7 @@ export function createChatDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The authorNote domain. 작성자 노트 도메인.
  */
-export function createAuthorNoteDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["authorNote"] {
+export function createAuthorNoteDomain(trpc: StorageTrpcClient): ISqlStorage["authorNote"] {
   const authorNote: ISqlStorage["authorNote"] = {
     ref: (id) =>
       new AuthorNote(
@@ -270,8 +257,12 @@ export function createAuthorNoteDomain(
     },
     read: (id) => trpc.authorNote.read.query({ id }),
     update: (id, patch) => trpc.authorNote.update.mutate({ id, patch }),
-    create: async (name, content) => {
-      const res = await trpc.authorNote.create.mutate({ name, content });
+    createMany: (rows) => trpc.authorNote.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.authorNote.create.mutate({
+        name,
+        initial: typeof initial === "string" ? { content: initial } : initial,
+      });
       return authorNote.ref(res.id);
     },
     delete: (id) => trpc.authorNote.delete.mutate({ id }),
@@ -301,9 +292,7 @@ export function createAuthorNoteDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The persona domain. 페르소나 도메인.
  */
-export function createPersonaDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["persona"] {
+export function createPersonaDomain(trpc: StorageTrpcClient): ISqlStorage["persona"] {
   const persona: ISqlStorage["persona"] = {
     ref: (id) =>
       new Persona(
@@ -317,8 +306,8 @@ export function createPersonaDomain(
     },
     read: (id) => trpc.persona.read.query({ id }),
     update: (id, patch) => trpc.persona.update.mutate({ id, patch }),
-    create: async (name) => {
-      const res = await trpc.persona.create.mutate({ name });
+    create: async (name, initial) => {
+      const res = await trpc.persona.create.mutate({ name, initial });
       return persona.ref(res.id);
     },
     delete: (id) => trpc.persona.delete.mutate({ id }),
@@ -353,9 +342,7 @@ export function createPersonaDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The preset domain. 프리셋 도메인.
  */
-export function createPresetDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["preset"] {
+export function createPresetDomain(trpc: StorageTrpcClient): ISqlStorage["preset"] {
   const readFields = async <K extends keyof PresetFields>(
     id: string,
     keys: readonly [K, ...K[]],
@@ -371,19 +358,18 @@ export function createPresetDomain(
     ref: (id) =>
       new Preset(
         id,
-        <K extends keyof PresetFields>(...keys: [K, ...K[]]) =>
-          readFields(id, keys),
+        <K extends keyof PresetFields>(...keys: [K, ...K[]]) => readFields(id, keys),
         (patch) => trpc.preset.update.mutate({ id, patch }),
       ),
     load: async (id) => {
       const res = await trpc.preset.load.query({ id });
       return preset.ref(res.id);
     },
-    read: <K extends keyof PresetFields>(id: string, ...keys: [K, ...K[]]) =>
-      readFields(id, keys),
+    read: <K extends keyof PresetFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
     update: (id, patch) => trpc.preset.update.mutate({ id, patch }),
-    create: async (name) => {
-      const res = await trpc.preset.create.mutate({ name });
+    createMany: (rows) => trpc.preset.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.preset.create.mutate({ name, initial });
       return preset.ref(res.id);
     },
     delete: (id) => trpc.preset.delete.mutate({ id }),
@@ -418,9 +404,7 @@ export function createPresetDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The module domain. 모듈 도메인.
  */
-export function createModuleDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["module"] {
+export function createModuleDomain(trpc: StorageTrpcClient): ISqlStorage["module"] {
   const mod: ISqlStorage["module"] = {
     ref: (id) =>
       new Module(
@@ -434,12 +418,11 @@ export function createModuleDomain(
     },
     read: (id) => trpc.module.read.query({ id }),
     readMany: (ids) =>
-      ids.length === 0
-        ? Promise.resolve([])
-        : trpc.module.readMany.query({ ids: [...ids] }),
+      ids.length === 0 ? Promise.resolve([]) : trpc.module.readMany.query({ ids: [...ids] }),
     update: (id, patch) => trpc.module.update.mutate({ id, patch }),
-    create: async (name) => {
-      const res = await trpc.module.create.mutate({ name });
+    createMany: (rows) => trpc.module.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.module.create.mutate({ name, initial });
       return mod.ref(res.id);
     },
     delete: (id) => trpc.module.delete.mutate({ id }),
@@ -467,20 +450,13 @@ export function createModuleDomain(
  * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The setting domain. 설정 도메인.
  */
-export function createSettingDomain(
-  trpc: StorageTrpcClient,
-): ISqlStorage["setting"] {
+export function createSettingDomain(trpc: StorageTrpcClient): ISqlStorage["setting"] {
   return {
-    get: async <K extends keyof SettingFields>(
-      key: K,
-    ): Promise<SettingFields[K] | undefined> => {
+    get: async <K extends keyof SettingFields>(key: K): Promise<SettingFields[K] | undefined> => {
       const values = await trpc.setting.getMany.query({ keys: [key] });
       return values[key];
     },
-    set: async <K extends keyof SettingFields>(
-      key: K,
-      value: SettingFields[K],
-    ) => {
+    set: async <K extends keyof SettingFields>(key: K, value: SettingFields[K]) => {
       const patch: Partial<SettingFields> = {};
       patch[key] = value;
       await trpc.setting.setMany.mutate(patch);

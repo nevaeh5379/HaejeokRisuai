@@ -6,7 +6,7 @@ import {
   moduleDataSchema,
   pluginDataSchema,
   presetDataSchema,
-} from "../../../protocol/src/sqlCommitPayloadSchemas.ts";
+} from "../../../protocol/domain/recordSchemas.ts";
 import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
 
 export const PREFIX = "database.stream/";

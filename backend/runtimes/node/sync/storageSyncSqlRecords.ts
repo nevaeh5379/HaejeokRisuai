@@ -8,7 +8,7 @@ import {
   moduleDataSchema,
   pluginDataSchema,
   presetDataSchema,
-} from "../../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
+} from "../../../../shared/protocol/domain/recordSchemas.ts";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
 
 export type StorageSyncSqlRecordState = {

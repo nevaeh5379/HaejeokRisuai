@@ -1,4 +1,3 @@
-import type { SqlCommit } from "../../../../shared/protocol/src/sqlCommit.ts";
 import {
   MIN_BACKUP_SNAPSHOT_INTERVAL_MINUTES,
   instantiateVendorStorage,
@@ -26,8 +25,6 @@ export interface BackupRuntimeService {
     task: () => Promise<T>,
     label?: string,
   ): Promise<T | null>;
-  awaitBackgroundMirror(task: () => Promise<unknown>): Promise<void>;
-  mirrorCommitToBackup(commit: SqlCommit): Promise<void>;
   mirrorFullBackupToBackup(
     onProgress?: (event: BackupProgress) => void,
   ): Promise<BackupResult>;
@@ -126,48 +123,11 @@ function enqueueBackupWrite<T>(
   });
 }
 
-async function awaitBackgroundMirror(
-  context: BackupServiceContext,
-  task: () => Promise<unknown>,
-): Promise<void> {
-  try {
-    await enqueueBackupWrite(context, task, "mirror");
-  } catch {
-    // The primary write already succeeded. Waiting is for bounded memory and
-    // ordering; backup failure remains observable through backupRuntime.
-  }
-}
-
-/**
- * Replays one commit on the passive backup replica.
- *
- * The primary write already succeeded, so the replica gets the same commit with
- * only `baseRevision` replaced by the replica's current revision.
- * 커밋 하나를 패시브 백업 레플리카에 재생한다. 프라이머리 쓰기는 이미 성공했으므로,
- * `baseRevision`만 레플리카의 현재 리비전으로 바꿔 같은 커밋을 적용한다.
- *
- * @param commit - Commit accepted by primary storage. 프라이머리 저장소가 수락한 커밋.
- */
-async function mirrorCommitToBackup(
-  context: BackupServiceContext,
-  commit: SqlCommit,
-): Promise<void> {
-  const { storage } = context.state;
-  if (!storage) return;
-  const dbState = await storage.getState();
-  await storage.commit({
-    ...commit,
-    baseRevision: dbState.revision,
-  });
-}
-
 /**
  * Copies the whole primary database into the backup replica.
  *
- * A full snapshot is the only complete mirror: domain-level writes do not carry
- * a replayable commit, so they reach the replica through this path.
- * 프라이머리 데이터베이스 전체를 백업 레플리카로 복사한다. 도메인 단위 쓰기는
- * 재생 가능한 커밋을 갖지 않으므로 이 경로가 유일하게 완전한 미러다.
+ * A full snapshot mirrors writes across every domain.
+ * 전체 스냅샷으로 모든 도메인의 쓰기를 복제한다.
  *
  * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수.
  * @returns Result summary, or a skip marker when primary is empty.
@@ -445,8 +405,6 @@ export function createBackupRuntime(
     },
     enqueueBackupWrite: (task, label) =>
       enqueueBackupWrite(context, task, label),
-    awaitBackgroundMirror: (task) => awaitBackgroundMirror(context, task),
-    mirrorCommitToBackup: (commit) => mirrorCommitToBackup(context, commit),
     mirrorFullBackupToBackup: (onProgress) =>
       mirrorFullBackupToBackup(context, onProgress),
     restoreBackupToMainDatabase: (onProgress) =>

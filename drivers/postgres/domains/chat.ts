@@ -1,3 +1,7 @@
+import type { ChatCreate } from "../../../shared/protocol/domain/storageWrites.ts";
+import { insertChatInTrx } from "../utils/insertRecords.ts";
+import { ensureChatBranchGraphs } from "../utils/branch.ts";
+import { insertChats, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { sql, type Insertable, type Selectable, type Transaction } from "kysely";
 import { randomUUID } from "node:crypto";
 import {
@@ -24,7 +28,7 @@ import * as messageUtils from "../utils/message.ts";
 import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
 import type { PostgresDatabase } from "../type.ts";
 import type { ChatReaders } from "./chatReaders.ts";
-import { type ISqlStorageDomain,
+import { writeBatch, type ISqlStorageDomain,
   insertBatched,
   namespaceLogger,
   type PostgresDomainContext,
@@ -451,65 +455,24 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
    * Creates a chat, appending if position is omitted; persists parent and initial state atomically.
    * 채팅을 생성한다. 위치가 생략되면 끝에 추가하며, 부모와 초기 상태를 원자적으로 저장한다.
    */
-  async create(
-      characterId: string,
-      name: string,
-      position?: number,
-    ): Promise<Chat> {
-    const startedAt = Date.now();
-    chatLog.debug("chat.create start", {
-      characterId,
-      name,
-      position: position ?? null,
-    });
-    const id = randomUUID();
-    await this.ctx.db.transaction().execute(async (trx) => {
-      await beginRevision(trx, "chat:create");
-      const maxPosition = await chat.position.max(characterId, trx);
-      if (position !== undefined && position > 0 && maxPosition === -1) {
-        throw new Error("position has value. but maxPosition's -1.");
-      }
-
-      if (position !== undefined) {
-        await trx
-          .updateTable("chat.chats")
-          .set((eb) => ({
-            position: eb("chat.chats.position", "+", 1),
-          }))
-          .where("chat.chats.character_id", "=", characterId)
-          .where("chat.chats.position", ">=", position)
-          .executeTakeFirstOrThrow();
-      }
-
-      await trx
-        .insertInto("chat.chats")
-        .values({
-          id: id,
-          character_id: characterId,
-          position: position ?? maxPosition + 1,
-          name: name,
-          note: "",
-          sd_data: null,
-          supa_memory_data: null,
-          last_memory: null,
-          is_streaming: null,
-          streaming_optimization_mode: null,
-          bound_persona_id: null,
-          first_message_index: null,
-          folder_id: null,
-          last_message_time: null,
-          updated_at: sql`now()`,
-        })
-        .executeTakeFirstOrThrow();
-    });
-
-    chatLog.debug("chat.create done", {
-      id,
-      characterId,
-      ms: Date.now() - startedAt,
-    });
+  async create(characterId: string, name: string, initial?: ChatCreate | number): Promise<Chat> {
+    const fields = typeof initial === "number" ? { position: initial } : initial;
+    const id = fields?.id ?? crypto.randomUUID();
+    await this.createMany([{ ...fields, characterId, name, id }]);
     return this.ref(id);
   }
+
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"chat">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "chat:create", async trx => {
+      await insertChats(trx.$pickTables<keyof WriteTables>(), rows,
+        ({ characterId, ...data }, id, position) =>
+          insertChatInTrx(trx, { id, characterId, position, data }),
+        async ids => { await ensureChatBranchGraphs(trx, ids); });
+    });
+  }
+
 
   /**
    * Deletes the chat and its owned records atomically; rejects for a missing chat.

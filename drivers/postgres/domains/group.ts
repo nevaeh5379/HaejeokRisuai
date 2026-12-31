@@ -1,3 +1,6 @@
+import type { GroupCreate } from "../../../shared/protocol/domain/storageWrites.ts";
+import { insertCharacterInTrx } from "../utils/insertRecords.ts";
+import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { type Insertable, type Selectable, sql, type Transaction, type Updateable } from "kysely";
 import {
   GroupChat,
@@ -24,7 +27,7 @@ import type { Rows as CharacterRelationPatchRows } from "../patch/character/rela
 import type { PostgresDatabase } from "../type.ts";
 import { typedKeys } from "../utils/keys.ts";
 import { beginRevision } from "../utils/revision.ts";
-import {
+import { writeBatch,
   insertBatched,
   type ISqlStorageDomain,
   namespaceLogger,
@@ -440,24 +443,25 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
    * Creates a new group chat row (`kind = 'group'`) and returns its handle.
    * 새 그룹 채팅 행(`kind = 'group'`)을 생성하고 핸들을 반환한다.
    */
-  async create(name: string, chaId?: string): Promise<GroupChat> {
-    const startedAt = Date.now();
-    groupLog.debug("group.create start", { name, chaId: chaId ?? null });
-    const query = this.ctx.db
-      .selectFrom(
-        sql<{ id: string; storage_revision: string }>`
-          system.group_apply_create(
-            ${JSON.stringify(encodeJsonValue(name))}::jsonb,
-            ${JSON.stringify(encodeJsonValue(chaId ?? ""))}::jsonb
-          )
-        `.as("result"),
-      )
-      .selectAll()
-      .compile();
-    const { id } = (await this.ctx.db.executeQuery(query)).rows[0];
-    groupLog.debug("group.create done", { id, ms: Date.now() - startedAt });
+  async create(name: string, initial?: GroupCreate | string): Promise<GroupChat> {
+    const fields = typeof initial === "string" ? { chaId: initial } : initial;
+    const id = fields?.chaId || crypto.randomUUID();
+    await this.createMany([{ ...fields, name, chaId: id }]);
     return this.ref(id);
   }
+
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"group">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "group:create", async trx => {
+      await insertOrdered(trx.$pickTables<keyof WriteTables>(), "character.characters", rows,
+        ({ chaId, ...fields }, position) =>
+          insertCharacterInTrx(trx, {
+            id: chaId ?? crypto.randomUUID(), position, data: { ...fields, type: "group" },
+          }));
+    });
+  }
+
 
   /**
    * Reads only the requested fields of a group chat.

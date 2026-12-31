@@ -272,6 +272,7 @@ function snapshotScriptState(
 }
 
 const chatSnapshotRowSchema = z.strictObject({
+  updated_at: z.date(),
   id: z.string().nullish(),
   character_id: z.string().nullish(),
   position: z.number().nullish(),

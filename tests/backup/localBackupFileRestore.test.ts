@@ -29,7 +29,7 @@ import {
   LEGACY_STREAM_COMPRESSED_DATABASE_HEADER_BYTES,
   RISU_SAVE_BLOCK_HEADER_BYTES,
 } from "../../shared/backup/src/format/legacyHeaders.ts";
-import type { LegacyBackupSqlRecord } from "../../shared/backup/src/format/legacyRecords.ts";
+import { parseLegacyRestoreBatch, type LegacyBackupSqlRecord } from "../../shared/backup/src/format/legacyRecords.ts";
 import type {
   LocalBackupImportJobCompletion,
   LocalBackupImportJobProgress,
@@ -328,7 +328,7 @@ class SqlRestoreSession implements RestoreSession {
   async stageDatabaseRecords(
     records: readonly LegacyBackupSqlRecord[],
   ): Promise<void> {
-    await this.storage.restore.append(records);
+    await this.storage.restore.append(parseLegacyRestoreBatch(records));
   }
 
   /**

@@ -1,6 +1,5 @@
 //TODO Files requiring code review
 import { sql, type Kysely, type Transaction } from "kysely";
-import { randomUuid } from "../kysely/binaryEncoding.ts";
 import { appendAll } from "../kysely/commonHelpers.ts";
 import { chunkIds, safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
@@ -120,11 +119,11 @@ async function replaceModuleValuesInTrx(
  * Upserts a module record and its value tree inside an existing transaction.
  * 기존 트랜잭션에서 모듈 레코드와 값 트리를 업서트한다.
  */
-export async function upsertModuleInTrx(
+export async function insertModuleInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
   position: number,
-  data: object,
+  data: ModuleUpdate,
 ): Promise<void> {
   await trx
     .insertInto("system.module_records")
@@ -133,11 +132,6 @@ export async function upsertModuleInTrx(
       position,
       updated_at: sqliteNow(),
     })
-    .onConflict((oc) =>
-      oc.column("module_id").doUpdateSet({
-        updated_at: sqliteNow(),
-      }),
-    )
     .execute();
 
   const payload: object = { ...data, id: moduleId };
@@ -273,71 +267,20 @@ export async function updateModule(
     await lockStorageRevision(trx);
 
     const existing = await readModule(trx, id);
-    let merged: object = { ...existing };
-    Reflect.deleteProperty(merged, "position");
-    for (const [key, rawValue] of Object.entries(patch)) {
-      const value: unknown = rawValue;
-      if (value === undefined) {
-        Reflect.deleteProperty(merged, key);
-      } else {
-        merged = withProperty(merged, key, value);
-      }
-    }
-    merged = withProperty(merged, "id", id);
+    if (patch.id !== undefined && patch.id !== id) throw new Error("Module ID mismatch");
+    const { position, ...merged } = { ...existing, ...patch, id };
 
     const rev = await beginRevision(trx, "module:update");
     onRevision?.(rev);
 
     await trx
       .updateTable("system.module_records")
-      .set({ updated_at: sqliteNow() })
+      .set({ position, updated_at: sqliteNow() })
       .where("module_id", "=", id)
       .execute();
 
     await replaceModuleValuesInTrx(trx, id, merged);
   });
-}
-
-/**
- * Creates a new module appended at the end and returns its ID.
- * 끝에 새 모듈을 추가하고 ID를 반환한다.
- */
-export async function createModule(
-  db: Kysely<PostgresDatabase>,
-  name: string,
-  onRevision?: (rev: number) => void,
-): Promise<string> {
-  if (typeof name !== "string") {
-    throw new PostgresPayloadError("Module name must be a string");
-  }
-  const id = randomUuid();
-
-  await db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-
-    const maxRow = await trx
-      .selectFrom("system.module_records")
-      .select(() =>
-        sql<number>`COALESCE(MAX(position), -1)`.as("maxPosition"),
-      )
-      .executeTakeFirstOrThrow();
-    const nextPosition = maxRow.maxPosition + 1;
-
-    const rev = await beginRevision(trx, "module:create");
-    onRevision?.(rev);
-
-    await upsertModuleInTrx(trx, id, nextPosition, {
-      id,
-      name,
-      description: "",
-      lorebook: [],
-      regex: [],
-      cjs: "",
-      trigger: [],
-    });
-  });
-
-  return id;
 }
 
 /**

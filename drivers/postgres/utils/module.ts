@@ -1,5 +1,4 @@
 //TODO Files requiring code review
-import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type {
   ModuleFields,
@@ -108,11 +107,11 @@ async function replaceModuleValuesInTrx(
  * Upserts a module record and its value tree inside an existing transaction.
  * 기존 트랜잭션에서 모듈 레코드와 값 트리를 업서트한다.
  */
-export async function upsertModuleInTrx(
+export async function insertModuleInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
   position: number,
-  data: unknown,
+  data: StoredModulePayload,
 ): Promise<void> {
   await trx
     .insertInto("system.module_records")
@@ -121,16 +120,9 @@ export async function upsertModuleInTrx(
       position,
       updated_at: sql`now()`,
     })
-    .onConflict((oc) =>
-      oc.column("module_id").doUpdateSet({
-        updated_at: sql`now()`,
-      }),
-    )
     .execute();
 
-  const payload = storedModulePayloadSchema.parse(data);
-  const merged: StoredModulePayload = { ...payload, id: moduleId };
-  Reflect.deleteProperty(merged, "position");
+  const merged: StoredModulePayload = { ...data, id: moduleId };
   await replaceModuleValuesInTrx(trx, moduleId, merged);
 }
 
@@ -258,72 +250,20 @@ export async function updateModule(
     await lockStorageRevision(trx);
 
     const existing = await readModule(trx, id);
-    let merged: StoredModulePayload = { ...existing };
-    Reflect.deleteProperty(merged, "position");
-    const entries: Array<[string, unknown]> =
-      Object.entries(patch);
-    for (const [key, value] of entries) {
-      if (value === undefined) {
-        Reflect.deleteProperty(merged, key);
-      } else {
-        merged = withProperty(merged, key, value);
-      }
-    }
-    merged = withProperty(merged, "id", id);
+    if (patch.id !== undefined && patch.id !== id) throw new Error("Module ID mismatch");
+    const { position, ...merged } = { ...existing, ...patch, id };
 
     const rev = await beginRevision(trx, "module:update");
     onRevision?.(rev);
 
     await trx
       .updateTable("system.module_records")
-      .set({ updated_at: sql`now()` })
+      .set({ position, updated_at: sql`now()` })
       .where("module_id", "=", id)
       .execute();
 
     await replaceModuleValuesInTrx(trx, id, merged);
   });
-}
-
-/**
- * Creates a new module appended at the end and returns its ID.
- * 끝에 새 모듈을 추가하고 ID를 반환한다.
- */
-export async function createModule(
-  db: Kysely<PostgresDatabase>,
-  name: string,
-  onRevision?: (rev: number) => void,
-): Promise<string> {
-  if (typeof name !== "string") {
-    throw new PostgresPayloadError("Module name must be a string");
-  }
-  const id = randomUUID();
-
-  await db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-
-    const maxRow = await trx
-      .selectFrom("system.module_records")
-      .select(() =>
-        sql<number>`COALESCE(MAX(position), -1)`.as("maxPosition"),
-      )
-      .executeTakeFirstOrThrow();
-    const nextPosition = maxRow.maxPosition + 1;
-
-    const rev = await beginRevision(trx, "module:create");
-    onRevision?.(rev);
-
-    await upsertModuleInTrx(trx, id, nextPosition, {
-      id,
-      name,
-      description: "",
-      lorebook: [],
-      regex: [],
-      cjs: "",
-      trigger: [],
-    });
-  });
-
-  return id;
 }
 
 /**

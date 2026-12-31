@@ -1,5 +1,7 @@
+import { writePluginEntries, type WriteTables } from "../../common/writes/records.ts";
+import type { StorageEntry } from "../../../shared/protocol/domain/storageWrites.ts";
 import * as pluginUtils from "../utils/plugin.ts";
-import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
+import { writeBatch, type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
 const pluginStorageLog = namespaceLogger("pluginCustomStorage");
 
@@ -76,18 +78,14 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
    * 플러그인 커스텀 스토리지 값을 저장한다.
    */
   async set(key: string, value: string): Promise<void> {
-    const startedAt = Date.now();
-    pluginStorageLog.debug("pluginCustomStorage.set start", { key });
-    await pluginUtils.setPluginCustomStorageValue(
-      this.ctx.db,
-      key,
-      value,
-      this.ctx.setCurrentRevision,
-    );
-    pluginStorageLog.debug("pluginCustomStorage.set done", {
-      key,
-      ms: Date.now() - startedAt,
-    });
+    return this.setMany([{ key, value }]);
+  }
+
+  /** Writes plugin values in one revision. 단일 리비전에서 플러그인 값을 저장한다. */
+  async setMany(entries: readonly StorageEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    await writeBatch(this.ctx, "pluginCustomStorage:set", trx =>
+      writePluginEntries(trx.$pickTables<keyof WriteTables>(), entries));
   }
 
   /**

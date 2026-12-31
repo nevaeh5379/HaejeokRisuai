@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { DurableModelJobRecord } from "../modelJobs.ts";
-import type { SqlCommitImpact } from "./sqlCommit.ts";
 
 /**
  * Lifecycle state accepted by realtime generation synchronization.
@@ -102,10 +101,24 @@ export interface RealtimeResyncRequiredEvent {
  * Realtime payload describing domains and entity IDs invalidated by a database commit.
  * 데이터베이스 커밋이 무효화한 영역과 엔터티 ID를 담는 실시간 페이로드.
  */
-export type RealtimeDatabaseChangeEvent = Partial<SqlCommitImpact> & {
+export type RealtimeDatabaseChangeEvent = {
+  readonly action?: string;
+  readonly replaceAll?: boolean;
+  readonly chatIds?: readonly string[];
+  readonly characterIds?: readonly string[];
+  readonly charactersChanged?: boolean;
+  readonly chatsChanged?: boolean;
+  readonly rootUpsertKeys?: readonly string[];
+  readonly rootDeleteKeys?: readonly string[];
+  readonly rootChanged?: boolean;
+  readonly pluginStorageUpsertKeys?: readonly string[];
+  readonly pluginStorageDeleteKeys?: readonly string[];
+  readonly pluginStorageCleared?: boolean;
+  readonly presetsChanged?: boolean;
+  readonly modulesChanged?: boolean;
+  readonly pluginsChanged?: boolean;
   readonly revision?: number;
   readonly sourceClientId?: string | null;
-  readonly pluginsChanged?: boolean;
   readonly pluginName?: string;
   readonly pluginEnabled?: boolean;
 };

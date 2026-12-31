@@ -1,14 +1,5 @@
 import { z } from "zod";
-import {
-  createSqlCommitValidator,
-  deriveSqlCommitImpact,
-  readSqlCommitImpactSink,
-} from "../../shared/protocol/src/sqlCommit.ts";
-import type {
-  NormalizedSqlCommit,
-  SqlSettingUpsert,
-} from "../../shared/protocol/src/sqlCommit.ts";
-import protocolSettings from "../../shared/protocol/settings.ts";
+import type { SqlSettingUpsert } from "../../shared/protocol/domain/settingSchema.ts";
 import {
   characterDataSchema,
   chatDataSchema,
@@ -16,7 +7,7 @@ import {
   type SqlCharacterData,
   type SqlChatData,
   type SqlMessageData,
-} from "../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
+} from "../../shared/protocol/domain/recordSchemas.ts";
 
 const DEFAULT_MAX_COLD_STORAGE_KEYS = 250000;
 const MAX_COLD_STORAGE_CHATS_PER_CHARACTER = 100000;
@@ -25,10 +16,6 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COMPAT_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6,12}$/i;
-const LEGACY_PERSONA_MIRROR_KEY_SET: ReadonlySet<string> = new Set(
-  protocolSettings.LEGACY_PERSONA_MIRROR_KEYS,
-);
-
 /** One cold-storage message row validated at the persistence boundary. 저장 경계에서 검증된 콜드 스토리지 메시지 행. */
 const coldStorageMessageListSchema = z.array(messageDataSchema);
 
@@ -98,8 +85,6 @@ export interface SqlStorageHelpers {
   validateColdStorageValue(value: unknown): ColdStorageValue;
   splitColdStorageValue(value: unknown): SplitColdStorageValue;
   validateColdStorageKeys(value: unknown, field?: string): string[];
-  validateSyncPayload(rawPayload: unknown): NormalizedSqlCommit;
-  captureSyncCommitImpact(options: unknown, payload: NormalizedSqlCommit): void;
   dedupeRootUpserts<TPayload extends { rootUpserts: SqlSettingUpsert[] }>(
     payload: TPayload,
   ): TPayload;
@@ -352,37 +337,6 @@ function normalizePosition(
   return value;
 }
 
-function createSyncHelpers(
-  PayloadError: PayloadErrorConstructor,
-  maxIdLength: number,
-) {
-  const validateProtocolSyncPayload = createSqlCommitValidator({
-    PayloadError,
-    maxIdLength,
-  });
-  const validateSyncPayload = (rawPayload: unknown): NormalizedSqlCommit => {
-    const payload = validateProtocolSyncPayload(rawPayload);
-    const legacyUpsert = payload.rootUpserts.find((upsert) =>
-      LEGACY_PERSONA_MIRROR_KEY_SET.has(upsert.key),
-    );
-    if (legacyUpsert) {
-      throw new PayloadError(
-        `${legacyUpsert.key} is a legacy persona mirror and cannot be persisted`,
-      );
-    }
-    return payload;
-  };
-  const captureSyncCommitImpact = (
-    options: unknown,
-    payload: NormalizedSqlCommit,
-  ): void => {
-    const sink = readSqlCommitImpactSink(options);
-    if (!sink) return;
-    sink(deriveSqlCommitImpact(payload));
-  };
-  return { validateSyncPayload, captureSyncCommitImpact };
-}
-
 function dedupeRootUpserts<
   TPayload extends { rootUpserts: SqlSettingUpsert[] },
 >(payload: TPayload): TPayload {
@@ -410,7 +364,6 @@ export function createSqlStorageHelpers({
     maxColdStorageKeys,
     allowShortColdStorageKeys,
   });
-  const sync = createSyncHelpers(PayloadError, maxIdLength);
 
   return {
     normalizeId: (value: unknown, field?: string) =>
@@ -421,8 +374,6 @@ export function createSqlStorageHelpers({
     validateColdStorageValue: cold.validateColdStorageValue,
     splitColdStorageValue: cold.splitColdStorageValue,
     validateColdStorageKeys: cold.validateColdStorageKeys,
-    validateSyncPayload: sync.validateSyncPayload,
-    captureSyncCommitImpact: sync.captureSyncCommitImpact,
     dedupeRootUpserts,
   };
 }

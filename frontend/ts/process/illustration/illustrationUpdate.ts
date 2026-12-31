@@ -7,8 +7,6 @@ import {
 } from "@risuai/protocol/src/illustrationRunner.ts";
 import type { IllustrationTarget } from "@risuai/protocol/src/illustration.ts";
 import { loadChatDataForTarget } from "../coldstorage/coldstorage.svelte";
-import { mutateSqlMessage } from "../../storage/sql/sqlCommitCoordinator";
-import { sqlMessageData } from "../../storage/sql/sqlCommit";
 import { safeStructuredClone } from "../../util/polyfill";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type { Message } from "@risuai/protocol/domain/database.ts";
@@ -159,33 +157,6 @@ function isUpdateInvalidated(validation: UpdateValidation): boolean {
   return !latestMessage || latestMessage.data !== originalData;
 }
 
-function buildUpdateOutcome(
-  target: IllustrationTarget,
-  position: number,
-  record: IllustrationRecord,
-  originalData: string,
-) {
-  return {
-    commit: {
-      baseRevision: 0,
-      root: { upserts: [], deletes: [] },
-      characters: [],
-      chats: [],
-      chatManifests: [],
-      messages: [
-        {
-          id: target.messageId,
-          chatId: target.chatId,
-          position,
-          data: sqlMessageData(record.message),
-        },
-      ],
-      messageManifests: [],
-    },
-    result: { ...record, originalData },
-  };
-}
-
 function cloneTargetMessage(
   resident: Message | undefined,
   stored: {
@@ -259,7 +230,7 @@ async function prepareIllustrationUpdate(
   ) {
     return null;
   }
-  return buildUpdateOutcome(target, stored.position, record, originalData);
+  return { ...record, originalData };
 }
 
 async function mirrorUpdatedResident(
@@ -303,9 +274,30 @@ export async function update(
   change: (record: IllustrationRecord) => void,
 ) {
   const storage = await getSqlStorage();
-  const result = await mutateSqlMessage(storage, () =>
-    prepareIllustrationUpdate(storage, target, version, change),
-  );
-  if (result) await mirrorUpdatedResident(target, version, result);
-  return result;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { revision } = await storage.getState();
+    const result = await prepareIllustrationUpdate(storage, target, version, change);
+    if (!result) return null;
+    try {
+      await storage.message.update(target.messageId, {
+        data: result.message.data,
+        illustrations: result.message.illustrations,
+      }, revision);
+    } catch (error) {
+      if (error instanceof Error && isRevisionConflict(error) && attempt < 4) continue;
+      throw error;
+    }
+    await mirrorUpdatedResident(target, version, result);
+    return result;
+  }
+  return null;
+}
+
+/** Recognizes local and remote revision conflicts. 로컬 및 원격 리비전 충돌을 식별한다. */
+function isRevisionConflict(error: Error): boolean {
+  return (
+        "currentRevision" in error ||
+        ("data" in error && error.data !== null && typeof error.data === "object" &&
+          "code" in error.data && error.data.code === "CONFLICT")
+      );
 }

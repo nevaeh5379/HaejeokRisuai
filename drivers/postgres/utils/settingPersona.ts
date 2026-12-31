@@ -7,7 +7,7 @@ import type {
 } from "../../../shared/protocol/domain/persona.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { risuPersonaSchema } from "../../common/domainSchemas.ts";
-import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { projectFields } from "../../common/fieldProjection.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
@@ -127,17 +127,11 @@ export async function updatePersona(
       throw new Error(`Persona not found: ${id}`);
     }
 
-    let updated: RisuPersona = { ...personas[idx] };
-    for (const [key, rawValue] of Object.entries(patch)) {
-      const value: unknown = rawValue;
-      if (value === undefined) {
-        Reflect.deleteProperty(updated, key);
-      } else {
-        updated = withProperty(updated, key, value);
-      }
-    }
-    updated.id = id;
-    personas[idx] = risuPersonaSchema.parse(updated);
+    const { position, id: suppliedId, ...fields } = patch;
+    if (suppliedId !== undefined && suppliedId !== id) throw new Error("Persona ID mismatch");
+    const updated = { ...personas[idx], ...fields };
+    personas.splice(idx, 1);
+    personas.splice(position ?? idx, 0, updated);
 
     const rev = await beginRevision(trx, "persona:update");
     onRevision?.(rev);
@@ -156,24 +150,22 @@ export async function updatePersona(
 export async function createPersona(
   db: Kysely<PostgresDatabase>,
   name: string,
+  initial: PersonaUpdate = {},
   onRevision?: (rev: number) => void,
 ): Promise<string> {
   if (typeof name !== "string") {
     throw new PostgresPayloadError("Persona name must be a string");
   }
-  const id = randomUUID();
+  const { position, ...fields } = initial;
+  const id = fields.id ?? randomUUID();
 
   await db.transaction().execute(async (trx) => {
     await lockStorageRevision(trx);
     const personas = normalizePersonaList(
       await readSettingInTrx(trx, PERSONAS_SETTING_KEY),
     );
-    personas.push({
-      id,
-      name,
-      personaPrompt: "",
-      icon: "",
-    });
+    if (personas.some(persona => persona.id === id)) throw new Error("Duplicate persona ID");
+    personas.splice(position ?? personas.length, 0, { personaPrompt: "", icon: "", ...fields, id, name });
 
     const rev = await beginRevision(trx, "persona:create");
     onRevision?.(rev);

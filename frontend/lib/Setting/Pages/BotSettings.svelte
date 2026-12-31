@@ -159,7 +159,7 @@
     let lastPresetSnapshot: BotPresetSettings | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingPresetTargetId = "";
-    const pendingPresetKeys = new SvelteSet<keyof PresetUpdate>();
+    const pendingPresetKeys = new SvelteSet<keyof BotPresetSettings>();
 
     $effect(() => {
         const data = activePresetQuery.data;

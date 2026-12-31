@@ -109,6 +109,64 @@ describeSqlStorage("tRPC storage optimization & module.readMany (BackendApiRoute
     }
   }
 
+  test("sends domain batches in one call and clears cached reads on reset", async () => {
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
+    try {
+      setSqlStorageForTesting(rpc);
+      const storage = await getSqlStorage();
+      await storage.character.create("Hero", { chaId: "hero", position: 4, desc: "Initial" });
+      await storage.chat.createMany([{ characterId: "hero", name: "Chat", id: "chat", position: 1 }]);
+      expect(await storage.message.list("chat")).toEqual([]);
+      resetRpcCount();
+      await storage.message.createMany([
+        { chatId: "chat", id: "m", position: 0, data: { role: "user", data: "hello" } },
+        { chatId: "chat", id: "n", position: 1, data: { role: "char", data: "reply" } },
+      ]);
+      expect(getRpcCount()).toBe(1);
+      expect(await storage.message.list("chat")).toEqual(["m", "n"]);
+      await storage.preset.createMany([{ id: "preset", name: "Preset", position: 5, temperature: 42 }]);
+      expect(await storage.preset.read("preset", "temperature")).toEqual({ temperature: 42 });
+      await storage.pluginCustomStorage.setMany([{ key: "key", value: "value" }]);
+      expect(await storage.pluginCustomStorage.get("key")).toBe("value");
+      await storage.reset();
+      expect(await storage.pluginCustomStorage.count()).toBe(0);
+      expect(await storage.preset.count()).toBe(0);
+      expect(await storage.character.count()).toBe(0);
+    } finally {
+      setSqlStorageForTesting(null);
+      await closeRpcPair(handle, rpc);
+    }
+  });
+
+  test("replaces cached records and preserves restored message links over tRPC", async () => {
+    const { handle, rpc } = await openRpcPair();
+    try {
+      setSqlStorageForTesting(rpc);
+      const storage = await getSqlStorage();
+      await storage.character.create("Old", { chaId: "hero" });
+      expect(await storage.character.read("hero", "name")).toEqual({ name: "Old" });
+      await storage.restore.begin({ sourceRevision: 9, recordCount: 5 });
+      await storage.restore.append([
+        { type: "meta", formatVersion: 1, revision: 9 },
+        { type: "character", id: "hero", position: 1, data: { name: "New" } },
+        { type: "chat", characterId: "hero", id: "chat", position: 0, data: { name: "Restored" } },
+        { type: "branch", chatId: "chat", data: { id: "root", reason: "root", headMessageId: "one" } },
+        {
+          type: "message", chatId: "chat", id: "one", originBranchId: "root",
+          position: 0, data: { role: "char", data: "Welcome" },
+        },
+      ]);
+      const result = await storage.restore.apply();
+      expect(storage.getRevision()).toBe(result.revision);
+      expect(await storage.character.read("hero", "name")).toEqual({ name: "New" });
+      expect(await storage.message.list("chat")).toEqual(["one"]);
+      expect((await storage.branch.graph("chat")).activeBranchId).toBe("root");
+    } finally {
+      setSqlStorageForTesting(null);
+      await closeRpcPair(handle, rpc);
+    }
+  });
+
   test("module.readMany fetches multiple modules in one RPC preserving order", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {

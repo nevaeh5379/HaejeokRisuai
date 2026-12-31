@@ -1,3 +1,4 @@
+import type { StorageEntry } from "../../../shared/protocol/domain/storageWrites.ts";
 //TODO Files requiring code review
 
 import { sql, type Kysely, type Transaction } from "kysely";
@@ -158,15 +159,12 @@ function coldChatMirror(value: string): ColdChatMirror | null {
  * 감사 리비전 추적과 함께 UUID 키로 콜드 스토리지 아카이브 문자열 페이로드를 업서트한다.
  *
  * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
- * @param key - Archive UUID key. 아카이브 UUID 키.
- * @param value - String archive payload to persist. 저장할 문자열 아카이브 페이로드.
+ * @param entries - Archive keys and payloads. 아카이브 키와 페이로드 목록.
  */
-export async function setColdStorageItem(
+export async function setColdStorageItems(
   db: Kysely<PostgresDatabase>,
-  key: string,
-  value: string,
+  entries: readonly StorageEntry[],
 ): Promise<void> {
-  const normalizedKey = normalizeColdKey(key);
 
   await db.transaction().execute(async (trx) => {
     await beginAuditRevision(trx, {
@@ -176,31 +174,33 @@ export async function setColdStorageItem(
       action: "coldStorage:set",
       restoredFrom: null,
     });
+    for (const { key, value } of entries) {
+      const normalizedKey = normalizeColdKey(key);
+      await sql`
+        INSERT INTO cold.archives (id, kind, revision, created_at, updated_at)
+        VALUES (${normalizedKey}::uuid, 'legacy', 1, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET
+          kind = 'legacy',
+          revision = cold.archives.revision + 1,
+          updated_at = NOW()
+      `.execute(trx);
 
-    await sql`
-      INSERT INTO cold.archives (id, kind, revision, created_at, updated_at)
-      VALUES (${normalizedKey}::uuid, 'legacy', 1, NOW(), NOW())
-      ON CONFLICT (id) DO UPDATE SET
-        kind = 'legacy',
-        revision = cold.archives.revision + 1,
-        updated_at = NOW()
-    `.execute(trx);
+      await sql`
+        DELETE FROM cold.archive_attributes WHERE archive_id = ${normalizedKey}::uuid
+      `.execute(trx);
 
-    await sql`
-      DELETE FROM cold.archive_attributes WHERE archive_id = ${normalizedKey}::uuid
-    `.execute(trx);
+      const encoded = JSON.stringify(encodeJsonValue(value));
+      await sql`
+        INSERT INTO cold.archive_attributes (archive_id, key, value)
+        VALUES (${normalizedKey}::uuid, 'legacy', ${encoded}::jsonb)
+      `.execute(trx);
 
-    const encoded = JSON.stringify(encodeJsonValue(value));
-    await sql`
-      INSERT INTO cold.archive_attributes (archive_id, key, value)
-      VALUES (${normalizedKey}::uuid, 'legacy', ${encoded}::jsonb)
-    `.execute(trx);
+      await sql`
+        DELETE FROM cold.chats WHERE archive_id = ${normalizedKey}::uuid
+      `.execute(trx);
 
-    await sql`
-      DELETE FROM cold.chats WHERE archive_id = ${normalizedKey}::uuid
-    `.execute(trx);
-
-    await mirrorColdChats(trx, normalizedKey, value);
+      await mirrorColdChats(trx, normalizedKey, value);
+    }
   });
 }
 

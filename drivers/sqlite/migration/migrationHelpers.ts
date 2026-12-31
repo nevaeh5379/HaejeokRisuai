@@ -1,6 +1,6 @@
 import { sql, type Insertable, type Transaction } from "kysely";
 import { z } from "zod";
-import { messageGenerationInfoSchema } from "../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
+import { messageGenerationInfoSchema } from "../../../shared/protocol/domain/recordSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { withProperty } from "../../common/fieldProjection.ts";
 import { canUseText, encodeJsonValue } from "../../postgres/jsonCodec.ts";

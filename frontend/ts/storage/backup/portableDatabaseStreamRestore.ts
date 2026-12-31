@@ -1,3 +1,4 @@
+import { parseLegacyRestoreBatch } from "@risuai/backup-core/format/legacyRecords";
 import { Fragment, Manifest } from "@risuai/backup-core/stream/databaseBackup";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
@@ -177,7 +178,7 @@ export async function createSqlPortableDatabaseStreamRestoreSession(
         throw new Error("Streaming database restore session is closed");
       }
       validator.acceptFragment(fragment);
-      await storage.restore.append(fragment.records);
+      await storage.restore.append(parseLegacyRestoreBatch(fragment.records));
       stagedRecords += fragment.records.length;
       const lastRecord = fragment.records.at(-1);
       onProgress?.({

@@ -4,7 +4,7 @@ import type {
   SqlChatData,
   SqlMessageData,
   SqlPluginData,
-} from "../../../protocol/src/sqlCommitPayloadSchemas.ts";
+} from "../../../protocol/domain/recordSchemas.ts";
 import {
   NATIVE_BRANCH_GRAPHS_KEY,
   type PortableBranchGraph,

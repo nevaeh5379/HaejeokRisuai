@@ -4,7 +4,7 @@ import {
   characterDataSchema,
   chatDataSchema,
   messageDataSchema,
-} from "../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
+} from "../../../shared/protocol/domain/recordSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import {
   splitCharacter,

@@ -81,6 +81,11 @@ export function createMessageDomain(
   trpc: StorageTrpcClient,
 ): ISqlStorage["message"] {
   return {
+    createMany: (rows, removals = []) =>
+      trpc.message.createMany.mutate({
+        rows: [...rows],
+        removals: [...removals],
+      }),
     create: (chatId, message) =>
       trpc.message.create.mutate({ chatId, message }),
     delete: (id) => trpc.message.delete.mutate({ id }),
@@ -108,7 +113,8 @@ export function createMessageDomain(
         projectRuntimeFields(messageFieldsBase(), row, keys),
       );
     },
-    update: (id, patch) => trpc.message.update.mutate({ id, patch }),
+    update: (id, patch, expectedRevision) =>
+      trpc.message.update.mutate({ id, patch, expectedRevision }),
     page: (chatId, before, limit) =>
       trpc.message.page.query({ chatId, before, limit }),
     search: (query, scope, limit) =>
@@ -130,6 +136,8 @@ export function createBranchDomain(
       trpc.branch.graphPage.query({ chatId, offset, limit }),
     messages: (chatId, branchId, options) =>
       trpc.branch.messages.query({ chatId, branchId, options }),
+    replaceGraphs: (input) => trpc.branch.replaceGraphs.mutate(input),
+    upsertLinks: (links) => trpc.branch.upsertLinks.mutate([...links]),
     create: (input) => trpc.branch.create.mutate(input),
     activate: (chatId, branchId) =>
       trpc.branch.activate.mutate({ chatId, branchId }),
@@ -228,6 +236,7 @@ export function createPluginCustomStorageDomain(
     count: () => trpc.pluginCustomStorage.count.query(),
     keys: (options) => trpc.pluginCustomStorage.keys.query(options),
     get: (key) => trpc.pluginCustomStorage.get.query({ key }),
+    setMany: (entries) => trpc.pluginCustomStorage.setMany.mutate([...entries]),
     set: (key, value) => trpc.pluginCustomStorage.set.mutate({ key, value }),
     delete: (key) => trpc.pluginCustomStorage.delete.mutate({ key }),
     clear: () => trpc.pluginCustomStorage.clear.mutate(),
@@ -245,6 +254,7 @@ export function createColdStorageDomain(
     count: () => trpc.coldStorage.count.query(),
     keys: (options) => trpc.coldStorage.keys.query(options),
     get: (key) => trpc.coldStorage.get.query({ key }),
+    setMany: (entries) => trpc.coldStorage.setMany.mutate([...entries]),
     set: (key, value) => trpc.coldStorage.set.mutate({ key, value }),
     delete: (keys) => trpc.coldStorage.delete.mutate({ keys: [...keys] }),
     prune: (retainedKeys) =>
@@ -262,8 +272,7 @@ export function createRestoreDomain(
 ): ISqlStorage["restore"] {
   return {
     begin: (input) => trpc.restore.begin.mutate(input),
-    append: (records) =>
-      trpc.restore.append.mutate({ records: [...records] }),
+    append: (records) => trpc.restore.append.mutate({ records: [...records] }),
     apply: async () => {
       const res = await trpc.restore.applyStaged.mutate();
       noteRevision(res.revision);
@@ -283,7 +292,8 @@ export function createAssetCatalogDomain(
 ): ISqlStorage["assetCatalog"] {
   return {
     state: () => trpc.assetCatalog.state.query(),
-    page: (prefix, options) => trpc.assetCatalog.page.query({ prefix, options }),
+    page: (prefix, options) =>
+      trpc.assetCatalog.page.query({ prefix, options }),
     count: (prefix) => trpc.assetCatalog.count.query({ prefix }),
     stats: () => trpc.assetCatalog.stats.query(),
     upsert: (entries) =>
