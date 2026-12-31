@@ -66,6 +66,9 @@ const onboardingQuestionSchema = z.object({
   placeholder: z.string().nullish(),
 });
 
+/** Typed onboarding question payload parsed at the card import boundary. 카드 가져오기 경계에서 파싱된 온보딩 질문 페이로드 타입. */
+export type OnboardingQuestionPayload = z.infer<typeof onboardingQuestionSchema>;
+
 /** Zod schema for an onboarding payload. 온보딩 페이로드의 Zod 스키마. */
 const onboardingPayloadSchema = z.object({
   enabled: z.boolean().nullish(),
@@ -76,6 +79,9 @@ const onboardingPayloadSchema = z.object({
   html: z.string().nullish(),
   floatingButton: z.boolean().nullish(),
 });
+
+/** Typed onboarding payload parsed at the card import boundary. 카드 가져오기 경계에서 파싱된 온보딩 페이로드 타입. */
+export type OnboardingPayload = z.infer<typeof onboardingPayloadSchema>;
 
 /** Zod schema for the `risuai` card extension object. `risuai` 카드 확장 객체의 Zod 스키마. */
 export const risuaiExtensionsSchema = z.object({

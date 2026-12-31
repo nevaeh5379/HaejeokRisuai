@@ -74,25 +74,14 @@
     }
 
     /**
-     * Reads a string field from untyped SQL vendor params JSON.
-     * 타입 없는 SQL 벤더 파라미터 JSON에서 문자열 필드를 읽음.
+     * Reads a nonzero numeric connection parameter, falling back when absent or zero.
+     * 연결 파라미터에서 0이 아닌 숫자를 읽고, 없거나 0이면 대체값을 반환함.
      *
-     * @param value - Raw JSON value. 원시 JSON 값.
-     * @returns The string value, or an empty string. 문자열 값, 없을 시 빈 문자열.
+     * @param value - Connection parameter value. 연결 파라미터 값.
+     * @param fallback - Value used when the field is missing or zero. 필드가 없거나 0일 때 사용할 값.
+     * @returns Nonzero numeric value or the fallback. 0이 아닌 숫자 값 또는 대체값.
      */
-    function jsonString(value: unknown): string {
-        return typeof value === "string" ? value : ""
-    }
-
-    /**
-     * Reads a nonzero number field from SQL vendor params.
-     * SQL 벤더 파라미터에서 0이 아닌 숫자 필드를 읽음.
-     *
-     * @param value - Raw param value. 원시 파라미터 값.
-     * @param fallback - Value used when the field is not a nonzero number. 0이 아닌 숫자가 아닐 때 사용할 값.
-     * @returns The numeric value or the fallback. 숫자 값 또는 대체값.
-     */
-    function jsonNumber(value: unknown, fallback: number): number {
+    function nonzeroParam(value: number | string | undefined, fallback: number): number {
         return typeof value === "number" && value !== 0 ? value : fallback
     }
 
@@ -104,17 +93,17 @@
      * @param params - Vendor connection params. 벤더 연결 파라미터.
      */
     function applyVendorParams(vendor: DbVendor, params: SqlVendorConnectionParams) {
-        backupPgConnectionString = jsonString(params.connectionString)
-        backupPoolMax = jsonNumber(params.poolMax, 10)
+        backupPgConnectionString = params.connectionString ?? ""
+        backupPoolMax = nonzeroParam(params.poolMax, 10)
         if (vendor === 'oracle') {
-            backupOracleUser = jsonString(params.user)
-            backupOracleTnsAlias = jsonString(params.tnsAlias)
-            backupOracleWalletPath = jsonString(params.walletPath)
+            backupOracleUser = params.user ?? ""
+            backupOracleTnsAlias = params.tnsAlias ?? ""
+            backupOracleWalletPath = params.walletPath ?? ""
         } else if (vendor === 'azure') {
-            backupAzureHost = jsonString(params.server)
-            backupAzureDatabase = jsonString(params.database)
-            backupAzureUsername = jsonString(params.user)
-            backupAzurePort = jsonNumber(params.port, 1433)
+            backupAzureHost = params.server ?? ""
+            backupAzureDatabase = params.database ?? ""
+            backupAzureUsername = params.user ?? ""
+            backupAzurePort = nonzeroParam(params.port, 1433)
         }
     }
 

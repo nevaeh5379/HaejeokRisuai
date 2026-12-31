@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import type { SettingItem, SettingContext } from "./types";
+import type { SettingItem, SettingContext, SettingsState, SettingKey } from "./types";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
 import * as m from "src/paraglide/messages";
@@ -79,7 +79,7 @@ async function loadLocaleMessages(lang: string): Promise<LocaleMessages> {
  * @param ctx - Setting context. / 설정 컨텍스트.
  */
 async function handleUiLanguageChange(
-  val: unknown,
+  val: SettingsState[SettingKey],
   ctx: SettingContext,
 ): Promise<void> {
   let targetLanguage = typeof val === "string" ? val : (ctx.db.language ?? "");
@@ -287,7 +287,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplKey",
     bindKey: "deeplOptions",
     getValue: (ctx) => ctx.db.deeplOptions?.key,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "string") {
         const current = ctx.db.deeplOptions ?? { key: "", freeApi: false };
         ctx.db.deeplOptions = { ...current, key: value };
@@ -304,7 +304,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplFreeKey",
     bindKey: "deeplOptions",
     getValue: (ctx) => ctx.db.deeplOptions?.freeApi,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "boolean") {
         const current = ctx.db.deeplOptions ?? { key: "", freeApi: false };
         ctx.db.deeplOptions = { ...current, freeApi: value };
@@ -321,7 +321,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplXUrl",
     bindKey: "deeplXOptions",
     getValue: (ctx) => ctx.db.deeplXOptions?.url,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "string") {
         const current = ctx.db.deeplXOptions ?? { url: "", token: "" };
         ctx.db.deeplXOptions = { ...current, url: value };
@@ -338,7 +338,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplXToken",
     bindKey: "deeplXOptions",
     getValue: (ctx) => ctx.db.deeplXOptions?.token,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "string") {
         const current = ctx.db.deeplXOptions ?? { url: "", token: "" };
         ctx.db.deeplXOptions = { ...current, token: value };

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import type { SettingItem, SettingContext, SettingKey } from "./types";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
@@ -29,8 +28,8 @@ function readSafeProperty(target: unknown, key: string): unknown {
     const item: unknown = target[Number(key)];
     return item;
   }
-  const parsed = z.strictObject({ [key]: z.unknown() }).safeParse(target);
-  return parsed.success ? parsed.data[key] : undefined;
+  if (!Object.hasOwn(target, key)) return undefined;
+  return readOwnProperty(target, key);
 }
 import {
   isPresetStoreSettingKey,

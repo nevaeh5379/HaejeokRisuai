@@ -191,15 +191,15 @@ export interface SettingItem {
 
   /**
    * Optional setter function for the setting's value.
-   * Values flow through the data-driven UI untyped; consumers narrow at runtime.
-   * 값은 데이터 기반 UI를 통해 타입 없이 흐르며, 소비 측에서 런타임에 좁힘.
+   * Receives a typed root setting value matching `SettingFields[SettingKey]`.
+   * `SettingFields[SettingKey]`와 일치하는 타입의 루트 설정 값을 받음.
    */
-  setValue?: (ctx: SettingContext, val: unknown) => void;
+  setValue?: (ctx: SettingContext, val: SettingsState[SettingKey]) => void;
 
   /**
    * Optional callback fired when the value changes (useful for side-effects like CSS updates)
    */
-  onChange?: (val: unknown, ctx: SettingContext) => void;
+  onChange?: (val: SettingsState[SettingKey], ctx: SettingContext) => void;
 }
 
 /**

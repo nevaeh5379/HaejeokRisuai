@@ -77,13 +77,18 @@ export const hubTypeSchema: z.ZodType<hubType> = z
     hasLore: hasLore ?? haslore ?? false,
   }));
 
+const rawHubCardEntrySchema = z.looseObject({});
+
 /**
  * Parses an array of raw hub card payloads entry-by-entry so one malformed
  * entry never discards the entire page, while logging validation failures.
  * 원본 허브 카드 배열을 항목별로 파싱해, 하나의 비정상 항목 때문에 전체
  * 페이지가 버려지지 않도록 하되 검증 실패는 경고 로그로 남김.
+ *
+ * @param items - Raw card entries from the hub response. 허브 응답의 원본 카드 항목 배열.
+ * @returns Validated hub cards. 검증된 허브 카드 목록.
  */
-const hubCardListSchema = z.array(z.unknown()).transform((items): hubType[] => {
+function parseHubCards(items: readonly object[]): hubType[] {
   const cards: hubType[] = [];
   for (const item of items) {
     const parsed = hubTypeSchema.safeParse(item);
@@ -97,7 +102,11 @@ const hubCardListSchema = z.array(z.unknown()).transform((items): hubType[] => {
     }
   }
   return cards;
-});
+}
+
+const hubCardListSchema = z
+  .array(rawHubCardEntrySchema)
+  .transform((items): hubType[] => parseHubCards(items));
 
 const hubListResponseSchema = z.union([
   hubCardListSchema,

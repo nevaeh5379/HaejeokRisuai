@@ -15,11 +15,35 @@
         "bos_token": ""
     }, null, 4))
     let output = $state("");
+    type JinjaTemplateValue =
+        | string
+        | number
+        | boolean
+        | null
+        | JinjaTemplateValue[]
+        | { [key: string]: JinjaTemplateValue };
+
+    const jinjaTemplateValueSchema: z.ZodType<JinjaTemplateValue> = z.lazy(() =>
+        z.union([
+            z.string(),
+            z.number(),
+            z.boolean(),
+            z.null(),
+            z.array(jinjaTemplateValueSchema),
+            z.record(z.string(), jinjaTemplateValueSchema),
+        ]),
+    );
+
+    const jinjaTemplateContextSchema = z.record(
+        z.string(),
+        jinjaTemplateValueSchema,
+    );
+
     const onInput = () => {
         try {
             const template = new Template(input);
             const parsed: unknown = JSON.parse(json);
-            const values = z.record(z.string(), z.unknown()).parse(parsed);
+            const values = jinjaTemplateContextSchema.parse(parsed);
             output = template.render(values);
         } catch (e) {
             // Log the stack when available, otherwise log the thrown value.

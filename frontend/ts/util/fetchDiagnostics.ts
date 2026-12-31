@@ -17,7 +17,7 @@ const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s<>]+/gi;
  * @param input - First argument passed to `fetch()`. `fetch()`에 전달된 첫 번째 인자.
  * @returns Raw URL string, or empty string if unreadable. 원본 URL 문자열, 읽을 수 없으면 빈 문자열.
  */
-function extractRawFetchUrl(input: unknown): string {
+function extractRawFetchUrl(input: RequestInfo | URL): string {
   try {
     if (typeof input === "string") return input;
     if (input instanceof URL) {

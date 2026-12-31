@@ -106,32 +106,6 @@
     }
 
     /**
-     * Coerces a JSON value into a string.
-     * JSON 값을 문자열로 변환함.
-     *
-     * @param value - JSON value to coerce. 변환할 JSON 값.
-     * @returns The string value, or an empty string for other JSON types. 문자열 값이며, 다른 JSON 유형이면 빈 문자열.
-     */
-    function coerceJsonString(value: unknown): string {
-        return typeof value === 'string' ? value : ''
-    }
-
-    /**
-     * Coerces a value into a finite number.
-     * 값을 유한한 숫자로 변환함.
-     *
-     * @param value - Value to coerce. 변환할 값.
-     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값.
-     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값.
-     */
-    function coerceJsonNumber(value: unknown, fallback: number): number {
-        if (typeof value === 'number' || typeof value === 'string') {
-            return coerceNumberValue(value, fallback)
-        }
-        return fallback
-    }
-
-    /**
      * Resolves the vendor whose form should be shown for a database configuration.
      * 데이터베이스 구성에 표시할 제공자를 결정함.
      *
@@ -319,6 +293,26 @@
     }
 
     /**
+     * Fills the vendor-specific backup form fields from typed connection params.
+     * 타입화된 연결 파라미터로 벤더별 백업 폼 필드를 채움.
+     *
+     * @param vendor - Selected SQL vendor. 선택된 SQL 벤더.
+     * @param p - Connection parameters. 연결 파라미터.
+     */
+    function applyBackupVendorParams(vendor: DbVendor, p: SqlVendorConnectionParams): void {
+        if (vendor === 'oracle') {
+            backupOracleUser = p.user ?? ''
+            backupOracleTnsAlias = p.tnsAlias ?? ''
+            backupOracleWalletPath = p.walletPath ?? ''
+        } else if (vendor === 'azure') {
+            backupAzureHost = p.server ?? ''
+            backupAzureDatabase = p.database ?? ''
+            backupAzureUsername = p.user ?? ''
+            backupAzurePort = coerceNumberValue(p.port, 1433)
+        }
+    }
+
+    /**
      * Fills the backup forms from a configured backup status.
      * 구성된 백업 상태로 백업 폼을 채웁니다.
      *
@@ -326,19 +320,9 @@
      */
     function applyBackupConfigToForm(backupConfig: NodeBackupConfig): void {
         backupVendor = backupConfig.vendor
-        const p = backupConfig.params
-        backupPgConnectionString = coerceJsonString(p.connectionString)
-        backupPoolMax = coerceJsonNumber(p.poolMax, 10)
-        if (backupConfig.vendor === 'oracle') {
-            backupOracleUser = coerceJsonString(p.user)
-            backupOracleTnsAlias = coerceJsonString(p.tnsAlias)
-            backupOracleWalletPath = coerceJsonString(p.walletPath)
-        } else if (backupConfig.vendor === 'azure') {
-            backupAzureHost = coerceJsonString(p.server)
-            backupAzureDatabase = coerceJsonString(p.database)
-            backupAzureUsername = coerceJsonString(p.user)
-            backupAzurePort = coerceJsonNumber(p.port, 1433)
-        }
+        backupPgConnectionString = backupConfig.params.connectionString ?? ''
+        backupPoolMax = coerceNumberValue(backupConfig.params.poolMax, 10)
+        applyBackupVendorParams(backupConfig.vendor, backupConfig.params)
         backupMirroring = backupConfig.mirroring.enabled
         backupSnapshotEnabled = backupConfig.snapshot.enabled
         backupSnapshotInterval = backupConfig.snapshot.intervalMinutes || 60

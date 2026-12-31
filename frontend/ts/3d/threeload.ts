@@ -3,12 +3,17 @@
 import { z } from "zod";
 
 const mmdLoaderModuleSchema = z.strictObject({
-  MMDLoader: z.unknown(),
+  MMDLoader: z.function(),
 });
 
 const mmdAnimationModuleSchema = z.strictObject({
-  MMDAnimationHelper: z.unknown(),
+  MMDAnimationHelper: z.function(),
 });
+
+type MmdLoaderExport = z.infer<typeof mmdLoaderModuleSchema>["MMDLoader"];
+type MmdAnimationHelperExport = z.infer<
+  typeof mmdAnimationModuleSchema
+>["MMDAnimationHelper"];
 
 const {
   Scene,
@@ -38,15 +43,16 @@ const mmdAnimationModule: unknown = await loadOptionalModule(
 );
 
 const parsedMmdLoader = mmdLoaderModuleSchema.safeParse(mmdLoaderModule);
-const MMDLoader: unknown = parsedMmdLoader.success
+const MMDLoader: MmdLoaderExport | undefined = parsedMmdLoader.success
   ? parsedMmdLoader.data.MMDLoader
   : undefined;
 
 const parsedMmdAnimation =
   mmdAnimationModuleSchema.safeParse(mmdAnimationModule);
-const MMDAnimationHelper: unknown = parsedMmdAnimation.success
-  ? parsedMmdAnimation.data.MMDAnimationHelper
-  : undefined;
+const MMDAnimationHelper: MmdAnimationHelperExport | undefined =
+  parsedMmdAnimation.success
+    ? parsedMmdAnimation.data.MMDAnimationHelper
+    : undefined;
 
 export {
   Scene,

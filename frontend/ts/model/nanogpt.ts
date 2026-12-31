@@ -210,9 +210,10 @@ const rawModelSchema = z.strictObject({
  * @returns Parsed price, or `undefined` when unavailable.
  * 구문 분석된 가격이며, 사용할 수 없으면 `undefined`.
  */
-function parsePrice(raw: unknown): number | undefined {
+function parsePrice(raw: string | number | undefined): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
   const n = Number(raw);
-  return raw != null && raw !== "" && !isNaN(n) ? n : undefined;
+  return !Number.isNaN(n) ? n : undefined;
 }
 
 /**

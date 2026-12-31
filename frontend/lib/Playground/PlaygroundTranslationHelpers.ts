@@ -43,18 +43,19 @@ export type BulkTranslationOptions = {
 };
 
 /**
- * Extracts the `text` field from one parsed JSON array entry when it is a string.
- * 파싱된 JSON 배열 항목에서 문자열 `text` 필드를 추출함.
+ * Extracts the `text` field from one validated bulk JSON array entry.
+ * 검증된 벌크 JSON 배열 항목에서 문자열 `text` 필드를 추출함.
  *
- * @param item - Parsed JSON value from the array. 배열에서 파싱된 JSON 값.
+ * @param item - Validated entry from the bulk JSON array. 벌크 JSON 배열의 검증된 항목.
  * @returns The text field or an empty string. 텍스트 필드 또는 빈 문자열.
  */
-function getBulkItemText(item: unknown): string {
-  const parsed = bulkJsonItemSchema.safeParse(item);
-  if (!parsed.success) {
-    return "";
+function getBulkItemText(
+  item: z.infer<typeof bulkJsonArraySchema>[number],
+): string {
+  if (typeof item === "object" && item !== null) {
+    return item.text ?? "";
   }
-  return parsed.data.text ?? "";
+  return "";
 }
 
 /**

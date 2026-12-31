@@ -2,6 +2,7 @@ import { messageSchema } from "../../../drivers/common/domainSchemas.ts";
 import { z } from "zod";
 import type {
   ColorKey,
+  LogExporterSettings,
   LogMessageData,
   OptionDescriptor,
   ThemeKey,
@@ -49,29 +50,97 @@ const logMessageBackupSchema = z.strictObject({
   rawMessage: messageSchema.optional(),
 });
 
-const backupEnvelopeSchema = z.strictObject({
-  type: z.literal("risuLogExporter"),
-  settings: z.unknown().optional(),
-  messages: z.unknown().optional(),
+const logExporterSettingsPatchSchema = z.object({
+  format: z.enum(["basic", "html", "markdown", "text"]).optional(),
+  theme: themeKeySchema.optional(),
+  color: colorKeySchema.optional(),
+  customCss: z.string().optional(),
+  showHeader: z.boolean().optional(),
+  showHeaderIcon: z.boolean().optional(),
+  headerTags: z.string().optional(),
+  headerLayout: z
+    .enum(["default", "compact", "banner", "smart", "cover"])
+    .optional(),
+  headerBannerUrl: z.string().optional(),
+  headerBannerBlur: z.boolean().optional(),
+  headerBannerAlign: z.number().optional(),
+  showFooter: z.boolean().optional(),
+  footerLeft: z.string().optional(),
+  footerCenter: z.string().optional(),
+  footerRight: z.string().optional(),
+  showAvatar: z.boolean().optional(),
+  avatarPosition: z
+    .enum(["left", "right", "opposite", "top-left", "top-right", "opposite-top"])
+    .optional(),
+  avatarShape: z
+    .enum(["theme", "circle", "square", "rounded", "squircle"])
+    .optional(),
+  showBubble: z.boolean().optional(),
+  expandHover: z.boolean().optional(),
+  embedImages: z.boolean().optional(),
+  replacementRules: z
+    .array(
+      z.strictObject({
+        id: z.string(),
+        pattern: z.string(),
+        replacement: z.string(),
+        flags: z.string().optional(),
+        isRegex: z.boolean().optional(),
+        isEnabled: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  disableAnimations: z.boolean().optional(),
+  rawHtmlView: z.boolean().optional(),
+  isEditable: z.boolean().optional(),
+  allowHtmlRendering: z.boolean().optional(),
+  customFilters: z.record(z.string(), z.boolean()).optional(),
+  htmlScaleMode: z.enum(["font", "full"]).optional(),
+  htmlScaleFactor: z.number().optional(),
+  previewFontSize: z.number().optional(),
+  previewWidth: z.number().optional(),
+  imageResolution: z.union([z.number(), z.literal("auto")]).optional(),
+  imageLibrary: z.literal("html-to-image").optional(),
+  imageFormat: z.enum(["png", "jpeg", "webp"]).optional(),
+  splitImage: z.enum(["none", "chunk", "message"]).optional(),
+  maxImageHeight: z.number().optional(),
+  convertWebM: z.boolean().optional(),
+  imageScale: z.number().optional(),
+  imageAlign: z.enum(["left", "center", "right"]).optional(),
+  imageStyle: z.enum(["none", "gallery", "modern", "tape"]).optional(),
+  imageCropActive: z.boolean().optional(),
+  imageCropAspectRatio: z.string().optional(),
+  imageCropVAlign: z.number().optional(),
+  imageCropHAlign: z.number().optional(),
+  imageCropHeight: z.number().optional(),
 });
 
 const backupMessagesSchema = z.array(logMessageBackupSchema);
+
+const backupEnvelopeSchema = z.object({
+  type: z.literal("risuLogExporter"),
+  ver: z.number().optional(),
+  settings: logExporterSettingsPatchSchema.optional(),
+  messages: backupMessagesSchema.optional(),
+});
 
 /**
  * Validated contents of a restored Log Exporter JSON backup.
  * 복원된 Log Exporter JSON 백업의 검증된 내용.
  */
 export interface ParsedLogExporterBackup {
-  settings: unknown;
+  settings: Partial<LogExporterSettings> | undefined;
   messages: LogMessageData[] | null;
 }
 
 /**
  * Reads the string value from an input, textarea, or select event target.
  * input, textarea 또는 select 이벤트 대상에서 문자열 값을 읽음.
+ *
+ * @param event - DOM event whose currentTarget holds a string value. 문자열 값을 가진 currentTarget의 DOM 이벤트.
+ * @returns Input value, or an empty string for unsupported targets. 입력 값이며 미지원 대상이면 빈 문자열.
  */
-export function readEventValue(event: unknown): string {
-  if (!(event instanceof Event)) return "";
+export function readEventValue(event: Event): string {
   const target = event.currentTarget;
   if (
     target instanceof HTMLInputElement ||
@@ -86,8 +155,11 @@ export function readEventValue(event: unknown): string {
 /**
  * Reads the numeric value from an input-like event target.
  * 입력과 유사한 이벤트 대상에서 숫자 값을 읽음.
+ *
+ * @param event - DOM event whose currentTarget holds a numeric value. 숫자 값을 가진 currentTarget의 DOM 이벤트.
+ * @returns Parsed numeric value. 파싱된 숫자 값.
  */
-export function readEventNumber(event: unknown): number {
+export function readEventNumber(event: Event): number {
   return Number(readEventValue(event));
 }
 
@@ -173,9 +245,8 @@ export function parseLogExporterBackup(
   }
   const envelope = backupEnvelopeSchema.safeParse(raw);
   if (!envelope.success) return null;
-  const messages = backupMessagesSchema.safeParse(envelope.data.messages);
   return {
     settings: envelope.data.settings,
-    messages: messages.success ? messages.data : null,
+    messages: envelope.data.messages ?? null,
   };
 }

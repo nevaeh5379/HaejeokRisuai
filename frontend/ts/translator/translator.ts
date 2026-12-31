@@ -34,6 +34,10 @@ import {
   type TranslationCharacter,
 } from "./translatorShared";
 import { applyEdittransRegex as applyEdittransScripts } from "./translatorEdittrans";
+import {
+  fetchGoogleTranslatePayload,
+  formatGoogleTranslatePayload,
+} from "./translatorGooglePayload";
 import { translateLLM } from "./translatorLlm";
 
 export {
@@ -452,77 +456,6 @@ interface TranslateChunkOutcome {
 }
 
 /**
- * Fetches JSON from the Google Translate guest endpoint, returning `null` on
- * transport, body-read, or non-OK HTTP failures while keeping JSON parsing
- * outside so malformed payloads still fail fast.
- * Google Translate 게스트 엔드포인트에서 JSON을 가져오며, 전송·본문 수신·비정상
- * HTTP 실패 시 `null`을 반환하고 JSON 파싱은 외부에 두어 잘못된 페이로드는 즉시 실패하게 함.
- *
- * @param url - Guest endpoint URL. / 게스트 엔드포인트 URL.
- * @returns Parsed JSON payload, or `null` when the request or body stream fails. / 파싱된 JSON 페이로드, 요청 또는 본문 스트림 실패 시 `null`.
- */
-async function fetchGoogleTranslatePayload(url: string): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(url, { method: "GET" });
-  } catch (error) {
-    console.warn("[Translator] Google Translate fetch failed:", error);
-    return null;
-  }
-  if (!response.ok) {
-    console.warn("[Translator] Google Translate HTTP error:", response.status);
-    return null;
-  }
-  let bodyText: string;
-  try {
-    bodyText = await response.text();
-  } catch (error) {
-    console.warn("[Translator] Google Translate body read failed:", error);
-    return null;
-  }
-  return JSON.parse(bodyText);
-}
-
-/**
- * Zod schema validating the Google Translate guest endpoint JSON response.
- * Google Translate 게스트 엔드포인트 JSON 응답을 검증하는 Zod 스키마.
- */
-const googleTranslateGuestResponseSchema = z.union([
-  z.string(),
-  z
-    .tuple([
-      z.array(z.tuple([z.string().nullable()]).rest(z.unknown())).min(1),
-    ])
-    .rest(z.unknown()),
-]);
-
-/**
- * Parses and validates the JSON payload returned by Google Translate's guest
- * endpoint into translated text, failing fast on unexpected response shapes
- * instead of caching untranslated fallback text.
- * Google Translate 게스트 엔드포인트가 반환한 JSON 페이로드를 검증·파싱하며,
- * 예상치 못한 응답 구조는 원문을 캐시하지 않고 즉시 실패시킴.
- *
- * @param res - Raw JSON payload. / 원본 JSON 페이로드.
- * @returns Parsed translated text. / 파싱된 번역 텍스트.
- */
-function parseGoogleTranslatePayload(res: unknown): string {
-  const parsed = googleTranslateGuestResponseSchema.parse(res);
-  if (typeof parsed === "string") return parsed;
-
-  const segments: string[] = [];
-  for (const entry of parsed[0]) {
-    const value = entry[0];
-    if (typeof value === "string" && value.length > 0) segments.push(value);
-  }
-
-  return segments
-    .join("")
-    .replace(/\* ([^*]+)\*/g, "*$1*")
-    .replace(/\*([^*]+) \*/g, "*$1*");
-}
-
-/**
  * Translates text through the plain Google Translate guest endpoint.
  * 일반 Google Translate 게스트 엔드포인트로 텍스트를 번역함.
  *
@@ -538,9 +471,9 @@ async function translateGoogleFallback(
     `https://${arg.host}/translate_a/single?client=gtx&dt=t&sl=${arg.from}&tl=${arg.to}&q=` +
     encodeURIComponent(text);
 
-  const res: unknown = await fetchGoogleTranslatePayload(url);
+  const res = await fetchGoogleTranslatePayload(url);
   if (res === null) return { text, cacheable: false };
-  return { text: parseGoogleTranslatePayload(res), cacheable: true };
+  return { text: formatGoogleTranslatePayload(res), cacheable: true };
 }
 
 /**
