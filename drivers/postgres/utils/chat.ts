@@ -17,26 +17,27 @@ import { z } from "zod";
 import { projectFields } from "../../common/fieldProjection.ts";
 import { chatFieldsBase } from "../../common/projectionBases.ts";
 import {
+  chatUpdateObjectSchema,
   hypaV2DataSchema,
   hypaV3DataSchema,
-  messageSchema,
 } from "../../common/domainSchemas.ts";
-import { storedLoreRowSchema } from "../../common/relationalCodecSchemas.ts";
-import { chatAttributeRowSchema } from "../../common/rowSchemas.ts";
 import type {
   ChatAttributeValueRow,
   ChatBookmarkRow,
+  ChatCoreRow,
+  ChatLoreRow,
   ChatMemoryRow,
   ChatModuleRow,
   ChatScriptStateRow,
   ChatSuggestionRow,
 } from "../../common/relationalRows.ts";
+import type { ChatRelatedRows } from "../../common/sqlStorageGraph.ts";
 import { typedKeys } from "./keys.ts";
 
 export type ChatRebuildRelations = {
   attributes?: readonly ChatAttributeValueRow[];
   bookmarks?: readonly ChatBookmarkRow[];
-  lore?: readonly object[];
+  lore?: readonly ChatLoreRow[];
   memory?: readonly ChatMemoryRow[];
   modules?: readonly ChatModuleRow[];
   scriptState?: readonly ChatScriptStateRow[];
@@ -54,23 +55,7 @@ type ChatFieldReaders = {
   ) => ChatFields[K];
 };
 
-const btwSessionConfigSchema = z.strictObject({
-  promptPresetId: z.string().optional(),
-  moduleIds: z.array(z.string()),
-  toggleValues: z.record(z.string(), z.string()),
-  jailbreakToggle: z.boolean(),
-  pluginsEnabled: z.boolean(),
-});
-
-const btwSessionSchema = z.strictObject({
-  id: z.string(),
-  name: z.string(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-  baseMessageCount: z.number(),
-  messages: z.array(messageSchema),
-  config: btwSessionConfigSchema,
-});
+const btwSessionsSchema = chatUpdateObjectSchema.shape.btwSessions.unwrap();
 
 function readRawAttribute<K extends keyof ChatFields>(
   rows: readonly ChatAttributeValueRow[] | undefined,
@@ -119,52 +104,6 @@ function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
   return schema.parse(decoded);
 }
 
-const snapshotBookmarkSchema = z.strictObject({
-  chat_id: z.string().nullish(),
-  position: z.number().nullish(),
-  message_id: z.string(),
-  name: z.string().nullish(),
-});
-type SnapshotBookmark = z.infer<typeof snapshotBookmarkSchema>;
-
-const snapshotMemorySchema = z.discriminatedUnion("memory_type", [
-  z.strictObject({
-    chat_id: z.string().nullish(),
-    memory_type: z.literal("hypa-v2"),
-    payload: hypaV2DataSchema,
-  }),
-  z.strictObject({
-    chat_id: z.string().nullish(),
-    memory_type: z.literal("hypa-v3"),
-    payload: hypaV3DataSchema,
-  }),
-]);
-type SnapshotMemory = z.infer<typeof snapshotMemorySchema>;
-
-const snapshotSuggestionSchema = z.strictObject({
-  chat_id: z.string().nullish(),
-  position: z.number().nullish(),
-  content: z.string(),
-});
-type SnapshotSuggestion = z.infer<typeof snapshotSuggestionSchema>;
-
-const snapshotModuleSchema = z.strictObject({
-  chat_id: z.string().nullish(),
-  position: z.number().nullish(),
-  module_id: z.string(),
-});
-type SnapshotModule = z.infer<typeof snapshotModuleSchema>;
-
-const snapshotScriptStateSchema = z.strictObject({
-  chat_id: z.string().nullish(),
-  key: z.string(),
-  value_type: z.enum(["text", "number", "boolean", "null"]),
-  text_value: z.string().nullish(),
-  number_value: z.number().nullish(),
-  boolean_value: z.boolean().nullish(),
-});
-type SnapshotScriptState = z.infer<typeof snapshotScriptStateSchema>;
-
 /**
  * Maps a runtime script-state row to its projected value.
  * 런타임 script-state 행을 투영 값으로 변환한다.
@@ -185,124 +124,9 @@ function scriptStateValue(
 }
 
 /**
- * Maps snapshot bookmark rows to their runtime shape.
- * 스냅샷 북마크 행을 런타임 형태로 변환한다.
+ * Keeps only valid streaming display optimization modes.
+ * 유효한 스트리밍 표시 최적화 모드만 유지한다.
  */
-function snapshotBookmarks(
-  items: readonly SnapshotBookmark[],
-): ChatBookmarkRow[] {
-  return items.map((item) => ({
-    chat_id: item.chat_id ?? "",
-    position: item.position ?? 0,
-    message_id: item.message_id,
-    name: item.name ?? null,
-  }));
-}
-
-/**
- * Maps snapshot memory rows to their runtime shape.
- * 스냅샷 메모리 행을 런타임 형태로 변환한다.
- */
-function snapshotMemory(items: readonly SnapshotMemory[]): ChatMemoryRow[] {
-  return items.map((item) => ({
-    chat_id: item.chat_id ?? "",
-    memory_type: item.memory_type,
-    payload: item.payload,
-  }));
-}
-
-/**
- * Maps snapshot suggestion rows to their runtime shape.
- * 스냅샷 제안 행을 런타임 형태로 변환한다.
- */
-function snapshotSuggestions(
-  items: readonly SnapshotSuggestion[],
-): ChatSuggestionRow[] {
-  return items.map((item) => ({
-    chat_id: item.chat_id ?? "",
-    position: item.position ?? 0,
-    content: item.content,
-  }));
-}
-
-/**
- * Maps snapshot module rows to their runtime shape.
- * 스냅샷 모듈 행을 런타임 형태로 변환한다.
- */
-function snapshotModules(items: readonly SnapshotModule[]): ChatModuleRow[] {
-  return items.map((item) => ({
-    chat_id: item.chat_id ?? "",
-    position: item.position ?? 0,
-    module_id: item.module_id,
-  }));
-}
-
-/**
- * Maps snapshot script-state rows to their runtime shape.
- * 스냅샷 스크립트 상태 행을 런타임 형태로 변환한다.
- */
-function snapshotScriptState(
-  items: readonly SnapshotScriptState[],
-): ChatScriptStateRow[] {
-  return items.map((item) => ({
-    chat_id: item.chat_id ?? "",
-    key: item.key,
-    value_type: item.value_type,
-    text_value: item.text_value ?? null,
-    number_value: item.number_value ?? null,
-    boolean_value: item.boolean_value ?? null,
-  }));
-}
-
-const chatSnapshotRowSchema = z.strictObject({
-  updated_at: z.date(),
-  id: z.string().nullish(),
-  character_id: z.string().nullish(),
-  position: z.number().nullish(),
-  name: z.string().nullish(),
-  note: z.string().nullish(),
-  sd_data: z.string().nullish(),
-  supa_memory_data: z.string().nullish(),
-  last_memory: z.string().nullish(),
-  is_streaming: z.boolean().nullish(),
-  streaming_optimization_mode: z.string().nullish(),
-  bound_persona_id: z.string().nullish(),
-  first_message_index: z.number().nullish(),
-  folder_id: z.string().nullish(),
-  last_message_time: z.union([z.string(), z.number()]).nullish(),
-});
-
-const chatSnapshotRelationsSchema = z.strictObject({
-  activeBranchId: z.string().nullish(),
-  attributes: z.array(chatAttributeRowSchema).optional(),
-  bookmarks: z.array(snapshotBookmarkSchema).optional(),
-  lore: z.array(storedLoreRowSchema).optional(),
-  memory: z.array(snapshotMemorySchema).optional(),
-  modules: z.array(snapshotModuleSchema).optional(),
-  scriptState: z.array(snapshotScriptStateSchema).optional(),
-  suggestions: z.array(snapshotSuggestionSchema).optional(),
-  messages: z.array(messageSchema).optional(),
-});
-
-type ChatSnapshotRelationsSource = z.infer<
-  typeof chatSnapshotRelationsSchema
->;
-
-/** Maps a nullable snapshot text column to its optional runtime value. */
-function optionalSnapshotText(
-  value: string | null | undefined,
-): string | undefined {
-  return value ?? undefined;
-}
-
-/** Maps a nullable snapshot number column to its optional runtime value. */
-function optionalSnapshotNumber(
-  value: number | null | undefined,
-): number | undefined {
-  return value ?? undefined;
-}
-
-/** Keeps only valid streaming display optimization modes. */
 function snapshotStreamingMode(
   value: string | null | undefined,
 ): "off" | "balanced" | "strong" | undefined {
@@ -312,58 +136,32 @@ function snapshotStreamingMode(
   return undefined;
 }
 
-/** Maps a nullable timestamp column to its numeric chat date value. */
-function snapshotLastMessageTime(
-  value: string | number | null | undefined,
-): number | undefined {
-  return value == null ? undefined : Number(value);
-}
-
-/** Chat scalar columns read from a snapshot row. 스냅샷 행에서 읽은 채팅 스칼라 컬럼. */
-function chatSnapshotRow(row: unknown): ChatRawRow {
-  const parsed = chatSnapshotRowSchema.parse(row);
-  const id = optionalSnapshotText(parsed.id);
-  if (id === undefined) {
+/**
+ * Adapts a typed `ChatCoreRow` into `ChatRawRow` without runtime re-parsing.
+ * 런타임 재파싱 없이 타입된 `ChatCoreRow`를 `ChatRawRow`로 변환한다.
+ */
+function chatSnapshotRow(row: ChatCoreRow): ChatRawRow {
+  if (row.id.length === 0) {
     throw new Error("Chat row is missing its id");
   }
   return {
-    id,
-    character_id: optionalSnapshotText(parsed.character_id),
-    position: optionalSnapshotNumber(parsed.position),
-    name: optionalSnapshotText(parsed.name),
-    note: optionalSnapshotText(parsed.note),
-    sd_data: optionalSnapshotText(parsed.sd_data),
-    supa_memory_data: optionalSnapshotText(parsed.supa_memory_data),
-    last_memory: optionalSnapshotText(parsed.last_memory),
-    is_streaming: parsed.is_streaming ?? undefined,
+    id: row.id,
+    character_id: row.character_id,
+    position: row.position,
+    name: row.name,
+    note: row.note,
+    sd_data: row.sd_data,
+    supa_memory_data: row.supa_memory_data,
+    last_memory: row.last_memory,
+    is_streaming: row.is_streaming,
     streaming_optimization_mode: snapshotStreamingMode(
-      parsed.streaming_optimization_mode,
+      row.streaming_optimization_mode,
     ),
-    bound_persona_id: optionalSnapshotText(parsed.bound_persona_id),
-    first_message_index: optionalSnapshotNumber(parsed.first_message_index),
-    folder_id: optionalSnapshotText(parsed.folder_id),
-    last_message_time: snapshotLastMessageTime(parsed.last_message_time),
+    bound_persona_id: row.bound_persona_id,
+    first_message_index: row.first_message_index,
+    folder_id: row.folder_id,
+    last_message_time: row.last_message_time,
   };
-}
-
-/**
- * Reads relation rows from a parsed snapshot relation object.
- * 파싱된 스냅샷 관계 객체에서 관계 행을 읽는다.
- */
-function chatSnapshotRelations(
-  source: ChatSnapshotRelationsSource,
-): ChatRebuildRelations {
-  const relations: ChatRebuildRelations = {};
-  const activeBranchId = source.activeBranchId ?? undefined;
-  if (activeBranchId !== undefined) relations.activeBranchId = activeBranchId;
-  relations.attributes = source.attributes ?? [];
-  relations.bookmarks = snapshotBookmarks(source.bookmarks ?? []);
-  relations.lore = source.lore ?? [];
-  relations.memory = snapshotMemory(source.memory ?? []);
-  relations.modules = snapshotModules(source.modules ?? []);
-  relations.scriptState = snapshotScriptState(source.scriptState ?? []);
-  relations.suggestions = snapshotSuggestions(source.suggestions ?? []);
-  return relations;
 }
 
 const CHAT_FIELD_READERS: ChatFieldReaders = {
@@ -444,11 +242,7 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
   onboardingDone: (_row, related) =>
     readAttribute(related.attributes, "onboardingDone", z.boolean()),
   btwSessions: (_row, related) =>
-    readAttribute(
-      related.attributes,
-      "btwSessions",
-      z.array(btwSessionSchema),
-    ),
+    readAttribute(related.attributes, "btwSessions", btwSessionsSchema),
   activeBtwSessionId: (_row, related) =>
     readAttribute(related.attributes, "activeBtwSessionId", z.string()),
 };
@@ -487,16 +281,18 @@ const ALL_CHAT_FIELD_KEYS = typedKeys(CHAT_FIELD_READERS);
 /**
  * Rebuilds a full chat projection for the snapshot graph, including hydrated `related.messages`.
  * 스냅샷 그래프용 전체 채팅 투영(`related.messages` 포함)을 조립한다.
+ *
+ * @param row - Typed chat core row. 타입된 채팅 기본 행.
+ * @param related - Loaded chat relation rows and hydrated messages. 로드된 채팅 관계 행과 메시지 목록.
+ * @returns Full chat snapshot projection. 전체 채팅 스냅샷 투영 객체.
  */
-export function rebuildChatSnapshot(row: unknown, related: unknown) {
-  const source = chatSnapshotRelationsSchema.parse(related);
+export function rebuildChatSnapshot(
+  row: ChatCoreRow,
+  related: ChatRelatedRows,
+) {
   return {
-    ...rebuild(
-      chatSnapshotRow(row),
-      ALL_CHAT_FIELD_KEYS,
-      chatSnapshotRelations(source),
-    ),
-    message: source.messages ?? [],
+    ...rebuild(chatSnapshotRow(row), ALL_CHAT_FIELD_KEYS, related),
+    message: related.messages,
   };
 }
 

@@ -10,54 +10,72 @@ import {
   nullableBoolean,
   nullableNumber,
 } from "../../drivers/common/codecs/relationalCodecCore.ts";
+import type { loreBook } from "../../shared/protocol/domain/database.ts";
 import type { Illustration } from "../../shared/protocol/src/illustration.ts";
 
-describe("splitLore numeric and boolean coercion", () => {
-  test("coerces stringified, empty, and non-finite lorebook fields", () => {
-    const entries = [
-      {
-        key: "hero",
-        secondkey: "",
-        insertorder: "100",
-        comment: "stringified fields",
-        content: "lore body",
-        mode: "normal",
-        alwaysActive: 1,
-        selective: "false",
-        activationPercent: "",
-        bookVersion: "2",
-        useRegex: "true",
-      },
-      {
-        key: "villain",
-        secondkey: "",
-        insertorder: "",
-        comment: "numeric string & non-finite",
-        content: "lore body 2",
-        mode: "normal",
-        alwaysActive: false,
-        selective: false,
-        activationPercent: "75.5",
-        bookVersion: Number.NaN,
-        useRegex: 0,
-      },
-    ];
+const SAMPLE_LORE: loreBook[] = [
+  {
+    key: "hero",
+    secondkey: "",
+    insertorder: 100,
+    comment: "optional fields set",
+    content: "lore body",
+    mode: "normal",
+    alwaysActive: true,
+    selective: false,
+    extentions: { risu_case_sensitive: true },
+    activationPercent: 50,
+    bookVersion: 2,
+    useRegex: true,
+    id: "lore-1",
+    folder: "folder-1",
+    loreCache: { key: "k", data: ["a", "b"] },
+  },
+  {
+    key: "villain",
+    secondkey: "",
+    insertorder: Number.NaN,
+    comment: "non-finite numeric fields",
+    content: "lore body 2",
+    mode: "constant",
+    alwaysActive: false,
+    selective: false,
+    activationPercent: 75.5,
+    bookVersion: Number.NaN,
+    useRegex: false,
+  },
+];
 
-    const rows = splitLore({ character_id: "char-1" }, entries);
+describe("splitLore domain contract and sanitization", () => {
+  test("maps typed loreBook entries and handles non-finite numbers", () => {
+    const rows = splitLore({ character_id: "char-1" }, SAMPLE_LORE);
     expect(rows[0]).toMatchObject({
       insert_order: 100,
       always_active: true,
       selective: false,
-      activation_percent: null,
+      case_sensitive: true,
+      activation_percent: 50,
       book_version: 2,
       use_regex: true,
+      lore_id: "lore-1",
+      folder: "folder-1",
+      cache_payload: { key: "k", data: ["a", "b"] },
     });
     expect(rows[1]).toMatchObject({
       insert_order: 0,
+      case_sensitive: null,
       activation_percent: 75.5,
       book_version: null,
       use_regex: false,
     });
+  });
+
+  test("rejects NUL bytes in lorebook keys", () => {
+    expect(() =>
+      splitLore({ character_id: "char-1" }, [
+        { ...SAMPLE_LORE[0], key: "bad\0key" },
+      ]),
+    ).toThrow("includes \\0.");
   });
 });
 
