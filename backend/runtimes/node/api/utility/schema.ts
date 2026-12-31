@@ -96,15 +96,31 @@ export const loreResolveRequestSchema = z.strictObject({
 });
 
 /**
- * Body shared by the vector-index POST routes.
- * vector-index POST 라우트가 공유하는 본문.
+ * Body of `POST /api/vector-index/status`.
+ * `POST /api/vector-index/status` 본문.
  */
-export const vectorIndexRequestSchema = z.strictObject({
+export const vectorIndexStatusRequestSchema = z.strictObject({
   indexId: z.string(),
   revision: z.string().optional(),
   descriptors: z.array(vectorIndexDescriptorSchema).optional(),
-  entries: z.array(vectorIndexEntrySchema).optional(),
-  queries: z.array(z.array(z.number())).optional(),
+});
+
+/**
+ * Body of `POST /api/vector-index/upsert`.
+ * `POST /api/vector-index/upsert` 본문.
+ */
+export const vectorIndexUpsertRequestSchema = z.strictObject({
+  indexId: z.string(),
+  entries: z.array(vectorIndexEntrySchema),
+});
+
+/**
+ * Body of `POST /api/vector-index/search`.
+ * `POST /api/vector-index/search` 본문.
+ */
+export const vectorIndexSearchRequestSchema = z.strictObject({
+  indexId: z.string(),
+  queries: z.array(z.array(z.number())),
   metric: z.enum(VECTOR_SEARCH_METRICS).optional(),
   topK: z.number().int().positive().optional(),
 });

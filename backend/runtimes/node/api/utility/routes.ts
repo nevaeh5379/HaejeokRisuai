@@ -16,7 +16,9 @@ import {
   loreMatchBatchRequestSchema,
   loreResolveRequestSchema,
   tokenizeCountRequestSchema,
-  vectorIndexRequestSchema,
+  vectorIndexSearchRequestSchema,
+  vectorIndexStatusRequestSchema,
+  vectorIndexUpsertRequestSchema,
 } from "./schema.ts";
 
 /** Dependencies and compute utilities used by JSON utility routes. */
@@ -97,11 +99,11 @@ function registerVectorRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/vector-index/status", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const scope = await deps.getIndexScope(c.req.raw);
-      const body = await readJson(c, vectorIndexRequestSchema);
+      const body = await readJson(c, vectorIndexStatusRequestSchema);
       if (body instanceof Response) return body;
       const scopedIndexId = `${scope}:${body.indexId}`;
       if (body.descriptors === undefined) {
-        return c.json(checkVectorIndexRevision(scopedIndexId, body.revision));
+        return c.json(checkVectorIndexRevision(scopedIndexId, body.revision ?? ""));
       }
       return c.json(syncVectorIndex(scopedIndexId, body.descriptors, body.revision ?? null));
     }),
@@ -110,7 +112,7 @@ function registerVectorRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/vector-index/upsert", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const scope = await deps.getIndexScope(c.req.raw);
-      const body = await readJson(c, vectorIndexRequestSchema);
+      const body = await readJson(c, vectorIndexUpsertRequestSchema);
       if (body instanceof Response) return body;
       return c.json(upsertVectorIndex(`${scope}:${body.indexId}`, body.entries));
     }),
@@ -119,12 +121,12 @@ function registerVectorRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/vector-index/search", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const scope = await deps.getIndexScope(c.req.raw);
-      const body = await readJson(c, vectorIndexRequestSchema);
+      const body = await readJson(c, vectorIndexSearchRequestSchema);
       if (body instanceof Response) return body;
       const results = searchVectorIndex(
         `${scope}:${body.indexId}`,
         body.queries,
-        body.metric,
+        body.metric ?? "cosine",
         body.topK ?? null,
       );
       if (results === null) {
