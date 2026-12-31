@@ -19,10 +19,6 @@ export type StorageSyncSpecialEnvelope = z.infer<
   typeof specialEnvelopeSchema
 >;
 
-function entriesOf(value: object): Array<[string, unknown]> {
-  return Object.entries(value);
-}
-
 function encodeSpecialNumber(
   value: number,
 ): number | StorageSyncSpecialEnvelope {
@@ -33,38 +29,29 @@ function encodeSpecialNumber(
   return value;
 }
 
-function escapeObject(
-  entries: ReadonlyArray<readonly [string, unknown]>,
-): object {
-  return {
-    [OBJECT_TAG]: entries.map(([key, item]): [string, unknown] => [
-      key,
-      encodeStorageSyncValue(item),
-    ]),
-  };
-}
-
 function encodeObject(value: object): object {
-  const entries = entriesOf(value);
-  const mustEscape = entries.some(
-    ([key]) => key === SPECIAL_TAG || key === OBJECT_TAG,
-  );
-  if (mustEscape) return escapeObject(entries);
-
-  let encoded: Array<[string, unknown]> | null = null;
-  for (let index = 0; index < entries.length; index++) {
-    const key = entries[index][0];
-    const original = entries[index][1];
-    const next = encodeStorageSyncValue(original);
-    if (next !== original && encoded === null) {
-      encoded = [];
-      for (let previous = 0; previous < index; previous++) {
-        encoded.push([entries[previous][0], entries[previous][1]]);
-      }
-    }
-    if (encoded !== null) encoded.push([key, next]);
+  const entries = Object.entries(value);
+  if (entries.some(([key]) => key === SPECIAL_TAG || key === OBJECT_TAG)) {
+    return {
+      [OBJECT_TAG]: entries.map(([key, item]) => [
+        key,
+        encodeStorageSyncValue(item),
+      ]),
+    };
   }
-  return encoded === null ? value : Object.fromEntries(encoded);
+
+  const encoded = entries.map(([, item]) => encodeStorageSyncValue(item));
+  const changed = encoded.findIndex(
+    (next, index) => next !== entries[index][1],
+  );
+  if (changed === -1) return value;
+
+  return Object.fromEntries(
+    entries.map(([key, original], index) => [
+      key,
+      index < changed ? original : encoded[index],
+    ]),
+  );
 }
 
 function specialValue(tag: StorageSyncSpecialTag): number | undefined {
@@ -75,50 +62,32 @@ function specialValue(tag: StorageSyncSpecialTag): number | undefined {
   return -0;
 }
 
-function parseTaggedEntries(
-  raw: unknown,
-): Array<[string, unknown]> | null {
+function decodeTaggedObject(raw: unknown): object | null {
   if (!Array.isArray(raw)) return null;
-  const entries: Array<[string, unknown]> = [];
-  for (let index = 0; index < raw.length; index++) {
-    const entry: unknown = raw[index];
+  const decoded: Array<[string, unknown]> = [];
+  for (const entry of raw) {
     if (!Array.isArray(entry) || entry.length !== 2) return null;
     const key: unknown = entry[0];
     if (typeof key !== "string") return null;
-    entries.push([key, entry[1]]);
+    decoded.push([key, decodeStorageSyncValue(entry[1])]);
   }
-  return entries;
+  return Object.fromEntries(decoded);
 }
 
-function decodeTaggedEntries(
-  taggedEntries: ReadonlyArray<readonly [string, unknown]>,
-): object {
+function decodePlainObject(value: object): object {
+  const entries = Object.entries(value);
+  const decoded = entries.map(([, item]) => decodeStorageSyncValue(item));
+  const changed = decoded.findIndex(
+    (next, index) => next !== entries[index][1],
+  );
+  if (changed === -1) return value;
+
   return Object.fromEntries(
-    taggedEntries.map(([key, value]): [string, unknown] => [
+    entries.map(([key, original], index) => [
       key,
-      decodeStorageSyncValue(value),
+      index < changed ? original : decoded[index],
     ]),
   );
-}
-
-function decodeStorageSyncObject(
-  value: object,
-  entries: ReadonlyArray<readonly [string, unknown]>,
-): object {
-  let decoded: Array<[string, unknown]> | null = null;
-  for (let index = 0; index < entries.length; index++) {
-    const key = entries[index][0];
-    const original = entries[index][1];
-    const next = decodeStorageSyncValue(original);
-    if (next !== original && decoded === null) {
-      decoded = [];
-      for (let previous = 0; previous < index; previous++) {
-        decoded.push([entries[previous][0], entries[previous][1]]);
-      }
-    }
-    if (decoded !== null) decoded.push([key, next]);
-  }
-  return decoded === null ? value : Object.fromEntries(decoded);
 }
 
 /**
@@ -129,9 +98,7 @@ function encodeStorageSyncValue(value: unknown): unknown {
   if (value === undefined) return { [SPECIAL_TAG]: "undefined" };
   if (typeof value === "number") return encodeSpecialNumber(value);
   if (Array.isArray(value)) {
-    return Array.from(value, (item: unknown): unknown =>
-      encodeStorageSyncValue(item),
-    );
+    return Array.from(value, (item) => encodeStorageSyncValue(item));
   }
   if (!value || typeof value !== "object") return value;
   return encodeObject(value);
@@ -143,22 +110,20 @@ function encodeStorageSyncValue(value: unknown): unknown {
  */
 function decodeStorageSyncValue(value: unknown): unknown {
   if (Array.isArray(value)) {
-    return Array.from(value, (item: unknown): unknown =>
-      decodeStorageSyncValue(item),
-    );
+    return Array.from(value, (item) => decodeStorageSyncValue(item));
   }
   if (!value || typeof value !== "object") return value;
 
-  const entries = entriesOf(value);
+  const entries = Object.entries(value);
   if (entries.length === 1 && entries[0][0] === SPECIAL_TAG) {
     const special = specialEnvelopeSchema.safeParse(value);
     if (special.success) return specialValue(special.data[SPECIAL_TAG]);
   }
   if (entries.length === 1 && entries[0][0] === OBJECT_TAG) {
-    const taggedEntries = parseTaggedEntries(entries[0][1]);
-    if (taggedEntries !== null) return decodeTaggedEntries(taggedEntries);
+    const tagged = decodeTaggedObject(entries[0][1]);
+    if (tagged !== null) return tagged;
   }
-  return decodeStorageSyncObject(value, entries);
+  return decodePlainObject(value);
 }
 
 export {

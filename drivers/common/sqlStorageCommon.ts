@@ -2,15 +2,11 @@
 
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { Message } from "../../shared/protocol/domain/database.ts";
-import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
-  ExternalSyncTransaction,
-  ChatCoreRow,
   ChatShellRow,
   MessageGenerationRow,
   MessagePromptInfoRow,
   PluginRecordRow,
-  SyncProgressCallback,
 } from "./relationalRows.ts";
 import {
   rebuildDatabaseGraph,
@@ -22,10 +18,6 @@ import {
   type MessageRowGroups,
 } from "./sqlStorageGraph.ts";
 import { buildPluginMetadata } from "./domainSchemas.ts";
-import {
-  createSqlStorageHelpers,
-  type SqlStorageHelpers,
-} from "./sqlStorageHelpers.ts";
 import {
   rebuildSettings,
   type SettingValueRowLike,
@@ -46,195 +38,21 @@ const SETTINGS_STORE_EXCLUDED_KEYS: readonly string[] = [
 ];
 
 /**
- * Reads one own property from an opaque SQL row.
- * 불투명한 SQL 행에서 자체 속성 하나를 읽는다.
+ * Groups typed SQL rows by a single string foreign-key column.
+ * 단일 문자열 외래 키 컬럼을 기준으로 타입 지정 SQL 행을 그룹화한다.
  *
- * @param value - Row object to inspect. 검사할 행 객체.
- * @param key - Property name to read. 읽을 속성 이름.
- * @returns The property value, or `undefined` when absent. 속성 값 또는 없으면 `undefined`.
+ * @param rows - Source SQL rows. 원본 SQL 행 목록.
+ * @param key - Column name to group by. 그룹 기준 컬럼 이름.
+ * @returns Map from foreign-key value to matching rows. 외래 키별 행 맵.
  */
-function readRowProperty(value: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(value, key)?.value;
-}
-
-/** Settings snapshot plus its content hash, as each vendor returns it. */
-type SettingSnapshot = { settings: Partial<Database>; hash: string };
-/** Chat row as loaded by a vendor, with its message rows attached. */
-type ChatGraph = ChatCoreRow & { message: Message[] };
-type PluginsSnapshot = { plugins: PluginMetadata[]; hash: string };
-type PluginCustomStorageSnapshot = {
-  pluginCustomStorage: Database["pluginCustomStorage"];
-  hash: string;
-};
-type ModuleSnapshot = { modules: Database["modules"]; hash: string };
-type BootstrapSnapshot = { database: Partial<Database>; hash: string };
-type SettingCollectionResult = Partial<Database> & { hash: string };
-type PromptCollectionResult = { prompts: Partial<Database>; hash: string };
-type ScriptCollectionResult = {
-  globalscript: Database["globalscript"];
-  hash: string;
-};
-type SettingKeyResult = {
-  key: string;
-  value: unknown;
-  exists: boolean;
-  hash: string;
-};
-
-class SqlStorageBase {
-  declare objectCacheEnabled: boolean;
-  declare pluginsCache: PluginsSnapshot | null;
-  declare pluginCustomStorageCache: PluginCustomStorageSnapshot | null;
-  declare bootstrapCache: BootstrapSnapshot | null;
-  declare bootstrapCachePromise: Promise<BootstrapSnapshot> | null;
-  declare bootstrapCacheGeneration: number;
-  declare enabled: boolean;
-  declare loadSettingKeys: (keys: readonly string[]) => Promise<SettingSnapshot>;
-  declare loadPlugins: (options?: { pluginId?: string }) => Promise<PluginsSnapshot>;
-  declare loadPluginCustomStorage: () => Promise<PluginCustomStorageSnapshot>;
-  declare loadChat: (
-    chatId?: string,
-    options?: unknown,
-  ) => Promise<ChatGraph | null>;
-  declare loadModuleRecords?: () => Promise<ModuleSnapshot | null>;
-
-  constructor() {
-    this.objectCacheEnabled = process.env.HAEJEOK_SQL_OBJECT_CACHE === "1";
-    this.pluginsCache = null;
-    this.pluginCustomStorageCache = null;
-    // Bootstrap is on every application's critical path, so keep this
-    // compact settings snapshot regardless of the optional general object
-    // cache. It is invalidated only by writes to bootstrap setting keys.
-    this.bootstrapCache = null;
-    this.bootstrapCachePromise = null;
-    this.bootstrapCacheGeneration = 0;
-  }
-
-  invalidatePluginsCache(): void {
-    this.pluginsCache = null;
-  }
-
-  invalidatePluginCustomStorageCache(): void {
-    this.pluginCustomStorageCache = null;
-  }
-
-  invalidateBootstrapCache(changedKeys?: string[]): void {
-    if (
-      Array.isArray(changedKeys) &&
-      !changedKeys.some((key) =>
-        BOOTSTRAP_SETTING_KEYS.some((knownKey) => knownKey === key),
-      )
-    ) {
-      return;
-    }
-    this.bootstrapCacheGeneration += 1;
-    this.bootstrapCache = null;
-    this.bootstrapCachePromise = null;
-  }
-
-  async loadChatMessages(chatId?: string): Promise<Message[]> {
-    const chat = await this.loadChat(chatId);
-    return chat ? chat.message : [];
-  }
-
-  async loadPluginsData(): Promise<
-    PluginsSnapshot & PluginCustomStorageSnapshot
-  > {
-    const [pluginsResult, storageResult] = await Promise.all([
-      this.loadPlugins(),
-      this.loadPluginCustomStorage(),
-    ]);
-    return {
-      plugins: pluginsResult.plugins,
-      pluginCustomStorage: storageResult.pluginCustomStorage,
-      hash: `${pluginsResult.hash}:${storageResult.hash}`,
-    };
-  }
-
-  async loadBootstrapData(): Promise<BootstrapSnapshot> {
-    if (this.bootstrapCache) return this.bootstrapCache;
-    if (this.bootstrapCachePromise != null) return this.bootstrapCachePromise;
-
-    const generation = this.bootstrapCacheGeneration;
-    const pending: Promise<BootstrapSnapshot> = this.loadSettingKeys(
-      BOOTSTRAP_SETTING_KEYS,
-    )
-      .then(({ settings, hash }) => {
-        const result: BootstrapSnapshot = { database: settings, hash };
-        if (generation === this.bootstrapCacheGeneration) {
-          this.bootstrapCache = result;
-        }
-        return result;
-      })
-      .finally(() => {
-        if (this.bootstrapCachePromise === pending) {
-          this.bootstrapCachePromise = null;
-        }
-      });
-    this.bootstrapCachePromise = pending;
-    return pending;
-  }
-
-  async warmBootstrapCache(): Promise<void> {
-    if (!this.enabled) return;
-    await this.loadBootstrapData();
-  }
-
-  async loadPersonas(): Promise<SettingCollectionResult> {
-    return this.loadSettingCollection("personas", "personas");
-  }
-
-  async loadLorebooks(): Promise<SettingCollectionResult> {
-    return this.loadSettingCollection("loreBook", "loreBook");
-  }
-
-  async loadModules(): Promise<SettingCollectionResult> {
-    if (typeof this.loadModuleRecords === "function") {
-      const records = await this.loadModuleRecords();
-      if (records) return records;
-    }
-    return this.loadSettingCollection("modules", "modules");
-  }
-
-  async loadSettingCollection(
-    settingKey: "personas" | "loreBook" | "modules",
-    resultKey: "personas" | "loreBook" | "modules",
-  ): Promise<SettingCollectionResult> {
-    const { settings, hash } = await this.loadSettingKeys([settingKey]);
-    if (resultKey === "personas") {
-      return { personas: settings.personas ?? [], hash };
-    }
-    if (resultKey === "loreBook") {
-      return { loreBook: settings.loreBook ?? [], hash };
-    }
-    return { modules: settings.modules ?? [], hash };
-  }
-
-  async loadPrompts(): Promise<PromptCollectionResult> {
-    const { settings, hash } = await this.loadSettingKeys(PROMPT_SETTING_KEYS);
-    return { prompts: settings, hash };
-  }
-
-  async loadScripts(): Promise<ScriptCollectionResult> {
-    const { settings, hash } = await this.loadSettingKeys(["globalscript"]);
-    return { globalscript: settings.globalscript ?? [], hash };
-  }
-
-  async loadSettingKey(key: string): Promise<SettingKeyResult> {
-    const { settings, hash } = await this.loadSettingKeys([key]);
-    const exists = Object.hasOwn(settings, key);
-    return { key, value: exists ? readRowProperty(settings, key) : null, exists, hash };
-  }
-}
-
-function groupRows<TRow extends object>(
+function groupRows<TRow, K extends keyof TRow>(
   rows: readonly TRow[],
-  key: string,
-): Map<unknown, TRow[]> {
-  const grouped = new Map<unknown, TRow[]>();
+  key: K,
+): Map<TRow[K], TRow[]> {
+  const grouped = new Map<TRow[K], TRow[]>();
   for (const row of rows) {
-    const id = readRowProperty(row, key);
-    const items = grouped.get(id) || [];
+    const id = row[key];
+    const items = grouped.get(id) ?? [];
     items.push(row);
     grouped.set(id, items);
   }
@@ -247,7 +65,7 @@ function groupMessageRows<
   const grouped = new Map<string, T[]>();
   for (const row of rows) {
     const key = `${row.chat_id}\0${row.message_id}`;
-    const items = grouped.get(key) || [];
+    const items = grouped.get(key) ?? [];
     items.push(row);
     grouped.set(key, items);
   }
@@ -359,9 +177,6 @@ function createMessageRelations({
   };
 }
 
-// Vendor-neutral row mappers shared across SQL drivers.
-// SQL 드라이버 간에 공유하는 벤더 중립 행 매퍼.
-
 type PluginExtensionData = Pick<
   PluginMetadata,
   "arguments" | "realArg" | "customLink" | "argMeta"
@@ -403,9 +218,9 @@ function createDbExplorerIdentifierValidator(options: {
   PayloadError: new (message?: string) => Error;
   tooLong: (field: string) => string;
   invalid: (field: string) => string;
-}): (value: unknown, field: string) => string {
+}): (value: string, field: string) => string {
   return (value, field) => {
-    if (typeof value !== "string" || value.length === 0 || value.length > 128) {
+    if (value.length === 0 || value.length > 128) {
       throw new options.PayloadError(options.tooLong(field));
     }
 
@@ -444,9 +259,9 @@ type ScalarSettingRow<TBoolean> = ScalarSettingColumns<TBoolean> & {
  */
 function createSettingColumnMappers<TBoolean>(options: {
   encodeBool: (value: boolean) => TBoolean;
-  decodeBool: (value: TBoolean) => unknown;
+  decodeBool: (value: TBoolean) => boolean;
   /** Drivers that hand `num_val` back as a string need `Number`. */
-  decodeNumber?: (value: number) => unknown;
+  decodeNumber?: (value: number) => number;
 }) {
   function mapSettingValueToColumns(
     value: unknown,
@@ -496,164 +311,6 @@ function createSettingColumnMappers<TBoolean>(options: {
   return { mapSettingValueToColumns, mapColumnsToSettingValue };
 }
 
-// Vendor-neutral sync helpers shared across SQL drivers.
-// SQL 드라이버 간에 공유하는 벤더 중립 sync 헬퍼.
-
-/** Progress sink of `sync`, accepting both the legacy and current option form. */
-type SyncProgressOptions = {
-  onProgress?: SyncProgressCallback;
-};
-
-function readSyncProgress(
-  options: SyncProgressOptions | SyncProgressCallback,
-): SyncProgressCallback | null {
-  if (typeof options === "function") return options;
-  return options.onProgress ?? null;
-}
-
-/** Reused transaction context supplied by the storage-sync importer. */
-type TransactionSyncOptions<TClient> = {
-  externalTransaction?: ExternalSyncTransaction<TClient>;
-};
-
-function readExternalTransaction<TClient>(
-  options: TransactionSyncOptions<TClient> | SyncProgressCallback,
-): ExternalSyncTransaction<TClient> | null {
-  if (typeof options === "function") return null;
-  return options.externalTransaction ?? null;
-}
-
-/** Chats whose message rows changed in this sync, for `last_message_time`. */
-function collectAffectedMessageChatIds(payload: {
-  messages?: readonly { chatId: string }[];
-  messageDeletes?: readonly { chatId: string }[];
-}): Set<string> {
-  return new Set<string>([
-    ...(payload.messages || []).map((item) => item.chatId),
-    ...(payload.messageDeletes || []).map((item) => item.chatId),
-  ]);
-}
-
-/** Author-note summary carried by the sync result and the stored receipt. */
-function summarizeAuthorNotes<
-  TNote extends { id: string; contentHash: string; updatedAt: unknown },
->(
-  authorNotes: readonly TNote[],
-): { id: string; contentHash: string; updatedAt: TNote["updatedAt"] }[] {
-  return authorNotes.map(({ id, contentHash, updatedAt }) => ({
-    id,
-    contentHash,
-    updatedAt,
-  }));
-}
-
-/** Cache invalidations implied by an already committed sync payload. */
-function resolveSyncCacheInvalidation(payload: {
-  plugins?: unknown;
-  rootUpserts?: readonly { key: string }[];
-  rootDeletes?: readonly string[];
-}): {
-  plugins: boolean;
-  pluginCustomStorage: boolean;
-  bootstrapKeys: string[];
-} {
-  const changedKeys = (payload.rootUpserts || []).map((row) => row.key);
-  const rootDeletes = payload.rootDeletes || [];
-  return {
-    plugins:
-      Boolean(payload.plugins) ||
-      changedKeys.includes("plugins") ||
-      rootDeletes.includes("plugins"),
-    pluginCustomStorage:
-      changedKeys.includes("pluginCustomStorage") ||
-      rootDeletes.includes("pluginCustomStorage"),
-    bootstrapKeys: [...changedKeys, ...rootDeletes],
-  };
-}
-
-/** Drops the caches a committed sync payload invalidated. */
-function invalidateSyncCaches(
-  storage: SqlStorageBase,
-  payload: Parameters<typeof resolveSyncCacheInvalidation>[0],
-): void {
-  const invalidation = resolveSyncCacheInvalidation(payload);
-  if (invalidation.plugins) storage.invalidatePluginsCache();
-  if (invalidation.pluginCustomStorage) {
-    storage.invalidatePluginCustomStorageCache();
-  }
-
-  storage.invalidateBootstrapCache(invalidation.bootstrapKeys);
-}
-
-/** Compact change counts reported by `sync`. */
-type SyncChangeCounts = {
-  root: number;
-  characters: number;
-  chats: number;
-  messages: number;
-};
-
-/** Author-note summary carried by the sync result and the stored receipt. */
-type AuthorNoteSummary<TNote extends { updatedAt: unknown }> = {
-  id: string;
-  contentHash: string;
-  updatedAt: TNote["updatedAt"];
-};
-
-/** Standard `sync` result: revision, author-note summary, change counts. */
-type SyncResult<TNote extends { updatedAt: unknown }> = {
-  revision: number;
-  authorNotes: AuthorNoteSummary<TNote>[];
-  changed: SyncChangeCounts;
-};
-
-/** Standard `sync` result with the compact change counts clients read. */
-function buildSyncResult<
-  TNote extends { id: string; contentHash: string; updatedAt: unknown },
->(options: {
-  payload: {
-    rootUpserts: readonly { key: string }[];
-    rootDeletes: readonly string[];
-    characters?: readonly { id: string }[];
-    chats?: readonly { id: string }[];
-    messages?: readonly { id: string }[];
-  };
-  revision: number;
-  authorNotes: readonly TNote[];
-  extra?: object;
-}): SyncResult<TNote> {
-  const { payload } = options;
-  return {
-    revision: options.revision,
-    authorNotes: summarizeAuthorNotes(options.authorNotes),
-    changed: {
-      root: payload.rootUpserts.length + payload.rootDeletes.length,
-      characters: (payload.characters || []).length,
-      chats: (payload.chats || []).length,
-      messages: (payload.messages || []).length,
-    },
-    ...(options.extra ?? {}),
-  };
-}
-
-/**
- * Builds a `sync` result for vendors that do not report change counts.
- * 변경 카운트를 보고하지 않는 벤더용 `sync` 결과를 만든다.
- */
-function buildRevisionResult<
-  TNote extends { id: string; contentHash: string; updatedAt: unknown },
->(options: {
-  revision: number;
-  authorNotes: readonly TNote[];
-  extra?: object;
-}): { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } {
-  return {
-    revision: options.revision,
-    authorNotes: summarizeAuthorNotes(options.authorNotes),
-    ...(options.extra ?? {}),
-  };
-}
-
 export {
   DEFERRED_SETTING_KEYS,
   DEFERRED_STARTUP_SETTING_KEYS,
@@ -662,8 +319,6 @@ export {
   DOMAIN_STORE_SETTING_KEYS,
   SETTINGS_STORE_EXCLUDED_KEYS,
   BOOTSTRAP_SETTING_KEYS,
-  SqlStorageBase,
-  createSqlStorageHelpers,
   groupRows,
   groupMessageRows,
   buildChatShell,
@@ -675,20 +330,6 @@ export {
   rebuildPluginRecords,
   createSettingColumnMappers,
   createDbExplorerIdentifierValidator,
-  readSyncProgress,
-  readExternalTransaction,
-  collectAffectedMessageChatIds,
-  summarizeAuthorNotes,
-  resolveSyncCacheInvalidation,
-  invalidateSyncCaches,
-  buildSyncResult,
-  buildRevisionResult,
 };
 
-export type {
-  SqlStorageHelpers,
-  ScalarSettingColumns,
-  ScalarSettingRow,
-  SyncChangeCounts,
-  SyncResult,
-};
+export type { ScalarSettingColumns, ScalarSettingRow };

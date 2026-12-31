@@ -8,19 +8,12 @@ import {
 } from "./settingRelationTables.ts";
 
 /** Returns whether a string can be stored directly as UTF-8 text without NUL or lone surrogates. 문자열이 NUL이나 단독 서로게이트 없이 UTF-8 텍스트로 직접 저장 가능한지 반환한다. */
-function canUseText(value: unknown): boolean {
-  return typeof value === "string" && !value.includes("\0") && isValidUtf8(value);
+function canUseText(value: string): boolean {
+  return !value.includes("\0") && isValidUtf8(value);
 }
 
 /** One root setting upsert handed to the projection. */
 type SettingUpsert = { key: string; value: unknown };
-
-/** Projector appending one setting key's rows into the shared row buckets. */
-type RelationRowProjector = (
-  key: string,
-  value: unknown,
-  rows: RelationRows,
-) => void;
 
 const OPENROUTER_RULE_TYPES = ["order", "only", "ignore"] as const;
 
@@ -154,20 +147,20 @@ const openrouterProviderSchema = z.strictObject({
   ignore: z.array(z.string().nullish()).nullish(),
 });
 
-function text(value: unknown): string | null {
+function text(value: string | null | undefined): string | null {
   return typeof value === "string" && canUseText(value) ? value : null;
 }
 
-function scalarText(value: unknown): string | null {
+function scalarText(value: string | number | null | undefined): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return text(value);
+  return typeof value === "string" && canUseText(value) ? value : null;
 }
 
-function number(value: unknown): number | null {
+function number(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function boolean(value: unknown): boolean | null {
+function boolean(value: boolean | null | undefined): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
@@ -203,9 +196,13 @@ function pushAll<T>(target: T[], items: readonly T[]): void {
   target.push(...items);
 }
 
-function projectPersonas(key: string, value: unknown, rows: RelationRows): void {
+function projectPersonas(
+  key: string,
+  personas: readonly z.infer<typeof personaItemSchema>[],
+  rows: RelationRows,
+): void {
   const target = rows["system.personas"];
-  z.array(personaItemSchema).parse(value).forEach((persona, position) => {
+  personas.forEach((persona, position) => {
     const embeddedModule = persona.embeddedModule ?? undefined;
     target.push({
       setting_key: key,
@@ -221,9 +218,13 @@ function projectPersonas(key: string, value: unknown, rows: RelationRows): void 
   });
 }
 
-function projectModules(key: string, value: unknown, rows: RelationRows): void {
+function projectModules(
+  key: string,
+  modules: readonly z.infer<typeof moduleItemSchema>[],
+  rows: RelationRows,
+): void {
   const target = rows["system.modules"];
-  z.array(moduleItemSchema).parse(value).forEach((module, position) => {
+  modules.forEach((module, position) => {
     const mcp = module.mcp ?? undefined;
     target.push({
       setting_key: key,
@@ -243,9 +244,13 @@ function projectModules(key: string, value: unknown, rows: RelationRows): void {
   });
 }
 
-function projectPlugins(key: string, value: unknown, rows: RelationRows): void {
+function projectPlugins(
+  key: string,
+  plugins: readonly z.infer<typeof pluginItemSchema>[],
+  rows: RelationRows,
+): void {
   const target = rows["system.plugins"];
-  z.array(pluginItemSchema).parse(value).forEach((plugin, position) => {
+  plugins.forEach((plugin, position) => {
     target.push({
       setting_key: key,
       position,
@@ -324,8 +329,12 @@ function projectLoreEntry(
   };
 }
 
-function projectLoreBook(key: string, value: unknown, rows: RelationRows): void {
-  z.array(globalLorebookSchema).parse(value).forEach((book, bookPosition) => {
+function projectLoreBook(
+  key: string,
+  books: readonly z.infer<typeof globalLorebookSchema>[],
+  rows: RelationRows,
+): void {
+  books.forEach((book, bookPosition) => {
     rows["system.global_lorebooks"].push({
       setting_key: key,
       position: bookPosition,
@@ -346,38 +355,38 @@ function projectLoreBook(key: string, value: unknown, rows: RelationRows): void 
 
 function projectTranslatorPresets(
   key: string,
-  value: unknown,
+  presets: readonly z.infer<typeof translatorPresetSchema>[],
   rows: RelationRows,
 ): void {
   const target = rows["system.translator_presets"];
-  z.array(translatorPresetSchema)
-    .parse(value)
-    .forEach((preset, position) => {
-      target.push({
-        setting_key: key,
-        position,
-        name: text(preset.name),
-        prompt: text(preset.prompt),
-        max_response: number(preset.maxResponse),
-      });
+  presets.forEach((preset, position) => {
+    target.push({
+      setting_key: key,
+      position,
+      name: text(preset.name),
+      prompt: text(preset.prompt),
+      max_response: number(preset.maxResponse),
     });
+  });
 }
 
-function projectHotkeys(key: string, value: unknown, rows: RelationRows): void {
+function projectHotkeys(
+  key: string,
+  hotkeys: readonly z.infer<typeof hotkeySchema>[],
+  rows: RelationRows,
+): void {
   const target = rows["system.hotkeys"];
-  z.array(hotkeySchema)
-    .parse(value)
-    .forEach((hotkey, position) => {
-      target.push({
-        setting_key: key,
-        position,
-        key: text(hotkey.key),
-        control: boolean(hotkey.ctrl),
-        shift: boolean(hotkey.shift),
-        alt: boolean(hotkey.alt),
-        action: text(hotkey.action),
-      });
+  hotkeys.forEach((hotkey, position) => {
+    target.push({
+      setting_key: key,
+      position,
+      key: text(hotkey.key),
+      control: boolean(hotkey.ctrl),
+      shift: boolean(hotkey.shift),
+      alt: boolean(hotkey.alt),
+      action: text(hotkey.action),
     });
+  });
 }
 
 function modelFlagRows(
@@ -401,29 +410,27 @@ function modelFlagRows(
 
 function projectCustomModels(
   key: string,
-  value: unknown,
+  models: readonly z.infer<typeof customModelSchema>[],
   rows: RelationRows,
 ): void {
-  z.array(customModelSchema)
-    .parse(value)
-    .forEach((model, position) => {
-      rows["system.custom_models"].push({
-        setting_key: key,
-        position,
-        id: text(model.id),
-        internal_id: text(model.internalId),
-        url: text(model.url),
-        format: number(model.format),
-        tokenizer: number(model.tokenizer),
-        api_key: text(model.key),
-        name: text(model.name),
-        params: text(model.params),
-      });
-      pushAll(
-        rows["system.custom_model_flags"],
-        modelFlagRows(key, position, model.flags),
-      );
+  models.forEach((model, position) => {
+    rows["system.custom_models"].push({
+      setting_key: key,
+      position,
+      id: text(model.id),
+      internal_id: text(model.internalId),
+      url: text(model.url),
+      format: number(model.format),
+      tokenizer: number(model.tokenizer),
+      api_key: text(model.key),
+      name: text(model.name),
+      params: text(model.params),
     });
+    pushAll(
+      rows["system.custom_model_flags"],
+      modelFlagRows(key, position, model.flags),
+    );
+  });
 }
 
 function loadoutCharacterRefRows(
@@ -504,92 +511,92 @@ function loadoutIconRows(
   return target;
 }
 
-function projectLoadouts(key: string, value: unknown, rows: RelationRows): void {
-  z.array(loadoutSchema)
-    .parse(value)
-    .forEach((loadout, position) => {
-      rows["system.loadouts"].push({
-        setting_key: key,
-        position,
-        id: text(loadout.id),
-        name: text(loadout.name),
-        last_used: number(loadout.lastUsed),
-        favorite: boolean(loadout.favorite),
-        preset_name: text(loadout.presetName),
-        persona_id: text(loadout.personaId),
-        icons_present: Object.prototype.hasOwnProperty.call(
-          loadout,
-          "icons",
-        ),
-      });
-      pushAll(
-        rows["system.loadout_character_refs"],
-        loadoutCharacterRefRows(key, position, loadout),
-      );
-      pushAll(
-        rows["system.loadout_module_refs"],
-        loadoutModuleRefRows(key, position, loadout),
-      );
-      pushAll(
-        rows["system.loadout_variables"],
-        loadoutVariableRows(key, position, loadout),
-      );
-      pushAll(
-        rows["system.loadout_icons"],
-        loadoutIconRows(key, position, loadout),
-      );
+function projectLoadouts(
+  key: string,
+  loadouts: readonly z.infer<typeof loadoutSchema>[],
+  rows: RelationRows,
+): void {
+  loadouts.forEach((loadout, position) => {
+    rows["system.loadouts"].push({
+      setting_key: key,
+      position,
+      id: text(loadout.id),
+      name: text(loadout.name),
+      last_used: number(loadout.lastUsed),
+      favorite: boolean(loadout.favorite),
+      preset_name: text(loadout.presetName),
+      persona_id: text(loadout.personaId),
+      icons_present: Object.prototype.hasOwnProperty.call(loadout, "icons"),
     });
+    pushAll(
+      rows["system.loadout_character_refs"],
+      loadoutCharacterRefRows(key, position, loadout),
+    );
+    pushAll(
+      rows["system.loadout_module_refs"],
+      loadoutModuleRefRows(key, position, loadout),
+    );
+    pushAll(
+      rows["system.loadout_variables"],
+      loadoutVariableRows(key, position, loadout),
+    );
+    pushAll(
+      rows["system.loadout_icons"],
+      loadoutIconRows(key, position, loadout),
+    );
+  });
 }
 
 function projectSidebarItems(
   key: string,
-  value: unknown,
+  items: readonly z.infer<typeof sidebarItemSchema>[],
   rows: RelationRows,
 ): void {
   const target = rows["system.custom_sidebar_items"];
-  z.array(sidebarItemSchema)
-    .parse(value)
-    .forEach((sidebarItem, position) => {
-      target.push({
-        setting_key: key,
-        position,
-        id: text(sidebarItem.id),
-        item_type: text(sidebarItem.type),
-        subtype: text(sidebarItem.subType),
-        label: text(sidebarItem.label),
-      });
+  items.forEach((sidebarItem, position) => {
+    target.push({
+      setting_key: key,
+      position,
+      id: text(sidebarItem.id),
+      item_type: text(sidebarItem.type),
+      subtype: text(sidebarItem.subType),
+      label: text(sidebarItem.label),
     });
+  });
 }
 
-function projectOrderedText(key: string, value: unknown, rows: RelationRows): void {
+function projectOrderedText(
+  key: string,
+  items: readonly (string | null | undefined)[],
+  rows: RelationRows,
+): void {
   const target = rows["system.ordered_text_settings"];
-  z.array(z.string().nullish())
-    .parse(value)
-    .forEach((item, position) => {
-      const projected = text(item);
-      if (projected === null) return;
-      target.push({ setting_key: key, position, value: projected });
-    });
+  items.forEach((item, position) => {
+    const projected = text(item);
+    if (projected === null) return;
+    target.push({ setting_key: key, position, value: projected });
+  });
 }
 
 function projectOrderedNumbers(
   key: string,
-  value: unknown,
+  items: readonly (number | null | undefined)[],
   rows: RelationRows,
 ): void {
   const target = rows["system.ordered_number_settings"];
-  z.array(z.number().nullish())
-    .parse(value)
-    .forEach((item, position) => {
-      const projected = number(item);
-      if (projected === null) return;
-      target.push({ setting_key: key, position, value: projected });
-    });
+  items.forEach((item, position) => {
+    const projected = number(item);
+    if (projected === null) return;
+    target.push({ setting_key: key, position, value: projected });
+  });
 }
 
-function projectStringMap(key: string, value: unknown, rows: RelationRows): void {
+function projectStringMap(
+  key: string,
+  map: Record<string, string | null | undefined>,
+  rows: RelationRows,
+): void {
   const target = rows["system.string_map_settings"];
-  const map = stringMapSchema.parse(value);
   for (const [mapKey, mapValue] of Object.entries(map)) {
     const projectedKey = text(mapKey);
     const projectedValue = text(mapValue);
@@ -598,45 +605,44 @@ function projectStringMap(key: string, value: unknown, rows: RelationRows): void
   }
 }
 
-function projectBias(key: string, value: unknown, rows: RelationRows): void {
+function projectBias(
+  key: string,
+  entries: readonly z.infer<typeof biasPairSchema>[],
+  rows: RelationRows,
+): void {
   const target = rows["system.bias_entries"];
-  z.array(biasPairSchema)
-    .parse(value)
-    .forEach(([rawPhrase, rawBias], position) => {
-      const phrase = text(rawPhrase);
-      const bias = number(rawBias);
-      if (phrase === null || bias === null) return;
-      target.push({ setting_key: key, position, phrase, bias });
-    });
+  entries.forEach(([rawPhrase, rawBias], position) => {
+    const phrase = text(rawPhrase);
+    const bias = number(rawBias);
+    if (phrase === null || bias === null) return;
+    target.push({ setting_key: key, position, phrase, bias });
+  });
 }
 
 function projectAdditionalParams(
   key: string,
-  value: unknown,
+  entries: readonly z.infer<typeof additionalParamPairSchema>[],
   rows: RelationRows,
 ): void {
   const target = rows["system.additional_parameters"];
-  z.array(additionalParamPairSchema)
-    .parse(value)
-    .forEach(([rawKey, rawValue], position) => {
-      const parameterKey = text(rawKey);
-      const parameterValue = text(rawValue);
-      if (parameterKey === null || parameterValue === null) return;
-      target.push({
-        setting_key: key,
-        position,
-        key: parameterKey,
-        value: parameterValue,
-      });
+  entries.forEach(([rawKey, rawValue], position) => {
+    const parameterKey = text(rawKey);
+    const parameterValue = text(rawValue);
+    if (parameterKey === null || parameterValue === null) return;
+    target.push({
+      setting_key: key,
+      position,
+      key: parameterKey,
+      value: parameterValue,
     });
+  });
 }
 
 function projectFallbackModels(
   key: string,
-  value: unknown,
+  categories: z.infer<typeof fallbackModelsSchema>,
   rows: RelationRows,
 ): void {
-  const categories = fallbackModelsSchema.parse(value);
   for (const [category, models] of Object.entries(categories)) {
     const projectedCategory = text(category);
     if (projectedCategory === null) continue;
@@ -655,10 +661,9 @@ function projectFallbackModels(
 
 function projectOpenrouterProvider(
   key: string,
-  value: unknown,
+  rules: z.infer<typeof openrouterProviderSchema>,
   rows: RelationRows,
 ): void {
-  const rules = openrouterProviderSchema.parse(value);
   for (const ruleType of OPENROUTER_RULE_TYPES) {
     (rules[ruleType] ?? []).forEach((item, position) => {
       const provider = text(item);
@@ -673,31 +678,66 @@ function projectOpenrouterProvider(
   }
 }
 
-const PROJECTORS = new Map<string, RelationRowProjector>([
-  ["personas", projectPersonas],
-  ["modules", projectModules],
-  ["plugins", projectPlugins],
-  ["pluginV2", projectPlugins],
-  ["loreBook", projectLoreBook],
-  ["translatorPresets", projectTranslatorPresets],
-  ["hotkeys", projectHotkeys],
-  ["customModels", projectCustomModels],
-  ["loadouts", projectLoadouts],
-  ["customSidebarItems", projectSidebarItems],
-  ["customFlags", projectOrderedNumbers],
-  ["bias", projectBias],
-  ["additionalParams", projectAdditionalParams],
-  ["fallbackModels", projectFallbackModels],
-  ["openrouterProvider", projectOpenrouterProvider],
+/**
+ * Helper binding a Zod boundary schema to its typed relation projector.
+ * Zod 경계 스키마와 타입 지정 관계 투영기를 연결하는 헬퍼.
+ */
+function bindProjector<T>(
+  schema: z.ZodType<T>,
+  project: (key: string, data: T, rows: RelationRows) => void,
+): (key: string, value: unknown, rows: RelationRows) => void {
+  return (key, value, rows) => project(key, schema.parse(value), rows);
+}
+
+const PROJECTORS = new Map<
+  string,
+  (key: string, value: unknown, rows: RelationRows) => void
+>([
+  ["personas", bindProjector(z.array(personaItemSchema), projectPersonas)],
+  ["modules", bindProjector(z.array(moduleItemSchema), projectModules)],
+  ["plugins", bindProjector(z.array(pluginItemSchema), projectPlugins)],
+  ["pluginV2", bindProjector(z.array(pluginItemSchema), projectPlugins)],
+  ["loreBook", bindProjector(z.array(globalLorebookSchema), projectLoreBook)],
+  [
+    "translatorPresets",
+    bindProjector(z.array(translatorPresetSchema), projectTranslatorPresets),
+  ],
+  ["hotkeys", bindProjector(z.array(hotkeySchema), projectHotkeys)],
+  [
+    "customModels",
+    bindProjector(z.array(customModelSchema), projectCustomModels),
+  ],
+  ["loadouts", bindProjector(z.array(loadoutSchema), projectLoadouts)],
+  [
+    "customSidebarItems",
+    bindProjector(z.array(sidebarItemSchema), projectSidebarItems),
+  ],
+  [
+    "customFlags",
+    bindProjector(z.array(z.number().nullish()), projectOrderedNumbers),
+  ],
+  ["bias", bindProjector(z.array(biasPairSchema), projectBias)],
+  [
+    "additionalParams",
+    bindProjector(z.array(additionalParamPairSchema), projectAdditionalParams),
+  ],
+  [
+    "fallbackModels",
+    bindProjector(fallbackModelsSchema, projectFallbackModels),
+  ],
+  [
+    "openrouterProvider",
+    bindProjector(openrouterProviderSchema, projectOpenrouterProvider),
+  ],
 ]);
 
 function projectSetting(key: string, value: unknown, rows: RelationRows): void {
   if (ORDERED_TEXT_KEYS.has(key)) {
-    projectOrderedText(key, value, rows);
+    projectOrderedText(key, z.array(z.string().nullish()).parse(value), rows);
     return;
   }
   if (STRING_MAP_KEYS.has(key)) {
-    projectStringMap(key, value, rows);
+    projectStringMap(key, stringMapSchema.parse(value), rows);
     return;
   }
   const projector = PROJECTORS.get(key);
@@ -710,7 +750,4 @@ function projectSettings(upserts: readonly SettingUpsert[] = []): RelationRows {
   return rows;
 }
 
-export {
-  DEFINITIONS as SETTING_RELATION_DEFINITIONS,
-  projectSettings,
-};
+export { DEFINITIONS as SETTING_RELATION_DEFINITIONS, projectSettings };

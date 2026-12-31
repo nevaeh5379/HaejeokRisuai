@@ -33,7 +33,7 @@ import type {
   MessagePromptToggleRow,
 } from "./relationalRows.ts";
 
-type RowGroups<TRow> = Map<unknown, TRow[]>;
+type RowGroups<TRow> = Map<string, TRow[]>;
 
 type CharacterRelationRows = {
   attributes: readonly CharacterAttributeRow[];
