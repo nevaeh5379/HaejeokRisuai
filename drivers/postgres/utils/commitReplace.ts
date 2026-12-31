@@ -7,10 +7,12 @@ import type {
   SqlMessageUpsert,
   SqlModuleUpsert,
   SqlPluginScriptUpsert,
+  SqlPluginStorageUpsert,
   SqlPluginUpsert,
   SqlPresetUpsert,
   SqlSettingUpsert,
 } from "../../../shared/protocol/src/sqlCommit.ts";
+import { sqlSettingUpsertSchema } from "../../../shared/protocol/domain/settingSchema.ts";
 import { z } from "zod";
 import {
   rawCharacterSourceSchema,
@@ -182,7 +184,8 @@ function collectRootUpserts(raw: LegacySnapshot): SqlSettingUpsert[] {
   const rootUpserts: SqlSettingUpsert[] = [];
   for (const [key, value] of Object.entries(raw)) {
     if (SNAPSHOT_ROOT_SECTION_KEYS.has(key)) continue;
-    rootUpserts.push({ key, value });
+    const parsed = sqlSettingUpsertSchema.safeParse({ key, value });
+    if (parsed.success) rootUpserts.push(parsed.data);
   }
   return rootUpserts;
 }
@@ -210,12 +213,17 @@ function collectAuthorNoteRestore(
  * Collects the plugin custom storage upserts of one snapshot.
  * 스냅샷 하나의 플러그인 커스텀 저장소 업서트를 수집한다.
  */
-function collectPluginStorageUpserts(raw: LegacySnapshot): SqlSettingUpsert[] {
-  const upserts: SqlSettingUpsert[] = [];
+function collectPluginStorageUpserts(
+  raw: LegacySnapshot,
+): SqlPluginStorageUpsert[] {
+  const upserts: SqlPluginStorageUpsert[] = [];
   const storage = raw.pluginCustomStorage;
-  if (storage === undefined) return upserts;
+  if (storage === undefined || storage === null) return upserts;
   for (const [key, value] of Object.entries(storage)) {
-    upserts.push({ key, value });
+    upserts.push({
+      key,
+      value: typeof value === "string" ? value : JSON.stringify(value),
+    });
   }
   return upserts;
 }

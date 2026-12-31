@@ -21,8 +21,11 @@ import {
   defaultOoba,
 } from "../../../shared/protocol/domain/providerDefaults.ts";
 import { LLM_FORMATS } from "../../../shared/protocol/modelFormat.ts";
-import type { SqlStorageRow } from "../../common/relationalRows.ts";
-import { requirePlainObject } from "../../common/valueGuards.ts";
+import {
+  parseStoredBotPresetData,
+  type BotPresetPayload,
+  type StoredBotPresetData,
+} from "../../common/domainSchemas.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   canUseText,
@@ -219,11 +222,11 @@ export interface PresetQueryRow {
   image?: string;
   api_type?: string;
   ai_model?: string;
-  __name_data?: unknown;
-  __image_data?: unknown;
-  __api_type_data?: unknown;
-  __ai_model_data?: unknown;
-  __data?: unknown;
+  __name_data?: string | null;
+  __image_data?: string | null;
+  __api_type_data?: string | null;
+  __ai_model_data?: string | null;
+  __data?: StoredBotPresetData | null;
 }
 
 export interface ParsedPresetPatch {
@@ -467,14 +470,14 @@ function applyPresetColumnUpdate(
  * 검증된 프리셋 패치를 기존 JSONB 문서에 적용한다.
  */
 export function applyPresetPatch(
-  existingData: unknown,
+  existingData: StoredBotPresetData | null | undefined,
   patch: ParsedPresetPatch,
 ): {
   columnUpdates: PresetColumnUpdates;
   serializedData: string;
   contentHash: string;
 } {
-  const base = parseStoredObject(existingData);
+  const base = parseStoredBotPresetData(existingData);
   let nextData: object = { ...base };
   Reflect.deleteProperty(nextData, "id");
 
@@ -488,16 +491,15 @@ export function applyPresetPatch(
   }
 
   for (const [key, value] of patch.setEntries) {
-    const encoded = encodeJsonValue(value);
     nextData = withProperty(
       nextData,
       key,
-      encoded === undefined ? null : encoded,
+      value === undefined ? null : value,
     );
     applyPresetColumnUpdate(columnUpdates, key, value);
   }
 
-  const serializedData = JSON.stringify(nextData);
+  const serializedData = JSON.stringify(encodeJsonValue(nextData));
   return {
     columnUpdates,
     serializedData,
@@ -513,7 +515,7 @@ export function decodePresetRow<K extends keyof PresetFields>(
   row: PresetQueryRow,
   keys: readonly K[],
 ): Pick<PresetFields, K> {
-  const projectedData = parseStoredObject(row.__data);
+  const projectedData = parseStoredBotPresetData(row.__data);
   let result = presetFieldsBase();
   for (const key of keys) {
     const value = decodePresetField(row, projectedData, key);
@@ -532,7 +534,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
   row: PresetQueryRow,
   keys: readonly K[],
 ): Pick<PresetFields, K> & { id: string; position: number } {
-  const projectedData = parseStoredObject(row.__data);
+  const projectedData = parseStoredBotPresetData(row.__data);
   let result = withProperty(presetFieldsBase(), "id", row.preset_id);
   result = withProperty(result, "position", Number(row.position));
 
@@ -639,15 +641,9 @@ export async function clearActivePresetId(
     .execute();
 }
 
-function parseStoredObject(value: unknown): SqlStorageRow {
-  if (value === undefined || value === null) return {};
-  const parsed: unknown = typeof value === "string" ? JSON.parse(value) : value;
-  return requirePlainObject(parsed, "preset data");
-}
-
 function decodeDedicatedString(
   columnValue: string | undefined,
-  fallbackJson: unknown,
+  fallbackJson: string | null | undefined,
 ): { present: boolean; value: string | undefined } {
   if (typeof columnValue === "string" && columnValue !== "") {
     return { present: true, value: columnValue };
@@ -673,9 +669,9 @@ function dedicatedValue(
 
 function decodePresetField(
   row: PresetQueryRow,
-  projectedData: SqlStorageRow,
+  projectedData: BotPresetPayload,
   key: keyof PresetFields,
-): unknown {
+): PresetFields[keyof PresetFields] {
   switch (key) {
     case "id":
       return row.preset_id;
@@ -700,12 +696,9 @@ function decodePresetField(
         PRESET_SETTING_DEFAULTS.aiModel(),
       );
     default: {
-      if (Object.hasOwn(projectedData, key)) {
-        return cloneIfObject(
-          decodeJsonValue(
-            Object.getOwnPropertyDescriptor(projectedData, key)?.value,
-          ),
-        );
+      const stored = projectedData[key];
+      if (stored !== undefined) {
+        return cloneIfObject(stored);
       }
       return PRESET_SETTING_DEFAULTS[key]();
     }

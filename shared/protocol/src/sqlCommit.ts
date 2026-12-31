@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { PresetFields } from "../domain/preset.ts";
 import type { RisuModule } from "../domain/modules.ts";
+import type { SqlSettingUpsert } from "../domain/settingSchema.ts";
 import {
   createSqlCommitPayloadSchema,
   type ParsedSqlCommitPayload,
@@ -16,18 +17,12 @@ export type {
   SqlMessageData,
   SqlPluginData,
 } from "./sqlCommitPayloadSchemas.ts";
+export type { SqlSettingUpsert } from "../domain/settingSchema.ts";
 
-/**
- * Reads one own property from an opaque object.
- * 불투명한 객체에서 자체 속성 하나를 읽는다.
- */
-function opaqueProperty(obj: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(obj, key)?.value;
-}
-
-export interface SqlSettingUpsert {
+/** One typed plugin custom storage upsert entry. 타입이 지정된 플러그인 커스텀 저장소 업서트 항목 하나. */
+export interface SqlPluginStorageUpsert {
   key: string;
-  value: unknown;
+  value: string;
 }
 
 export interface SqlCharacterUpsert {
@@ -104,7 +99,7 @@ export interface SqlCommit {
     deletes: string[];
   };
   pluginStorage?: {
-    upserts: SqlSettingUpsert[];
+    upserts: SqlPluginStorageUpsert[];
     deletes: string[];
     clear?: boolean;
   };
@@ -162,7 +157,7 @@ export interface NormalizedSqlCommit {
   baseRevision: number;
   rootUpserts: SqlSettingUpsert[];
   rootDeletes: string[];
-  pluginStorageUpserts: SqlSettingUpsert[];
+  pluginStorageUpserts: SqlPluginStorageUpsert[];
   pluginStorageDeletes: string[];
   pluginStorageClear: boolean;
   presets?: {
@@ -458,21 +453,21 @@ class SqlCommitParser {
     return {
       rootUpserts: upserts.map((row) => ({
         key: row.key,
-        value: opaqueProperty(row, "value"),
+        value: row.value,
       })),
       rootDeletes: deletes,
     };
   }
 
   private pluginStorage(section: ParsedSqlCommitPayload["pluginStorage"]): {
-    pluginStorageUpserts: SqlSettingUpsert[];
+    pluginStorageUpserts: SqlPluginStorageUpsert[];
     pluginStorageDeletes: string[];
     pluginStorageClear: boolean;
   } {
     return {
       pluginStorageUpserts: (section?.upserts ?? []).map((row) => ({
         key: row.key,
-        value: opaqueProperty(row, "value"),
+        value: row.value,
       })),
       pluginStorageDeletes: section?.deletes ?? [],
       pluginStorageClear: section?.clear ?? false,

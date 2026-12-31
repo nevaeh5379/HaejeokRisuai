@@ -601,6 +601,13 @@ function wrapKvDomains(
           () => setting.set(key, value),
           [key],
         ),
+      setMany: (patch) =>
+        runTrackedMutation(
+          "setting",
+          "setMany",
+          () => setting.setMany(patch),
+          Object.keys(patch),
+        ),
       delete: (key) =>
         runTrackedMutation("setting", "delete", () => setting.delete(key), [
           key,

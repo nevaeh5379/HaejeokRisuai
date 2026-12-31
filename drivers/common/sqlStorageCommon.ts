@@ -5,7 +5,6 @@ import type { NormalizedSqlCommit } from "../../shared/protocol/src/sqlCommit.ts
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { Message } from "../../shared/protocol/domain/database.ts";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
-import { requirePlainObject } from "./valueGuards.ts";
 import { withProperty } from "./fieldProjection.ts";
 import type {
   ExternalSyncTransaction,
@@ -421,18 +420,12 @@ function rebuildPluginRecords(
   records: readonly PluginRecordRow[],
   valueRows: readonly SettingValueRowLike[],
 ): PluginMetadata[] {
-  const extension = requirePlainObject(
-    rebuildSettings(
-      records.map((row) => ({ key: row.plugin_id })),
-      valueRows,
-    ),
-    "plugin extension",
+  const extension = rebuildSettings(
+    records.map((row) => ({ key: row.plugin_id })),
+    valueRows,
   );
   return records.map((row) =>
-    buildPluginMetadata(
-      row,
-      Object.getOwnPropertyDescriptor(extension, row.plugin_id)?.value,
-    ),
+    buildPluginMetadata(row, extension[row.plugin_id]),
   );
 }
 

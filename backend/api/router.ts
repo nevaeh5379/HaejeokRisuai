@@ -1,77 +1,47 @@
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { z } from "zod";
+import type { RealtimeDatabaseChangeEvent } from "../../shared/protocol/src/realtimeEvents.ts";
+import type { SqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
 import type {
   DriverConfig,
   DriverPlatform,
   StorageDriverRegistry,
 } from "../../shared/storage/src/driverSpi.ts";
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
-import {
-  selectStorageRpcDomain,
-  undefinedArgSentinelSchema,
-  type StorageRpcDomainTarget,
-} from "../../shared/protocol/src/storageRpc.ts";
+import { storageTrpcRouter } from "./trpc/router.ts";
 
-/** One storage call that went through the RPC surface. */
-export interface StorageRpcInvocation {
-  readonly domain: string;
-  readonly method: string;
-  readonly args: ArrayLike<unknown>;
-  readonly result: unknown;
-  readonly revision: number | null;
-  readonly sourceClientId: string | null;
-}
+/** Base HTTP path where the storage tRPC router is mounted. 저장소 tRPC 라우터가 마운트되는 기본 HTTP 경로. */
+export const STORAGE_TRPC_ENDPOINT = "/api/v1/trpc";
 
-/** Context provided to the platform-agnostic backend API router. */
+/**
+ * Runtime dependencies for the platform-agnostic backend API router.
+ * 플랫폼 중립 백엔드 API 라우터의 런타임 의존성.
+ */
 export interface BackendApiContext {
-  readonly platform: DriverPlatform;
-  readonly drivers: StorageDriverRegistry;
+  platform: DriverPlatform;
+  drivers: StorageDriverRegistry;
+  /** Returns the currently active storage instance, or `null` if none is configured. */
   getStorage: () => ISqlStorage | null;
-  setStorage: (storage: ISqlStorage) => Promise<void> | void;
-  onStorageRpc?: (invocation: StorageRpcInvocation) => void;
+  /** Replaces the active storage instance (e.g. after `/api/v1/drivers/:id/activate`). */
+  setStorage: (next: ISqlStorage) => Promise<void> | void;
+  /** Optional typed observer invoked after every storage mutation procedure. 모든 저장소 변경 프로시저 이후 호출되는 선택적 타입 관찰자. */
+  onMutation?: (
+    event: RealtimeDatabaseChangeEvent,
+    revision: number | null,
+    sourceClientId: string | null,
+  ) => void;
+  /** Optional typed observer invoked after every `root.commit` procedure. 모든 `root.commit` 프로시저 이후 호출되는 선택적 타입 관찰자. */
+  onCommit?: (
+    commit: SqlCommit,
+    revision: number,
+    sourceClientId: string | null,
+  ) => void;
 }
 
-/** Serialized outcome of one storage RPC invocation. */
-export type StorageRpcDispatchResult =
-  | {
-      readonly ok: true;
-      readonly body:
-        | { readonly __type: "undefined" }
-        | { readonly result: unknown };
-    }
-  | {
-      readonly ok: false;
-      readonly status: number;
-      readonly error: string;
-      readonly code: string;
-    };
-
-/** Input payload for a single storage RPC call. */
-export interface StorageRpcCallInput {
-  readonly domain?: string;
-  readonly method?: string;
-  readonly args?: unknown;
-  readonly sourceClientId?: string | null;
-}
-
-/** Platform-agnostic Web Standard HTTP request handler. */
+/** Platform-agnostic Web Standard API router interface. 플랫폼 중립 Web 표준 API 라우터 인터페이스. */
 export interface BackendApiRouter {
   fetch(request: Request): Promise<Response>;
-  dispatchRpc(call: StorageRpcCallInput): Promise<StorageRpcDispatchResult>;
 }
-
-interface RpcErrorDescriptor {
-  status: number;
-  error: string;
-  code: string;
-}
-
-const MAX_RPC_BATCH_SIZE = 256;
-
-const BLOCKED_RPC_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
 
 const driverConfigSchema = z.record(
   z.string(),
@@ -79,60 +49,10 @@ const driverConfigSchema = z.record(
 );
 
 const driverActionBodySchema = z.strictObject({
-  config: driverConfigSchema.nullable().optional(),
+  config: driverConfigSchema.optional(),
 });
 
-const rawRpcCallSchema = z.strictObject({
-  domain: z.string().nullable().optional(),
-  method: z.string().nullable().optional(),
-  args: z.unknown().optional(),
-});
-
-const rpcBatchBodySchema = z.strictObject({
-  calls: z.array(rawRpcCallSchema),
-});
-
-/**
- * Reads a method property from an `ISqlStorage` domain instance without
- * traversing onto `Object.prototype`.
- * `Object.prototype`으로 올라가지 않고 `ISqlStorage` 도메인 인스턴스에서
- * 메서드 속성을 읽는다.
- */
-function readTargetMethod(
-  target: StorageRpcDomainTarget,
-  method: string,
-): unknown {
-  let current: object | null = target;
-  while (current !== null && current !== Object.prototype) {
-    const descriptor = Object.getOwnPropertyDescriptor(current, method);
-    if (descriptor) return descriptor.value;
-    const proto: unknown = Object.getPrototypeOf(current);
-    current = proto !== null && typeof proto === "object" ? proto : null;
-  }
-  return undefined;
-}
-
-/**
- * Looks up and invokes an allowed method on an RPC storage domain target.
- * RPC 저장소 도메인 대상에서 허용된 메서드를 조회해 호출함.
- */
-function invokeStorageMethod(
-  target: StorageRpcDomainTarget,
-  method: string,
-  label: string,
-  args: ArrayLike<unknown>,
-): unknown {
-  if (BLOCKED_RPC_KEYS.has(method)) {
-    throw new Error(`Unknown storage method: ${label}`);
-  }
-  const fn = readTargetMethod(target, method);
-  if (typeof fn !== "function") {
-    throw new Error(`Unknown storage method: ${label}`);
-  }
-  return Reflect.apply(fn, target, args);
-}
-
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(data: object, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: { "content-type": "application/json; charset=utf-8" },
@@ -153,134 +73,11 @@ function errorResponse(
   return jsonResponse({ error: message, code }, status);
 }
 
-async function readJsonBody(request: Request): Promise<unknown> {
+async function parseDriverConfig(request: Request): Promise<DriverConfig> {
   const text = await request.text();
   if (!text) return {};
-  const parsed: unknown = JSON.parse(text);
-  return parsed;
-}
-
-function readRevision(storage: ISqlStorage): number | null {
-  try {
-    return storage.getRevision();
-  } catch {
-    return null;
-  }
-}
-
-function normalizeRpcResult(value: unknown): unknown {
-  if (
-    typeof value === "function" ||
-    typeof value === "symbol" ||
-    typeof value === "bigint"
-  ) {
-    throw new TypeError(`Unsupported storage RPC result type: ${typeof value}`);
-  }
-  return value;
-}
-
-async function handleStorageRpc(
-  storage: ISqlStorage,
-  domain: string,
-  method: string,
-  args: ArrayLike<unknown>,
-): Promise<unknown> {
-  const target = selectStorageRpcDomain(storage, domain);
-  if (!target) {
-    throw new Error(`Unknown storage domain: ${domain}`);
-  }
-  const label = domain === "root" ? method : `${domain}.${method}`;
-  return normalizeRpcResult(
-    await Promise.resolve(invokeStorageMethod(target, method, label, args)),
-  );
-}
-
-function decodeRpcArgs(rawArgs: unknown): ArrayLike<unknown> {
-  if (rawArgs === undefined) return [];
-  if (Array.isArray(rawArgs) === false) {
-    throw new TypeError("Storage RPC args must be an array");
-  }
-  return rawArgs.map((item: unknown) =>
-    undefinedArgSentinelSchema.safeParse(item).success ? undefined : item,
-  );
-}
-
-function classifyRpcError(error: unknown): RpcErrorDescriptor {
-  const message = error instanceof Error ? error.message : String(error);
-  const name = error instanceof Error ? error.name : "Error";
-  let status = 500;
-  if (
-    name === "PostgresRevisionConflictError" ||
-    name === "StorageRevisionConflictError"
-  ) {
-    status = 409;
-  } else if (
-    name === "PostgresPayloadError" ||
-    name === "StoragePayloadError"
-  ) {
-    status = 400;
-  }
-  return { status, error: message, code: name };
-}
-
-function observeRpc(
-  ctx: BackendApiContext,
-  storage: ISqlStorage,
-  invocation: Omit<StorageRpcInvocation, "revision" | "sourceClientId">,
-  sourceClientId: string | null | undefined,
-): void {
-  if (!ctx.onStorageRpc) return;
-  try {
-    ctx.onStorageRpc({
-      ...invocation,
-      revision: readRevision(storage),
-      sourceClientId: sourceClientId ?? null,
-    });
-  } catch (error) {
-    console.warn("[storage-rpc] observer failed:", error);
-  }
-}
-
-function encodeRpcResult(result: unknown): StorageRpcDispatchResult {
-  if (result === undefined) {
-    return { ok: true, body: { __type: "undefined" } };
-  }
-  return { ok: true, body: { result } };
-}
-
-async function executeSingleRpc(
-  ctx: BackendApiContext,
-  storage: ISqlStorage,
-  call: StorageRpcCallInput,
-): Promise<StorageRpcDispatchResult> {
-  const domain = call.domain;
-  const method = call.method;
-  if (!domain || !method) {
-    return {
-      ok: false,
-      status: 400,
-      error: "domain and method are required",
-      code: "BadRequest",
-    };
-  }
-  let decodedArgs: ArrayLike<unknown>;
-  try {
-    decodedArgs = decodeRpcArgs(call.args);
-  } catch (error) {
-    return { ok: false, status: 400, code: "BadRequest", error: String(error) };
-  }
-  try {
-    const result = await handleStorageRpc(storage, domain, method, decodedArgs);
-    observeRpc(ctx, storage, {
-      domain,
-      method,
-      args: decodedArgs,
-      result,
-    }, call.sourceClientId);
-    return encodeRpcResult(result);
-  } catch (error) {
-    return { ok: false, ...classifyRpcError(error) };
-  }
+  const parsed = driverActionBodySchema.safeParse(JSON.parse(text));
+  return parsed.success && parsed.data.config ? parsed.data.config : {};
 }
 
 async function handleDriverAction(
@@ -293,13 +90,7 @@ async function handleDriverAction(
   if (!driver) {
     return errorResponse(`Storage driver not found: ${driverId}`, 404);
   }
-  const parsedBody = driverActionBodySchema.safeParse(
-    await readJsonBody(request),
-  );
-  const config: DriverConfig =
-    parsedBody.success && parsedBody.data.config
-      ? parsedBody.data.config
-      : {};
+  const config = await parseDriverConfig(request);
   if (driver.validateConfig) {
     const validation = driver.validateConfig(config);
     if (!validation.valid) {
@@ -346,30 +137,6 @@ async function handleDriverRegistry(
   );
 }
 
-async function readStorageRpcCall(
-  request: Request,
-): Promise<StorageRpcCallInput> {
-  const body = await readJsonBody(request);
-  const call = rawRpcCallSchema.safeParse(body);
-  return call.success ? normalizeBatchCall(call.data) : {};
-}
-
-async function handleStorageRpcRoute(
-  ctx: BackendApiContext,
-  storage: ISqlStorage,
-  request: Request,
-): Promise<Response> {
-  const call = await readStorageRpcCall(request);
-  const outcome = await executeSingleRpc(ctx, storage, call);
-  if (!outcome.ok) {
-    return jsonResponse(
-      { error: outcome.error, code: outcome.code },
-      outcome.status,
-    );
-  }
-  return jsonResponse(outcome.body);
-}
-
 async function handleStorageState(
   storage: ISqlStorage,
   pathname: string,
@@ -379,86 +146,33 @@ async function handleStorageState(
     return jsonResponse(await storage.getState());
   }
   if (method === "GET" && pathname === "/api/v1/storage/summary") {
-    return jsonResponse(await storage.getStorageSyncSummary());
+    const summary = await storage.getStorageSyncSummary();
+    return new Response(JSON.stringify(summary), {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
   }
   return null;
 }
 
-function normalizeBatchCall(call: z.infer<typeof rawRpcCallSchema>): StorageRpcCallInput {
-  return {
-    domain: call.domain ?? undefined,
-    method: call.method ?? undefined,
-    args: call.args,
-  };
-}
-
-function batchResult(
-  outcome: StorageRpcDispatchResult,
-):
-  | ({ ok: true } & Extract<StorageRpcDispatchResult, { ok: true }>["body"])
-  | { ok: false; error: string; code: string; status: number } {
-  if (outcome.ok) return { ok: true, ...outcome.body };
-  return {
-    ok: false,
-    error: outcome.error,
-    code: outcome.code,
-    status: outcome.status,
-  };
-}
-
-async function handleRpcBatch(
-  ctx: BackendApiContext,
-  storage: ISqlStorage,
-  request: Request,
-): Promise<Response> {
-  const body = await readJsonBody(request);
-  const parsedBody = rpcBatchBodySchema.safeParse(body);
-  if (!parsedBody.success) {
-    return errorResponse("calls array is required", 400);
-  }
-  const rawCalls = parsedBody.data.calls;
-  if (rawCalls.length > MAX_RPC_BATCH_SIZE) {
-    return errorResponse(
-      `Batch size ${rawCalls.length} exceeds limit of ${MAX_RPC_BATCH_SIZE}`,
-      400,
-    );
-  }
-  const sourceClientId = request.headers.get("x-risu-client-id");
-  const results = [];
-  for (const entry of rawCalls) {
-    const outcome = await executeSingleRpc(
-      ctx,
-      storage,
-      { ...normalizeBatchCall(entry), sourceClientId },
-    );
-    results.push(batchResult(outcome));
-  }
-  return jsonResponse({ results });
+function isTrpcPath(pathname: string): boolean {
+  return (
+    pathname === STORAGE_TRPC_ENDPOINT ||
+    pathname.startsWith(`${STORAGE_TRPC_ENDPOINT}/`)
+  );
 }
 
 /**
- * Creates a platform-agnostic Web Standard API router.
- * 플랫폼 중립 Web Standard API 라우터를 만듭니다.
+ * Creates a platform-agnostic Web Standard API router backed by tRPC for storage calls.
+ * 저장소 호출에 tRPC를 사용하는 플랫폼 중립 Web 표준 API 라우터를 생성한다.
+ *
+ * @param ctx - Router runtime dependencies. 라우터 런타임 의존성.
+ * @returns Web Standard fetch router. Web 표준 fetch 라우터.
  */
 export function createBackendApiRouter(
   ctx: BackendApiContext,
 ): BackendApiRouter {
   return {
-    async dispatchRpc(
-      call: StorageRpcCallInput,
-    ): Promise<StorageRpcDispatchResult> {
-      const storage = ctx.getStorage();
-      if (!storage) {
-        return {
-          ok: false,
-          status: 503,
-          error: "No active storage driver configured",
-          code: "ServiceUnavailable",
-        };
-      }
-      return executeSingleRpc(ctx, storage, call);
-    },
-
     async fetch(request: Request): Promise<Response> {
       try {
         const url = new URL(request.url, "http://localhost");
@@ -471,6 +185,22 @@ export function createBackendApiRouter(
           method,
         );
         if (driverResponse) return driverResponse;
+
+        if (isTrpcPath(pathname)) {
+          return await fetchRequestHandler({
+            endpoint: STORAGE_TRPC_ENDPOINT,
+            req: request,
+            router: storageTrpcRouter,
+            allowMethodOverride: true,
+            createContext: ({ req }) => ({
+              getStorage: ctx.getStorage,
+              sourceClientId: req.headers.get("x-risu-client-id"),
+              onMutation: ctx.onMutation,
+              onCommit: ctx.onCommit,
+            }),
+          });
+        }
+
         const storage = ctx.getStorage();
         if (!storage) {
           return errorResponse("No active storage driver configured", 503);
@@ -481,19 +211,11 @@ export function createBackendApiRouter(
           method,
         );
         if (stateResponse) return stateResponse;
-        if (method === "POST" && pathname === "/api/v1/storage/rpc") {
-          return handleStorageRpcRoute(ctx, storage, request);
-        }
-        if (method === "POST" && pathname === "/api/v1/storage/rpc/batch") {
-          return handleRpcBatch(ctx, storage, request);
-        }
         return errorResponse(`Not found: ${method} ${pathname}`, 404);
       } catch (error) {
-        const classified = classifyRpcError(error);
-        return jsonResponse(
-          { error: classified.error, code: classified.code },
-          classified.status,
-        );
+        const message = error instanceof Error ? error.message : String(error);
+        const name = error instanceof Error ? error.name : "Error";
+        return jsonResponse({ error: message, code: name }, 500);
       }
     },
   };

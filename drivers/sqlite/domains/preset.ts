@@ -4,8 +4,12 @@ import {
   type PresetFields,
   type PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
+import {
+  parseStoredBotPresetData,
+  type BotPresetPayload,
+  type StoredBotPresetData,
+} from "../../common/domainSchemas.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { asPlainObject } from "../../common/valueGuards.ts";
 import { randomUuid } from "../kysely/binaryEncoding.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import * as presetUtils from "../utils/preset.ts";
@@ -25,26 +29,9 @@ interface RawPresetRow {
   image?: string;
   api_type?: string;
   ai_model?: string;
-  data?: unknown;
+  data?: StoredBotPresetData | null;
 }
 
-/**
- * Parses a raw `system.bot_presets.data` column into a plain object when valid.
- * 원시 `system.bot_presets.data` 컬럼이 유효하면 일반 객체로 파싱한다.
- *
- * @param raw - Raw column value (JSON string or object). 원시 컬럼 값(JSON 문자열 또는 객체).
- * @returns Parsed plain object, or `null` when invalid. 파싱된 일반 객체, 유효하지 않으면 `null`.
- */
-function parsePresetDataObject(raw: unknown): object | null {
-  if (typeof raw === "string") {
-    try {
-      return asPlainObject(JSON.parse(raw));
-    } catch {
-      return null;
-    }
-  }
-  return asPlainObject(raw);
-}
 /**
  * Determines whether `row.data` must be parsed for the given preset read plan.
  * 주어진 프리셋 읽기 계획에서 `row.data` 파싱이 필요한지 판별한다.
@@ -65,53 +52,42 @@ function needsPresetDataParsing(
 }
 
 /**
- * Copies a fallback value from parsed JSON `data` when the indexed column is empty.
- * 인덱스된 컬럼이 비어 있으면 파싱된 JSON `data`에서 폴백 값을 복사한다.
- *
- * @param parsedData - Parsed preset JSON payload, if loaded. 로드된 프리셋 JSON 페이로드.
- * @param columnValue - Indexed column value from SQLite. SQLite의 인덱스 컬럼 값.
- * @param jsonKey - Property name in the JSON payload. JSON 페이로드의 속성 이름.
- * @param assign - Callback storing the fallback value on the projected row. 투영된 행에 폴백 값을 저장하는 콜백.
+ * Returns `fallback` when the indexed column string is empty, otherwise `undefined`.
+ * 인덱스 컬럼 문자열이 비어 있으면 `fallback`을, 아니면 `undefined`를 반환한다.
  */
-function assignFallbackFromData(
-  parsedData: object | null | undefined,
+function fallbackString(
   columnValue: string | undefined,
-  jsonKey: string,
-  assign: (value: unknown) => void,
-): void {
-  if (
-    columnValue === "" &&
-    parsedData !== undefined &&
-    parsedData !== null &&
-    Object.hasOwn(parsedData, jsonKey)
-  ) {
-    assign(Object.getOwnPropertyDescriptor(parsedData, jsonKey)?.value);
-  }
+  fallback: string | undefined,
+): string | undefined {
+  return columnValue === "" ? fallback : undefined;
 }
 
 /**
- * Extracts only the requested JSON keys from parsed preset `data`.
- * 파싱된 프리셋 `data`에서 요청된 JSON 키만 추출한다.
- *
- * @param parsedData - Parsed preset JSON payload, if loaded. 로드된 프리셋 JSON 페이로드.
- * @param jsonKeys - Keys to copy into the projected `__data` object. 투영된 `__data` 객체에 복사할 키 목록.
- * @returns Subset object containing present requested keys. 존재하는 요청 키만 담은 부분 객체.
+ * Copies dedicated string columns and their parsed JSON fallbacks into the projected row.
+ * 전용 문자열 컬럼과 파싱된 JSON 폴백을 투영된 행에 복사한다.
  */
-function pickPresetJsonKeys(
-  parsedData: object | null | undefined,
-  jsonKeys: readonly string[],
-): object {
-  if (parsedData === undefined || parsedData === null) return {};
-  const entries: Array<[string, unknown]> = [];
-  for (const key of jsonKeys) {
-    if (Object.hasOwn(parsedData, key)) {
-      entries.push([
-        key,
-        Object.getOwnPropertyDescriptor(parsedData, key)?.value,
-      ]);
-    }
+function assignDedicatedColumns(
+  projected: presetUtils.PresetQueryRow,
+  row: RawPresetRow,
+  plan: presetUtils.PresetReadPlan,
+  parsedData: BotPresetPayload | undefined,
+): void {
+  if (plan.includeName) {
+    projected.name = row.name;
+    projected.__name_data = fallbackString(row.name, parsedData?.name);
   }
-  return Object.fromEntries(entries);
+  if (plan.includeImage) {
+    projected.image = row.image;
+    projected.__image_data = fallbackString(row.image, parsedData?.image);
+  }
+  if (plan.includeApiType) {
+    projected.api_type = row.api_type;
+    projected.__api_type_data = fallbackString(row.api_type, parsedData?.apiType);
+  }
+  if (plan.includeAiModel) {
+    projected.ai_model = row.ai_model;
+    projected.__ai_model_data = fallbackString(row.ai_model, parsedData?.aiModel);
+  }
 }
 
 /**
@@ -129,37 +105,14 @@ function projectPresetQueryRow(
   plan: presetUtils.PresetReadPlan,
 ): presetUtils.PresetQueryRow {
   const parsedData = needsPresetDataParsing(row, plan)
-    ? parsePresetDataObject(row.data)
+    ? parseStoredBotPresetData(row.data)
     : undefined;
   const projected: presetUtils.PresetQueryRow = { preset_id: row.preset_id };
 
   if (plan.includePosition) projected.position = row.position;
-  if (plan.includeName) {
-    projected.name = row.name;
-    assignFallbackFromData(parsedData, row.name, "name", (value) => {
-      projected.__name_data = value;
-    });
-  }
-  if (plan.includeImage) {
-    projected.image = row.image;
-    assignFallbackFromData(parsedData, row.image, "image", (value) => {
-      projected.__image_data = value;
-    });
-  }
-  if (plan.includeApiType) {
-    projected.api_type = row.api_type;
-    assignFallbackFromData(parsedData, row.api_type, "apiType", (value) => {
-      projected.__api_type_data = value;
-    });
-  }
-  if (plan.includeAiModel) {
-    projected.ai_model = row.ai_model;
-    assignFallbackFromData(parsedData, row.ai_model, "aiModel", (value) => {
-      projected.__ai_model_data = value;
-    });
-  }
-  if (plan.jsonKeys.length > 0) {
-    projected.__data = pickPresetJsonKeys(parsedData, plan.jsonKeys);
+  assignDedicatedColumns(projected, row, plan, parsedData);
+  if (plan.jsonKeys.length > 0 && parsedData !== undefined) {
+    projected.__data = parsedData;
   }
   return projected;
 }

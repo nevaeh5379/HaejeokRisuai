@@ -1,7 +1,10 @@
 import { flushSync } from "svelte";
 import { describe, expect, test } from "vitest";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import { parseRealtimeEvent } from "@risuai/protocol/src/realtimeEvents.ts";
+import {
+  parseRealtimeEvent,
+  type RealtimeDatabaseChangeEvent,
+} from "@risuai/protocol/src/realtimeEvents.ts";
 import {
   createSqlCommitValidator,
   deriveSqlCommitImpact,
@@ -9,7 +12,7 @@ import {
 import { StoragePayloadError } from "../../../drivers/common/storageErrors.ts";
 import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
-import { describeStorageMutation } from "../../../backend/runtimes/node/storage/mutationEvents.ts";
+import { storageTrpcRouter } from "../../../backend/api/trpc/router.ts";
 import { openInMemorySqlStorage } from "../helpers/sqliteStorage.ts";
 import { readActiveChat } from "src/lib/ChatScreens/defaultChatScreenHelpers";
 import { mergeDatabaseChanges } from "src/ts/process/realtime/nodeRealtimeChangeQueue";
@@ -206,49 +209,67 @@ async function verifyBranchActivationInvalidation(): Promise<void> {
  * `chat.create` 및 `chat.folder.*` 실시간 변경 이벤트가 `chatsChanged`를
  * 설정하고 직렬화 파싱 및 병합 과정에서도 유지되는지 검증한다.
  */
-function verifyRealtimeChatMutationEvents(): void {
-  const createEvent = describeStorageMutation({
-    domain: "chat",
-    method: "create",
-    args: ["char-1", "New Chat"],
-    result: { id: "chat-99" },
-    revision: 2,
-  });
-  expect(createEvent).toEqual({
-    action: "chat-create",
-    characterIds: ["char-1"],
-    charactersChanged: true,
-    chatsChanged: true,
-    chatIds: ["chat-99"],
-  });
+async function verifyRealtimeChatMutationEvents(): Promise<void> {
+  const handle = await openInMemorySqlStorage();
+  try {
+    const events: RealtimeDatabaseChangeEvent[] = [];
+    const caller = storageTrpcRouter.createCaller({
+      getStorage: () => handle.storage,
+      sourceClientId: "client-a",
+      onMutation: (event) => {
+        events.push(event);
+      },
+    });
+    const char = await caller.character.create({ name: "Realtime Hero" });
+    events.length = 0;
 
-  const folderDeleteEvent = describeStorageMutation({
-    domain: "chat",
-    method: "folder.delete",
-    args: ["char-1", "folder-1"],
-    result: undefined,
-    revision: 3,
-  });
-  expect(folderDeleteEvent).toEqual({
-    action: "chat-folder-delete",
-    characterIds: ["char-1"],
-    charactersChanged: true,
-    chatsChanged: true,
-  });
+    const createdChat = await caller.chat.create({
+      characterId: char.id,
+      name: "New Chat",
+    });
+    const createEvent = events.at(-1);
+    expect(createEvent).toEqual({
+      action: "chat-create",
+      characterIds: [char.id],
+      charactersChanged: true,
+      chatsChanged: true,
+      chatIds: [createdChat.id],
+    });
 
-  const parsed = parseRealtimeEvent("database-change", folderDeleteEvent);
-  expect(parsed?.event).toBe("database-change");
-  if (parsed?.event === "database-change") {
-    expect(parsed.data.chatsChanged).toBe(true);
+    const folder = await caller.chat.folder.create({
+      characterId: char.id,
+      name: "Folder",
+    });
+    await caller.chat.folder.delete({
+      characterId: char.id,
+      folderId: folder.id,
+    });
+    const folderDeleteEvent = events.at(-1);
+    expect(folderDeleteEvent).toEqual({
+      action: "chat-folder-delete",
+      characterIds: [char.id],
+      charactersChanged: true,
+      chatsChanged: true,
+    });
+
+    const parsed = parseRealtimeEvent("database-change", folderDeleteEvent);
+    expect(parsed?.event).toBe("database-change");
+    if (parsed?.event === "database-change") {
+      expect(parsed.data.chatsChanged).toBe(true);
+    }
+
+    if (folderDeleteEvent) {
+      const merged = mergeDatabaseChanges(folderDeleteEvent, {
+        action: "character-update",
+        characterIds: [char.id],
+        charactersChanged: true,
+      });
+      expect(merged.chatsChanged).toBe(true);
+      expect(merged.charactersChanged).toBe(true);
+    }
+  } finally {
+    await handle.close();
   }
-
-  const merged = mergeDatabaseChanges(folderDeleteEvent, {
-    action: "character-update",
-    characterIds: ["char-1"],
-    charactersChanged: true,
-  });
-  expect(merged.chatsChanged).toBe(true);
-  expect(merged.charactersChanged).toBe(true);
 }
 
 /**
@@ -257,53 +278,71 @@ function verifyRealtimeChatMutationEvents(): void {
  * 메시지 전용 실시간 변경은 `chatsChanged: false`를 유지하고, 채팅 메타데이터
  * 변경은 `chatsChanged: true`를 표시하며 병합 시 우선함을 검증함.
  */
-function verifyRealtimeMessageOnlyMutationEvents(): void {
-  const messageCreate = describeStorageMutation({
-    domain: "message",
-    method: "create",
-    args: ["chat-1", { data: "hello" }],
-    result: { chatId: "msg-1" },
-    revision: 1,
-    sourceClientId: "client-a",
-  });
-  expect(messageCreate).toEqual({
-    action: "message-create",
-    chatIds: ["chat-1"],
-    charactersChanged: false,
-    chatsChanged: false,
-  });
+async function verifyRealtimeMessageOnlyMutationEvents(): Promise<void> {
+  const handle = await openInMemorySqlStorage();
+  try {
+    const events: RealtimeDatabaseChangeEvent[] = [];
+    const caller = storageTrpcRouter.createCaller({
+      getStorage: () => handle.storage,
+      sourceClientId: "client-a",
+      onMutation: (event) => {
+        events.push(event);
+      },
+    });
+    const char = await caller.character.create({ name: "Msg Hero" });
+    const chat = await caller.chat.create({
+      characterId: char.id,
+      name: "Chat",
+    });
+    events.length = 0;
 
-  const messageDelete = describeStorageMutation({
-    domain: "message",
-    method: "delete",
-    args: ["msg-1"],
-    result: undefined,
-    revision: 2,
-    sourceClientId: "client-a",
-  });
-  expect(messageDelete).toEqual({
-    action: "message-delete",
-    domains: ["chat"],
-  });
+    await caller.message.create({
+      chatId: chat.id,
+      message: {
+        chatId: "msg-1",
+        illustrations: [],
+        role: "user",
+        data: "hello",
+        saying: "",
+        time: 0,
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
+      },
+    });
+    const messageCreate = events.at(-1);
+    expect(messageCreate).toEqual({
+      action: "message-create",
+      chatIds: [chat.id],
+      charactersChanged: false,
+      chatsChanged: false,
+    });
 
-  const chatUpdate = describeStorageMutation({
-    domain: "chat",
-    method: "update",
-    args: ["chat-1", { name: "Renamed" }],
-    result: undefined,
-    revision: null,
-    sourceClientId: "client-a",
-  });
-  expect(chatUpdate).toEqual({
-    action: "chat-update",
-    chatIds: ["chat-1"],
-    charactersChanged: false,
-    chatsChanged: true,
-  });
+    await caller.message.delete({ id: "msg-1" });
+    const messageDelete = events.at(-1);
+    expect(messageDelete).toEqual({
+      action: "message-delete",
+      chatsChanged: false,
+    });
 
-  if (messageCreate && messageDelete && chatUpdate) {
-    expect(mergeDatabaseChanges(messageCreate, messageDelete).chatsChanged).toBe(false);
-    expect(mergeDatabaseChanges(messageCreate, chatUpdate).chatsChanged).toBe(true);
+    await caller.chat.update({ id: chat.id, patch: { name: "Renamed" } });
+    const chatUpdate = events.at(-1);
+    expect(chatUpdate).toEqual({
+      action: "chat-update",
+      chatIds: [chat.id],
+      charactersChanged: false,
+      chatsChanged: true,
+    });
+
+    if (messageCreate && messageDelete && chatUpdate) {
+      expect(mergeDatabaseChanges(messageCreate, messageDelete).chatsChanged).toBe(false);
+      expect(mergeDatabaseChanges(messageCreate, chatUpdate).chatsChanged).toBe(true);
+    }
+  } finally {
+    await handle.close();
   }
 }
 

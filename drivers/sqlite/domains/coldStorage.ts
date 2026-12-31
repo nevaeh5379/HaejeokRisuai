@@ -56,7 +56,7 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
    * Reads a cold storage payload; returns `null` when missing.
    * 콜드 스토리지 페이로드를 읽는다. 없으면 `null`을 반환한다.
    */
-  async get(key: string): Promise<unknown | null> {
+  async get(key: string): Promise<string | null> {
     const startedAt = Date.now();
     coldStorageLog.debug("coldStorage.get start", { key });
     const item = await coldStorageUtils.getColdStorageItem(this.ctx.db, key);
@@ -72,7 +72,7 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
    * Sets a cold storage payload.
    * 콜드 스토리지 페이로드를 저장한다.
    */
-  async set(key: string, value: unknown): Promise<void> {
+  async set(key: string, value: string): Promise<void> {
     const startedAt = Date.now();
     coldStorageLog.debug("coldStorage.set start", { key });
     await coldStorageUtils.setColdStorageItem(this.ctx.db, key, value);

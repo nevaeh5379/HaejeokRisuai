@@ -23,7 +23,7 @@ export type LegacyBackupSqlRecord =
   | { type: "author-note-settings"; allowScriptWrite: boolean }
   | { type: "meta"; formatVersion: 1; revision: number }
   | { type: "setting"; key: string; value: unknown }
-  | { type: "plugin-storage"; key: string; value: unknown }
+  | { type: "plugin-storage"; key: string; value: string }
   | {
       type: "plugin";
       position: number;
@@ -429,7 +429,12 @@ function* pluginStorageRecords(
   database: LegacyBackupSourceDatabase,
 ): Generator<LegacyBackupSqlRecord> {
   for (const [key, value] of Object.entries(pluginStorageObject(database))) {
-    yield { type: "plugin-storage", key, value };
+    if (value === undefined) continue;
+    yield {
+      type: "plugin-storage",
+      key,
+      value: typeof value === "string" ? value : JSON.stringify(value),
+    };
   }
 }
 

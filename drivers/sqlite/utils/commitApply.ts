@@ -27,11 +27,7 @@ import {
 } from "./plugin.ts";
 import { bulkUpsertMessagesInTransaction } from "./message.ts";
 import { ACTIVE_BOT_PRESET_SETTING_KEY } from "./preset.ts";
-import {
-  deleteSettingInTrx,
-  entryText,
-  writeSettingInTrx,
-} from "./settingCore.ts";
+import { deleteSettingInTrx, writeSettingInTrx } from "./settingCore.ts";
 
 /** Position state of one domain upsert batch. */
 type UpsertPositionState = {
@@ -111,13 +107,6 @@ async function applyPluginStorage(
     }
   }
   for (const item of commit.pluginStorageUpserts) {
-    if (item.value === undefined) {
-      await trx
-        .deleteFrom("system.plugin_custom_storage")
-        .where("key", "=", item.key)
-        .execute();
-      continue;
-    }
     const encoded = JSON.stringify(encodeJsonValue(item.value));
     await trx
       .insertInto("system.plugin_custom_storage")
@@ -131,28 +120,20 @@ async function applyPluginStorage(
   }
 }
 
-/** Returns `value` when it is a plain non-array object, otherwise `{}`. 일반 객체이면 그대로, 아니면 `{}`를 반환한다. */
-function plainObject(value: unknown): object {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-  return value;
-}
-
 /** Inserts or updates one preset row. */
 async function insertPresetRow(
   trx: Transaction<PostgresDatabase>,
   item: SqlPresetUpsert,
   pos: number,
 ): Promise<void> {
-  const dataObj: object = { ...plainObject(item.data) };
-  Reflect.deleteProperty(dataObj, "id");
+  const dataObj = { ...item.data };
+  delete dataObj.id;
   const serialized = JSON.stringify(encodeJsonValue(dataObj));
   const contentHash = await sha256Hex(serialized);
-  const name = entryText(dataObj, "name") ?? "";
-  const image = entryText(dataObj, "image") ?? "";
-  const apiType = entryText(dataObj, "apiType") ?? "";
-  const aiModel = entryText(dataObj, "aiModel") ?? "";
+  const name = dataObj.name ?? "";
+  const image = dataObj.image ?? "";
+  const apiType = dataObj.apiType ?? "";
+  const aiModel = dataObj.aiModel ?? "";
 
   await trx
     .insertInto("system.bot_presets")
@@ -268,12 +249,7 @@ async function applyModuleCommit(
 
     for (const item of modules.upserts) {
       const pos = resolveUpsertPosition(item.id, item.position, state);
-      await upsertModuleInTrx(
-        trx,
-        item.id,
-        pos,
-        plainObject(item.data),
-      );
+      await upsertModuleInTrx(trx, item.id, pos, item.data);
     }
   }
   if (modules.order) {
@@ -333,7 +309,7 @@ async function applyPluginCommit(
   if (plugins.upserts.length > 0) {
     const pluginMetas = plugins.upserts.map((item) =>
       pluginMetadataSchema.parse({
-        ...plainObject(item.data),
+        ...item.data,
         id: item.id,
         position: item.position ?? 0,
       }),

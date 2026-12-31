@@ -1,5 +1,6 @@
 import { sql, type Insertable, type Transaction } from "kysely";
 import { z } from "zod";
+import { messageGenerationInfoSchema } from "../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { withProperty } from "../../common/fieldProjection.ts";
 import { canUseText, encodeJsonValue } from "../../postgres/jsonCodec.ts";
@@ -13,7 +14,6 @@ import { splitSetting } from "../codecs/settingsCodec.ts";
 import { safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
-import { asJsonObject } from "./extensionNodes.ts";
 
 export const MESSAGE_STREAM_BATCH = 25;
 export const GENERIC_STREAM_BATCH = 200;
@@ -664,14 +664,11 @@ export function applyGenerationInfo(
   ) {
     return;
   }
-  const generationInfo: SqlRow = { ...(asJsonObject(existing) ?? {}) };
+  const parsed = messageGenerationInfoSchema.safeParse(existing);
+  const generationInfo: SqlRow = { ...(parsed.success && parsed.data ? parsed.data : {}) };
   if (overrides.model !== null) generationInfo.model = overrides.model;
-  if (overrides.inputTokens !== null) {
-    generationInfo.inputTokens = overrides.inputTokens;
-  }
-  if (overrides.outputTokens !== null) {
-    generationInfo.outputTokens = overrides.outputTokens;
-  }
+  if (overrides.inputTokens !== null) generationInfo.inputTokens = overrides.inputTokens;
+  if (overrides.outputTokens !== null) generationInfo.outputTokens = overrides.outputTokens;
   merged.generationInfo = generationInfo;
 }
 

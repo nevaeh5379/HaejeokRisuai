@@ -15,6 +15,7 @@ export function bindSettingDomain(
   return {
     get: (key) => domain.get(key),
     set: (key, value) => domain.set(key, value),
+    setMany: (patch) => domain.setMany(patch),
     delete: (key) => domain.delete(key),
     keys: () => domain.keys(),
     getMany: (keys) => domain.getMany(keys),

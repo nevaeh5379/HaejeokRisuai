@@ -6,6 +6,7 @@ import {
   type PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
 import type { botPreset } from "../../../shared/protocol/domain/database.ts";
+import type { StoredBotPresetData } from "../../common/domainSchemas.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import * as presetUtils from "../utils/preset.ts";
 import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
@@ -36,28 +37,28 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     }
     if (plan.includeName) {
       query = query
-        .select(["bp.name", sql<unknown>`CASE WHEN bp.name = '' AND bp.data ? 'name' THEN bp.data -> 'name' END`.as("__name_data")])
+        .select(["bp.name", sql<string | null>`CASE WHEN bp.name = '' AND bp.data ? 'name' THEN bp.data -> 'name' END`.as("__name_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeImage) {
       query = query
-        .select(["bp.image", sql<unknown>`CASE WHEN bp.image = '' AND bp.data ? 'image' THEN bp.data -> 'image' END`.as("__image_data")])
+        .select(["bp.image", sql<string | null>`CASE WHEN bp.image = '' AND bp.data ? 'image' THEN bp.data -> 'image' END`.as("__image_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeApiType) {
       query = query
-        .select(["bp.api_type", sql<unknown>`CASE WHEN bp.api_type = '' AND bp.data ? 'apiType' THEN bp.data -> 'apiType' END`.as("__api_type_data")])
+        .select(["bp.api_type", sql<string | null>`CASE WHEN bp.api_type = '' AND bp.data ? 'apiType' THEN bp.data -> 'apiType' END`.as("__api_type_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeAiModel) {
       query = query
-        .select(["bp.ai_model", sql<unknown>`CASE WHEN bp.ai_model = '' AND bp.data ? 'aiModel' THEN bp.data -> 'aiModel' END`.as("__ai_model_data")])
+        .select(["bp.ai_model", sql<string | null>`CASE WHEN bp.ai_model = '' AND bp.data ? 'aiModel' THEN bp.data -> 'aiModel' END`.as("__ai_model_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.jsonKeys.length > 0) {
       query = query
         .select(
-          sql<unknown>`(
+          sql<StoredBotPresetData>`(
             SELECT coalesce(jsonb_object_agg(k, bp.data -> k), '{}'::jsonb)
             FROM unnest(${plan.jsonKeys}::text[]) AS k
             WHERE bp.data ? k

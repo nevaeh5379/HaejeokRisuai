@@ -10,11 +10,10 @@ import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import {
   EXTENSION_NODE_PAGE_SIZE,
-  asJsonObject,
-  decodeExtensionNodes,
+  decodeExtensionObject,
   extensionNodeRowSchema,
-  loadExtensionNodesStreamed,
-  loadMessageExtensionNodesStreamed,
+  loadExtensionObjectStreamed,
+  loadMessageExtensionObjectStreamed,
   type ExtensionNodeRow,
 } from "./extensionNodes.ts";
 import {
@@ -164,12 +163,10 @@ export async function migrateLegacyV3Characters(
 
     const base = buildCharacterBase(row, tags);
     const decoded = hasNodes
-      ? asJsonObject(
-          await loadExtensionNodesStreamed(
-            trx,
-            "character_extension_nodes",
-            id,
-          ),
+      ? await loadExtensionObjectStreamed(
+          trx,
+          "character_extension_nodes",
+          id,
         )
       : null;
     const merged = decoded ? { ...decoded, ...base } : { ...base };
@@ -215,9 +212,7 @@ async function migrateSingleLegacyV3Chat(
   if (row.last_message_time !== null) base.lastDate = row.last_message_time;
 
   const decoded = hasNodes
-    ? asJsonObject(
-        await loadExtensionNodesStreamed(trx, "chat_extension_nodes", id),
-      )
+    ? await loadExtensionObjectStreamed(trx, "chat_extension_nodes", id)
     : null;
   const merged = decoded ? { ...decoded, ...base } : { ...base };
   const split = splitChat({
@@ -383,7 +378,7 @@ async function loadSmallMessageNodeBatch(
     }
   }
   for (const [messageId, rows] of grouped.entries()) {
-    const decoded = asJsonObject(decodeExtensionNodes(rows));
+    const decoded = decodeExtensionObject(rows);
     if (decoded) target.set(messageId, decoded);
   }
 }
@@ -493,9 +488,7 @@ async function migrateMessagePage(
 
   for (const message of messages) {
     const ext = decoded.largeIds.has(message.id)
-      ? asJsonObject(
-          await loadMessageExtensionNodesStreamed(trx, chatId, message.id),
-        )
+      ? await loadMessageExtensionObjectStreamed(trx, chatId, message.id)
       : (decoded.smallDecoded.get(message.id) ?? null);
     const doc = buildMessageDocument(message, ext);
     const split = splitMessage({

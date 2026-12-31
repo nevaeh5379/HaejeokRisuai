@@ -118,7 +118,13 @@ async function readNodeColdStorageItem(
   key: string,
 ): Promise<unknown | null> {
   if (nodeStorage.sql.isEnabled()) {
-    return await nodeStorage.sql.coldStorage.get(key);
+    const raw = await nodeStorage.sql.coldStorage.get(key);
+    if (raw === null) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw;
+    }
   }
 
   const f = await nodeStorage.getItem("coldstorage/" + key);
@@ -193,7 +199,9 @@ async function writeSqlColdStorageItem(
   value: unknown,
 ): Promise<boolean> {
   try {
-    await nodeStorage.sql.coldStorage.set(key, value);
+    const serialized =
+      typeof value === "string" ? value : JSON.stringify(value);
+    await nodeStorage.sql.coldStorage.set(key, serialized);
     return true;
   } catch (error) {
     console.error("Cold storage PostgreSQL write failed:", error);

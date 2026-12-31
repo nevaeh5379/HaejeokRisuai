@@ -49,7 +49,7 @@ const restoreRecordSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("plugin-storage"),
     key: z.string(),
-    value: z.unknown(),
+    value: z.string(),
   }),
   z.strictObject({
     type: z.literal("plugin"),

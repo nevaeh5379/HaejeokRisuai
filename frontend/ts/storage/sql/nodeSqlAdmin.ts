@@ -18,8 +18,10 @@ import type {
 } from "../../../../shared/protocol/storageConfig.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { FetchTransport } from "../../../api/transport";
-import { RpcSqlStorage } from "../../../api/rpcSqlStorage";
-import { StorageRpcWebSocketClient } from "../../../api/storageRpcWebSocket";
+import {
+  RpcSqlStorage,
+  type StorageTrpcWebSocketOptions,
+} from "../../../api/rpcSqlStorage";
 
 /** Auth provider the connection endpoints expect. 연결 엔드포인트가 기대하는 인증 제공자. */
 type RemoteDatabaseAuthProvider = ConstructorParameters<
@@ -89,10 +91,10 @@ class NodeRpcSqlStorage extends RpcSqlStorage implements NodeSqlStorageAdmin {
 
   constructor(
     transport: FetchTransport,
-    wsTransport: StorageRpcWebSocketClient | undefined,
+    wsOptions: StorageTrpcWebSocketOptions | undefined,
     admin: NodeSqlStorageAdmin,
   ) {
-    super(transport, "node", undefined, wsTransport);
+    super(transport, "node", undefined, wsOptions);
     this.admin = admin;
   }
 
@@ -210,17 +212,17 @@ export function createNodeSqlStorage(
   getAuth: RemoteDatabaseAuthProvider,
   clientId: string,
 ): NodeSqlStorage {
-  const wsTransport =
+  const wsOptions: StorageTrpcWebSocketOptions | undefined =
     typeof globalThis.WebSocket === "function"
-      ? new StorageRpcWebSocketClient({
+      ? {
           resolveUrl: () => apiClient.resolve("/api/v1/storage/ws"),
           getAuth,
           clientId,
-        })
+        }
       : undefined;
   const adminMethods = createAdminMethods(
     new RemoteDatabaseAdminClient(apiClient, getAuth, clientId),
     new RemoteDatabaseBackupClient(apiClient, getAuth, clientId),
   );
-  return new NodeRpcSqlStorage(transport, wsTransport, adminMethods);
+  return new NodeRpcSqlStorage(transport, wsOptions, adminMethods);
 }

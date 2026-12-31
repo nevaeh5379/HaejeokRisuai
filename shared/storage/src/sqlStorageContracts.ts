@@ -446,8 +446,8 @@ export interface ISqlStorage {
     /** Keys only, ordered lexically. */
     keys(options: { offset: number; limit: number }): Promise<string[]>;
     /** Missing keys return undefined. */
-    get(key: string): Promise<unknown>;
-    set(key: string, value: unknown): Promise<void>;
+    get(key: string): Promise<string | undefined>;
+    set(key: string, value: string): Promise<void>;
     /** Missing keys are a no-op. */
     delete(key: string): Promise<void>;
     clear(): Promise<void>;
@@ -470,6 +470,11 @@ export interface ISqlStorage {
       key: K,
       value: SettingFields[K],
     ): Promise<void>;
+    /**
+     * Writes multiple root setting values from a partial patch.
+     * 부분 패치로부터 여러 루트 설정 값을 저장한다.
+     */
+    setMany(patch: Partial<SettingFields>): Promise<void>;
     /**
      * Deletes one root setting value; missing keys are a no-op.
      * 루트 설정 값 하나를 삭제한다. 없는 키는 무시한다.
@@ -495,8 +500,8 @@ export interface ISqlStorage {
     /** Keys only, ordered lexically. */
     keys(options: { offset: number; limit: number }): Promise<string[]>;
     /** Missing archives return null. */
-    get(key: string): Promise<unknown | null>;
-    set(key: string, value: unknown): Promise<void>;
+    get(key: string): Promise<string | null>;
+    set(key: string, value: string): Promise<void>;
     /** Deletes specified archives and returns the number removed; duplicate keys count once. */
     delete(keys: readonly string[]): Promise<number>;
     prune(retainedKeys: readonly string[]): Promise<number>;

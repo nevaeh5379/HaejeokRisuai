@@ -9,7 +9,8 @@ import type {
   SqlCommitResult,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
-import type { BackendApiRouter } from "../../../api/router.ts";
+import type { StorageTrpcContext } from "../../../api/trpc/init.ts";
+import { STORAGE_TRPC_ENDPOINT } from "../../../api/router.ts";
 import { createStorageRouter } from "../api/storageRouter.ts";
 import { createStorageMutationObserver } from "../storage/mutationObserver.ts";
 import { createBulkRestoreMutations } from "../sync/bulkRestoreMutations.ts";
@@ -250,7 +251,9 @@ export interface NodeServices {
   readonly loginLimiter: MiddlewareHandler;
   readonly publicLimiter: MiddlewareHandler;
   readonly storageRpcFetch: (request: Request) => Promise<Response>;
-  readonly dispatchStorageRpc: BackendApiRouter["dispatchRpc"];
+  readonly createStorageTrpcContext: (
+    sourceClientId: string | null,
+  ) => StorageTrpcContext;
   readonly bulk: {
     writeContentType: string;
     readPrefetchConcurrency: number;
@@ -418,7 +421,10 @@ function createStorageRpcRouting(
     drivers: registry,
     getStorage: getRpcStorage,
     setStorage: (nextStorage) => storage.setStorage(nextStorage),
-    onStorageRpc: (invocation) => storageObserver.onStorageRpc(invocation),
+    onMutation: (event, revision, sourceClientId) =>
+      storageObserver.onMutation(event, revision, sourceClientId),
+    onCommit: (commit, revision, sourceClientId) =>
+      storageObserver.notifyCommit(commit, revision, sourceClientId),
   });
 
   let largeJsonTail: Promise<void> = Promise.resolve();
@@ -438,16 +444,24 @@ function createStorageRpcRouting(
   const storageRpcFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const isRpcPath =
-      url.pathname === "/api/v1/storage/rpc" ||
-      url.pathname === "/api/v1/storage/rpc/batch";
+      url.pathname === STORAGE_TRPC_ENDPOINT ||
+      url.pathname.startsWith(`${STORAGE_TRPC_ENDPOINT}/`);
     if (request.method !== "POST" || !isRpcPath) {
       return await router.fetch(request);
     }
     return serializeStorageRpc(() => router.fetch(request));
   };
-  const dispatchStorageRpc: BackendApiRouter["dispatchRpc"] = (call) =>
-    serializeStorageRpc(() => router.dispatchRpc(call));
-  return { storageRpcFetch, dispatchStorageRpc };
+  const createStorageTrpcContext = (
+    sourceClientId: string | null,
+  ): StorageTrpcContext => ({
+    getStorage: () => storage.getStorage(),
+    sourceClientId,
+    onMutation: (event, revision, clientId) =>
+      storageObserver.onMutation(event, revision, clientId),
+    onCommit: (commit, revision, clientId) =>
+      storageObserver.notifyCommit(commit, revision, clientId),
+  });
+  return { storageRpcFetch, createStorageTrpcContext };
 }
 
 /** Builds the bulk transfer settings. 벌크 전송 설정을 생성한다. */
@@ -614,7 +628,7 @@ export async function createNodeServices(): Promise<NodeServices> {
     authLimiter: guards.authLimiter,
     loginLimiter: guards.loginLimiter, publicLimiter: guards.publicLimiter,
     storageRpcFetch: rpc.storageRpcFetch,
-    dispatchStorageRpc: rpc.dispatchStorageRpc,
+    createStorageTrpcContext: rpc.createStorageTrpcContext,
     bulk: createBulkSettings(),
     oauthData: { client_id: "", client_secret: "", config: null, code_verifier: "" },
     commitFromServer: executors.commitFromServer,

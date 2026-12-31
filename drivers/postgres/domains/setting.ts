@@ -1,3 +1,4 @@
+import { settingKeySchema } from "../../../shared/protocol/domain/settingSchema.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import * as settingUtils from "../utils/setting.ts";
 import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
@@ -45,6 +46,24 @@ export class SettingStorage implements ISqlStorageDomain<"setting"> {
       this.ctx.setCurrentRevision,
     );
     settingLog.debug("setting.set done", { key, ms: Date.now() - startedAt });
+  }
+
+  /**
+   * Writes multiple root setting values from a partial patch.
+   * 부분 패치로부터 여러 루트 설정 값을 저장한다.
+   */
+  async setMany(patch: Partial<SettingFields>): Promise<void> {
+    for (const [rawKey, value] of Object.entries(patch)) {
+      if (typeof value === "undefined") continue;
+      const parsedKey = settingKeySchema.safeParse(rawKey);
+      if (!parsedKey.success) continue;
+      await settingUtils.setSetting(
+        this.ctx.db,
+        parsedKey.data,
+        value,
+        this.ctx.setCurrentRevision,
+      );
+    }
   }
 
   async delete<K extends keyof SettingFields>(key: K): Promise<void> {

@@ -5,6 +5,10 @@ import type {
   groupChat,
 } from "../../../../protocol/domain/legacy/character.ts";
 import type { Chat, Message } from "../../../../protocol/domain/legacy/chat.ts";
+import {
+  sqlSettingUpsertSchema,
+  type SqlSettingUpsert,
+} from "../../../../protocol/domain/settingSchema.ts";
 import settings from "../../../../protocol/settings.ts";
 
 const LEGACY_PERSONA_MIRROR_KEY_SET = new Set<string>(
@@ -94,20 +98,15 @@ function messageDataOf(message: Message): object {
 
 function collectRootUpserts(
   database: Partial<Database>,
-): Array<{ key: string; value: unknown }> {
-  const rootUpserts: Array<{ key: string; value: unknown }> = [];
-  for (const [key, rawValue] of Object.entries(database)) {
-    const value: unknown = rawValue;
-    if (
-      key === "characters" ||
-      value === null ||
-      value === undefined ||
-      LEGACY_PERSONA_MIRROR_KEY_SET.has(key)
-    ) {
+): SqlSettingUpsert[] {
+  const rootUpserts: SqlSettingUpsert[] = [];
+  for (const [key, value] of Object.entries(database)) {
+    if (key === "characters" || LEGACY_PERSONA_MIRROR_KEY_SET.has(key)) {
       continue;
     }
 
-    rootUpserts.push({ key, value });
+    const parsed = sqlSettingUpsertSchema.safeParse({ key, value });
+    if (parsed.success) rootUpserts.push(parsed.data);
   }
   return rootUpserts;
 }

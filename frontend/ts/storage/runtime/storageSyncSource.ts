@@ -147,10 +147,12 @@ async function* iteratePluginStorage(
       : [];
   const keys = [...new Set(rawKeys)].sort((a, b) => a.localeCompare(b));
   for (const key of keys) {
+    const value = await storage.pluginCustomStorage.get(key);
+    if (value === undefined) continue;
     yield {
       type: "plugin-storage",
       key,
-      value: await storage.pluginCustomStorage.get(key),
+      value,
     };
   }
 }
@@ -217,10 +219,12 @@ async function* iterateColdStorage(
       : [];
   const keys = [...new Set(items)].sort();
   for (const key of keys) {
+    const value = await storage.coldStorage.get(key);
+    if (value === null) continue;
     yield {
       type: "cold-storage",
       key,
-      value: await storage.coldStorage.get(key),
+      value,
     };
   }
 }

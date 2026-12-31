@@ -1,6 +1,5 @@
 import type { GlobalFetchArgs, globalFetch } from "../../core/globalApi.svelte";
 import type { ObjectInfo } from "./comfyWorkflow";
-import { asPlainObject } from "../../../../drivers/common/valueGuards.ts";
 import { z } from "zod";
 
 export const COMFY_WORKFLOW_REQUEST_TIMEOUT_MS = 30_000;
@@ -53,19 +52,15 @@ const objectInfoEntrySchema = z.strictObject({
     .optional(),
 });
 
-const workflowListPathSchema = z.strictObject({ path: z.string() });
+const objectInfoResponseSchema = z.record(z.string(), objectInfoEntrySchema);
 
-function parseObjectInfoEntry(value: unknown): ObjectInfo[string] | null {
-  const parsed = objectInfoEntrySchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
+const workflowListPathSchema = z.strictObject({ path: z.string() });
 
 function responseShape(value: unknown): string {
   if (value === null) return "null";
   if (Array.isArray(value)) return `array(${value.length})`;
-  const parsed = asPlainObject(value);
-  if (parsed) {
-    return `object keys: ${Object.keys(parsed).slice(0, 8).join(", ") || "(empty)"}`;
+  if (typeof value === "object") {
+    return `object keys: ${Object.keys(value).slice(0, 8).join(", ") || "(empty)"}`;
   }
   return typeof value;
 }
@@ -125,12 +120,8 @@ async function loadNodeDefinition(
   id: string,
 ): Promise<ObjectInfo[string]> {
   const single = await context.getJson(path);
-  const singleObject = asPlainObject(single);
-  const entry = singleObject
-    ? parseObjectInfoEntry(
-        Object.getOwnPropertyDescriptor(singleObject, type)?.value,
-      )
-    : null;
+  const parsed = objectInfoResponseSchema.safeParse(single);
+  const entry = parsed.success ? parsed.data[type] : undefined;
   if (!entry) {
     throw new Error(
       `Node ${id} (${type}) has no valid definition in ComfyUI.\n${context.createUrl(path)}\nReceived ${responseShape(single)}`,

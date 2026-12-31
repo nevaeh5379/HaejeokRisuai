@@ -618,10 +618,11 @@ async function parsePluginStorage(
   for (let i = 0; i < count; i++) {
     const key = await readString(reader);
     const value = await decodeValue(reader);
+    if (value === undefined) continue;
     await context.tiers.write("root", {
       type: "plugin-storage",
       key,
-      value,
+      value: typeof value === "string" ? value : JSON.stringify(value),
     });
   }
 }

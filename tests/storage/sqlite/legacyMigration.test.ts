@@ -400,7 +400,7 @@ async function assertLegacyV3MigratedData(storage: SqliteStorage): Promise<void>
   const cold = await storage.coldStorage.get(
     "11111111-1111-4111-8111-111111111111",
   );
-  expect(cold).toEqual({ summary: "Archived legacy data" });
+  expect(cold).toBe(JSON.stringify({ summary: "Archived legacy data" }));
 }
 
 /**
@@ -921,8 +921,12 @@ async function assertMultiPageSqliteV1(
   try {
     expect(await storage.setting.get("zoomsize")).toBe(110);
     expect((await storage.module.read("mod-v1")).name).toBe("V1 Module");
-    expect(await storage.pluginCustomStorage.get("k1")).toEqual({ hello: "world" });
-    expect(await storage.coldStorage.get("22222222-2222-4222-8222-222222222222")).toEqual({ archived: true });
+    expect(await storage.pluginCustomStorage.get("k1")).toBe(
+      JSON.stringify({ hello: "world" }),
+    );
+    expect(
+      await storage.coldStorage.get("22222222-2222-4222-8222-222222222222"),
+    ).toBe(JSON.stringify({ archived: true }));
     const messageIds = await storage.message.list("chat-v1");
     expect(messageIds).toHaveLength(messageCount);
     const messages = await storage.message.readMany(messageIds, ["data"]);

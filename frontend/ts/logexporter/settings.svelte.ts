@@ -102,26 +102,12 @@ const globalSettingsSchema = z.strictObject({
   filteredParticipants: z.array(z.string()).optional(),
 });
 
-/** Parses JSON text, returning null when the payload is malformed. */
-function safeJsonParse(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    // malformed JSON
-    return null;
-  }
-}
-
-/** Unwraps a stored value that may be a JSON string or an already-parsed object. */
-function storedValueSource(raw: unknown): unknown {
-  return typeof raw === "string" ? safeJsonParse(raw) : raw;
-}
-
 export async function loadAllCharSettings(): Promise<CharacterSettingsMap> {
   try {
     const sql = await getSqlStorage();
     const raw = await sql.pluginCustomStorage.get(CHAR_SETTINGS_KEY);
-    const parsed = charSettingsMapSchema.safeParse(storedValueSource(raw));
+    if (raw === undefined) return {};
+    const parsed = charSettingsMapSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : {};
   } catch (e) {
     console.error("[logexporter] Failed to load character settings:", e);
@@ -153,7 +139,7 @@ export async function saveCharSettings(
     const previous = pickCharSettings(all, charId);
     all[charId] = { ...previous, ...settings };
     const sql = await getSqlStorage();
-    await sql.pluginCustomStorage.set(CHAR_SETTINGS_KEY, all);
+    await sql.pluginCustomStorage.set(CHAR_SETTINGS_KEY, JSON.stringify(all));
   } catch (e) {
     console.error("[logexporter] Failed to save character settings:", e);
   }
@@ -168,7 +154,8 @@ export async function loadGlobalExporterSettings(): Promise<GlobalExporterSettin
   try {
     const sql = await getSqlStorage();
     const raw = await sql.pluginCustomStorage.get(GLOBAL_SETTINGS_KEY);
-    const parsed = globalSettingsSchema.safeParse(storedValueSource(raw));
+    if (raw === undefined) return {};
+    const parsed = globalSettingsSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : {};
   } catch (e) {
     console.error("[logexporter] Failed to load global settings:", e);
@@ -182,7 +169,10 @@ export async function saveGlobalExporterSettings(
   try {
     const merged = { ...(await loadGlobalExporterSettings()), ...patch };
     const sql = await getSqlStorage();
-    await sql.pluginCustomStorage.set(GLOBAL_SETTINGS_KEY, merged);
+    await sql.pluginCustomStorage.set(
+      GLOBAL_SETTINGS_KEY,
+      JSON.stringify(merged),
+    );
   } catch (e) {
     console.error("[logexporter] Failed to save global settings:", e);
   }

@@ -8,6 +8,10 @@ import type {
   ModuleFields,
   ModuleUpdate,
 } from "../../../shared/protocol/domain/module.ts";
+import {
+  storedModulePayloadSchema,
+  type StoredModulePayload,
+} from "../../../shared/protocol/domain/moduleSchema.ts";
 import type { ModuleRecordRow } from "../../common/relationalRows.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
@@ -37,31 +41,18 @@ function normalizePagination(options: { offset: number; limit: number }): {
   return { offset, limit };
 }
 
-/** Returns `value` when it is a plain non-array object, otherwise `{}`. 일반 객체이면 그대로, 아니면 `{}`를 반환한다. */
-function plainObject(value: unknown): object {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-  return value;
-}
-
 function buildModuleFields(
   id: string,
   position: number,
-  raw: object,
+  raw: StoredModulePayload,
 ): ModuleFields {
-  const rawName: unknown = Object.getOwnPropertyDescriptor(raw, "name")?.value;
-  const rawDescription: unknown = Object.getOwnPropertyDescriptor(
-    raw,
-    "description",
-  )?.value;
   return {
     ...moduleFieldsBase(),
     ...raw,
     id,
     position,
-    name: typeof rawName === "string" ? rawName : "",
-    description: typeof rawDescription === "string" ? rawDescription : "",
+    name: raw.name ?? "",
+    description: raw.description ?? "",
   };
 }
 
@@ -212,7 +203,7 @@ export async function readModule(
     [{ key: id }],
     valueRows,
   );
-  const raw = plainObject(rebuilt[id]);
+  const raw = storedModulePayloadSchema.parse(rebuilt[id]);
   return buildModuleFields(record.module_id, Number(record.position), raw);
 }
 
@@ -260,7 +251,7 @@ export async function readManyModules(
   for (const id of uniqueIds) {
     const position = positionById.get(id);
     if (position === undefined) continue;
-    const raw = plainObject(rebuilt[id]);
+    const raw = storedModulePayloadSchema.parse(rebuilt[id]);
     result.push(buildModuleFields(id, position, raw));
   }
   return result;
@@ -632,7 +623,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
     const full = buildModuleFields(
       r.module_id,
       Number(r.position),
-      plainObject(rebuilt[r.module_id]),
+      storedModulePayloadSchema.parse(rebuilt[r.module_id]),
     );
     const projectKeys: Array<keyof ModuleFields> = [
       ...keys,

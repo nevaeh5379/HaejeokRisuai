@@ -10,10 +10,12 @@ import type {
   SqlMessageUpsert,
   SqlModuleUpsert,
   SqlPluginScriptUpsert,
+  SqlPluginStorageUpsert,
   SqlPluginUpsert,
   SqlPresetUpsert,
   SqlSettingUpsert,
 } from "../../../shared/protocol/src/sqlCommit.ts";
+import { sqlSettingUpsertSchema } from "../../../shared/protocol/domain/settingSchema.ts";
 import { z } from "zod";
 import {
   characterDataSchema,
@@ -110,7 +112,8 @@ function collectRootUpserts(raw: LegacySnapshotInput): SqlSettingUpsert[] {
   const rootUpserts: SqlSettingUpsert[] = [];
   for (const [key, value] of Object.entries(raw)) {
     if (SNAPSHOT_ROOT_SECTION_KEYS.has(key)) continue;
-    rootUpserts.push({ key, value });
+    const parsed = sqlSettingUpsertSchema.safeParse({ key, value });
+    if (parsed.success) rootUpserts.push(parsed.data);
   }
   return rootUpserts;
 }
@@ -139,15 +142,21 @@ function collectAuthorNoteRestore(
 }
 
 /** Collects the plugin custom storage upserts of one snapshot. */
-function collectPluginStorageUpserts(raw: LegacySnapshotInput): SqlSettingUpsert[] {
+function collectPluginStorageUpserts(
+  raw: LegacySnapshotInput,
+): SqlPluginStorageUpsert[] {
   const storage = raw.pluginCustomStorage;
-  const upserts: SqlSettingUpsert[] = [];
+  const upserts: SqlPluginStorageUpsert[] = [];
   if (storage === undefined) return upserts;
   if (storage === null || typeof storage !== "object" || Array.isArray(storage)) {
     throw new TypeError("pluginCustomStorage must be an object");
   }
   for (const [key, value] of Object.entries(storage)) {
-    upserts.push({ key, value });
+    if (value === undefined) continue;
+    upserts.push({
+      key,
+      value: typeof value === "string" ? value : JSON.stringify(value),
+    });
   }
   return upserts;
 }

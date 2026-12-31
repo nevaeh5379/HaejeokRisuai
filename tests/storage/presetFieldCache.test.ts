@@ -48,13 +48,11 @@ async function withRpcHarness(
       });
       let rpcCount = 0;
       const rpc = new RpcSqlStorage(async (path, init) => {
-        if (
-          path === "/api/v1/storage/rpc" ||
-          path === "/api/v1/storage/rpc/batch"
-        ) {
+        const url = typeof path === "string" ? path : path instanceof URL ? path.toString() : path.url;
+        if (url.startsWith("/api/v1/trpc")) {
           rpcCount += 1;
         }
-        return router.fetch(new Request(`http://localhost${path}`, init));
+        return router.fetch(new Request(`http://localhost${url}`, init));
       }, backingStorage.backendKind);
       await rpc.init();
       rpcCount = 0;

@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { storedModulePayloadSchema } from "../domain/moduleSchema.ts";
 import type { PresetFields } from "../domain/preset.ts";
 import { presetSchema } from "../domain/presetSchema.ts";
+import { sqlSettingUpsertSchema } from "../domain/settingSchema.ts";
 
 /**
  * Declares known fields strictly while preserving unmodeled legacy extensions.
@@ -260,7 +262,7 @@ export const chatDataSchema = extensiblePayloadSchema({
 /** Chat document payload stored in a commit. 커밋에 저장되는 채팅 문서 페이로드. */
 export type SqlChatData = z.infer<typeof chatDataSchema>;
 
-const messageGenerationInfoSchema = extensiblePayloadSchema({
+export const messageGenerationInfoSchema = extensiblePayloadSchema({
   model: nullableString,
   generationId: nullableString,
   inputTokens: coercibleNumber,
@@ -309,22 +311,7 @@ export const presetDataSchema = extensiblePayloadSchema({
 /** Preset document payload stored in a commit. 커밋에 저장되는 프리셋 문서 페이로드. */
 export type SqlPresetData = Partial<PresetFields>;
 
-export const moduleDataSchema = extensiblePayloadSchema({
-  id: z.string().optional(),
-  position: z.number().optional(),
-  name: z.string().optional(),
-  description: z.string().optional(),
-  lowLevelAccess: z.boolean().optional(),
-  hideIcon: z.boolean().optional(),
-  backgroundEmbedding: z.string().optional(),
-  namespace: z.string().optional(),
-  customModuleToggle: z.string().optional(),
-  icon: z.string().optional(),
-  folderId: z.string().optional(),
-  subModel: z.string().optional(),
-  cjs: z.string().optional(),
-  mcp: extensiblePayloadSchema({ url: z.string() }).optional(),
-});
+export const moduleDataSchema = storedModulePayloadSchema;
 
 export const pluginDataSchema = extensiblePayloadSchema({
   id: z.string().optional(),
@@ -375,14 +362,7 @@ function createVersionedRowSchema<T extends z.ZodType>(
  */
 function createRootSectionSchema(idSchema: z.ZodString) {
   return z.strictObject({
-    upserts: z
-      .array(
-        extensiblePayloadSchema({
-          key: idSchema,
-          value: z.unknown().optional(),
-        }),
-      )
-      .optional(),
+    upserts: z.array(sqlSettingUpsertSchema).optional(),
     deletes: z.array(idSchema).optional(),
   });
 }
@@ -395,9 +375,9 @@ function createPluginStorageSectionSchema(idSchema: z.ZodString) {
   return z.strictObject({
     upserts: z
       .array(
-        extensiblePayloadSchema({
+        z.strictObject({
           key: idSchema,
-          value: z.unknown().optional(),
+          value: z.string(),
         }),
       )
       .optional(),

@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
 import type { SqlRow } from "../../common/sqlDialect.ts";
-import { asPlainObject } from "../../common/valueGuards.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 
@@ -84,17 +84,6 @@ interface NodeBuildContext {
   readonly childrenByParent: ReadonlyMap<number | null, ExtensionNodeRow[]>;
   readonly visiting: Set<number>;
   readonly maxDepth: number;
-}
-
-/**
- * Returns `value` when it is a plain non-array JSON object, or `null` otherwise.
- * `value`가 배열이 아닌 일반 JSON 객체이면 반환하고, 아니면 `null`을 반환한다.
- *
- * @param value - Decoded JSON value to inspect. 검사할 디코딩된 JSON 값.
- * @returns Plain JSON object or `null`. 일반 JSON 객체 또는 `null`.
- */
-export function asJsonObject(value: unknown): SqlRow | null {
-  return asPlainObject(value);
 }
 
 /**
@@ -280,21 +269,34 @@ export function decodeExtensionNodes(
 }
 
 /**
- * Merges decoded legacy extension node properties beneath authoritative core
- * column values in `base`.
- * 디코딩된 레거시 확장 노드 속성을 기준 핵심 컬럼 값(`base`) 아래에 병합한다.
+ * Reconstructs a root object container from legacy `*_extension_nodes` rows,
+ * returning `null` when no root object node exists.
+ * 레거시 `*_extension_nodes` 행에서 루트 객체 컨테이너를 복원하며 루트 객체 노드가 없으면 `null`을 반환한다.
  *
- * @param base - Authoritative core fields read from table columns. 테이블 컬럼에서 읽은 핵심 필드 객체.
- * @param nodes - Validated extension node rows for the same entity. 같은 엔티티의 검증된 확장 노드 행 배열.
- * @returns Combined JSON object with `base` taking precedence. `base`가 우선하는 병합된 JSON 객체.
+ * @param rows - Validated rows belonging to a single entity. 단일 엔티티에 속한 검증된 행 배열.
+ * @param maxDepth - Maximum permitted nesting depth (default `128`). 허용 최대 중첩 깊이(기본값 `128`).
+ * @returns Reconstructed object, or `null` when root is absent or not an object. 복원된 객체, 루트가 없거나 객체가 아니면 `null`.
  */
-export function mergeExtensionObject(
-  base: SqlRow,
-  nodes: readonly ExtensionNodeRow[],
-): SqlRow {
-  const decoded = asJsonObject(decodeExtensionNodes(nodes));
-  if (!decoded) return { ...base };
-  return { ...decoded, ...base };
+export function decodeExtensionObject(
+  rows: readonly ExtensionNodeRow[],
+  maxDepth = 128,
+): SqlRow | null {
+  if (rows.length === 0) return null;
+  const childrenByParent = groupByParent(rows);
+  const roots = childrenByParent.get(null);
+  const root = roots?.find((row) => row.node_id === 0) ?? roots?.at(0);
+  if (!root || root.value_type !== "object") return null;
+  const ctx: NodeBuildContext = {
+    childrenByParent,
+    visiting: new Set<number>(),
+    maxDepth,
+  };
+  ctx.visiting.add(root.node_id);
+  try {
+    return buildObjectNode(childrenByParent.get(root.node_id) ?? [], ctx, 1);
+  } finally {
+    ctx.visiting.delete(root.node_id);
+  }
 }
 
 /**
@@ -509,18 +511,23 @@ export class ExtensionNodeStreamBuilder {
     }
   }
 
+  /** Materializes one object container node into a plain JS object. 객체 컨테이너 노드 하나를 일반 JS 객체로 구체화한다. */
+  private materializeObject(nodeId: number): SqlRow {
+    const objEntries = this.objectContainers.get(nodeId) ?? [];
+    const result: SqlRow = {};
+    for (const [key, ref] of objEntries) {
+      result[key] =
+        ref.kind === "container"
+          ? this.materializeContainer(ref.nodeId)
+          : ref.value;
+    }
+    return result;
+  }
+
   /** Materializes one container node recursively into plain JS objects and arrays. 컨테이너 노드 하나를 재귀적으로 일반 JS 객체와 배열로 구체화한다. */
   private materializeContainer(nodeId: number): unknown {
-    const objEntries = this.objectContainers.get(nodeId);
-    if (objEntries !== undefined) {
-      const result: SqlRow = {};
-      for (const [key, ref] of objEntries) {
-        result[key] =
-          ref.kind === "container"
-            ? this.materializeContainer(ref.nodeId)
-            : ref.value;
-      }
-      return result;
+    if (this.objectContainers.has(nodeId)) {
+      return this.materializeObject(nodeId);
     }
     const arrEntries = this.arrayContainers.get(nodeId);
     if (arrEntries !== undefined) {
@@ -553,26 +560,62 @@ export class ExtensionNodeStreamBuilder {
     }
     return this.rootScalarValue;
   }
+
+  /**
+   * Resolves deferred nodes and returns the reconstructed root object, or `null`
+   * when the root is absent or not an object container.
+   * 지연 노드를 해소하고 복원된 루트 객체를 반환하며, 루트가 없거나 객체 컨테이너가 아니면 `null`을 반환한다.
+   *
+   * @returns Reconstructed root object or `null`. 복원된 루트 객체 또는 `null`.
+   */
+  finishObject(): SqlRow | null {
+    this.resolveDeferredNodes();
+    if (
+      !this.hasRoot ||
+      this.rootNodeId === null ||
+      !this.objectContainers.has(this.rootNodeId)
+    ) {
+      return null;
+    }
+    return this.materializeObject(this.rootNodeId);
+  }
+
+  /**
+   * Resolves deferred nodes and returns a container matching `valueType` (`[]` or `{}` fallback).
+   * 지연 노드를 해소하고 `valueType`에 맞는 컨테이너를 반환한다(없으면 `[]` 또는 `{}`).
+   *
+   * @param valueType - Expected root container type. 기대하는 루트 컨테이너 타입.
+   * @returns Reconstructed array or object container. 복원된 배열 또는 객체 컨테이너.
+   */
+  finishContainer(valueType: "array" | "object"): object {
+    this.resolveDeferredNodes();
+    if (!this.hasRoot || this.rootNodeId === null) {
+      return valueType === "array" ? [] : {};
+    }
+    if (valueType === "array") {
+      if (!this.arrayContainers.has(this.rootNodeId)) return [];
+      const arrEntries = this.arrayContainers.get(this.rootNodeId) ?? [];
+      arrEntries.sort((a, b) => a.order - b.order || a.seq - b.seq);
+      return arrEntries.map((entry) =>
+        entry.ref.kind === "container"
+          ? this.materializeContainer(entry.ref.nodeId)
+          : entry.ref.value,
+      );
+    }
+    if (!this.objectContainers.has(this.rootNodeId)) return {};
+    return this.materializeObject(this.rootNodeId);
+  }
 }
 
 /**
- * Loads and decodes one entity's legacy `*_extension_nodes` rows using keyset
- * pagination over `(owner_col, node_id)` so large node trees never load all raw
- * rows into memory at once.
- * `(owner_col, node_id)` 키셋 페이지네이션으로 단일 엔티티의 레거시
- * `*_extension_nodes` 행을 스트리밍 로드·디코딩하여 대형 노드 트리가 한 번에
- * 메모리에 적재되지 않도록 한다.
- *
- * @param trx - Active transaction. 활성 트랜잭션.
- * @param target - Legacy extension node table name. 레거시 확장 노드 테이블 이름.
- * @param ownerId - Owning entity identifier. 소유 엔티티 식별자.
- * @returns Reconstructed value, or `undefined` when no root exists. 복원된 값, 루트가 없으면 `undefined`.
+ * Streams one entity's legacy `*_extension_nodes` rows into an {@link ExtensionNodeStreamBuilder}.
+ * 단일 엔티티의 레거시 `*_extension_nodes` 행을 {@link ExtensionNodeStreamBuilder}로 스트리밍 적재한다.
  */
-export async function loadExtensionNodesStreamed(
+async function streamExtensionNodesIntoBuilder(
   trx: Transaction<SqliteDatabase>,
   target: ExtensionNodeTable,
   ownerId: string,
-): Promise<unknown> {
+): Promise<ExtensionNodeStreamBuilder> {
   const tableRef = sql.raw(target);
   const ownerRef = sql.raw(EXTENSION_NODE_OWNER_COLUMNS[target]);
   const builder = new ExtensionNodeStreamBuilder();
@@ -605,25 +648,84 @@ export async function loadExtensionNodesStreamed(
     if (result.rows.length < EXTENSION_NODE_PAGE_SIZE) break;
   }
 
-  return builder.finish();
+  return builder;
 }
 
 /**
- * Loads and decodes one message's `message_extension_nodes` rows using keyset
- * pagination over `(chat_id, message_id, node_id)`.
+ * Loads and decodes one entity's legacy `*_extension_nodes` rows using keyset
+ * pagination over `(owner_col, node_id)` and serializes the reconstructed value
+ * with `encodeJsonValue`.
+ * `(owner_col, node_id)` 키셋 페이지네이션으로 단일 엔티티의 레거시
+ * `*_extension_nodes` 행을 스트리밍 로드·디코딩한 뒤 `encodeJsonValue`로 직렬화한다.
+ *
+ * @param trx - Active transaction. 활성 트랜잭션.
+ * @param target - Legacy extension node table name. 레거시 확장 노드 테이블 이름.
+ * @param ownerId - Owning entity identifier. 소유 엔티티 식별자.
+ * @returns Serialized JSON text (`"null"` when no root exists). 직렬화된 JSON 텍스트(루트가 없으면 `"null"`).
+ */
+export async function loadExtensionEncodedJsonStreamed(
+  trx: Transaction<SqliteDatabase>,
+  target: ExtensionNodeTable,
+  ownerId: string,
+): Promise<string> {
+  const builder = await streamExtensionNodesIntoBuilder(trx, target, ownerId);
+  return JSON.stringify(encodeJsonValue(builder.finish() ?? null));
+}
+
+/**
+ * Loads and decodes one entity's legacy `*_extension_nodes` rows as a root object.
+ * 단일 엔티티의 레거시 `*_extension_nodes` 행을 루트 객체로 스트리밍 로드·디코딩한다.
+ *
+ * @param trx - Active transaction. 활성 트랜잭션.
+ * @param target - Legacy extension node table name. 레거시 확장 노드 테이블 이름.
+ * @param ownerId - Owning entity identifier. 소유 엔티티 식별자.
+ * @returns Reconstructed root object or `null`. 복원된 루트 객체 또는 `null`.
+ */
+export async function loadExtensionObjectStreamed(
+  trx: Transaction<SqliteDatabase>,
+  target: ExtensionNodeTable,
+  ownerId: string,
+): Promise<SqlRow | null> {
+  const builder = await streamExtensionNodesIntoBuilder(trx, target, ownerId);
+  return builder.finishObject();
+}
+
+/**
+ * Loads and decodes one entity's legacy `*_extension_nodes` rows as a root container (`array` or `object`).
+ * 단일 엔티티의 레거시 `*_extension_nodes` 행을 루트 컨테이너(`array` 또는 `object`)로 스트리밍 로드·디코딩한다.
+ *
+ * @param trx - Active transaction. 활성 트랜잭션.
+ * @param target - Legacy extension node table name. 레거시 확장 노드 테이블 이름.
+ * @param ownerId - Owning entity identifier. 소유 엔티티 식별자.
+ * @param valueType - Declared container type. 선언된 컨테이너 타입.
+ * @returns Reconstructed container value. 복원된 컨테이너 값.
+ */
+export async function loadExtensionContainerStreamed(
+  trx: Transaction<SqliteDatabase>,
+  target: ExtensionNodeTable,
+  ownerId: string,
+  valueType: "array" | "object",
+): Promise<object> {
+  const builder = await streamExtensionNodesIntoBuilder(trx, target, ownerId);
+  return builder.finishContainer(valueType);
+}
+
+/**
+ * Loads and decodes one message's `message_extension_nodes` rows as a root object
+ * using keyset pagination over `(chat_id, message_id, node_id)`.
  * `(chat_id, message_id, node_id)` 키셋 페이지네이션으로 단일 메시지의
- * `message_extension_nodes` 행을 스트리밍 로드·디코딩한다.
+ * `message_extension_nodes` 행을 루트 객체로 스트리밍 로드·디코딩한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param chatId - Owning chat identifier. 소유 채팅 식별자.
  * @param messageId - Owning message identifier. 소유 메시지 식별자.
- * @returns Reconstructed JSON value, or `undefined` when no root exists. 복원된 JSON 값, 루트가 없으면 `undefined`.
+ * @returns Reconstructed root object, or `null` when absent or non-object. 복원된 루트 객체, 없거나 객체가 아니면 `null`.
  */
-export async function loadMessageExtensionNodesStreamed(
+export async function loadMessageExtensionObjectStreamed(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
   messageId: string,
-): Promise<unknown> {
+): Promise<SqlRow | null> {
   const builder = new ExtensionNodeStreamBuilder();
   let lastNodeId: number | null = null;
 
@@ -654,5 +756,5 @@ export async function loadMessageExtensionNodesStreamed(
     if (result.rows.length < EXTENSION_NODE_PAGE_SIZE) break;
   }
 
-  return builder.finish();
+  return builder.finishObject();
 }

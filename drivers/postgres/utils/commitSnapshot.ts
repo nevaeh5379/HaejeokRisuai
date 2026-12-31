@@ -9,7 +9,7 @@ import {
   rebuildDatabaseGraph,
   rebuildPluginRecords,
 } from "../../common/sqlStorageCommon.ts";
-import { asPlainObject } from "../../common/valueGuards.ts";
+import { parseStoredBotPresetData } from "../../common/domainSchemas.ts";
 import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
 import { withProperty } from "../../common/fieldProjection.ts";
 import {
@@ -405,10 +405,11 @@ function collectSnapshotPluginEntries(
   if (rows.botPresetRows.length > 0) {
     entries.push([
       "botPresets",
-      rows.botPresetRows.map((row) => {
-        const data = asPlainObject(decodeJsonValue(row.data));
-        return data ? { ...data, id: row.preset_id } : { id: row.preset_id, name: row.name };
-      }),
+      rows.botPresetRows.map((row) => ({
+        name: row.name,
+        ...parseStoredBotPresetData(row.data),
+        id: row.preset_id,
+      })),
     ]);
   }
 

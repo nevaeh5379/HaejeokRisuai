@@ -13,10 +13,7 @@ type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function normalizeColdKey(key: unknown, label = "coldStorage key"): string {
-  if (typeof key !== "string") {
-    throw new PostgresPayloadError(`${label} must be a UUID string`);
-  }
+function normalizeColdKey(key: string, label = "coldStorage key"): string {
   const trimmed = key.trim().toLowerCase();
   if (!UUID_REGEX.test(trimmed)) {
     throw new PostgresPayloadError(`${label} must be a valid UUID: ${key}`);
@@ -28,9 +25,6 @@ function normalizeColdKeyList(
   keys: readonly string[],
   label = "keys",
 ): string[] {
-  if (!Array.isArray(keys)) {
-    throw new PostgresPayloadError(`${label} must be an array`);
-  }
   return [...new Set(keys.map((k) => normalizeColdKey(k, label)))];
 }
 
@@ -97,7 +91,7 @@ export async function listColdStorageKeys(
 export async function getColdStorageItem(
   db: DbOrTrx,
   key: string,
-): Promise<unknown | null> {
+): Promise<string | null> {
   const normalizedKey = normalizeColdKey(key);
 
   const archive = await sql<{ id: string; kind: string }>`
@@ -108,14 +102,15 @@ export async function getColdStorageItem(
 
   if (archive.rows.length === 0) return null;
 
-  const legacyAttr = await sql<{ value: unknown }>`
+  const legacyAttr = await sql<{ value: string | object | number | boolean | null }>`
     SELECT value
     FROM cold.archive_attributes
     WHERE archive_id = ${normalizedKey}::uuid AND key = 'legacy'
   `.execute(db);
 
   if (legacyAttr.rows.length > 0) {
-    return decodeJsonValue(legacyAttr.rows[0].value);
+    const decoded = decodeJsonValue(legacyAttr.rows[0].value);
+    return typeof decoded === "string" ? decoded : JSON.stringify(decoded);
   }
 
   return null;
@@ -125,6 +120,8 @@ const coldMessageIdSchema = z.strictObject({
   chatId: z.string().nullish(),
 });
 
+type ColdMessagePayload = z.infer<typeof coldMessageIdSchema>;
+
 const coldChatMirrorSchema = z.strictObject({
   id: z.string().nullish(),
   name: z.string().nullish(),
@@ -132,46 +129,42 @@ const coldChatMirrorSchema = z.strictObject({
   message: z.array(coldMessageIdSchema),
 });
 
-/**
- * Returns `value` when it is a string, otherwise `undefined`.
- * `value`가 문자열이면 그대로 반환하고, 아니면 `undefined`를 반환한다.
- */
-function optionalText(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
 /** Chat mirror fields read from one cold archive payload. */
 type ColdChatMirror = {
   chatId: string | null;
   name: string;
   note: string;
-  message: unknown;
+  messages: ColdMessagePayload[];
 };
 
-/** Reads the optional embedded chat mirror of a cold archive value. */
-function coldChatMirror(value: unknown): ColdChatMirror | null {
-  const parsed = coldChatMirrorSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const message = parsed.data.message;
-  return {
-    chatId: optionalText(parsed.data.id) ?? null,
-    name: optionalText(parsed.data.name) ?? "",
-    note: optionalText(parsed.data.note) ?? "",
-    message,
-  };
+/** Reads the optional embedded chat mirror of a cold archive string. */
+function coldChatMirror(value: string): ColdChatMirror | null {
+  try {
+    const parsed = coldChatMirrorSchema.safeParse(JSON.parse(value));
+    if (!parsed.success) return null;
+    return {
+      chatId: parsed.data.id ?? null,
+      name: parsed.data.name ?? "",
+      note: parsed.data.note ?? "",
+      messages: parsed.data.message,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Upserts a cold storage archive payload by UUID key with audit revision tracking.
+ * Upserts a cold storage archive string payload by UUID key with audit revision tracking.
+ * 감사 리비전 추적과 함께 UUID 키로 콜드 스토리지 아카이브 문자열 페이로드를 업서트한다.
  *
- * @param db - Kysely database instance.
- * @param key - Archive UUID key.
- * @param value - JSON-compatible archive payload to persist.
+ * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
+ * @param key - Archive UUID key. 아카이브 UUID 키.
+ * @param value - String archive payload to persist. 저장할 문자열 아카이브 페이로드.
  */
 export async function setColdStorageItem(
   db: Kysely<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: string,
 ): Promise<void> {
   const normalizedKey = normalizeColdKey(key);
 
@@ -215,7 +208,7 @@ export async function setColdStorageItem(
 async function mirrorColdChats(
   trx: Transaction<PostgresDatabase>,
   archiveId: string,
-  value: unknown,
+  value: string,
 ): Promise<void> {
   const mirror = coldChatMirror(value);
   if (mirror === null) return;
@@ -231,11 +224,8 @@ async function mirrorColdChats(
     )
   `.execute(trx);
 
-  if (!Array.isArray(mirror.message)) return;
-  const messages = mirror.message;
-  for (let i = 0; i < messages.length; i++) {
-    const message: unknown = messages[i];
-    await mirrorColdMessage(trx, archiveId, i, message);
+  for (let i = 0; i < mirror.messages.length; i++) {
+    await mirrorColdMessage(trx, archiveId, i, mirror.messages[i]);
   }
 }
 
@@ -244,15 +234,9 @@ async function mirrorColdMessage(
   trx: Transaction<PostgresDatabase>,
   archiveId: string,
   position: number,
-  message: unknown,
+  message: ColdMessagePayload,
 ): Promise<void> {
-  if (!message || typeof message !== "object" || Array.isArray(message)) {
-    return;
-  }
-  const parsedId = coldMessageIdSchema.safeParse(message);
-  const chatId = parsedId.success
-    ? optionalText(parsedId.data.chatId)
-    : undefined;
+  const chatId = message.chatId ?? undefined;
   const msgId =
     chatId !== undefined && chatId.length > 0 ? chatId : `cold-msg-${position}`;
   const split = splitMessage({

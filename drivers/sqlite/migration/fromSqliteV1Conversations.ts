@@ -1,5 +1,10 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+} from "../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import {
   splitCharacter,
@@ -7,7 +12,6 @@ import {
   splitMessage,
 } from "../codecs/relationalCodec.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
-import { asJsonObject } from "./extensionNodes.ts";
 import {
   legacyCharacterBaseSchema,
   legacyChatBaseSchema,
@@ -24,7 +28,6 @@ import {
   normalizeLegacyPosition,
   parseJsonText,
   pushSplitMessageRows,
-  readSqlRowProperty,
   writeCharacterSplit,
   writeChatSplit,
   type SqliteMigrationProgressCallback,
@@ -53,8 +56,10 @@ function buildCharacterDocument(
   row: z.infer<typeof characterRowSchema>,
   tags: string[],
 ): SqlRow {
-  const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
-  const parsedTags = readSqlRowProperty(parsed, "tags");
+  const parsedResult = characterDataSchema.safeParse(
+    parseJsonText(row.data_json),
+  );
+  const parsed = parsedResult.success ? parsedResult.data : {};
   const merged: SqlRow = {
     ...parsed,
     type: row.kind === "group" ? "group" : "character",
@@ -65,7 +70,7 @@ function buildCharacterDocument(
     merged.lastInteraction = row.last_interaction_time;
   }
   if (row.trash_time !== null) merged.trashTime = row.trash_time;
-  if (tags.length > 0 || !Array.isArray(parsedTags)) merged.tags = tags;
+  if (tags.length > 0 || !Array.isArray(parsed.tags)) merged.tags = tags;
   return merged;
 }
 
@@ -173,7 +178,8 @@ export async function migrateSqliteV1Chats(
     const row = chatRowSchema.parse(firstRow);
     if (!migratedCharacterIds.has(row.character_id)) continue;
 
-    const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
+    const parsedResult = chatDataSchema.safeParse(parseJsonText(row.data_json));
+    const parsed = parsedResult.success ? parsedResult.data : {};
     const merged: SqlRow = { ...parsed, name: row.name };
     if (row.folder_id !== null) merged.folderId = row.folder_id;
     if (row.last_message_time !== null) merged.lastDate = row.last_message_time;
@@ -198,16 +204,18 @@ export async function migrateSqliteV1Chats(
  * @returns Combined message object ready for `splitMessage`. `splitMessage`에 전달할 병합된 메시지 객체.
  */
 function buildMessageDocument(row: z.infer<typeof messageRowSchema>): SqlRow {
-  const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
-  const parsedData = readSqlRowProperty(parsed, "data");
+  const parsedResult = messageDataSchema.safeParse(
+    parseJsonText(row.data_json),
+  );
+  const parsed = parsedResult.success ? parsedResult.data : {};
   const merged: SqlRow = {
     ...parsed,
     role: row.role === "char" ? "char" : "user",
-    data: typeof parsedData === "string" ? parsedData : (row.content_text ?? ""),
+    data: typeof parsed.data === "string" ? parsed.data : (row.content_text ?? ""),
   };
   if (row.sender_name !== null) merged.name = row.sender_name;
   if (row.sent_time !== null) merged.time = row.sent_time;
-  applyGenerationInfo(merged, readSqlRowProperty(parsed, "generationInfo"), {
+  applyGenerationInfo(merged, parsed.generationInfo, {
     model: row.model,
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,

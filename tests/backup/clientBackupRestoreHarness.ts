@@ -270,7 +270,7 @@ class ClientRestoreHost
    * @param key - Cold-storage item key. 콜드 스토리지 항목 키.
    * @param value - Decoded cold-storage payload. 디코딩된 콜드 스토리지 페이로드.
    */
-  async restoreColdStorage(key: string, value: unknown): Promise<boolean> {
+  async restoreColdStorage(key: string, value: string): Promise<boolean> {
     await this.storage.coldStorage.set(key, value);
     return true;
   }
@@ -282,7 +282,7 @@ class ClientRestoreHost
    * @param key - Plugin cold-storage item key. 플러그인 콜드 스토리지 항목 키.
    * @param value - Decoded plugin cold-storage payload. 디코딩된 플러그인 콜드 스토리지 페이로드.
    */
-  async restorePluginColdStorage(key: string, value: unknown): Promise<boolean> {
+  async restorePluginColdStorage(key: string, value: string): Promise<boolean> {
     await this.storage.coldStorage.set(key, value);
     return true;
   }

@@ -1,12 +1,15 @@
 "use strict";
 
 import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
+import { sqlSettingUpsertSchema } from "../../shared/protocol/domain/settingSchema.ts";
 import type { SqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
 import {
   characterDataSchema,
   chatDataSchema,
   messageDataSchema,
+  moduleDataSchema,
   pluginDataSchema,
+  presetDataSchema,
 } from "../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import type { AuthorNoteRow } from "../../shared/protocol/src/authorNotes.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
@@ -47,13 +50,6 @@ interface PlanContext {
   authorNoteRows: AuthorNoteRow[];
   authorNoteSettingsSeen: boolean;
   allowScriptWrite: boolean;
-}
-
-function requirePlainObject(value: unknown, label: string): object {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new StoragePayloadError(`restore ${label} data must be an object`);
-  }
-  return value;
 }
 
 function createPlan(options: PlanOptions): RestoreBatchPlan {
@@ -144,10 +140,13 @@ const handlers: {
   },
   setting: (record, context) => {
     if (record.type === "setting") {
-      context.plan.commit.root.upserts.push({
+      const parsed = sqlSettingUpsertSchema.safeParse({
         key: record.key,
         value: record.value,
       });
+      if (parsed.success) {
+        context.plan.commit.root.upserts.push(parsed.data);
+      }
     }
   },
   "plugin-storage": (record, context) => {
@@ -168,7 +167,7 @@ const handlers: {
     context.plan.commit.presets.upserts.push({
       id: record.id,
       position: record.position,
-      data: requirePlainObject(record.data, "preset"),
+      data: presetDataSchema.parse(record.data),
     });
   },
   module: (record, context) => {
@@ -177,7 +176,7 @@ const handlers: {
     context.plan.commit.modules.upserts.push({
       id: record.id,
       position: record.position,
-      data: requirePlainObject(record.data, "module"),
+      data: moduleDataSchema.parse(record.data),
     });
   },
   plugin: (record, context) => {

@@ -656,42 +656,37 @@ export async function listPluginCustomStorageKeys(
 export async function getPluginCustomStorageValue(
   db: DbOrTrx,
   key: string,
-): Promise<unknown> {
+): Promise<string | undefined> {
   const row = await db
     .selectFrom("system.plugin_custom_storage")
     .select("value")
     .where("key", "=", key)
     .executeTakeFirst();
   if (!row) return undefined;
-  return decodeJsonValue(row.value);
+  const decoded = decodeJsonValue(row.value);
+  if (decoded === undefined) return undefined;
+  return typeof decoded === "string" ? decoded : JSON.stringify(decoded);
 }
 
 /**
- * Upserts (or deletes when `undefined`) a key-value entry in `system.plugin_custom_storage`.
+ * Upserts a string key-value entry in `system.plugin_custom_storage`.
+ * `system.plugin_custom_storage`에 문자열 키-값 항목을 업서트한다.
  *
- * @param db - Kysely database instance.
- * @param key - Storage key.
- * @param value - Value to store, or `undefined` to remove the key.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
+ * @param key - Storage key. 저장소 키.
+ * @param value - String value to store. 저장할 문자열 값.
+ * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백.
  */
 export async function setPluginCustomStorageValue(
   db: Kysely<PostgresDatabase>,
   key: string,
-  value: unknown,
+  value: string,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await lockStorageRevision(trx);
     const rev = await beginRevision(trx, "pluginCustomStorage:set");
     onRevision?.(rev);
-
-    if (value === undefined) {
-      await trx
-        .deleteFrom("system.plugin_custom_storage")
-        .where("key", "=", key)
-        .execute();
-      return;
-    }
 
     const encoded = JSON.stringify(encodeJsonValue(value));
     await trx

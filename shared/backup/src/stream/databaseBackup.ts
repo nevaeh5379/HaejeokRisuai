@@ -48,7 +48,7 @@ const backupKeyValueRecordSchema = z.strictObject({
 const backupPluginStorageRecordSchema = z.strictObject({
   type: z.literal("plugin-storage"),
   key: z.string(),
-  value: z.unknown(),
+  value: z.string(),
 });
 const backupPluginRecordSchema = z.strictObject({
   type: z.literal("plugin"),

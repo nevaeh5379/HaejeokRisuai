@@ -8,7 +8,6 @@ import type {
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { AssetCatalogRow } from "./relationalRows.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
-import { isArrayValue } from "./valueGuards.ts";
 
 /** Largest byte size a catalog row may declare, matching the JS safe integer range. */
 const MAX_SAFE_SIZE = Number.MAX_SAFE_INTEGER;
@@ -103,10 +102,6 @@ export function normalizeCatalogPageWindow(
 export function normalizeCatalogEntries(
   entries: readonly (AssetCatalogInput | null | undefined)[],
 ): AssetCatalogInput[] {
-  if (!isArrayValue(entries)) {
-    throw new StoragePayloadError("asset catalog entries must be an array");
-  }
-
   const byKey = new Map<string, AssetCatalogInput>();
   for (const entry of entries) {
     const key = normalizeCatalogKey(entry?.key);

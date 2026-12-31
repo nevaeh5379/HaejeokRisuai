@@ -577,7 +577,13 @@ async function applyPluginCustomStorageDatabaseField(
   for (const [customKey, customValue] of Object.entries(
     value.pluginCustomStorage,
   )) {
-    await storage.pluginCustomStorage.set(customKey, customValue);
+    if (customValue === undefined) continue;
+    await storage.pluginCustomStorage.set(
+      customKey,
+      typeof customValue === "string"
+        ? customValue
+        : JSON.stringify(customValue),
+    );
   }
 }
 
@@ -637,11 +643,19 @@ async function applyOtherDatabaseField(
     case "pluginCustomStorage":
       await applyPluginCustomStorageDatabaseField(value, storage);
       break;
-    default:
-      await storage.pluginCustomStorage.set(
-        key,
-        readPluginDatabaseEntry(value, key),
-      );
+    default: {
+      const entryValue = readPluginDatabaseEntry(value, key);
+      if (entryValue === undefined) {
+        await storage.pluginCustomStorage.delete(key);
+      } else {
+        await storage.pluginCustomStorage.set(
+          key,
+          typeof entryValue === "string"
+            ? entryValue
+            : JSON.stringify(entryValue),
+        );
+      }
+    }
   }
 }
 
@@ -682,7 +696,13 @@ export const pluginStorage = {
   setItem: async (key: string, value: unknown) => {
     logger.debug("pluginStorage.setItem: {key}", { key });
     const sql = await getSqlStorage();
-    return sql.pluginCustomStorage.set(key, value);
+    if (value === undefined) {
+      return sql.pluginCustomStorage.delete(key);
+    }
+    return sql.pluginCustomStorage.set(
+      key,
+      typeof value === "string" ? value : JSON.stringify(value),
+    );
   },
   removeItem: async (key: string) => {
     logger.debug("pluginStorage.removeItem: {key}", { key });

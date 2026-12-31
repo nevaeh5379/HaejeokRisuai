@@ -1,10 +1,11 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
+import { storedModulePayloadSchema } from "../../../shared/protocol/domain/moduleSchema.ts";
+import { pluginDataSchema } from "../../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { encodeScript } from "../../postgres/jsonCodec.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
-import { asJsonObject } from "./extensionNodes.ts";
 import {
   CUSTOM_STORAGE_KEY_BATCH,
   GENERIC_STREAM_BATCH,
@@ -17,7 +18,6 @@ import {
   migrateAuthorNotes,
   normalizeJsonText,
   parseJsonText,
-  readSqlRowProperty,
   writeSettingRow,
 } from "./migrationHelpers.ts";
 
@@ -242,12 +242,14 @@ export async function migrateSqliteV1Modules(
     const firstRow = rowResult.rows.at(0);
     if (!firstRow) continue;
     const row = moduleRowSchema.parse(firstRow);
-    const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
-    const parsedName = readSqlRowProperty(parsed, "name");
+    const parsedResult = storedModulePayloadSchema.safeParse(
+      parseJsonText(row.data_json),
+    );
+    const parsed = parsedResult.success ? parsedResult.data : {};
     const payload: SqlRow = {
       ...parsed,
       id: row.module_id,
-      name: typeof parsedName === "string" ? parsedName : row.name,
+      name: parsed.name ?? row.name,
     };
     delete payload.position;
 
@@ -344,7 +346,10 @@ export async function migrateSqliteV1Plugins(
       })
       .execute();
 
-    const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
+    const parsedResult = pluginDataSchema
+      .partial()
+      .safeParse(parseJsonText(row.data_json));
+    const parsed: SqlRow = parsedResult.success ? parsedResult.data : {};
     await insertChunked(
       trx,
       "system.plugin_values",

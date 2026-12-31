@@ -2,11 +2,21 @@ import { z } from "zod";
 import type { OpenAIChat } from "../../shared/chat/types.ts";
 import type { SerializableHypaV2Data } from "../../shared/protocol/domain/hypaV2Data.ts";
 import type { SerializableHypaV3Data } from "../../shared/protocol/domain/hypaV3Data.ts";
+import {
+  customScriptSchema,
+  loreBookSchema,
+  loreCacheSchema,
+} from "../../shared/protocol/domain/moduleSchema.ts";
 import { presetSchema } from "../../shared/protocol/domain/presetSchema.ts";
+import {
+  settingKeySchema,
+  settingValueSchema,
+} from "../../shared/protocol/domain/settingSchema.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import { illustrationSchema } from "../../shared/protocol/src/illustration.ts";
 import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
 import type { PluginRecordRow } from "./relationalRows.ts";
+import { decodeJsonValue } from "../postgres/jsonCodec.ts";
 import {
   characterDataSchema,
   chatDataSchema,
@@ -17,17 +27,14 @@ import {
 } from "../../shared/protocol/src/sqlCommitPayloadSchemas.ts";
 
 export type { SqlRow as SqlResultRow } from "./sqlDialect.ts";
-
-/** One persisted lorebook cache payload. */
-export const loreCacheSchema = z.strictObject({
-  key: z.string(),
-  data: z.array(z.string()),
-});
+export { customScriptSchema, loreBookSchema, loreCacheSchema };
 export type LoreCachePayload = z.infer<typeof loreCacheSchema>;
 
 /** Stored bot preset payload; legacy and extension fields stay intact. */
 export const botPresetPayloadSchema = z.strictObject({
   ...presetSchema.partial().shape,
+  id: z.string().optional(),
+  position: z.number().optional(),
   name: z.string().optional(),
   image: z.string().optional(),
   openAIKey: z.string().optional(),
@@ -41,6 +48,22 @@ export const storedBotPresetDataSchema = z.union([
   botPresetPayloadSchema,
 ]);
 export type StoredBotPresetData = z.infer<typeof storedBotPresetDataSchema>;
+
+/**
+ * Parses a stored `system.bot_presets.data` JSON string or object into a validated preset payload.
+ * 저장된 `system.bot_presets.data` JSON 문자열 또는 객체를 검증된 프리셋 페이로드로 파싱한다.
+ *
+ * @param raw - Raw column value (JSON string, object, or empty). 원시 컬럼 값(JSON 문자열, 객체 또는 빈 값).
+ * @returns Validated preset payload. 검증된 프리셋 페이로드.
+ */
+export function parseStoredBotPresetData(
+  raw: StoredBotPresetData | null | undefined,
+): BotPresetPayload {
+  if (raw === undefined || raw === null) return {};
+  return botPresetPayloadSchema.parse(
+    decodeJsonValue(typeof raw === "string" ? JSON.parse(raw) : raw),
+  );
+}
 
 const multiModalSchema = z.strictObject({
   type: z.enum(["image", "video", "audio", "signature"]),
@@ -135,37 +158,6 @@ export const triggerScriptPayloadSchema = z.strictObject({
   subModel: z.string().optional(),
 });
 export type TriggerScriptPayload = z.infer<typeof triggerScriptPayloadSchema>;
-
-/** One stored lorebook entry; unknown extensions survive the parse. */
-export const loreBookSchema = z.strictObject({
-  key: z.string(),
-  secondkey: z.string(),
-  insertorder: z.number(),
-  comment: z.string(),
-  content: z.string(),
-  mode: z.enum(["multiple", "constant", "normal", "child", "folder"]),
-  alwaysActive: z.boolean(),
-  selective: z.boolean(),
-  extentions: z
-    .strictObject({ risu_case_sensitive: z.boolean() })
-    .optional(),
-  activationPercent: z.number().optional(),
-  loreCache: loreCacheSchema.optional(),
-  useRegex: z.boolean().optional(),
-  bookVersion: z.number().optional(),
-  id: z.string().optional(),
-  folder: z.string().optional(),
-});
-
-/** Concrete shape of one stored global regex script. */
-export const customScriptSchema = z.strictObject({
-  comment: z.string(),
-  in: z.string(),
-  out: z.string(),
-  type: z.string(),
-  flag: z.string().optional(),
-  ableFlag: z.boolean().optional(),
-});
 
 const personaCoreShape = {
   personaPrompt: z.string(),
@@ -349,13 +341,13 @@ export const restoreRecordSchema: z.ZodType<RestoreRecord> =
     }),
     z.strictObject({
       type: z.literal("setting"),
-      key: z.string(),
-      value: z.unknown(),
+      key: settingKeySchema,
+      value: settingValueSchema,
     }),
     z.strictObject({
       type: z.literal("plugin-storage"),
       key: z.string(),
-      value: z.unknown(),
+      value: z.string(),
     }),
     z.strictObject({
       type: z.literal("plugin"),

@@ -148,7 +148,7 @@ function serverCreatedHandler(services: NodeServices) {
       auth: services.auth,
       proxy: services.proxy,
       realtime: services.realtime,
-      storageRpc: services.dispatchStorageRpc,
+      createStorageTrpcContext: services.createStorageTrpcContext,
     });
   };
 }

@@ -1,7 +1,6 @@
-import type {
-  BackendApiRouter,
-  StorageRpcInvocation,
-} from "../../../api/router.ts";
+import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/src/realtimeEvents.ts";
+import type { SqlCommit } from "../../../../shared/protocol/src/sqlCommit.ts";
+import type { BackendApiRouter } from "../../../api/router.ts";
 import { createBackendApiRouter } from "../../../api/router.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import { StorageDriverRegistry } from "../../../../shared/storage/src/driverSpi.ts";
@@ -17,8 +16,18 @@ export interface StorageRouterOptions {
   getStorage: () => ISqlStorage | null;
   /** Switches the active storage after driver activation. 드라이버 활성화 후 활성 저장소를 교체한다. */
   setStorage: (storage: ISqlStorage) => Promise<void> | void;
-  /** Reports completed RPC calls to the runtime write observer. 완료된 RPC 호출을 런타임 쓰기 관찰자에게 보고한다. */
-  onStorageRpc?: (invocation: StorageRpcInvocation) => void;
+  /** Reports typed mutation events to the runtime write observer. 타입 지정 변경 이벤트를 런타임 쓰기 관찰자에게 보고한다. */
+  onMutation?: (
+    event: RealtimeDatabaseChangeEvent,
+    revision: number | null,
+    sourceClientId: string | null,
+  ) => void;
+  /** Reports completed commits to the runtime write observer. 완료된 커밋을 런타임 쓰기 관찰자에게 보고한다. */
+  onCommit?: (
+    commit: SqlCommit,
+    revision: number,
+    sourceClientId: string | null,
+  ) => void;
 }
 
 /**
@@ -38,6 +47,7 @@ export function createStorageRouter(
     drivers: options.drivers,
     getStorage: options.getStorage,
     setStorage: options.setStorage,
-    onStorageRpc: options.onStorageRpc,
+    onMutation: options.onMutation,
+    onCommit: options.onCommit,
   });
 }

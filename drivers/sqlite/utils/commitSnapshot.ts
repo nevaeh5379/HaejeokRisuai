@@ -1,5 +1,7 @@
 import type { Kysely, Transaction } from "kysely";
+import { storedModulePayloadSchema } from "../../../shared/protocol/domain/moduleSchema.ts";
 import type { SqlDatabaseSnapshotResult } from "../../../shared/storage/src/sqlStorage.ts";
+import { parseStoredBotPresetData } from "../../common/domainSchemas.ts";
 import {
   createCharacterRelations,
   createChatRelations,
@@ -7,7 +9,6 @@ import {
   rebuildDatabaseGraph,
   rebuildPluginRecords,
 } from "../kysely/commonHelpers.ts";
-import { asPlainObject, requirePlainObject } from "../../common/valueGuards.ts";
 import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
 import { decodeJsonValue, decodeScript } from "../../postgres/jsonCodec.ts";
@@ -352,12 +353,11 @@ function collectSnapshotPluginEntries(
   if (rows.botPresetRows.length > 0) {
     entries.push([
       "botPresets",
-      rows.botPresetRows.map((row): SqlRow => {
-        const data = asPlainObject(decodeJsonValue(row.data));
-        return data
-          ? { ...data, id: row.preset_id }
-          : { id: row.preset_id, name: row.name };
-      }),
+      rows.botPresetRows.map((row) => ({
+        name: row.name,
+        ...parseStoredBotPresetData(row.data),
+        id: row.preset_id,
+      })),
     ]);
   }
 
@@ -369,11 +369,9 @@ function collectSnapshotPluginEntries(
     entries.push([
       "modules",
       rows.moduleRecords.map((r) => {
-        const rawModule: unknown = Object.getOwnPropertyDescriptor(
-          rebuiltModules,
-          r.module_id,
-        )?.value;
-        const parsed = requirePlainObject(rawModule, "module data");
+        const parsed = storedModulePayloadSchema.parse(
+          rebuiltModules[r.module_id],
+        );
         return { ...parsed, id: r.module_id };
       }),
     ]);
@@ -408,11 +406,6 @@ type SnapshotGraphRows = {
 };
 
 /** Rebuilds the relational graph sections of the snapshot database. */
-/** Bridges raw SQL rows into the JSON row shape the graph rebuild consumes. */
-function sqlRows<T extends object>(rows: readonly T[]): SqlRow[] {
-  return rows.map((row) => requirePlainObject(row, "snapshot row"));
-}
-
 function rebuildSnapshotGraph(
   database: SqlRow,
   rows: SnapshotGraphRows,
@@ -420,9 +413,9 @@ function rebuildSnapshotGraph(
   const { charCore, charRelations, chatCore, chatRelations, messageRows } = rows;
   rebuildDatabaseGraph({
     database,
-    characters: sqlRows(charCore.characters),
-    chats: sqlRows(chatCore.chats),
-    messages: sqlRows(messageRows.messages),
+    characters: [...charCore.characters],
+    chats: [...chatCore.chats],
+    messages: [...messageRows.messages],
     characterRelations: createCharacterRelations({
       attributes: [...charCore.charAttributes],
       tags: [...charCore.charTags],
