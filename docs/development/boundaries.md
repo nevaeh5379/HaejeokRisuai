@@ -1,4 +1,4 @@
-# `**/boundaries/**` — The LLM Poop-Smear Zone (Boundary Quarantine Guide)
+# `**/boundaries/**` — The LLM Poop-Smear Zone
 
 **`**/boundaries/**` is not an aspirational architecture layer. It is the quarantine zone where LLMs smeared poop—dumping `unknown`, ad-hoc coercions, and throwaway boundary glue ("LLM들의 똥칠 영역").**
 
