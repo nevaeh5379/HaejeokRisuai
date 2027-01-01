@@ -133,6 +133,9 @@ function createNodeStorageTransport(
     if (!headers.has("authorization")) {
       headers.set("authorization", `Bearer ${auth}`);
     }
+    if (!headers.has("x-risu-client-id")) {
+      headers.set("x-risu-client-id", getNodeClientSessionId());
+    }
     return await apiClient.request(path, { ...init, headers });
   };
 }

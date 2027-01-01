@@ -32,6 +32,7 @@ export type RealtimeModelJobSummary = Partial<
  * 영구 모델 잡이 생성되거나 종료 상태에 도달했을 때 전파되는 이벤트.
  */
 export interface RealtimeModelJobEvent {
+  readonly eventId?: number;
   readonly phase: ModelJobEventPhase;
   readonly job?: RealtimeModelJobSummary | null;
   readonly sourceClientId?: string | null;
@@ -42,6 +43,7 @@ export interface RealtimeModelJobEvent {
  * 허브가 보관하고 전파하는 생성 생명주기 상태.
  */
 export interface RealtimeGenerationState {
+  readonly eventId?: number;
   readonly chatId: string;
   readonly lifecycleId: string;
   readonly state: GenerationLifecycleState;
@@ -104,6 +106,7 @@ export interface RealtimeResyncRequiredEvent {
  * 데이터베이스 커밋이 무효화한 영역과 엔터티 ID를 담는 실시간 페이로드.
  */
 export type RealtimeDatabaseChangeEvent = {
+  readonly eventId?: number;
   readonly action?: string;
   readonly replaceAll?: boolean;
   readonly chatIds?: readonly string[];
@@ -132,6 +135,7 @@ export type RealtimeDatabaseChangeEvent = {
 export interface RealtimeEventMap {
   /** Compact notification emitted after an illustration image or terminal state is committed. */
   "illustration-progress": {
+    readonly eventId?: number;
     readonly characterId: string;
     readonly chatId: string;
     readonly messageId: string;
@@ -233,6 +237,7 @@ const nonNegativeInteger = nonNegativeSafeIntegerSchema;
 const idArray = (maxLength: number) =>
   z.array(boundedString(maxLength));
 const generationStateSchema = z.strictObject({
+  eventId: nonNegativeInteger.optional(),
   chatId: boundedString(MAX_EVENT_CHAT_ID_LENGTH),
   lifecycleId: boundedString(MAX_EVENT_LIFECYCLE_ID_LENGTH),
   state: z.enum(GENERATION_LIFECYCLE_STATES),
@@ -241,6 +246,7 @@ const generationStateSchema = z.strictObject({
   updatedAt: nonNegativeInteger.optional(),
 });
 const databaseChangeSchema = z.strictObject({
+  eventId: nonNegativeInteger.optional(),
   replaceAll: z.boolean().optional(),
   chatIds: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
   characterIds: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
@@ -316,6 +322,7 @@ const modelJobSummarySchema = z
     return summary;
   });
 const modelJobEventSchema = z.strictObject({
+  eventId: nonNegativeInteger.optional(),
   phase: z.enum(["created", "terminal"]),
   job: modelJobSummarySchema.nullable().optional(),
   sourceClientId: boundedString(MAX_EVENT_CLIENT_ID_LENGTH)
@@ -339,6 +346,7 @@ const wireId = z
   .max(256)
   .refine((value) => !hasControlCharacter(value));
 const illustrationProgressSchema = z.strictObject({
+  eventId: nonNegativeInteger.optional(),
   characterId: wireId,
   chatId: wireId,
   messageId: wireId,
