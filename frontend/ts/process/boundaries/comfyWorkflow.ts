@@ -344,7 +344,7 @@ export function parseComfyWorkflowList(value: unknown, url: string): string[] {
     const path = entryPath.replace(/\\/g, "/");
     if (/\.json$/i.test(path)) files.push(path);
   }
-  return [...new Set(files)].sort();
+  return [...new Set(files)].sort((a, b) => a.localeCompare(b));
 }
 
 export interface FetchComfyWorkflowJsonOptions {

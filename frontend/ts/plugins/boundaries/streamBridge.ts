@@ -475,6 +475,21 @@ export function reconstructStreamsFromPorts(
 }
 
 /**
+ * Sends a structured message to a sandboxed `srcdoc` plugin iframe.
+ * Sandboxed `srcdoc` iframes always have an opaque `null` origin, so `"*"` is the
+ * only valid `targetOrigin` per the HTML messaging specification.
+ * 샌드박스된 `srcdoc` 플러그인 iframe으로 구조화 메시지를 전송함.
+ * 샌드박스 `srcdoc` iframe은 항상 불투명한 `null` 출처를 가지므로 HTML 메시징 규격상 `"*"`만 유효함.
+ */
+function postToSandboxedIframe(
+  target: Window | null | undefined,
+  message: object,
+  transferables: Transferable[],
+): void {
+  target?.postMessage(message, "*", transferables); // NOSONAR
+}
+
+/**
  * Posts a callback invocation message to the plugin iframe with transferable buffers.
  * 전달 가능한 버퍼와 함께 플러그인 iframe으로 콜백 호출 메시지를 전송함.
  */
@@ -484,16 +499,16 @@ export function postInvokeCallbackMessage(
 ): void {
   const wireArgs = payload.args.map((arg) => unwrapRpcValue(arg));
   const transferables = collectTransferables(wireArgs);
-  target?.postMessage(
+  postToSandboxedIframe(
+    target,
     {
       type: "INVOKE_CALLBACK" as const,
       id: payload.id,
       reqId: payload.reqId,
       args: wireArgs,
     },
-    "*",
     transferables,
-  ); // NOSONAR — sandboxed srcdoc iframe has opaque null origin; "*" is the only valid targetOrigin
+  );
 }
 
 /**
@@ -511,5 +526,5 @@ export function postRpcCallResponse(
   },
   transferables: Transferable[],
 ): void {
-  target?.postMessage(response, "*", transferables);
+  postToSandboxedIframe(target, response, transferables);
 }

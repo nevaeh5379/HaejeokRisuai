@@ -129,8 +129,12 @@ export class RpcSqlStorage implements ISqlStorage {
     return this.enabled;
   }
 
-  getRevision(): number {
+  private readCachedRevision(): number {
     return this.currentRevision;
+  }
+
+  getRevision(): number {
+    return this.readCachedRevision();
   }
 
   async getState(): Promise<State> {
