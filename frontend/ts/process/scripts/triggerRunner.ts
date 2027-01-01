@@ -1,10 +1,6 @@
 import { isBoundaryNullish } from "../boundaries/json";
-import { z } from "zod";
 import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
-import {
-  triggerConditionSchema,
-  triggerEffectSchema,
-} from "../../character/cards/importTriggerSchema";
+import { triggerscriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
@@ -66,22 +62,7 @@ type TriggerArg = {
   preloadedModules?: RisuModule[];
 };
 
-const triggerScriptSchema = z.strictObject({
-  comment: z.string(),
-  type: z.enum(["start", "manual", "output", "input", "display", "request"]),
-  conditions: z.array(triggerConditionSchema),
-  effect: z.array(triggerEffectSchema),
-  lowLevelAccess: z.boolean().optional(),
-  subModel: z.string().optional(),
-  sourceModuleId: z.string().optional(),
-  sandboxGroupId: z.string().optional(),
-  sandboxGroupName: z.string().optional(),
-  sandboxInstanceId: z.string().optional(),
-  sandboxOwnerModuleIds: z.array(z.string()).optional(),
-  sandboxModuleIds: z.array(z.string()).optional(),
-});
-
-type ParsedTriggerScript = z.infer<typeof triggerScriptSchema>;
+type ParsedTriggerScript = triggerscript;
 
 /**
  * Copies defined optional metadata fields from a parsed trigger script.
@@ -128,7 +109,7 @@ function applyTriggerSandboxMetadata(
 function parseTriggerScriptCandidate(
   value: triggerscript,
 ): triggerscript | null {
-  const result = triggerScriptSchema.safeParse(value);
+  const result = triggerscriptSchema.safeParse(value);
   if (!result.success) return null;
   const parsed = result.data;
   const trigger: triggerscript = {
@@ -150,8 +131,8 @@ function collectCharacterTriggers(
   for (const raw of char.triggerscript) {
     const parsed =
       typeof raw === "string"
-        ? safeParseJsonWithSchema(raw, triggerScriptSchema)
-        : triggerScriptSchema.safeParse(raw);
+        ? safeParseJsonWithSchema(raw, triggerscriptSchema)
+        : triggerscriptSchema.safeParse(raw);
     if (!parsed?.success) continue;
     const trigger = parseTriggerScriptCandidate(parsed.data);
     if (trigger) {

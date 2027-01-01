@@ -1,39 +1,18 @@
 import { z } from "zod";
 import { measureJsonPayloadBytes } from "./json.ts";
-import type {
-  IllustrationAction,
-  IllustrationTagRequest,
-  IllustrationTarget,
+import {
+  illustrationActionSchema,
+  illustrationTargetSchema,
+  type IllustrationAction,
+  type IllustrationTagRequest,
+  type IllustrationTarget,
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { ImageGenerationResponseData } from "../../../../shared/protocol/src/imageGeneration.ts";
 
-const TARGET_ID_MAX_LENGTH = 256;
 const FORBIDDEN_SUBMODEL_HEADERS_REGEX =
   /^(host|connection|content-length|risu-auth|x-risu-client-id)$/i;
 const HEADER_NEWLINE_REGEX = /[\r\n]/;
 const MAX_TAG_REQUEST_BYTES = 16 * 1024 * 1024;
-
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    if (value.charCodeAt(index) <= 31) return true;
-  }
-  return false;
-}
-
-const targetIdSchema = z
-  .string()
-  .min(1)
-  .max(TARGET_ID_MAX_LENGTH)
-  .refine((value) => !hasControlCharacter(value));
-
-const illustrationTargetSchema = z.strictObject({
-  characterId: targetIdSchema,
-  chatId: targetIdSchema,
-  messageId: targetIdSchema,
-  illustrationId: targetIdSchema,
-});
-
-const illustrationActionSchema = z.enum(["retry", "regenerate", "rewrite"]);
 
 const tagRequestBodySchema = z.strictObject({
   stream: z.boolean().optional(),

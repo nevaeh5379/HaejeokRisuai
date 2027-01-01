@@ -3,6 +3,11 @@ import {
     parseJsonWithSchema,
     safeParseJsonWithSchema,
 } from "@risuai/protocol/boundaries/json.ts";
+import {
+    imageLoraSchema,
+    naiVibeDataSchema,
+    naiVibeEncodingSchema,
+} from "@risuai/protocol/src/imageGeneration.ts";
 import { createWaveSpeedPayloadParser } from "src/ts/boundaries/ui";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { HypaV3Settings } from "@risuai/protocol/domain/hypav3Preset.ts";
@@ -127,16 +132,11 @@ export interface WavespeedModel {
     supportsLoras: boolean;
 }
 
-const wavespeedLoraSchema = z.strictObject({
-    path: z.string(),
-    scale: z.number(),
-});
-
 const wavespeedPropertySchema = z.strictObject({
     type: z.string().optional(),
 });
 
-const wavespeedResponseSchema = z.strictObject({
+const wavespeedModelsResponseSchema = z.strictObject({
     code: z.number(),
     data: z.array(
         z.strictObject({
@@ -156,7 +156,7 @@ const wavespeedResponseSchema = z.strictObject({
                                                 loras: z
                                                     .union([
                                                         wavespeedPropertySchema,
-                                                        z.array(wavespeedLoraSchema),
+                                                        z.array(imageLoraSchema),
                                                         z.string(),
                                                         z.number(),
                                                         z.boolean(),
@@ -184,7 +184,7 @@ const wavespeedResponseSchema = z.strictObject({
  * @returns Normalized model list, or null when the response is invalid. 정규화된 모델 목록, 응답이 유효하지 않을 시 null.
  */
 export const parseWavespeedModels = createWaveSpeedPayloadParser(
-    wavespeedResponseSchema,
+    wavespeedModelsResponseSchema,
     (parsed) => {
         if (parsed.code !== 200) return null;
         return parsed.data
@@ -246,35 +246,8 @@ export function filterWavespeedModels(
     });
 }
 
-export type NaiVibeData = NonNullable<SettingFields["NAIImgConfig"]["vibe_data"]>;
-export type NaiVibeEncoding = NaiVibeData["encodings"][string][string];
-
-const naiVibeEncodingSchema = z.strictObject({
-    encoding: z.string(),
-    params: z.strictObject({
-        information_extracted: z.number(),
-    }),
-});
-
-const naiVibeDataSchema = z.strictObject({
-    identifier: z.string(),
-    version: z.number(),
-    type: z.string(),
-    image: z.string(),
-    id: z.string(),
-    encodings: z.record(
-        z.string(),
-        z.record(z.string(), naiVibeEncodingSchema),
-    ),
-    name: z.string(),
-    thumbnail: z.string(),
-    createdAt: z.number(),
-    importInfo: z.strictObject({
-        model: z.string(),
-        information_extracted: z.number(),
-        strength: z.number(),
-    }),
-});
+export type NaiVibeData = z.infer<typeof naiVibeDataSchema>;
+export type NaiVibeEncoding = z.infer<typeof naiVibeEncodingSchema>;
 
 /**
  * Parses and validates a NovelAI vibe transfer JSON file.

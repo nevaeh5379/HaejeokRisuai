@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  comfyErrorResponseSchema,
   comfyHistoryResponseSchema,
   comfyPromptResponseSchema,
   falImageResponseSchema,
@@ -9,25 +10,6 @@ import {
   webUiImageResponseSchema,
   type ImageGenerationResponseData,
 } from "@risuai/protocol/src/imageGeneration.ts";
-
-const comfyErrorDetailSchema = z.strictObject({
-  type: z.string().optional(),
-  extra_info: z.strictObject({ input_name: z.string().optional() }).optional(),
-});
-
-const comfyNodeErrorSchema = z.strictObject({
-  errors: z.array(comfyErrorDetailSchema).optional(),
-});
-
-const comfyErrorResponseSchema = z.union([
-  z.strictObject({
-    error: comfyErrorDetailSchema,
-    node_errors: z.record(z.string(), comfyNodeErrorSchema).optional(),
-  }),
-  z.strictObject({
-    node_errors: z.record(z.string(), comfyNodeErrorSchema),
-  }),
-]);
 
 const imageGenerationResponseDataSchema: z.ZodType<ImageGenerationResponseData> =
   z.union([

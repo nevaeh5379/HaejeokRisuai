@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { rawTriggerScriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -16,22 +16,6 @@ import {
 import { runScripted } from "./index";
 import type { LuaHandlerResult } from "./runHelpers";
 import type { Chat, ScriptMeta } from "./types";
-
-const rawTriggerEffectSchema = z.object({
-  type: z.string(),
-  code: z.string().optional(),
-});
-
-const rawTriggerSchema = z.object({
-  effect: z.array(rawTriggerEffectSchema).optional(),
-  lowLevelAccess: z.boolean().optional(),
-  subModel: z.string().optional(),
-  sourceModuleId: z.string().optional(),
-  sandboxOwnerModuleIds: z.array(z.string()).optional(),
-  sandboxGroupId: z.string().optional(),
-  sandboxInstanceId: z.string().optional(),
-  sandboxModuleIds: z.array(z.string()).optional(),
-});
 
 type RunnableTrigger = {
   effect?: Array<{ type?: string; code?: string }>;
@@ -118,7 +102,7 @@ function parseRawTriggerString(
   }
   let parsed: RunnableTrigger | null = null;
   try {
-    const checked = rawTriggerSchema.safeParse(JSON.parse(raw));
+    const checked = rawTriggerScriptSchema.safeParse(JSON.parse(raw));
     if (checked.success) parsed = { ...checked.data, lowLevelAccess };
   } catch {
     parsed = null;
@@ -141,7 +125,7 @@ function parseRawTriggerObject(
     : existing?.lowLevelFalse;
   if (cached !== undefined) return cached;
 
-  const checked = rawTriggerSchema.safeParse(raw);
+  const checked = rawTriggerScriptSchema.safeParse(raw);
   const parsed = checked.success ? { ...checked.data, lowLevelAccess } : null;
   const entry = existing ?? {};
   if (lowLevelAccess) entry.lowLevelTrue = parsed;

@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  triggerConditionSchema,
-  triggerEffectSchema,
-} from "../../character/cards/importTriggerSchema";
+import { triggerscriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
 import type {
@@ -58,20 +55,12 @@ export const rawCustomScriptSchema = z.object({
 });
 
 /** Zod schema for an imported trigger script entry. 가져온 트리거 스크립트 항목의 Zod 스키마. */
-export const rawTriggerScriptSchema = z.object({
-  comment: z.string().optional(),
-  type: z.string().optional(),
-  conditions: z.array(triggerConditionSchema).optional(),
-  effect: z.array(triggerEffectSchema).optional(),
-  lowLevelAccess: z.boolean().optional(),
-  subModel: z.string().optional(),
-  sourceModuleId: z.string().optional(),
-  sandboxOwnerModuleIds: stringArraySchema.optional(),
-  sandboxGroupId: z.string().optional(),
-  sandboxGroupName: z.string().optional(),
-  sandboxInstanceId: z.string().optional(),
-  sandboxModuleIds: stringArraySchema.optional(),
-});
+export const rawTriggerScriptSchema = z
+  .object({
+    ...triggerscriptSchema.shape,
+    type: z.string(),
+  })
+  .partial();
 
 const rawModuleRequestRuleSchema = z.object({
   enabled: z.boolean(),

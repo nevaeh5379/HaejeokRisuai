@@ -76,7 +76,7 @@ export const IMAGE_PROVIDER_IDS: readonly ImageProviderId[] = Object.freeze([
  *
  * 한국어: WebUI의 크기·샘플링·고해상도 생성 옵션.
  */
-const sdConfigSchema = z.strictObject({
+export const sdConfigSchema = z.strictObject({
   width: z.number(),
   height: z.number(),
   sampler_name: z.string(),
@@ -93,7 +93,7 @@ export type sdConfig = z.infer<typeof sdConfigSchema>;
  *
  * 한국어: NovelAI 캐릭터 캡션과 정규화한 이미지 좌표 정보.
  */
-const naiImgConfigV4CharCaptionSchema = z.strictObject({
+export const naiImgConfigV4CharCaptionSchema = z.strictObject({
   char_caption: z.string(),
   centers: z.array(z.strictObject({ x: z.number(), y: z.number() })),
 });
@@ -106,7 +106,7 @@ export type NAIImgConfigV4CharCaption = z.infer<
  *
  * 한국어: NovelAI V4의 전체 캡션과 캐릭터별 캡션 묶음.
  */
-const naiImgConfigV4CaptionSchema = z.strictObject({
+export const naiImgConfigV4CaptionSchema = z.strictObject({
   base_caption: z.string(),
   char_captions: z.array(naiImgConfigV4CharCaptionSchema),
 });
@@ -119,7 +119,7 @@ export type NAIImgConfigV4Caption = z.infer<
  *
  * 한국어: NovelAI V4의 긍정 캡션·좌표·순서 옵션.
  */
-const naiImgConfigV4PromptSchema = z.strictObject({
+export const naiImgConfigV4PromptSchema = z.strictObject({
   caption: naiImgConfigV4CaptionSchema,
   use_coords: z.boolean(),
   use_order: z.boolean(),
@@ -133,7 +133,7 @@ export type NAIImgConfigV4Prompt = z.infer<
  *
  * 한국어: NovelAI V4 네거티브 캡션·기존 원하지 않는 내용 처리 옵션.
  */
-const naiImgConfigV4NegativePromptSchema = z.strictObject({
+export const naiImgConfigV4NegativePromptSchema = z.strictObject({
   caption: naiImgConfigV4CaptionSchema,
   legacy_uc: z.boolean(),
 });
@@ -146,7 +146,7 @@ export type NAIImgConfigV4NegativePrompt = z.infer<
  *
  * 한국어: NovelAI vibe 인코딩과 정보 추출 설정.
  */
-const naiVibeEncodingSchema = z.strictObject({
+export const naiVibeEncodingSchema = z.strictObject({
   encoding: z.string(),
   params: z.strictObject({ information_extracted: z.number() }),
 });
@@ -157,7 +157,7 @@ export type NAIVibeEncoding = z.infer<typeof naiVibeEncodingSchema>;
  *
  * 한국어: 모델별 캐시 인코딩과 가져오기 정보를 포함한 NovelAI vibe 참조 데이터.
  */
-const naiVibeDataSchema = z.strictObject({
+export const naiVibeDataSchema = z.strictObject({
   identifier: z.string(),
   version: z.number(),
   type: z.string(),
@@ -183,7 +183,7 @@ export type NAIVibeData = z.infer<typeof naiVibeDataSchema>;
  *
  * 한국어: NovelAI 샘플링·이미지 변환·vibe·캐릭터 참조 기능을 유지하는 설정.
  */
-const naiImgConfigSchema = z.strictObject({
+export const naiImgConfigSchema = z.strictObject({
   width: z.number(),
   height: z.number(),
   sampler: z.string(),
@@ -221,7 +221,7 @@ export type NAIImgConfig = z.infer<typeof naiImgConfigSchema>;
  *
  * 한국어: ComfyUI 워크플로·기존 방식의 프롬프트 입력 노드·결과 대기 시간 설정.
  */
-const comfyWorkflowSchema = z.strictObject({
+export const comfyWorkflowSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   workflow: z.string(),
@@ -233,7 +233,7 @@ export type ComfyWorkflow = z.infer<typeof comfyWorkflowSchema>;
  *
  * 한국어: ComfyUI 워크플로·기존 방식의 프롬프트 입력 노드·결과 대기 시간 설정.
  */
-const comfyConfigSchema = z.strictObject({
+export const comfyConfigSchema = z.strictObject({
   workflow: z.string(),
   workflows: z.array(comfyWorkflowSchema).optional(),
   selectedWorkflowId: z.string().optional(),
@@ -245,7 +245,7 @@ const comfyConfigSchema = z.strictObject({
 });
 export type ComfyConfig = z.infer<typeof comfyConfigSchema>;
 
-const imageLoraSchema = z.strictObject({
+export const imageLoraSchema = z.strictObject({
   path: z.string(),
   scale: z.number(),
 });
@@ -558,18 +558,18 @@ export const comfyPromptResponseSchema = z.strictObject({
 });
 export type ComfyPromptResponse = z.infer<typeof comfyPromptResponseSchema>;
 
-const comfyErrorDetailSchema = z.strictObject({
+export const comfyErrorDetailSchema = z.strictObject({
   type: z.string().optional(),
   extra_info: z.strictObject({ input_name: z.string().optional() }).optional(),
 });
 export type ComfyErrorDetail = z.infer<typeof comfyErrorDetailSchema>;
 
-const comfyNodeErrorSchema = z.strictObject({
+export const comfyNodeErrorSchema = z.strictObject({
   errors: z.array(comfyErrorDetailSchema).optional(),
 });
 export type ComfyNodeError = z.infer<typeof comfyNodeErrorSchema>;
 
-const comfyErrorResponseSchema = z.union([
+export const comfyErrorResponseSchema = z.union([
   z.strictObject({
     error: comfyErrorDetailSchema,
     node_errors: z.record(z.string(), comfyNodeErrorSchema).optional(),
@@ -624,6 +624,7 @@ export type ImageGenerationResponseData =
   | ComfyErrorResponse
   | FalImageResponse
   | Record<string, ComfyHistoryItem>
+  | object
   | undefined;
 
 export const imageGenerationRequestOptionsSchema = z.strictObject({

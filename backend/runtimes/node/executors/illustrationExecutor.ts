@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Hono, MiddlewareHandler } from "hono";
-import { z } from "zod";
 import {
   applyIllustrationAction,
   composeIllustrationPrompts,
+  illustrationTargetSchema,
   isIllustrationBusy,
   needsIllustrationTags,
   parseIllustrationSettings,
@@ -59,7 +59,6 @@ const MAX_PENDING_JOBS = 8;
 const MAX_PENDING_REQUEST_BYTES = 32 * 1024 * 1024;
 const MAX_TAG_REQUEST_BYTES = 16 * 1024 * 1024;
 const UPDATE_ATTEMPTS = 5;
-const TARGET_ID_MAX_LENGTH = 256;
 
 class IllustrationQueueFullError extends Error {
   constructor() {
@@ -201,27 +200,6 @@ export function createIllustrationStorageView(storage: ISqlStorage): Storage {
     updateMessage: (id, patch, revision) => storage.message.update(id, patch, revision),
   };
 }
-
-/** Checks whether a string contains C0 control characters. 문자열에 C0 제어 문자가 포함되었는지 확인한다. */
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    if (value.charCodeAt(index) <= 31) return true;
-  }
-  return false;
-}
-
-const targetIdSchema = z
-  .string()
-  .min(1)
-  .max(TARGET_ID_MAX_LENGTH)
-  .refine((value) => !hasControlCharacter(value));
-
-const illustrationTargetSchema = z.strictObject({
-  characterId: targetIdSchema,
-  chatId: targetIdSchema,
-  messageId: targetIdSchema,
-  illustrationId: targetIdSchema,
-});
 
 /**
  * Validates target IDs at the HTTP boundary and copies accepted fields.

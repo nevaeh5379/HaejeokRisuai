@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  imageLoraSchema,
+  naiVibeDataSchema,
+} from "../src/imageGeneration.ts";
 import { customScriptSchema, loreBookSchema } from "./moduleSchema.ts";
 
 const legacyLoreBookWithDefaultsSchema = z.strictObject({
@@ -136,6 +140,10 @@ export const naiImgConfigSchema = z.strictObject({
   legacy_uc: z.boolean().default(false),
   v4_prompt: naiV4PromptSchema.prefault({}),
   v4_negative_prompt: naiV4NegativePromptSchema.prefault({}),
+  reference_image_multiple: z.array(z.string()).optional(),
+  reference_strength_multiple: z.array(z.number()).optional(),
+  vibe_data: naiVibeDataSchema.optional(),
+  vibe_model_selection: z.string().optional(),
   variety_plus: z.boolean().default(false),
   decrisp: z.boolean().default(false),
   reference_mode: z.string().default(""),
@@ -473,8 +481,8 @@ export const wavespeedImageSchema = z.strictObject({
   loras: z
     .array(
       z.strictObject({
-        path: z.string().default(""),
-        scale: z.number().default(1),
+        path: imageLoraSchema.shape.path.default(""),
+        scale: imageLoraSchema.shape.scale.default(1),
       }),
     )
     .default(() => []),

@@ -398,17 +398,49 @@ export function needsIllustrationTags(
   ).some(Boolean);
 }
 
+const TARGET_ID_MAX_LENGTH = 256;
+
+/**
+ * Checks whether a string contains ASCII C0 control characters.
+ * 문자열에 ASCII C0 제어 문자가 포함되어 있는지 확인한다.
+ *
+ * @param value - String to inspect. 검사할 문자열.
+ * @returns `true` if any code unit is `<= 31`. 코드 유닛이 `31` 이하이면 `true`.
+ */
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    if (value.charCodeAt(index) <= 31) return true;
+  }
+  return false;
+}
+
+/**
+ * Validates one bounded illustration target identifier without control characters.
+ * 제어 문자가 없는 길이 제한 삽화 대상 식별자 하나를 검증하는 스키마.
+ */
+export const illustrationTargetIdSchema = z
+  .string()
+  .min(1)
+  .max(TARGET_ID_MAX_LENGTH)
+  .refine((value) => !hasControlCharacter(value));
+
+/**
+ * Validates the four stable identifiers that locate an illustration slot.
+ * 삽화 자리를 식별하는 네 개의 안정적인 ID를 검증하는 스키마.
+ */
+export const illustrationTargetSchema = z.strictObject({
+  characterId: illustrationTargetIdSchema,
+  chatId: illustrationTargetIdSchema,
+  messageId: illustrationTargetIdSchema,
+  illustrationId: illustrationTargetIdSchema,
+});
+
 /**
  * Identifies a slot across chat switches using stable IDs rather than array indices.
  *
  * 한국어: 배열 인덱스 대신 안정적인 ID로 채팅 전환 후에도 삽화 자리를 식별하는 대상 정보.
  */
-export interface IllustrationTarget {
-  characterId: string;
-  chatId: string;
-  messageId: string;
-  illustrationId: string;
-}
+export type IllustrationTarget = z.infer<typeof illustrationTargetSchema>;
 
 /**
  * Defines the message fields required by the portable illustration helpers.
