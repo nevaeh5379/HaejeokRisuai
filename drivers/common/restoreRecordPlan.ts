@@ -137,6 +137,11 @@ function collectConversation(plan: RestoreBatchPlan, row: ConversationRecord): v
   }
 }
 
+/** Returns a non-empty identifier string, or `null` when empty or absent. 비어 있지 않은 식별자 문자열을 반환하며 없거나 빈 문자열이면 `null`을 반환한다. */
+function nonEmptyId(value: string | null | undefined): string | null {
+  return value && value.length > 0 ? value : null;
+}
+
 /** Collects graph metadata for the final link pass. 최종 연결 단계에 사용할 그래프 메타데이터를 수집한다. */
 function collectGraph(plan: RestoreBatchPlan, row: GraphRecord): void {
   switch (row.type) {
@@ -145,9 +150,9 @@ function collectGraph(plan: RestoreBatchPlan, row: GraphRecord): void {
         chatId: row.chatId,
         id: row.data.id,
         reason: row.data.reason,
-        parentBranchId: row.data.parentBranchId ?? null,
-        forkMessageId: row.data.forkMessageId ?? null,
-        headMessageId: row.data.headMessageId ?? null,
+        parentBranchId: nonEmptyId(row.data.parentBranchId),
+        forkMessageId: nonEmptyId(row.data.forkMessageId),
+        headMessageId: nonEmptyId(row.data.headMessageId),
         createdAt: row.data.createdAt ?? 0,
       });
       break;

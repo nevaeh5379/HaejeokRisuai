@@ -24,6 +24,26 @@ interface RestoreRunOptions {
   sourceRevision: number;
 }
 
+/** Converts a staged message row into a branch link when its chat uses explicit branches. 명시적 분기를 사용하는 채팅의 스테이징 메시지 행을 분기 링크로 변환한다. */
+function toBranchLink(
+  row: RestoreRecord,
+  chats: ReadonlySet<string>,
+): BranchLink | null {
+  if (row.type !== "message" || !chats.has(row.chatId) || !row.originBranchId) {
+    return null;
+  }
+  const parentMessageId =
+    row.parentMessageId && row.parentMessageId.length > 0
+      ? row.parentMessageId
+      : null;
+  return {
+    chatId: row.chatId,
+    messageId: row.id,
+    parentMessageId,
+    originBranchId: row.originBranchId,
+  };
+}
+
 /** Streams message ancestry after all branches exist. 모든 분기가 생성된 후 메시지 상위 관계를 스트리밍한다. */
 async function writeLinks(
   storage: ISqlStorage,
@@ -38,14 +58,8 @@ async function writeLinks(
     cursor = batch.lastSequence;
     const links: BranchLink[] = [];
     for (const row of batch.records) {
-      if (row.type === "message" && chats.has(row.chatId) && row.originBranchId) {
-        links.push({
-          chatId: row.chatId,
-          messageId: row.id,
-          parentMessageId: row.parentMessageId ?? null,
-          originBranchId: row.originBranchId,
-        });
-      }
+      const link = toBranchLink(row, chats);
+      if (link) links.push(link);
     }
     if (links.length) await storage.branch.upsertLinks(links);
   }

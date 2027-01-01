@@ -1,5 +1,8 @@
-import { replaceGraphs, upsertLinks } from "../../common/writes/branches.ts";
-import type { WriteTables } from "../../common/writes/records.ts";
+import {
+  replaceGraphs,
+  upsertLinks,
+  type BranchWriteTables,
+} from "../../common/writes/branches.ts";
 import type { BranchGraphWrite, BranchLink } from "../../../shared/protocol/domain/storageWrites.ts";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type {
@@ -173,13 +176,13 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
   async replaceGraphs(input: BranchGraphWrite): Promise<void> {
     if (input.branches.length + input.activeBranches.length === 0) return;
     await writeBatch(this.ctx, "branch:replaceGraphs", trx =>
-      replaceGraphs(trx.$pickTables<keyof WriteTables>(), input));
+      replaceGraphs(trx.$pickTables<keyof BranchWriteTables>(), input));
   }
 
   /** Saves message ancestry atomically. 메시지의 상위 관계를 원자적으로 저장한다. */
   async upsertLinks(links: readonly BranchLink[]): Promise<void> {
     if (links.length === 0) return;
     await writeBatch(this.ctx, "branch:upsertLinks", trx =>
-      upsertLinks(trx.$pickTables<keyof WriteTables>(), links));
+      upsertLinks(trx.$pickTables<keyof BranchWriteTables>(), links));
   }
 }
