@@ -350,9 +350,9 @@ export const wavespeedImageSchema = z.strictObject({
   reference_base64image: z.string().default(""),
 });
 
-export const staticsSchema = z.strictObject({
-  messages: z.number().default(0),
-  imports: z.number().default(0),
+export const staticsSchema = z.object({
+  messages: z.number(),
+  imports: z.number(),
 });
 
 export const loadoutApplyOptionsSchema = z.strictObject({

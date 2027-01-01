@@ -39,7 +39,7 @@ export const promptSettingsSchema = z.strictObject({
  * Formatting prefixes and options for text-generation-webui (Ooba).
  * text-generation-webui (Ooba)용 포매팅 접두사 및 옵션.
  */
-export const oobaFormattingSchema = z.strictObject({
+export const oobaFormattingSchema = z.object({
   header: z.string().default(defaultOoba.formating.header),
   systemPrefix: z.string().default(defaultOoba.formating.systemPrefix),
   userPrefix: z.string().default(defaultOoba.formating.userPrefix),
@@ -239,15 +239,15 @@ const oobaRequestParamsSchema = z.strictObject({
 }) satisfies z.ZodType<OobaChatCompletionRequestParams>;
 
 const promptRoleSchema = z.enum(["user", "bot", "system"]);
-const promptItemSchema = z.union([
-  z.strictObject({
+const promptItemSchema = z.discriminatedUnion("type", [
+  z.object({
     type: z.enum(["plain", "jailbreak", "cot"]),
     type2: z.enum(["normal", "globalNote", "main"]),
     text: z.string(),
     role: promptRoleSchema,
     name: z.string().optional(),
   }),
-  z.strictObject({
+  z.object({
     type: z.enum([
       "persona",
       "description",
@@ -259,26 +259,30 @@ const promptItemSchema = z.union([
     role2: promptRoleSchema.optional(),
     name: z.string().optional(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("authornote"),
-    innerFormat: z.string().optional(),
+    innerFormat: z
+      .string()
+      .nullable()
+      .transform((value) => value ?? undefined)
+      .optional(),
     defaultText: z.string().optional(),
     role2: promptRoleSchema.optional(),
     name: z.string().optional(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("chat"),
     rangeStart: z.number(),
     rangeEnd: z.union([z.number(), z.literal("end")]),
     chatAsOriginalOnSystem: z.boolean().optional(),
     name: z.string().optional(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("chatML"),
     text: z.string(),
     name: z.string().optional(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("cache"),
     name: z.string(),
     depth: z.number(),

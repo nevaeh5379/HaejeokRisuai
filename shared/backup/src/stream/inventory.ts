@@ -21,6 +21,7 @@ const characterInventorySchema = z.object({
   additionalAssets: z.array(assetRefTupleSchema).optional(),
   vits: z
     .object({ files: z.record(z.string(), z.string()).optional() })
+    .nullable()
     .optional(),
   ccAssets: z
     .array(

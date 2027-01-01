@@ -12,6 +12,7 @@ import {
 } from "./moduleSchema.ts";
 import { pluginSchema } from "./databaseValueSchemas.ts";
 import { presetSchema } from "./presetSchema.ts";
+import { scalarValueSchema } from "./primitives.ts";
 import { triggerscriptSchema } from "./triggerSchema.ts";
 import { settingKeySchema, settingValueSchema } from "./settingSchema.ts";
 
@@ -21,7 +22,7 @@ export { hypaV2DataSchema, hypaV3DataSchema, openAIChatSchema };
 export const moduleDataSchema = storedModulePayloadSchema;
 
 /** Persisted preset record payload reused across restore, backup, and sync schemas. 복원·백업·동기화 스키마에서 공용으로 사용하는 저장 프리셋 레코드 페이로드. */
-export const presetDataSchema = z.strictObject({
+export const presetDataSchema = z.object({
   ...presetSchema.partial().shape,
   id: z.string().optional(),
   position: z.number().optional(),
@@ -36,14 +37,14 @@ export const pluginDataSchema = pluginSchema
   .omit({ script: true })
   .extend({ id: z.string().optional(), position: z.number().optional() });
 
-export const messageGenerationInfoSchema = z.strictObject({
+export const messageGenerationInfoSchema = z.object({
   model: z.string().optional(),
   generationId: z.string().optional(),
   inputTokens: z.number().optional(),
   outputTokens: z.number().optional(),
   maxContext: z.number().optional(),
   stageTiming: z
-    .strictObject({
+    .object({
       stage1: z.number().optional(),
       stage2: z.number().optional(),
       stage3: z.number().optional(),
@@ -52,19 +53,27 @@ export const messageGenerationInfoSchema = z.strictObject({
     .optional(),
 });
 
-export const messagePresetInfoSchema = z.strictObject({
+export const messagePresetInfoSchema = z.object({
   promptName: z.string().optional(),
-  promptToggles: z.array(z.strictObject({ key: z.string(), value: z.string() })).optional(),
+  promptToggles: z
+    .array(
+      z.object({
+        key: z.string(),
+        value: z.string().nullable().transform((value) => value ?? ""),
+      }),
+    )
+    .optional(),
   promptText: z.array(openAIChatSchema).optional(),
 });
 
 /** Message payload stored inside chat or branch records. */
-export const messageSchema = z.strictObject({
+export const messageSchema = z.object({
   illustrations: z.array(illustrationSchema),
   role: z.enum(["user", "char"]),
   data: z.string(),
   saying: z.string(),
   chatId: z.string(),
+  position: z.number().optional(),
   time: z.number(),
   generationInfo: messageGenerationInfoSchema,
   promptInfo: messagePresetInfoSchema,
@@ -89,7 +98,7 @@ export const loreSettingsSchema = z.strictObject({
  * Known extension fields on a character card `character_book.extensions` object.
  * 캐릭터 카드 `character_book.extensions` 객체의 알려진 확장 필드.
  */
-export const charBookExtensionsSchema = z.strictObject({
+export const charBookExtensionsSchema = z.object({
   risu_fullWordMatching: z.boolean().optional(),
   risu_case_sensitive: z.boolean().optional(),
   risu_activationPercent: z.number().optional(),
@@ -104,7 +113,7 @@ export const charBookExtensionsSchema = z.strictObject({
   match_whole_words: z.boolean().optional(),
 });
 
-const charExtensionsSchema = z.strictObject({
+const charExtensionsSchema = z.object({
   moduleSubModel: z.string().optional(),
   moduleSubModelRequestRules: z.array(moduleRequestRuleSchema).optional(),
   moduleNoneImage: z.boolean().optional(),
@@ -164,7 +173,13 @@ export const onboardingSchema = z.strictObject({
   floatingButton: z.boolean().optional(),
 }) satisfies z.ZodType<CharacterOnboarding>;
 
-export const characterUpdateObjectSchema = z.strictObject({
+const characterVitsSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  files: z.record(z.string(), z.string()),
+});
+
+export const characterUpdateObjectSchema = z.object({
   illustration: illustrationSettingsSchema.partial().optional(),
   type: z.literal("character").optional(),
   name: z.string().optional(),
@@ -300,13 +315,7 @@ export const characterUpdateObjectSchema = z.strictObject({
   lorePlus: z.boolean().optional(),
   inlayViewScreen: z.boolean().optional(),
   hfTTS: z.strictObject({ model: z.string(), language: z.string() }).optional(),
-  vits: z
-    .strictObject({
-      id: z.string(),
-      name: z.string().optional(),
-      files: z.record(z.string(), z.string()),
-    })
-    .optional(),
+  vits: characterVitsSchema.optional(),
   realmId: z.string().optional(),
   imported: z.boolean().optional(),
   trashTime: z.number().optional(),
@@ -333,17 +342,31 @@ export const characterUpdateObjectSchema = z.strictObject({
   translatorNote: z.string().optional(),
   doNotChangeSeperateModels: z.boolean().optional(),
   escapeOutput: z.boolean().optional(),
-  prebuiltAssetCommand: z.boolean().optional(),
+  prebuiltAssetCommand: z
+    .union([
+      z.boolean(),
+      z.string().transform((value) => value.length > 0 && value !== "false"),
+    ])
+    .optional(),
   prebuiltAssetStyle: z.string().optional(),
   prebuiltAssetExclude: z.array(z.string()).optional(),
   modules: z.array(z.string()).optional(),
   moduleNamespace: z.string().optional(),
   coldstorage: z.string().optional(),
   coldStoragedChats: z.array(z.string()).optional(),
-  customModuleToggle: z.string().optional(),
+  customModuleToggle: z
+    .union([
+      z.string(),
+      z
+        .record(z.string(), scalarValueSchema)
+        .transform((value) =>
+          Object.keys(value).length === 0 ? "" : JSON.stringify(value),
+        ),
+    ])
+    .optional(),
 });
 
-export const groupChatUpdateObjectSchema = z.strictObject({
+export const groupChatUpdateObjectSchema = z.object({
   type: z.literal("group").optional(),
   chaId: z.string().optional(),
   name: z.string().optional(),
@@ -397,7 +420,7 @@ export const btwSessionSchema = z.strictObject({
   }),
 });
 
-export const chatUpdateObjectSchema = z.strictObject({
+export const chatUpdateObjectSchema = z.object({
   id: z.string().optional(),
   characterId: z.string().optional(),
   position: z.number().optional(),
@@ -435,7 +458,7 @@ export const chatUpdateObjectSchema = z.strictObject({
   activeBtwSessionId: z.string().optional(),
 });
 
-export const authorNoteRecordSchema = z.strictObject({
+export const authorNoteRecordSchema = z.object({
   id: z.string(),
   name: z.string(),
   content: z.string(),
@@ -443,7 +466,7 @@ export const authorNoteRecordSchema = z.strictObject({
   updatedAt: z.number(),
 });
 
-export const branchRecordSchema = z.strictObject({
+export const branchRecordSchema = z.object({
   id: z.string(),
   chatId: z.string().optional(),
   parentBranchId: z.string().nullish(),
@@ -455,9 +478,14 @@ export const branchRecordSchema = z.strictObject({
 
 /** Concrete discriminated schema of a staged backup restore record. */
 const backupCharacterFields = {
+  reloadKeys: z
+    .number()
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   chatFolders: z
     .array(
-      z.strictObject({
+      z.object({
         id: z.string(),
         name: z.string().optional(),
         color: z.string().optional(),
@@ -468,85 +496,106 @@ const backupCharacterFields = {
   chatPage: z.number().optional(),
 };
 export const backupCharacterSchema = z.union([
-  characterUpdateObjectSchema.extend(backupCharacterFields),
+  characterUpdateObjectSchema.extend({
+    ...backupCharacterFields,
+    vits: characterVitsSchema
+      .nullable()
+      .transform((value) => value ?? undefined)
+      .optional(),
+  }),
   groupChatUpdateObjectSchema.extend({ ...backupCharacterFields, type: z.literal("group") }),
 ]);
+/**
+ * Normalizes a plugin custom storage value to a string, accepting unstringified
+ * JSON values emitted by older `main` backups.
+ * 구 `main` 백업에서 문자열화되지 않고 방출된 JSON 값을 수용해 플러그인 커스텀 스토리지 값을 문자열로 정규화한다.
+ */
+export const pluginStorageValueSchema = z
+  .union([z.string(), z.number(), z.boolean(), z.null(), z.instanceof(Object)])
+  .transform((value) =>
+    typeof value === "string" ? value : JSON.stringify(value),
+  );
+
 export const restoreRecordSchema = z.discriminatedUnion("type", [
-  z.strictObject({
+  z.object({
     type: z.literal("author-note"),
     data: authorNoteRecordSchema,
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("author-note-settings"),
     allowScriptWrite: z.boolean(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("meta"),
     formatVersion: z.literal(1),
     revision: z.number(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("setting"),
     key: settingKeySchema,
     value: settingValueSchema.nonoptional(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("plugin-storage"),
     key: z.string(),
-    value: z.string(),
+    value: pluginStorageValueSchema,
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("plugin"),
     position: z.number(),
     id: z.string(),
     data: pluginDataSchema,
     script: z.string(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("module"),
     position: z.number(),
     id: z.string(),
     data: moduleDataSchema,
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("preset"),
     position: z.number(),
     id: z.string(),
     data: presetDataSchema,
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("character"),
     position: z.number(),
     id: z.string(),
     data: backupCharacterSchema,
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("chat"),
     characterId: z.string(),
     position: z.number(),
     id: z.string(),
     data: chatUpdateObjectSchema,
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("branch"),
     chatId: z.string(),
     data: branchRecordSchema,
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("active-branch"),
     chatId: z.string(),
     branchId: z.string(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("message"),
     chatId: z.string(),
     id: z.string(),
     position: z.number(),
-    parentMessageId: z.string().optional(),
+    parentMessageId: z
+      .string()
+      .nullable()
+      .transform((value) => value ?? undefined)
+      .optional(),
     originBranchId: z.string(),
     data: messageSchema.partial(),
   }),
-  z.strictObject({
+  z.object({
     type: z.literal("cold-storage"),
     key: z.string(),
     value: z.string(),

@@ -4,35 +4,58 @@ import type { ModuleFolder, ModuleSandboxGroup, RisuModule } from "./modules.ts"
 import type { ModuleRequestRule } from "./moduleRequestRules.ts";
 import { triggerscriptSchema } from "./triggerSchema.ts";
 
+const loreKeySchema = z.union([
+  z.string(),
+  z.array(z.string()).transform((values) => values.join(",")),
+]);
+
+const loreBookVersionSchema = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .transform((value) => Number(value))
+      .refine((value) => Number.isFinite(value), {
+        message: "Invalid numeric bookVersion",
+      }),
+  ])
+  .optional();
+
 /** One persisted lorebook cache payload. 저장된 로어북 캐시 페이로드 하나. */
-export const loreCacheSchema = z.strictObject({
+export const loreCacheSchema = z.object({
   key: z.string(),
   data: z.array(z.string()),
 });
 
 /** One stored lorebook entry. 저장된 로어북 항목 하나. */
-export const loreBookSchema = z.strictObject({
-  key: z.string(),
-  secondkey: z.string(),
-  insertorder: z.number(),
+export const loreBookSchema = z.object({
+  key: loreKeySchema,
+  secondkey: loreKeySchema.default(""),
+  insertorder: z.number().nullish().transform((value) => value ?? 100),
   comment: z.string(),
   content: z.string(),
   mode: z.enum(["multiple", "constant", "normal", "child", "folder"]),
   alwaysActive: z.boolean(),
-  selective: z.boolean(),
+  selective: z.boolean().default(false),
   extentions: z
-    .strictObject({ risu_case_sensitive: z.boolean() })
+    .object({
+      risu_case_sensitive: z.boolean().default(false),
+      risu_loreCache: loreCacheSchema.optional(),
+    })
     .optional(),
   activationPercent: z.number().optional(),
-  loreCache: loreCacheSchema.optional(),
+  loreCache: loreCacheSchema
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   useRegex: z.boolean().optional(),
-  bookVersion: z.number().optional(),
+  bookVersion: loreBookVersionSchema,
   id: z.string().optional(),
   folder: z.string().optional(),
 });
 
 /** Concrete shape of one global or module regex script. 전역 또는 모듈 정규식 스크립트 하나의 구체 형태. */
-export const customScriptSchema = z.strictObject({
+export const customScriptSchema = z.object({
   comment: z.string(),
   in: z.string(),
   out: z.string(),
@@ -45,11 +68,11 @@ export const customScriptSchema = z.strictObject({
  * Stored lorebook entry schema with standard defaults for missing fields.
  * 누락된 필드에 표준 기본값을 적용하는 저장된 로어북 항목 스키마.
  */
-export const loreBookWithDefaultsSchema = z.strictObject({
+export const loreBookWithDefaultsSchema = z.object({
   ...loreBookSchema.shape,
-  key: z.string().default(""),
-  secondkey: z.string().default(""),
-  insertorder: z.number().default(0),
+  key: loreKeySchema.default(""),
+  secondkey: loreKeySchema.default(""),
+  insertorder: z.number().nullish().transform((value) => value ?? 0),
   comment: z.string().default(""),
   content: z.string().default(""),
   mode: z
@@ -63,7 +86,7 @@ export const loreBookWithDefaultsSchema = z.strictObject({
  * Global or module regex script schema with standard defaults for missing fields.
  * 누락된 필드에 표준 기본값을 적용하는 전역 또는 모듈 정규식 스크립트 스키마.
  */
-export const customScriptWithDefaultsSchema = z.strictObject({
+export const customScriptWithDefaultsSchema = z.object({
   ...customScriptSchema.shape,
   comment: z.string().default(""),
   in: z.string().default(""),
@@ -105,7 +128,7 @@ export const moduleSandboxGroupSchema: z.ZodType<ModuleSandboxGroup> = z.strictO
 });
 
 /** Concrete schema for a full `RisuModule` document. 전체 `RisuModule` 문서의 구체 스키마. */
-export const risuModuleSchema: z.ZodType<RisuModule> = z.strictObject({
+export const risuModuleSchema: z.ZodType<RisuModule> = z.object({
   name: z.string(),
   description: z.string(),
   lorebook: z.array(loreBookSchema).optional(),
@@ -119,7 +142,7 @@ export const risuModuleSchema: z.ZodType<RisuModule> = z.strictObject({
   assets: z.array(z.tuple([z.string(), z.string(), z.string()])).optional(),
   namespace: z.string().optional(),
   customModuleToggle: z.string().optional(),
-  mcp: z.strictObject({ url: z.string() }).optional(),
+  mcp: z.object({ url: z.string() }).optional(),
   icon: z.string().optional(),
   folderId: z.string().optional(),
   subModel: z.string().optional(),
@@ -127,7 +150,7 @@ export const risuModuleSchema: z.ZodType<RisuModule> = z.strictObject({
 });
 
 /** Concrete schema for a `ModuleUpdate` patch. `ModuleUpdate` 패치의 구체 스키마. */
-export const moduleUpdateSchema = z.strictObject({
+export const moduleUpdateSchema = z.object({
   id: z.string().optional(),
   position: z.number().int().nonnegative().optional(),
   name: z.string().optional(),
@@ -142,7 +165,7 @@ export const moduleUpdateSchema = z.strictObject({
   assets: z.array(z.tuple([z.string(), z.string(), z.string()])).optional(),
   namespace: z.string().optional(),
   customModuleToggle: z.string().optional(),
-  mcp: z.strictObject({ url: z.string() }).optional(),
+  mcp: z.object({ url: z.string() }).optional(),
   icon: z.string().optional(),
   folderId: z.string().optional(),
   subModel: z.string().optional(),
@@ -150,7 +173,7 @@ export const moduleUpdateSchema = z.strictObject({
 }) satisfies z.ZodType<ModuleUpdate>;
 
 /** Concrete schema for a persisted module payload rebuilt from `system.module_values` or commits. `system.module_values` 또는 커밋에서 복원된 저장 모듈 페이로드의 구체 스키마. */
-export const storedModulePayloadSchema = z.strictObject({
+export const storedModulePayloadSchema = z.object({
   id: z.string().optional(),
   position: z.number().optional(),
   name: z.string().optional(),
@@ -165,7 +188,7 @@ export const storedModulePayloadSchema = z.strictObject({
   assets: z.array(z.tuple([z.string(), z.string(), z.string()])).optional(),
   namespace: z.string().optional(),
   customModuleToggle: z.string().optional(),
-  mcp: z.strictObject({ url: z.string() }).optional(),
+  mcp: z.object({ url: z.string() }).optional(),
   icon: z.string().optional(),
   folderId: z.string().optional(),
   subModel: z.string().optional(),

@@ -178,3 +178,18 @@ export function matchesSupportedDatabaseRecord(
 ): boolean {
   return schema.safeParse(record).success;
 }
+
+/**
+ * Formats the first Zod validation issue as a path + code + message string
+ * without interpolating any sensitive payload values.
+ * 민감한 페이로드 값을 노출하지 않고 첫 번째 Zod 검증 이슈를 경로·코드·메시지 문자열로 포맷한다.
+ *
+ * @param error - Zod validation error. Zod 검증 오류.
+ * @returns Diagnostic summary safe for error messages. 오류 메시지에 안전한 진단 요약.
+ */
+export function formatBoundaryZodIssue(error: z.ZodError): string {
+  const issue = error.issues.at(0);
+  if (!issue) return "schema mismatch";
+  const path = issue.path.length > 0 ? issue.path.join(".") : "<root>";
+  return `${path}: ${issue.code} (${issue.message})`;
+}

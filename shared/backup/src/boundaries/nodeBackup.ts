@@ -14,6 +14,7 @@ import {
 } from "../node/legacy/risuSaveBlocks.ts";
 import {
   fieldValueSchema,
+  formatBoundaryZodIssue,
   isColdStorageBackupData,
   type LegacyBackupSqlRecord,
 } from "./formatValues.ts";
@@ -199,9 +200,14 @@ export async function readStreamFragmentFile(
     { maxOutputBytes: options.maxOutputBytes },
   );
   const parsed = fragmentEnvelopeSchema.safeParse(decoded);
-  const fragment = parsed.success
-    ? toParsedFragment(parsed.data, { expectedIndex: options.expectedIndex })
-    : null;
+  if (!parsed.success) {
+    throw new Error(
+      `Invalid portable database fragment: ${options.name} (${formatBoundaryZodIssue(parsed.error)})`,
+    );
+  }
+  const fragment = toParsedFragment(parsed.data, {
+    expectedIndex: options.expectedIndex,
+  });
   if (!fragment) {
     throw new Error(`Invalid portable database fragment: ${options.name}`);
   }

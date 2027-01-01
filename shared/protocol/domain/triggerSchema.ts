@@ -166,7 +166,7 @@ export const rawTriggerScriptSchema = z.object({
  * Zod schema for one trigger script entry.
  * 트리거 스크립트 엔트리 하나의 Zod 스키마.
  */
-export const triggerscriptSchema = z.strictObject({
+export const triggerscriptSchema = z.object({
   comment: z.string(),
   type: z.enum(["start", "manual", "output", "input", "display", "request"]),
   lowLevelAccess: z.optional(z.boolean()),

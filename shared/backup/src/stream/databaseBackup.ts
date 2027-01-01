@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   authorNoteRecordSchema,
   branchRecordSchema,
+  pluginStorageValueSchema,
 } from "../../../protocol/domain/restoreRecord.ts";
 import {
   characterDataSchema,
@@ -25,7 +26,7 @@ export const DB_STREAM_VERSION = "1.1" as const;
 
 export type BackupRecord = LegacyBackupSqlRecord;
 
-const backupMetaRecordSchema = z.strictObject({
+const backupMetaRecordSchema = z.object({
   type: z.literal("meta"),
   formatVersion: z.literal(1),
   revision: z.number(),
@@ -35,50 +36,50 @@ export type BackupAuthorNoteData = z.infer<typeof backupAuthorNoteDataSchema>;
 export type BackupModuleData = z.infer<typeof moduleDataSchema>;
 export type BackupPresetData = z.infer<typeof presetDataSchema>;
 
-const backupAuthorNoteRecordSchema = z.strictObject({
+const backupAuthorNoteRecordSchema = z.object({
   type: z.literal("author-note"),
   data: backupAuthorNoteDataSchema,
 });
-const backupAuthorNoteSettingsRecordSchema = z.strictObject({
+const backupAuthorNoteSettingsRecordSchema = z.object({
   type: z.literal("author-note-settings"),
   allowScriptWrite: z.boolean(),
 });
-const backupKeyValueRecordSchema = z.strictObject({
+const backupKeyValueRecordSchema = z.object({
   type: z.literal("setting"),
   key: z.string(),
   value: settingValueSchema.nonoptional(),
 });
-const backupPluginStorageRecordSchema = z.strictObject({
+const backupPluginStorageRecordSchema = z.object({
   type: z.literal("plugin-storage"),
   key: z.string(),
-  value: z.string(),
+  value: pluginStorageValueSchema,
 });
-const backupPluginRecordSchema = z.strictObject({
+const backupPluginRecordSchema = z.object({
   type: z.literal("plugin"),
   position: z.number(),
   id: z.string(),
   data: pluginDataSchema,
   script: z.string(),
 });
-const backupModuleRecordSchema = z.strictObject({
+const backupModuleRecordSchema = z.object({
   type: z.literal("module"),
   position: z.number(),
   id: z.string(),
   data: moduleDataSchema,
 });
-const backupPresetRecordSchema = z.strictObject({
+const backupPresetRecordSchema = z.object({
   type: z.literal("preset"),
   position: z.number(),
   id: z.string(),
   data: presetDataSchema,
 });
-const backupCharacterRecordSchema = z.strictObject({
+const backupCharacterRecordSchema = z.object({
   type: z.literal("character"),
   position: z.number(),
   id: z.string(),
   data: characterDataSchema,
 });
-const backupChatRecordSchema = z.strictObject({
+const backupChatRecordSchema = z.object({
   type: z.literal("chat"),
   characterId: z.string(),
   position: z.number(),
@@ -87,22 +88,26 @@ const backupChatRecordSchema = z.strictObject({
 });
 export const backupBranchDataSchema = branchRecordSchema;
 export type BackupBranchData = z.infer<typeof backupBranchDataSchema>;
-const backupBranchRecordSchema = z.strictObject({
+const backupBranchRecordSchema = z.object({
   type: z.literal("branch"),
   chatId: z.string(),
   data: backupBranchDataSchema,
 });
-const backupActiveBranchRecordSchema = z.strictObject({
+const backupActiveBranchRecordSchema = z.object({
   type: z.literal("active-branch"),
   chatId: z.string(),
   branchId: z.string(),
 });
-const backupMessageRecordSchema = z.strictObject({
+const backupMessageRecordSchema = z.object({
   type: z.literal("message"),
   chatId: z.string(),
   id: z.string(),
   position: z.number(),
-  parentMessageId: z.string().optional(),
+  parentMessageId: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   originBranchId: z.string(),
   data: messageDataSchema,
 });
@@ -211,13 +216,13 @@ const recordBatchSchema = z
  * Validates either the current or legacy portable-database stream fragment envelope.
  * 현재 또는 레거시 포터블 데이터베이스 스트림 프래그먼트 엔벨로프를 검증한다.
  */
-export const fragmentEnvelopeSchema = z.union([
-  z.strictObject({
+export const fragmentEnvelopeSchema = z.discriminatedUnion("format", [
+  z.object({
     format: z.literal("haejeok-stream-fragment"),
     index: positiveSafeIntSchema,
     records: recordBatchSchema,
   }),
-  z.strictObject({
+  z.object({
     format: z.literal("risu-portable-database-fragment"),
     version: z.literal(1),
     index: positiveSafeIntSchema,
@@ -238,14 +243,14 @@ const manifestFieldsShape = {
  * Validates either the current or legacy portable-database stream manifest envelope.
  * 현재 또는 레거시 포터블 데이터베이스 스트림 매니페스트 엔벨로프를 검증한다.
  */
-export const manifestSchema = z.union([
-  z.strictObject({
+export const manifestSchema = z.discriminatedUnion("format", [
+  z.object({
     format: z.literal("haejeok-stream-manifest"),
     version: z.literal(DB_STREAM_VERSION),
     complete: z.literal(true).optional(),
     ...manifestFieldsShape,
   }),
-  z.strictObject({
+  z.object({
     format: z.literal("risu-portable-database-stream"),
     version: z.literal(1),
     complete: z.literal(true),

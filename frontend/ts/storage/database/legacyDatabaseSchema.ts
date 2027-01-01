@@ -341,7 +341,12 @@ export const legacyDatabaseSchema = z.strictObject({
   jsonSchema: z.string().default(""),
   strictJsonSchema: z.boolean().default(false),
   extractJson: z.string().default(""),
-  statics: staticsSchema.prefault({}),
+  statics: staticsSchema
+    .extend({
+      messages: z.number().default(0),
+      imports: z.number().default(0),
+    })
+    .prefault({}),
   customQuotes: z.boolean().default(false),
   customGUI: z.string().default(""),
   guiHTML: z.string().default(""),

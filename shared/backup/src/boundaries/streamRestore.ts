@@ -2,6 +2,7 @@ import {
   PortableDatabaseStreamCollector,
   type CollectedPortableDatabase,
 } from "../stream/collector.ts";
+import { formatBoundaryZodIssue } from "./formatValues.ts";
 import {
   MANIFEST_NAME,
   Fragment,
@@ -103,9 +104,14 @@ export class StreamRestore<TSink extends FragmentSink> {
     }
 
     const parsedFragment = fragmentEnvelopeSchema.safeParse(value);
-    const fragment: Fragment | null = parsedFragment.success
-      ? toParsedFragment(parsedFragment.data, { expectedIndex })
-      : null;
+    if (!parsedFragment.success) {
+      throw new Error(
+        `Invalid streaming database fragment: ${name} (${formatBoundaryZodIssue(parsedFragment.error)})`,
+      );
+    }
+    const fragment: Fragment | null = toParsedFragment(parsedFragment.data, {
+      expectedIndex,
+    });
     if (!fragment) {
       throw new Error(`Invalid streaming database fragment: ${name}`);
     }
