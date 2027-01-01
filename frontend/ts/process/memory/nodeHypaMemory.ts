@@ -1,4 +1,11 @@
 import { readBoundaryErrorStatus } from "@risuai/protocol/boundaries/error.ts";
+import {
+  hypaActionResponseSchema,
+  hypaTokenizerMessageSchema,
+  hypaV2DataSchema,
+  hypaV3DataSchema,
+  type HypaActionResponse,
+} from "@risuai/protocol/domain/hypaMemory.ts";
 import { z } from "zod";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { risuChatParser } from "../../parser/parser.svelte";
@@ -17,123 +24,26 @@ import {
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { runSummarizer } from "../models/transformers";
 
-const multiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-
-const openAIChatSchema = z.strictObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  multimodals: z.array(multiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
-
-const hypaActionSchema = z.discriminatedUnion("type", [
-  z.strictObject({
-    id: z.string(),
-    type: z.literal("tokenize"),
-    messages: z.array(openAIChatSchema),
-  }),
-  z.strictObject({
-    id: z.string(),
-    type: z.literal("tokenize-texts"),
-    texts: z.array(z.string()),
-  }),
-  z.strictObject({
-    id: z.string(),
-    type: z.literal("distilbart"),
-    text: z.string(),
-  }),
-  z.strictObject({
-    id: z.string(),
-    type: z.literal("summarize"),
-    messages: z.array(openAIChatSchema),
-    parseContents: z.boolean().optional(),
-  }),
-]);
-
-type HypaAction = z.infer<typeof hypaActionSchema>;
-
 const supaNodeResultSchema = z.strictObject({
   currentTokens: z.number(),
-  chats: z.array(openAIChatSchema),
+  chats: z.array(hypaTokenizerMessageSchema),
   error: z.string().optional(),
   memory: z.string().optional(),
   lastId: z.string().optional(),
 });
 
-const v2MemorySchema = z.strictObject({
-  lastMainChunkID: z.number(),
-  mainChunks: z.array(
-    z.strictObject({
-      id: z.number(),
-      text: z.string(),
-      chatMemos: z.array(z.string().nullable()),
-      lastChatMemo: z.string().nullable(),
-    }),
-  ),
-  chunks: z.array(
-    z.strictObject({
-      mainChunkID: z.number(),
-      text: z.string(),
-    }),
-  ),
-});
-
 const v2NodeResultSchema = z.strictObject({
   currentTokens: z.number(),
-  chats: z.array(openAIChatSchema),
+  chats: z.array(hypaTokenizerMessageSchema),
   error: z.string().optional(),
-  memory: v2MemorySchema.optional(),
-});
-
-const serializableSummarySchema = z.strictObject({
-  text: z.string(),
-  chatMemos: z.array(z.string().nullable()),
-  isImportant: z.boolean(),
-  categoryId: z.string().optional(),
-  tags: z.array(z.string()).optional(),
-});
-
-const v3DataSchema = z.strictObject({
-  summaries: z.array(serializableSummarySchema),
-  categories: z
-    .array(z.strictObject({ id: z.string(), name: z.string() }))
-    .optional(),
-  lastSelectedSummaries: z.array(z.number()).optional(),
-  metrics: z
-    .strictObject({
-      lastImportantSummaries: z.array(z.number()),
-      lastRecentSummaries: z.array(z.number()),
-      lastSimilarSummaries: z.array(z.number()),
-      lastRandomSummaries: z.array(z.number()),
-    })
-    .optional(),
-  modalSettings: z
-    .strictObject({
-      displayMode: z.enum(["All", "Range", "Recent"]),
-      displayRangeFrom: z.number(),
-      displayRangeTo: z.number(),
-      displayRecentCount: z.number(),
-      displayImportant: z.boolean(),
-      displaySelected: z.boolean(),
-    })
-    .optional(),
+  memory: hypaV2DataSchema.optional(),
 });
 
 const v3NodeResultSchema = z.strictObject({
   currentTokens: z.number(),
-  chats: z.array(openAIChatSchema),
+  chats: z.array(hypaTokenizerMessageSchema),
   error: z.string().optional(),
-  memory: v3DataSchema.optional(),
+  memory: hypaV3DataSchema.optional(),
 });
 
 export type NodeSupaResult = z.infer<typeof supaNodeResultSchema>;
@@ -249,7 +159,7 @@ type HypaSessionWireResponse = Awaited<
 
 type HypaSessionResponse<T> =
   | { status: "done"; result: T }
-  | { status: "action"; sessionId: string; action: HypaAction };
+  | { status: "action"; sessionId: string; action: HypaActionResponse };
 
 type ActionOutcome =
   | { ok: true; text: string }
@@ -266,7 +176,7 @@ export type HypaGenerationContext = {
 const actionResponseSchema = z.strictObject({
   status: z.literal("action"),
   sessionId: z.string(),
-  action: hypaActionSchema,
+  action: hypaActionResponseSchema,
 });
 
 /**
@@ -326,7 +236,7 @@ async function runDistilbart(text: string): Promise<ActionOutcome> {
 }
 
 async function runSummarizeAction(
-  action: Extract<HypaAction, { type: "summarize" }>,
+  action: Extract<HypaActionResponse, { type: "summarize" }>,
   context: HypaGenerationContext,
 ): Promise<ActionOutcome> {
   const messages = parseActionMessages(
@@ -358,7 +268,7 @@ async function runSummarizeAction(
 }
 
 async function executeAction(
-  action: HypaAction,
+  action: HypaActionResponse,
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
 ): Promise<HypaActionOutput> {

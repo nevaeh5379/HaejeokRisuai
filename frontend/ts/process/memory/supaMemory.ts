@@ -1,5 +1,8 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { z } from "zod";
+import {
+  legacyMemoryDataSchema,
+  type LegacyMemoryRecord,
+} from "@risuai/protocol/domain/hypaMemory.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -77,7 +80,7 @@ interface SupaState {
   hypaResult: string;
 }
 
-type HypaData = z.infer<typeof hypaEntrySchema>;
+type HypaData = LegacyMemoryRecord;
 
 type SummarizeOutcome = string | SupaMemoryResult;
 
@@ -89,12 +92,6 @@ type ChunkFillOutcome =
 const DEFAULT_SUPA_PROMPT =
   "[Summarize the ongoing role story, It must also remove redundancy and unnecessary text and content from the output to reduce tokens for gpt3 and other sublanguage models]\n";
 const PUNCTUATION_REGEX = /[.,/#$%^&*;:{}=\-_`~()]/g;
-
-const hypaEntrySchema = z.strictObject({
-  id: z.string(),
-  supa: z.string(),
-  hypa: z.array(z.string()),
-});
 
 async function loadSupaDb(): Promise<SupaDb> {
   const sql = await getSqlStorage();
@@ -197,7 +194,7 @@ function stripPunctuation(value: string): string {
  * 시스템 경계에서 저장된 hypa 메모리 데이터를 검증함.
  */
 function parseHypaData(data: string): HypaData[] | null {
-  const parsed = z.array(hypaEntrySchema).safeParse(JSON.parse(data.trim()));
+  const parsed = legacyMemoryDataSchema.safeParse(JSON.parse(data.trim()));
 
   return parsed.success ? parsed.data : null;
 }

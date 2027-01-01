@@ -1,103 +1,102 @@
 import { z } from "zod";
+import {
+  hypaActionReplySchema,
+  hypaChatMessageSchema,
+  hypaClientResponseSchema,
+  hypaCustomSettingsSchema,
+  hypaModeSchema,
+  hypaModelSchema,
+  hypaRoleSchema,
+  hypaTokenCountsSchema,
+  hypaTokenizerMessageSchema,
+  hypaV2ChunkSchema,
+  hypaV2DataSchema,
+  hypaV2MainChunkSchema,
+  hypaV3DataSchema,
+  hypaV3MetricsSchema,
+  hypaV3ModalSettingsSchema,
+  hypaV3SettingsSchema as sharedHypaV3SettingsSchema,
+  hypaV3SummarySchema,
+  type HypaActionReply,
+  type HypaChatMessage,
+  type HypaClientResponse,
+  type HypaCustomSettings,
+  type HypaMode,
+  type HypaModel,
+  type HypaRole,
+  type HypaTokenizerMessage,
+} from "../../../../../shared/protocol/domain/hypaMemory.ts";
 import type { ChatMLMessage } from "./summaryText.ts";
 
-/** Roles accepted in normalized Hypa chat history. 정규화된 Hypa 채팅 기록에서 허용되는 역할. */
-export const hypaRoleSchema = z.enum(["system", "user", "assistant", "function"]);
-export type HypaRole = z.infer<typeof hypaRoleSchema>;
+export {
+  hypaActionReplySchema,
+  hypaChatMessageSchema,
+  hypaClientResponseSchema,
+  hypaCustomSettingsSchema as hypaCustomEmbeddingSchema,
+  hypaModeSchema,
+  hypaModelSchema,
+  hypaRoleSchema,
+  hypaTokenCountsSchema,
+  hypaTokenizerMessageSchema,
+  type HypaActionReply,
+  type HypaChatMessage,
+  type HypaClientResponse,
+  type HypaCustomSettings as HypaCustomEmbedding,
+  type HypaMode,
+  type HypaModel,
+  type HypaRole,
+  type HypaTokenizerMessage,
+};
 
-/** Supported Hypa embedding models. 지원되는 Hypa 임베딩 모델. */
-export const hypaModelSchema = z.enum([
-  "custom",
-  "ada",
-  "openai3small",
-  "openai3large",
-  "voyageContext3",
-]);
-export type HypaModel = z.infer<typeof hypaModelSchema>;
-
-/** Execution modes accepted by the start endpoint. 시작 엔드포인트가 받는 실행 모드. */
-export const hypaModeSchema = z.enum(["legacy", "v2", "v3"]);
-export type HypaMode = z.infer<typeof hypaModeSchema>;
-
-const multiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().finite().optional(),
-  width: z.number().finite().optional(),
-});
-
-/** Chat message payload sent to client tokenizers. 클라이언트 토크나이저로 보내는 채팅 메시지 페이로드. */
-export const hypaTokenizerMessageSchema = z.strictObject({
-  role: hypaRoleSchema,
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  multimodals: z.array(multiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
-export type HypaTokenizerMessage = z.infer<typeof hypaTokenizerMessageSchema>;
-
-/** Normalized chat message with concrete optional fields. 구체적인 선택 필드를 가진 정규화 채팅 메시지. */
-export const hypaChatMessageSchema = hypaTokenizerMessageSchema.extend({
-  memo: z.string().default(""),
-});
-export type HypaChatMessage = z.infer<typeof hypaChatMessageSchema>;
-
-/** Custom embedding endpoint settings. 사용자 정의 임베딩 엔드포인트 설정. */
-export const hypaCustomEmbeddingSchema = z.strictObject({
-  url: z.string().default(""),
-  model: z.string().default(""),
-  key: z.string().default(""),
-});
-export type HypaCustomEmbedding = z.infer<typeof hypaCustomEmbeddingSchema>;
-
-const DEFAULT_HYPA_CUSTOM_EMBEDDING: HypaCustomEmbedding = {
+const DEFAULT_HYPA_CUSTOM_EMBEDDING: HypaCustomSettings = {
   url: "",
   model: "",
   key: "",
 };
 
 /** v3 summarization settings normalized from untrusted input. 신뢰할 수 없는 입력에서 정규화된 v3 요약 설정. */
-export const hypaV3SettingsSchema = z.strictObject({
-  reSummarizationPrompt: z.string().default(""),
-  summarizationPrompt: z.string().default(""),
+export const hypaV3SettingsSchema = sharedHypaV3SettingsSchema.extend({
   summaryChunkSeparator: z.string().default("\\n\\n"),
-  useExperimentalImpl: z.boolean().default(false),
   queryChatCount: z.number().finite().default(0),
   maxChatsPerSummary: z.number().finite().default(1),
-  doNotSummarizeUserMessage: z.boolean().default(false),
   recentMemoryRatio: z.number().finite().default(0),
   similarMemoryRatio: z.number().finite().default(0),
   memoryTokensRatio: z.number().finite().default(0),
   extraSummarizationRatio: z.number().finite().default(0),
-  preserveOrphanedMemory: z.boolean().default(false),
-  enableSimilarityCorrection: z.boolean().default(false),
+  summarizationRequestsPerMinute: z.number().finite().default(0),
+  summarizationMaxConcurrent: z.number().finite().default(0),
+  embeddingRequestsPerMinute: z.number().finite().default(0),
+  embeddingMaxConcurrent: z.number().finite().default(0),
 });
 export type HypaV3Settings = z.infer<typeof hypaV3SettingsSchema>;
 
 export const DEFAULT_HYPA_V3_SETTINGS: HypaV3Settings = {
-  reSummarizationPrompt: "",
+  summarizationModel: "",
   summarizationPrompt: "",
-  summaryChunkSeparator: "\\n\\n",
-  useExperimentalImpl: false,
-  queryChatCount: 0,
-  maxChatsPerSummary: 1,
-  doNotSummarizeUserMessage: false,
-  recentMemoryRatio: 0,
-  similarMemoryRatio: 0,
+  reSummarizationPrompt: "",
   memoryTokensRatio: 0,
   extraSummarizationRatio: 0,
-  preserveOrphanedMemory: false,
+  maxChatsPerSummary: 1,
+  recentMemoryRatio: 0,
+  similarMemoryRatio: 0,
   enableSimilarityCorrection: false,
+  preserveOrphanedMemory: false,
+  processRegexScript: false,
+  doNotSummarizeUserMessage: false,
+  summaryChunkSeparator: "\\n\\n",
+  useExperimentalImpl: false,
+  summarizationRequestsPerMinute: 0,
+  summarizationMaxConcurrent: 0,
+  embeddingRequestsPerMinute: 0,
+  embeddingMaxConcurrent: 0,
+  alwaysToggleOn: false,
+  queryChatCount: 0,
 };
 
 /** Executor configuration normalized from the untrusted request. 신뢰할 수 없는 요청에서 정규화된 실행기 설정. */
 export const hypaConfigSchema = z.strictObject({
   hypaModel: hypaModelSchema.default("openai3small"),
-  customEmbedding: hypaCustomEmbeddingSchema.default(
+  customEmbedding: hypaCustomSettingsSchema.default(
     DEFAULT_HYPA_CUSTOM_EMBEDDING,
   ),
   voyageApiKey: z.string().default(""),
@@ -123,13 +122,13 @@ export const hypaMemoListSchema = z
   );
 
 /** One indexed chunk of a v2 summary. v2 요약의 인덱싱된 청크 하나. */
-export const v2ChunkSchema = z.strictObject({
+export const v2ChunkSchema = hypaV2ChunkSchema.extend({
   mainChunkID: z.number().finite().default(0),
   text: z.string().default(""),
 });
 
 /** One main summary chunk of a v2 memory. v2 메모리의 메인 요약 청크 하나. */
-export const v2MainChunkSchema = z.strictObject({
+export const v2MainChunkSchema = hypaV2MainChunkSchema.extend({
   id: z.number().finite().default(0),
   text: z.string().default(""),
   chatMemos: hypaMemoListSchema,
@@ -137,7 +136,7 @@ export const v2MainChunkSchema = z.strictObject({
 });
 
 /** Current normalized v2 memory payload schema. 현재 정규화된 v2 메모리 페이로드 스키마. */
-export const currentV2DataSchema = z.strictObject({
+export const currentV2DataSchema = hypaV2DataSchema.extend({
   lastMainChunkID: z.number().finite().default(0),
   chunks: z.array(v2ChunkSchema).default([]),
   mainChunks: z.array(v2MainChunkSchema).default([]),
@@ -169,61 +168,28 @@ export type V2Data = z.infer<typeof currentV2DataSchema>;
 export type HypaV2Input = z.infer<typeof hypaV2InputSchema>;
 
 /** One v3 summary record schema. v3 요약 레코드 하나의 스키마. */
-export const v3SummarySchema = z.strictObject({
+export const v3SummarySchema = hypaV3SummarySchema.extend({
   text: z.string().default(""),
   chatMemos: hypaMemoListSchema,
   isImportant: z.boolean().default(false),
-  categoryId: z.string().optional(),
-  tags: z.array(z.string()).optional(),
 });
 
 export type V3Summary = z.infer<typeof v3SummarySchema>;
 
-const v3MetricsSchema = z.strictObject({
-  lastImportantSummaries: z.array(z.number()),
-  lastRecentSummaries: z.array(z.number()),
-  lastSimilarSummaries: z.array(z.number()),
-  lastRandomSummaries: z.array(z.number()),
-});
-
-const v3ModalSettingsSchema = z.strictObject({
-  displayMode: z.enum(["All", "Range", "Recent"]),
+const v3ModalSettingsSchema = hypaV3ModalSettingsSchema.extend({
   displayRangeFrom: z.number().finite(),
   displayRangeTo: z.number().finite(),
   displayRecentCount: z.number().finite(),
-  displayImportant: z.boolean(),
-  displaySelected: z.boolean(),
 });
 
 /** Normalized v3 memory payload schema. 정규화된 v3 메모리 페이로드 스키마. */
-export const v3DataSchema = z.strictObject({
+export const v3DataSchema = hypaV3DataSchema.extend({
   summaries: z.array(v3SummarySchema).default([]),
-  categories: z
-    .array(z.strictObject({ id: z.string(), name: z.string() }))
-    .optional(),
-  lastSelectedSummaries: z.array(z.number()).optional(),
-  metrics: v3MetricsSchema.optional(),
+  metrics: hypaV3MetricsSchema.optional(),
   modalSettings: v3ModalSettingsSchema.optional(),
 });
 
 export type V3Data = z.infer<typeof v3DataSchema>;
-
-/** Tokenizer count list returned by client tokenize actions. 클라이언트 토크나이저 동작이 반환하는 토큰 수 목록. */
-export const hypaTokenCountsSchema = z.array(z.number().finite().min(0));
-
-/** Client summarization/distilbart action response schema. 클라이언트 요약/distilbart 동작 응답 스키마. */
-export const hypaClientResponseSchema = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(true), text: z.string() }),
-  z.strictObject({ ok: z.literal(false), error: z.string() }),
-]);
-export type HypaClientResponse = z.infer<typeof hypaClientResponseSchema>;
-
-/** Union of all valid client replies accepted by `/continue`. `/continue`가 허용하는 모든 클라이언트 응답 유니온. */
-export const hypaActionReplySchema = z.union([
-  hypaTokenCountsSchema,
-  hypaClientResponseSchema,
-]);
-export type HypaActionReply = z.infer<typeof hypaActionReplySchema>;
 
 /** Room fields consumed by the memory runs. 메모리 실행이 사용하는 방 필드. */
 export const hypaRoomSchema = z.strictObject({

@@ -3,6 +3,7 @@ import {
     parseJsonWithSchema,
     safeParseJsonWithSchema,
 } from "@risuai/protocol/boundaries/json.ts";
+import { hypaV3RuntimeSettingsSchema } from "@risuai/protocol/domain/hypaMemory.ts";
 import {
     imageLoraSchema,
     naiVibeDataSchema,
@@ -326,27 +327,9 @@ export function hasNaiVibeEncoding(vibeData: NaiVibeData, model: string): boolea
     return Object.hasOwn(vibeData.encodings, model);
 }
 
-const hypaV3SettingsImportSchema = z.object({
-    summarizationPrompt: z.string().optional(),
-    reSummarizationPrompt: z.string().optional(),
-    memoryTokensRatio: z.number().optional(),
-    extraSummarizationRatio: z.number().optional(),
-    maxChatsPerSummary: z.number().optional(),
-    recentMemoryRatio: z.number().optional(),
-    similarMemoryRatio: z.number().optional(),
-    enableSimilarityCorrection: z.boolean().optional(),
-    preserveOrphanedMemory: z.boolean().optional(),
-    processRegexScript: z.boolean().optional(),
-    doNotSummarizeUserMessage: z.boolean().optional(),
-    summaryChunkSeparator: z.string().optional(),
-    useExperimentalImpl: z.boolean().optional(),
-    summarizationRequestsPerMinute: z.number().optional(),
-    summarizationMaxConcurrent: z.number().optional(),
-    embeddingRequestsPerMinute: z.number().optional(),
-    embeddingMaxConcurrent: z.number().optional(),
-    alwaysToggleOn: z.boolean().optional(),
-    queryChatCount: z.number().optional(),
-});
+const hypaV3SettingsImportSchema = z
+    .object(hypaV3RuntimeSettingsSchema.shape)
+    .partial();
 
 const hypaV3ImportSchema = z.object({
     type: z.literal("risu"),

@@ -1,4 +1,8 @@
-import { z } from "zod";
+import type { z } from "zod";
+import {
+  embeddingsResponseSchema,
+  voyageEmbeddingResponseSchema,
+} from "../../../../../shared/protocol/domain/hypaMemory.ts";
 import { safeParseJsonWithSchema } from "../../boundaries/json.ts";
 import type { HypaConfig, HypaModel } from "./types.ts";
 import {
@@ -71,22 +75,6 @@ export async function fetchJson<T>(
   return parsed.data;
 }
 
-const embeddingItemSchema = z.strictObject({
-  embedding: z.array(z.number().finite()),
-});
-
-const embeddingResponseSchema = z.strictObject({
-  data: z.array(embeddingItemSchema),
-});
-
-const voyageEmbeddingGroupSchema = z.strictObject({
-  data: z.array(embeddingItemSchema),
-});
-
-const voyageEmbeddingResponseSchema = z.strictObject({
-  data: z.array(voyageEmbeddingGroupSchema),
-});
-
 /** Resolves the endpoint URL, API model and key for a provider. 프로바이더별 엔드포인트 URL·API 모델·키를 결정하는 함수. */
 function resolveEmbeddingEndpoint(
   model: HypaModel,
@@ -134,7 +122,7 @@ export async function embedRegular(
   if (key) headers.authorization = `Bearer ${key}`;
   const output: number[][] = [];
   for (let offset = 0; offset < texts.length; offset += 50) {
-    const data = await fetchJson(url, embeddingResponseSchema, {
+    const data = await fetchJson(url, embeddingsResponseSchema, {
       method: "POST",
       headers,
       body: JSON.stringify({

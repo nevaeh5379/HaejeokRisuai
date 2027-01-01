@@ -1,15 +1,9 @@
-import { z } from "zod";
-
-const embeddingSchema = z.strictObject({ embedding: z.array(z.number()) });
-const embeddingsResponseSchema = z.strictObject({
-  data: z.array(embeddingSchema),
-});
-const groupedEmbeddingsSchema = z.strictObject({
-  data: z.array(z.strictObject({ data: z.array(embeddingSchema) })),
-});
-const choiceTextSchema = z.strictObject({
-  choices: z.array(z.strictObject({ text: z.string() })),
-});
+import {
+  completionChoiceTextSchema,
+  embeddingItemSchema,
+  embeddingsResponseSchema,
+  voyageEmbeddingResponseSchema,
+} from "@risuai/protocol/domain/hypaMemory.ts";
 
 /**
  * Validates an OpenAI-shaped embeddings payload at the system boundary and
@@ -34,7 +28,7 @@ export function parseEmbeddingVectors(data: unknown): number[][] | null {
  * @returns Embedding vector, or `null`. 임베딩 벡터 또는 `null`.
  */
 export function parseEmbeddingItem(data: unknown): number[] | null {
-  const parsed = embeddingSchema.safeParse(data);
+  const parsed = embeddingItemSchema.safeParse(data);
   if (!parsed.success) return null;
   return parsed.data.embedding;
 }
@@ -49,7 +43,7 @@ export function parseEmbeddingItem(data: unknown): number[] | null {
  * @returns Grouped vector matrices, or `null`. 그룹 벡터 행렬 또는 `null`.
  */
 export function parseGroupedEmbeddings(data: unknown): number[][][] | null {
-  const parsed = groupedEmbeddingsSchema.safeParse(data);
+  const parsed = voyageEmbeddingResponseSchema.safeParse(data);
   if (!parsed.success) return null;
   return parsed.data.data.map((group) =>
     group.data.map((item) => item.embedding),
@@ -65,7 +59,7 @@ export function parseGroupedEmbeddings(data: unknown): number[][][] | null {
  * @returns Query embedding vectors, or `null`. 쿼리 임베딩 벡터 또는 `null`.
  */
 export function parseQueryEmbeddings(data: unknown): number[][] | null {
-  const parsed = groupedEmbeddingsSchema.safeParse(data);
+  const parsed = voyageEmbeddingResponseSchema.safeParse(data);
   if (!parsed.success) return null;
 
   const embeddings: number[][] = [];
@@ -86,7 +80,7 @@ export function parseQueryEmbeddings(data: unknown): number[][] | null {
  * @returns Trimmed choice text, or `null`. 트림된 선택 텍스트 또는 `null`.
  */
 export function parseChoiceText(data: unknown): string | null {
-  const parsed = choiceTextSchema.safeParse(data);
+  const parsed = completionChoiceTextSchema.safeParse(data);
   if (!parsed.success) return null;
   if (parsed.data.choices.length === 0) return null;
 

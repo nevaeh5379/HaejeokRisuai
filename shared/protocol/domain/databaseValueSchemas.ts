@@ -348,33 +348,11 @@ export const seperateParametersSchema = z.strictObject({
   overrides: z.record(z.string(), separateParametersSchema).default(() => ({})),
 });
 
-export const hypaV3SettingsSchema = z.strictObject({
-  summarizationModel: z.string().default(""),
-  summarizationPrompt: z.string().default(""),
-  reSummarizationPrompt: z.string().default(""),
-  memoryTokensRatio: z.number().default(0),
-  extraSummarizationRatio: z.number().default(0),
-  maxChatsPerSummary: z.number().default(0),
-  recentMemoryRatio: z.number().default(0),
-  similarMemoryRatio: z.number().default(0),
-  enableSimilarityCorrection: z.boolean().default(false),
-  preserveOrphanedMemory: z.boolean().default(false),
-  processRegexScript: z.boolean().default(false),
-  doNotSummarizeUserMessage: z.boolean().default(false),
-  summaryChunkSeparator: z.string().default(""),
-  useExperimentalImpl: z.boolean().default(false),
-  summarizationRequestsPerMinute: z.number().default(0),
-  summarizationMaxConcurrent: z.number().default(0),
-  embeddingRequestsPerMinute: z.number().default(0),
-  embeddingMaxConcurrent: z.number().default(0),
-  alwaysToggleOn: z.boolean().default(false),
-  queryChatCount: z.number().default(0),
-});
-
-export const hypaV3PresetSchema = z.strictObject({
-  name: z.string().default("Default"),
-  settings: hypaV3SettingsSchema.prefault({}),
-});
+export {
+  hypaCustomSettingsSchema,
+  hypaV3PresetSchema,
+  hypaV3SettingsSchema,
+} from "./hypaMemory.ts";
 
 export const hotkeySchema = z.strictObject({
   key: z.string().default(""),
@@ -459,12 +437,6 @@ export const openrouterProviderSchema = z.strictObject({
 export const novelaiSchema = z.strictObject({
   token: z.string().default(""),
   model: z.string().default("clio-v1"),
-});
-
-export const hypaCustomSettingsSchema = z.strictObject({
-  url: z.string().default(""),
-  key: z.string().default(""),
-  model: z.string().default(""),
 });
 
 export const openaiCompatImageSchema = z.strictObject({

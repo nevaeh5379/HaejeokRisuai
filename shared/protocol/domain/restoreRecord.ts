@@ -1,8 +1,7 @@
 import { z } from "zod";
 import type { OpenAIChat } from "../../chat/types.ts";
-import type { SerializableHypaV2Data } from "./hypaV2Data.ts";
-import type { SerializableHypaV3Data } from "./hypaV3Data.ts";
 import { illustrationSchema, illustrationSettingsSchema } from "../src/illustration.ts";
+import { hypaV2DataSchema, hypaV3DataSchema } from "./hypaMemory.ts";
 import {
   customScriptSchema,
   loreBookSchema,
@@ -14,6 +13,8 @@ import { pluginSchema } from "./databaseValueSchemas.ts";
 import { presetSchema } from "./presetSchema.ts";
 import { triggerscriptSchema } from "./triggerSchema.ts";
 import { settingKeySchema, settingValueSchema } from "./settingSchema.ts";
+
+export { hypaV2DataSchema, hypaV3DataSchema };
 
 /** Persisted module record payload reused across restore, backup, and sync schemas. 복원·백업·동기화 스키마에서 공용으로 사용하는 저장 모듈 레코드 페이로드. */
 export const moduleDataSchema = storedModulePayloadSchema;
@@ -52,58 +53,6 @@ export const openAIChatSchema: z.ZodType<OpenAIChat> = z.strictObject({
   multimodals: z.array(multiModalSchema).optional(),
   thoughts: z.array(z.string()).optional(),
   cachePoint: z.boolean().optional(),
-});
-
-/** Stored HYPA V2 memory payload. */
-export const hypaV2DataSchema: z.ZodType<SerializableHypaV2Data> = z.strictObject({
-  lastMainChunkID: z.number(),
-  mainChunks: z.array(
-    z.strictObject({
-      id: z.number(),
-      text: z.string(),
-      chatMemos: z.array(z.string().nullable()),
-      lastChatMemo: z.string().nullable(),
-    }),
-  ),
-  chunks: z.array(
-    z.strictObject({
-      mainChunkID: z.number(),
-      text: z.string(),
-    }),
-  ),
-});
-
-/** Stored HYPA V3 memory payload. */
-export const hypaV3DataSchema: z.ZodType<SerializableHypaV3Data> = z.strictObject({
-  summaries: z.array(
-    z.strictObject({
-      text: z.string(),
-      chatMemos: z.array(z.string().nullable()),
-      isImportant: z.boolean(),
-      categoryId: z.string().optional(),
-      tags: z.array(z.string()).optional(),
-    }),
-  ),
-  categories: z.array(z.strictObject({ id: z.string(), name: z.string() })).optional(),
-  lastSelectedSummaries: z.array(z.number()).optional(),
-  metrics: z
-    .strictObject({
-      lastImportantSummaries: z.array(z.number()),
-      lastRecentSummaries: z.array(z.number()),
-      lastSimilarSummaries: z.array(z.number()),
-      lastRandomSummaries: z.array(z.number()),
-    })
-    .optional(),
-  modalSettings: z
-    .strictObject({
-      displayMode: z.enum(["All", "Range", "Recent"]),
-      displayRangeFrom: z.number(),
-      displayRangeTo: z.number(),
-      displayRecentCount: z.number(),
-      displayImportant: z.boolean(),
-      displaySelected: z.boolean(),
-    })
-    .optional(),
 });
 
 export const messageGenerationInfoSchema = z.strictObject({

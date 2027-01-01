@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  hypaV2DataSchema,
+  hypaV3DataSchema,
+} from "@risuai/protocol/domain/hypaMemory.ts";
 import { scalarValueSchema } from "@risuai/protocol/domain/primitives.ts";
 import { messageSchema } from "../../../../drivers/common/domainSchemas.ts";
 
@@ -22,58 +26,6 @@ const loreBookSchema = z.strictObject({
   bookVersion: z.number().optional(),
   id: z.string().optional(),
   folder: z.string().optional(),
-});
-
-const hypaV2MainChunkSchema = z.strictObject({
-  id: z.number(),
-  text: z.string(),
-  chatMemos: z.array(z.string().nullable()),
-  lastChatMemo: z.string().nullable(),
-});
-
-const hypaV2ChunkSchema = z.strictObject({
-  mainChunkID: z.number(),
-  text: z.string(),
-});
-
-const hypaV2DataSchema = z.strictObject({
-  lastMainChunkID: z.number(),
-  mainChunks: z.array(hypaV2MainChunkSchema),
-  chunks: z.array(hypaV2ChunkSchema),
-});
-
-const hypaV3SummarySchema = z.strictObject({
-  text: z.string(),
-  chatMemos: z.array(z.string().nullable()),
-  isImportant: z.boolean(),
-  categoryId: z.string().optional(),
-  tags: z.array(z.string()).optional(),
-});
-
-const hypaV3MetricsSchema = z.strictObject({
-  lastImportantSummaries: z.array(z.number()),
-  lastRecentSummaries: z.array(z.number()),
-  lastSimilarSummaries: z.array(z.number()),
-  lastRandomSummaries: z.array(z.number()),
-});
-
-const hypaV3ModalSettingsSchema = z.strictObject({
-  displayMode: z.enum(["All", "Range", "Recent"]),
-  displayRangeFrom: z.number(),
-  displayRangeTo: z.number(),
-  displayRecentCount: z.number(),
-  displayImportant: z.boolean(),
-  displaySelected: z.boolean(),
-});
-
-const hypaV3DataSchema = z.strictObject({
-  summaries: z.array(hypaV3SummarySchema),
-  categories: z
-    .array(z.strictObject({ id: z.string(), name: z.string() }))
-    .optional(),
-  lastSelectedSummaries: z.array(z.number()).optional(),
-  metrics: hypaV3MetricsSchema.optional(),
-  modalSettings: hypaV3ModalSettingsSchema.optional(),
 });
 
 export const coldStorageMessageSchema = messageSchema;

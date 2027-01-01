@@ -1,4 +1,7 @@
-import { z } from "zod";
+import {
+  completionChoiceTextSchema,
+  type CompletionChoiceText,
+} from "../../../../../shared/protocol/domain/hypaMemory.ts";
 import {
   hypaClientResponseSchema,
   type HypaAction,
@@ -8,12 +11,6 @@ import {
 } from "./types.ts";
 import { buildSummaryMessages, sanitizeSummaryText } from "./summaryText.ts";
 import { fetchJson } from "./embeddings.ts";
-
-const completionResponseSchema = z.strictObject({
-  choices: z.array(z.strictObject({ text: z.string() })),
-});
-
-type CompletionResponse = z.infer<typeof completionResponseSchema>;
 
 const DEFAULT_SUPA_PROMPT =
   "[Summarize the ongoing role story, It must also remove redundancy and unnecessary text and content from the output.]\n";
@@ -66,7 +63,7 @@ export async function* summarizeTextWithClient(
 }
 
 /** Reads the first completion text from an OpenAI-style response. OpenAI 스타일 응답에서 첫 완료 텍스트를 읽는 함수. */
-function readCompletionText(data: CompletionResponse): string {
+function readCompletionText(data: CompletionChoiceText): string {
   return data.choices.at(0)?.text.trim() ?? "";
 }
 
@@ -81,7 +78,7 @@ async function directV2Summary(
     SUPA_COMPLETION_MODELS[config.supaModelType] ?? "text-davinci-003";
   const data = await fetchJson(
     "https://api.openai.com/v1/completions",
-    completionResponseSchema,
+    completionChoiceTextSchema,
     {
       method: "POST",
       headers: {

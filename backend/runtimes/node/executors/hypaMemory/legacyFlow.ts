@@ -1,4 +1,7 @@
-import { z } from "zod";
+import {
+  legacyMemoryDataSchema,
+  type LegacyMemoryRecord,
+} from "../../../../../shared/protocol/domain/hypaMemory.ts";
 import { describeBoundaryError } from "../../boundaries/error.ts";
 import { parseLegacyJsonArray } from "../../boundaries/json.ts";
 import type {
@@ -14,16 +17,6 @@ import type {
 import { rankDocuments } from "./vectorRanking.ts";
 import { summarizeLegacy } from "./summarize.ts";
 import { tokenize, tokenizeTexts } from "./tokenize.ts";
-
-const legacyMemoryRecordSchema = z.strictObject({
-  id: z.string(),
-  supa: z.string(),
-  hypa: z.array(z.string()),
-});
-
-const legacyMemoryDataSchema = z.array(legacyMemoryRecordSchema);
-
-type HypaMemoryRecord = z.infer<typeof legacyMemoryRecordSchema>;
 
 /** Signature of the plain token-count helper used inside the runs. 실행 내부에서 쓰는 평문 토큰 계산 도우미 시그니처. */
 type PlainCountFn = (
@@ -74,7 +67,7 @@ interface StoredLegacyMemory {
   supaMemory: string;
   hypaChunks: string[];
   lastId: string;
-  hypaData: HypaMemoryRecord[];
+  hypaData: LegacyMemoryRecord[];
   error: string | null;
 }
 
@@ -496,7 +489,7 @@ export async function* runLegacy(
 /** Finalizes the legacy run after summarization. 요약 후 레거시 실행을 마무리하는 함수. */
 function finalizeLegacyRun(
   state: LegacySummarizeState,
-  hypaData: HypaMemoryRecord[],
+  hypaData: LegacyMemoryRecord[],
   hypaResult: string,
 ): HypaRunResult {
   state.chats.unshift({
