@@ -7,6 +7,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
 import svelteConfig from "./svelte.config.js";
+import { noDisguisedJsonValueRule } from "./tooling/eslint/noDisguisedJsonValue.ts";
 
 const TYPE_CHECKED_PROJECTS = [
   "./tsconfig.json",
@@ -218,10 +219,16 @@ export default defineConfig([
     files: ["**/*.{ts,mts,cts,svelte}"],
     plugins: {
       "@eslint-community/eslint-comments": eslintComments,
+      local: {
+        rules: {
+          "no-disguised-json-value": noDisguisedJsonValueRule,
+        },
+      },
       sonarjs,
       tsdoc,
     },
     rules: {
+      "local/no-disguised-json-value": "error",
       "tsdoc/syntax": "warn",
       "@eslint-community/eslint-comments/no-use": "error",
       "@typescript-eslint/no-explicit-any": "error",
@@ -263,6 +270,11 @@ export default defineConfig([
       ],
       "no-restricted-properties": [
         "error",
+        {
+          object: "z",
+          property: "json",
+          message: `Do not use z.json() as an untyped catch-all. Define a concrete domain Zod schema instead. ${DOMAIN_TYPE_GUIDANCE}`,
+        },
         {
           object: "z",
           property: "custom",
