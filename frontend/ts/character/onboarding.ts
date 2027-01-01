@@ -8,6 +8,10 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type {
+  OnboardingPayload,
+  OnboardingQuestionPayload,
+} from "./cards/importTypes";
 import { getChatVar, setChatVar } from "../parser/chatVar.svelte";
 
 export const onboardingVarNameAttr = "risu-change-var-name";
@@ -72,16 +76,18 @@ export function readOnboardingVar(
   return value === "null" ? undefined : value;
 }
 
+const multipleValueArraySchema = z.array(
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
 /** Multiple-choice answers are stored as a JSON array, the same format CBS array functions use. */
 export function parseMultipleValue(value: string | undefined): string[] {
   if (!value) return [];
 
   try {
-    const parsed: unknown = JSON.parse(value);
-    if (Array.isArray(parsed)) {
-      const result: string[] = [];
-      for (const item of parsed) result.push(String(item));
-      return result;
+    const parsed = multipleValueArraySchema.safeParse(JSON.parse(value));
+    if (parsed.success) {
+      return parsed.data.map(String);
     }
   } catch {
     // Malformed JSON is treated as a single plain-text answer.
@@ -135,76 +141,56 @@ export function applyOnboardingAnswers(
   }
 }
 
-const RawOptionSchema = z.object({
-  label: z.string().catch(""),
-  value: z.string().catch(""),
-});
-
-const RawOnboardingQuestionSchema = z.object({
-  id: z.string().catch(""),
-  title: z.string().catch(""),
-  description: z.string().catch(""),
-  type: z.enum(["single", "multiple", "text"]).catch("single"),
-  varName: z.string().catch(""),
-  required: z.boolean().catch(false),
-  placeholder: z.string().catch(""),
-  options: z.array(z.unknown()).catch([]),
-});
-
-const RawOnboardingSchema = z.object({
-  enabled: z.boolean().catch(false),
-  mode: z.enum(["form", "html"]).catch("form"),
-  title: z.string().catch(""),
-  description: z.string().catch(""),
-  html: z.string().catch(""),
-  floatingButton: z.boolean().catch(false),
-  questions: z.array(z.unknown()).catch([]),
-});
-
-/** Coerces one raw onboarding question into a well-formed shape.
- * 원시 온보딩 질문 하나를 올바른 형태로 변환함. */
-function normalizeOnboardingQuestion(raw: unknown): OnboardingQuestion | null {
-  const parsed = RawOnboardingQuestionSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const q = parsed.data;
-  const options: { label: string; value: string }[] = [];
-  for (const item of q.options) {
-    const option = RawOptionSchema.safeParse(item);
-    if (option.success) options.push(option.data);
-  }
+/**
+ * Normalizes one boundary-validated onboarding question payload into the
+ * internal `OnboardingQuestion` domain shape.
+ * 경계에서 검증된 온보딩 질문 페이로드 하나를 내부 `OnboardingQuestion`
+ * 도메인 형태로 정규화함.
+ *
+ * @param q - Parsed onboarding question payload. 파싱된 온보딩 질문 페이로드.
+ * @returns Normalized onboarding question. 정규화된 온보딩 질문.
+ */
+function normalizeOnboardingQuestion(
+  q: OnboardingQuestionPayload,
+): OnboardingQuestion {
+  const options = (q.options ?? []).map((item) => ({
+    label: item.label ?? "",
+    value: item.value ?? "",
+  }));
 
   return {
     id: q.id || v4(),
-    title: q.title,
-    description: q.description,
-    type: q.type,
-    varName: q.varName,
-    required: q.required,
-    placeholder: q.placeholder,
+    title: q.title ?? "",
+    description: q.description ?? "",
+    type: q.type ?? "single",
+    varName: q.varName ?? "",
+    required: q.required ?? false,
+    placeholder: q.placeholder ?? "",
     options,
   };
 }
 
-/** Coerces onboarding data from an imported card into a well-formed shape, or undefined. */
+/**
+ * Normalizes boundary-validated onboarding data from an imported card into the
+ * internal `CharacterOnboarding` shape, or `undefined` when absent.
+ * 가져온 카드의 경계 검증된 온보딩 데이터를 내부 `CharacterOnboarding`
+ * 형태로 정규화하며, 없으면 `undefined`를 반환함.
+ *
+ * @param raw - Parsed onboarding payload, if present. 파싱된 온보딩 페이로드(있는 경우).
+ * @returns Normalized onboarding config, or `undefined`. 정규화된 온보딩 설정 또는 `undefined`.
+ */
 export function normalizeOnboarding(
-  raw: unknown,
+  raw: OnboardingPayload | null | undefined,
 ): CharacterOnboarding | undefined {
-  const parsed = RawOnboardingSchema.safeParse(raw);
-  if (!parsed.success) return undefined;
-  const data = parsed.data;
-  const questions: OnboardingQuestion[] = [];
-  for (const item of data.questions) {
-    const question = normalizeOnboardingQuestion(item);
-    if (question) questions.push(question);
-  }
+  if (!raw) return undefined;
 
   return {
-    enabled: data.enabled,
-    mode: data.mode,
-    title: data.title,
-    description: data.description,
-    html: data.html,
-    floatingButton: data.floatingButton,
-    questions,
+    enabled: raw.enabled ?? false,
+    mode: raw.mode ?? "form",
+    title: raw.title ?? "",
+    description: raw.description ?? "",
+    html: raw.html ?? "",
+    floatingButton: raw.floatingButton ?? false,
+    questions: (raw.questions ?? []).map(normalizeOnboardingQuestion),
   };
 }

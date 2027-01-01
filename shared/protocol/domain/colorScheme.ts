@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const colorSchemeSchema = z.object({
+export const colorSchemeSchema = z.strictObject({
   bgcolor: z.string(),
   darkbg: z.string(),
   borderc: z.string(),

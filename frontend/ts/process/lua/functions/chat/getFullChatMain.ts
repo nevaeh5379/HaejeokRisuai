@@ -29,7 +29,7 @@ export const getFullChatMainApi: ScriptingApiDefinition = {
           return {
             role: v.role,
             data: v.data,
-            time: v.time ?? 0,
+            time: v.time,
           };
         }),
       );

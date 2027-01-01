@@ -1,4 +1,3 @@
-import type { JsonValue } from "../protocol/json.ts";
 import type { MultiModal, OpenAIChat } from "./types.ts";
 
 export interface Claude3CacheControl {
@@ -26,7 +25,7 @@ export interface Claude3ToolUseBlock {
   type: "tool_use";
   id: string;
   name: string;
-  input: JsonValue;
+  input: object | null;
   cache_control?: Claude3CacheControl;
 }
 

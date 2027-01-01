@@ -487,7 +487,7 @@
       chatID: scriptIdx,
       rmVar: true,
       visualize: true,
-      cbsConditions: { firstmsg: Boolean(firstMessage), chatRole: undefined },
+      cbsConditions: { firstmsg: firstMessage, chatRole: undefined },
       chatTarget: effectiveChatTarget,
     });
   });
@@ -649,7 +649,7 @@
   <ChatGenInfo
     {hideButtons}
     {renderedGenerationInfo}
-    showRequestInfo={Boolean(appSettings.requestInfoInsideChat || aiLawApplies())}
+    showRequestInfo={appSettings.requestInfoInsideChat || aiLawApplies()}
     {idx}
     translatorType={appSettings.translatorType}
     {translated}

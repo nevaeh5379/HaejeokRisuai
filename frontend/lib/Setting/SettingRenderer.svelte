@@ -2,7 +2,7 @@
     import type { SettingItem, SettingContext, SettingsState } from 'src/ts/setting/types';
     import type { LLMModel } from 'src/ts/model/types';
     import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-    import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
+    import { presetSchema, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { isPresetStoreSettingKey } from "src/ts/storage/sql/sqlDeferredSettings";
@@ -30,16 +30,9 @@
             const sql = await getSqlStorage();
             const keys = await sql.setting.keys();
             const values = keys.length > 0 ? await sql.setting.getMany(keys) : {};
-            return { ...createPresetSettings(), ...values };
+            return { ...presetSchema.parse({}), ...values };
         },
     });
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
@@ -55,22 +48,27 @@
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
 
     // `dbState` is only ever replaced wholesale (never mutated in place), so
     // raw state is enough here. $dbState는 전체 교체만으로 사용하므로 raw면 충분함.
-    let dbState = $state.raw<Partial<SettingsState>>(createPresetSettings());
+    let dbState = $state.raw<Partial<SettingsState>>(presetSchema.parse({}));
     let previousDbState: Partial<SettingsState> | null = null;
     let lastSettingsSnapshot = "";
 
@@ -102,7 +100,7 @@
     });
 
     let presetState = $state<PresetFields>({
-        ...createPresetSettings(),
+        ...presetSchema.parse({}),
         id: "",
         position: 0,
         name: "",
@@ -136,7 +134,7 @@
         }
         const previous = previousPresetState;
         previousPresetState = snapshot;
-        void persistPresetFieldChanges(snapshot, previous, ALL_PRESET_READ_KEYS);
+        void persistPresetFieldChanges(snapshot, previous, PRESET_SETTING_KEYS);
     });
 
     // Derive modelInfo if not provided

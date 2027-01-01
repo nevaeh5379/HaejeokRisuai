@@ -9,7 +9,7 @@ declare module "pg" {
   interface PoolClient {
     query<R>(
       sql: string,
-      parameters: ReadonlyArray<unknown>,
+      parameters: ReadonlyArray<PgBindValue>,
     ): Promise<PostgresQueryResult<R>>;
     query<R>(cursor: PostgresCursor<R>): PostgresCursor<R>;
   }

@@ -86,12 +86,13 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
    * Creates a new persona.
    * 새 페르소나를 생성한다.
    */
-  async create(name: string): Promise<Persona> {
+  async create(name: string, initial?: PersonaUpdate): Promise<Persona> {
     const startedAt = Date.now();
     personaLog.debug("persona.create start", { name });
     const id = await settingUtils.createPersona(
       this.ctx.db,
       name,
+      initial,
       this.ctx.setCurrentRevision,
     );
     personaLog.debug("persona.create done", {

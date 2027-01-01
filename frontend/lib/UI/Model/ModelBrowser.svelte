@@ -39,7 +39,7 @@
   }: Props = $props();
 
   let searchQuery = $state('');
-  let activeCategory = $state<'all' | 'recommended' | 'favorites' | 'recent' | string>('all');
+  let activeCategory = $state<string>('all');
   let activeTag = $state<'all' | 'vision' | 'thinking' | 'custom'>('all');
   let selectedProvider = $state<string>('all');
   let showUnrecommended = $state(false);

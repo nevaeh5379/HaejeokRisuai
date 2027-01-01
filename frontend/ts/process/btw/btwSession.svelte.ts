@@ -1,4 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { v4 } from "uuid";
 import type {
   BtwSession,
@@ -15,10 +16,9 @@ import {
   GROUP_CHAT_KEYS,
   type GroupChatFields,
 } from "@risuai/protocol/domain/groupChat.ts";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { StoredBotPreset } from "@risuai/storage-core/sqlStorage";
@@ -35,6 +35,7 @@ type Chat = ChatFields & {
 import { safeStructuredClone } from "../../util/polyfill";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { preLoadChat } from "../coldstorage/coldstorage.svelte";
 import { getModules, getModuleToggles } from "../modules/modules";
 import { getGlobalChatVar } from "../../parser/chatVar.svelte";
@@ -64,41 +65,16 @@ function toGroupRoom(fields: GroupChatFields): groupChat {
   return { ...fields, chats: [], chatFolders: [], chatPage: 0 };
 }
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
-  "id",
-  "characterId",
-  "position",
-  "lastDate",
-  "activeBranchId",
-  "note",
-  "globalAuthorNoteId",
-  "name",
-  "localLore",
-  "sdData",
-  "supaMemoryData",
-  "hypaV2Data",
-  "lastMemory",
-  "suggestMessages",
-  "isStreaming",
-  "activeStreamingDisplayOptimizationMode",
-  "scriptstate",
-  "modules",
-  "bindedPersona",
-  "fmIndex",
-  "hypaV3Data",
-  "folderId",
-  "bookmarks",
-  "useLocallySetGlobalVariables",
-  "GLGlobalVariables",
-  "onboardingDone",
-  "btwSessions",
-  "activeBtwSessionId",
+  "id", "characterId", "position", "lastDate", "activeBranchId", "note",
+  "globalAuthorNoteId", "name", "localLore", "sdData", "supaMemoryData",
+  "hypaV2Data", "lastMemory", "suggestMessages", "isStreaming",
+  "activeStreamingDisplayOptimizationMode", "scriptstate", "modules",
+  "bindedPersona", "fmIndex", "hypaV3Data", "folderId", "bookmarks",
+  "useLocallySetGlobalVariables", "GLGlobalVariables", "onboardingDone",
+  "btwSessions", "activeBtwSessionId",
 ];
 
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
-
-const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id", "position", "name", "image", ...PRESET_SETTING_KEYS,
-];
 
 type ActivePresetData = Awaited<ReturnType<typeof loadActivePresetData>>;
 
@@ -114,15 +90,20 @@ async function loadActivePresetData(sql: SqlStorage) {
       id: null,
       name: "",
       image: "",
-      settings: createPresetSettings(),
+      settings: presetSchema.parse({}),
     };
   }
-  const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+  const { name, image, ...settings } = await sql.preset.read(
+    targetId,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
     id: targetId,
-    name: raw.name,
-    image: raw.image ?? "",
-    settings: createPresetSettings(raw),
+    name,
+    image: image ?? "",
+    settings,
   };
 }
 
@@ -130,13 +111,17 @@ async function loadPresetByIdData(
   id: string,
   sql: SqlStorage,
 ): Promise<StoredBotPreset> {
-  const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
-  const parsed = createPresetSettings(raw);
+  const { name, image, ...settings } = await sql.preset.read(
+    id,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
-    ...parsed,
-    id: raw.id,
-    name: raw.name,
-    image: raw.image ?? "",
+    ...settings,
+    id,
+    name,
+    image: image ?? "",
   };
 }
 
@@ -176,7 +161,7 @@ async function loadRoomByChaId(
 async function loadChatView(chatId: string, sql: SqlStorage): Promise<Chat> {
   const [chatFields, messages] = await Promise.all([
     sql.chat.read(chatId, ...CHAT_READ_KEYS),
-    sql.message.list(chatId, { mode: "full" }),
+    loadChatMessages(sql, chatId),
   ]);
   return { ...chatFields, message: messages };
 }
@@ -366,7 +351,7 @@ function resolveBtwSpeaker(
   )?.saying;
   if (lastSpeaker) return findCharacter(lastSpeaker);
   for (let index = 0; index < room.characters.length; index++) {
-    if (room.characterActive[index] === false) continue;
+    if (!room.characterActive[index]) continue;
     return findCharacter(room.characters[index]);
   }
   throw new Error("BTW could not resolve a speaker for this group chat");
@@ -689,16 +674,32 @@ function pushBtwUserTurn(
 ): BtwTurn {
   const assistantId = v4();
   const userMessage: Message = {
+    illustrations: [],
     role: "user",
     data: text,
+    saying: "",
     time: Date.now(),
     chatId: v4(),
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
   const assistantDraft: Message = {
+    illustrations: [],
     role: "char",
     data: "",
+    saying: "",
     time: Date.now(),
     chatId: assistantId,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
   if (session.messages.length === 0 && session.name.startsWith("BTW ")) {
     session.name = text.replace(/\s+/g, " ").slice(0, 48);
@@ -918,7 +919,7 @@ async function runBtwGeneration(
 function handleBtwGenerationError(
   sessionId: string,
   assistantMessage: Message,
-  error: unknown,
+  error: Error,
 ): void {
   if (error instanceof DOMException && error.name === "AbortError") {
     if (!assistantMessage.data) {
@@ -926,7 +927,7 @@ function handleBtwGenerationError(
     }
     return;
   }
-  const message = error instanceof Error ? error.message : String(error);
+  const message = error.message;
   btwRuntime.errors[sessionId] = message;
   assistantMessage.data = assistantMessage.data || `[BTW error] ${message}`;
   console.error("[BTW] generation failed", error);
@@ -968,7 +969,11 @@ export async function sendBtwMessage(
       controller.signal,
     );
   } catch (error) {
-    handleBtwGenerationError(sessionId, turn.assistantMessage, error);
+    handleBtwGenerationError(
+      sessionId,
+      turn.assistantMessage,
+      toBoundaryError(error),
+    );
     markBtwDirty(target.chat, session);
   } finally {
     controllers.delete(sessionId);

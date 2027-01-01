@@ -18,7 +18,7 @@ function targetForCharacter(
   if (!character?.chaId || character.trashTime) return null;
   const chat = character.chats?.[character.chatPage ?? 0];
   if (!chat?.id) return null;
-  const interaction = Number(character.lastInteraction ?? 0);
+  const interaction = character.lastInteraction ?? 0;
   return {
     characterId: character.chaId,
     chatId: chat.id,

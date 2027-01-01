@@ -15,8 +15,12 @@
  * carry a log tail so load/exec failures are diagnosable.
  */
 
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { toBlobURL } from "@ffmpeg/util";
-import { z } from "zod";
+import {
+  parseFfmpegWorkerReply,
+  type FfmpegWorkerReply,
+} from "../boundaries/media";
 
 const CORE_VERSION = "0.12.10";
 const CORE_BASE_URL = `https://unpkg.com/@ffmpeg/core@${CORE_VERSION}/dist/umd`;
@@ -83,37 +87,12 @@ self.onmessage = async (e) => {
 };
 `;
 
-/** Typed shape of a worker reply message. */
-interface WorkerReply {
-  id: number;
-  type: string;
-  ok: boolean;
-  error?: string;
-  ret?: number;
-  logs?: string;
-  data?: ArrayBuffer;
-}
-
-const WorkerReplySchema = z.object({
-  id: z.number(),
-  type: z.string(),
-  ok: z.boolean(),
-  error: z.string().optional().catch(undefined),
-  ret: z.number().optional().catch(undefined),
-  logs: z.string().optional().catch(undefined),
-  data: z.instanceof(ArrayBuffer).optional().catch(undefined),
-});
-
-/** Validates an untrusted postMessage payload into a WorkerReply. */
-function parseWorkerReply(value: unknown): WorkerReply | null {
-  const parsed = WorkerReplySchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
+type WorkerReply = FfmpegWorkerReply;
 
 /** Throws when ffmpeg's exit code signals failure, including a log tail. */
 function ensureExecSuccess(reply: WorkerReply): void {
   if (reply.ret === 0) return;
-  const tail = String(reply.logs || "")
+  const tail = (reply.logs || "")
     .split("\n")
     .filter(Boolean)
     .slice(-12)
@@ -140,7 +119,7 @@ function spawnClassicWorker(): WorkerHandle {
   let seq = 1;
   const pending = new Map<number, PendingCall>();
   worker.onmessage = (event: MessageEvent) => {
-    const reply = parseWorkerReply(event.data);
+    const reply = parseFfmpegWorkerReply(event.data);
     if (!reply) return; // e.g. late log frames or malformed payloads
     const entry = pending.get(reply.id);
     if (!entry) return;
@@ -157,7 +136,7 @@ function spawnClassicWorker(): WorkerHandle {
   };
   const call = async (
     type: string,
-    payload?: unknown,
+    payload?: object,
     transfer?: Transferable[],
   ): Promise<WorkerReply> =>
     new Promise((resolve, reject) => {
@@ -202,10 +181,12 @@ export function resetFFmpegClient(): void {
  */
 export async function getFFmpeg(): Promise<FFmpegClient> {
   if (!clientPromise) {
-    clientPromise = spawnAndLoad().catch((error) => {
-      clientPromise = null;
-      throw error;
-    });
+    clientPromise = spawnAndLoad().catch(
+      onBoundaryError((error) => {
+        clientPromise = null;
+        throw error;
+      }),
+    );
   }
 
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -230,7 +211,7 @@ async function spawnAndLoad(): Promise<FFmpegClient> {
   // CDN fetches can be flaky; retry a couple of times before giving up.
   const fetchAsset = async (file: string, mime: string): Promise<string> => {
     const url = `${CORE_BASE_URL}/${file}`;
-    let lastError: unknown = null;
+    let lastError: Error | string | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) {
         await new Promise((resolve) => setTimeout(resolve, 800 * attempt));
@@ -238,7 +219,7 @@ async function spawnAndLoad(): Promise<FFmpegClient> {
       try {
         return await toBlobURL(url, mime);
       } catch (e) {
-        lastError = e;
+        lastError = e instanceof Error ? e : String(e);
         console.warn(
           `[logexporter] ffmpeg asset fetch failed (attempt ${attempt + 1}/3):`,
           e,

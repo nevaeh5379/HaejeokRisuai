@@ -9,7 +9,7 @@
   } from "@lucide/svelte";
   import { tick } from "svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import {
     startupPhase,
   } from "src/ts/core/stores.svelte";
@@ -330,11 +330,22 @@
   function handlePlaygroundAdd(): void {
     const chatId = activeSelection.chatId;
     if (chatId) {
-      void saveChatMessage(chatId, {
-        role: "char",
-        data: "",
-        chatId: v4(),
-      });
+      void getSqlStorage().then((sql) =>
+        sql.message.create(chatId, {
+          chatId: v4(),
+          illustrations: [],
+          role: "char",
+          data: "",
+          saying: "",
+          time: Date.now(),
+          generationInfo: {},
+          promptInfo: {},
+          name: "",
+          otherUser: false,
+          disabled: false,
+          isComment: false,
+        }),
+      );
     }
   }
 

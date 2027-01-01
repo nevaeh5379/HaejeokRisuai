@@ -1,30 +1,59 @@
-import { NATIVE_BRANCH_GRAPHS_KEY } from "../format/portableBranches.ts";
-import { parseJsonShape, parsePlainObject } from "../format/jsonShape.ts";
-import { Fragment, Manifest, type BackupRecord } from "./databaseBackup.ts";
-import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
+import type { DatabaseSettings } from "../../../protocol/domain/database.ts";
+import type {
+  SqlCharacterData,
+  SqlChatData,
+  SqlMessageData,
+  SqlPluginData,
+} from "../../../protocol/domain/recordSchemas.ts";
+import {
+  NATIVE_BRANCH_GRAPHS_KEY,
+  type PortableBranchGraph,
+} from "../format/portableBranches.ts";
+import {
+  Fragment,
+  Manifest,
+  readParsedFragment,
+  type BackupAuthorNoteData,
+  type BackupModuleData,
+  type BackupPresetData,
+  type ParsedBackupRecord,
+  type ParsedFragment,
+} from "./databaseBackup.ts";
 
-type PersistedRecord = BackupRecord;
-type PersistedRecordType = PersistedRecord["type"];
+type PersistedRecordType = ParsedBackupRecord["type"];
 
-type MetaRecord = Extract<PersistedRecord, { type: "meta" }>;
-type AuthorNoteEntry = Extract<PersistedRecord, { type: "author-note" }>;
-type SettingEntry = Extract<PersistedRecord, { type: "setting" }>;
-type PluginStorageEntry = Extract<PersistedRecord, { type: "plugin-storage" }>;
-type ModuleEntry = Extract<PersistedRecord, { type: "module" }>;
-type PluginEntry = Extract<PersistedRecord, { type: "plugin" }>;
-type PresetEntry = Extract<PersistedRecord, { type: "preset" }>;
-type CharacterEntry = Extract<PersistedRecord, { type: "character" }>;
-type ChatEntry = Extract<PersistedRecord, { type: "chat" }>;
-type BranchEntry = Extract<PersistedRecord, { type: "branch" }>;
-type MessageEntry = Extract<PersistedRecord, { type: "message" }>;
+type MetaRecord = Extract<ParsedBackupRecord, { type: "meta" }>;
+type AuthorNoteEntry = Extract<ParsedBackupRecord, { type: "author-note" }>;
+type SettingEntry = Extract<ParsedBackupRecord, { type: "setting" }>;
+type PluginStorageEntry = Extract<ParsedBackupRecord, { type: "plugin-storage" }>;
+type ModuleEntry = Extract<ParsedBackupRecord, { type: "module" }>;
+type PluginEntry = Extract<ParsedBackupRecord, { type: "plugin" }>;
+type PresetEntry = Extract<ParsedBackupRecord, { type: "preset" }>;
+type CharacterEntry = Extract<ParsedBackupRecord, { type: "character" }>;
+type ChatEntry = Extract<ParsedBackupRecord, { type: "chat" }>;
+type BranchEntry = Extract<ParsedBackupRecord, { type: "branch" }>;
+type MessageEntry = Extract<ParsedBackupRecord, { type: "message" }>;
 
-/** Position/value pair buffered before sorting. */
-type PendingValueEntry = { position: number; value: JsonValue };
+/** Positioned entry buffered before sorting by its stream index. */
+interface PositionedEntry<T> {
+  position: number;
+  value: T;
+}
+
+/** Message document assembled while collecting streamed message records. */
+export type CollectedMessage = SqlMessageData & {
+  chatId: string;
+};
+
+/** Plugin document assembled from streamed plugin metadata and script. */
+export type CollectedPlugin = SqlPluginData & {
+  script: string;
+};
 
 /** Chat draft assembled while collecting streamed chat records. */
-type CollectedChatDraft = {
+export type CollectedChatDraft = SqlChatData & {
   id: string;
-  message: JsonValue[];
+  message: CollectedMessage[];
   messageOffset: number;
   messageTotal: number;
   messagesLoaded: boolean;
@@ -33,19 +62,89 @@ type CollectedChatDraft = {
 };
 
 /** Character draft assembled while collecting streamed character records. */
-type CollectedCharacterDraft = {
+export type CollectedCharacterDraft = SqlCharacterData & {
   chaId: string;
   chats: CollectedChatDraft[];
   detailsLoaded: boolean;
 };
 
+/** Branch link entry emitted in a collected portable branch graph. */
+export interface CollectedBranchLink {
+  messageId: string;
+  position: number;
+  parentMessageId: string | null;
+  originBranchId: string;
+}
+
+/** Portable branch graph materialized for one collected chat. */
+export interface CollectedBranchGraph extends PortableBranchGraph {
+  branches: PortableBranchGraph["branches"];
+  activeBranchId: string | null;
+  messages: CollectedMessage[];
+  links: CollectedBranchLink[];
+}
+
+/** Portable branch graphs keyed by chat ID. */
+export type CollectedBranchGraphMap = Record<string, CollectedBranchGraph>;
+
+/** Materialized portable database snapshot returned by the collector. */
+export interface CollectedPortableDatabase {
+  characters: CollectedCharacterDraft[];
+  modules: BackupModuleData[];
+  plugins?: CollectedPlugin[];
+  botPresets: BackupPresetData[];
+  botPresetsId: number;
+  globalAuthorNotes?: BackupAuthorNoteData[];
+  globalAuthorNoteSettings?: { allowScriptWrite: boolean };
+  pluginCustomStorage: DatabaseSettings["pluginCustomStorage"];
+  [NATIVE_BRANCH_GRAPHS_KEY]: CollectedBranchGraphMap;
+}
+
 /** Link payload buffered for a chat's branch graph. */
-type PendingGraphLink = {
+interface PendingGraphLink {
   messageId: string;
   position: number;
   parentMessageId?: string;
   originBranchId: string;
-};
+}
+
+interface PendingCharacter {
+  position: number;
+  value: CollectedCharacterDraft;
+  chats: PositionedEntry<CollectedChatDraft>[];
+}
+
+interface PendingGraph {
+  branches: PortableBranchGraph["branches"];
+  activeBranchId?: string;
+  messages: PositionedEntry<CollectedMessage>[];
+  links: PositionedEntry<PendingGraphLink>[];
+}
+
+/** Insertion-ordered key/value table supporting O(1) overwrite without copying. */
+class KeyValueEntries<TValue> {
+  private readonly indexByKey = new Map<string, number>();
+  private readonly entries: Array<[string, TValue]> = [];
+
+  set(key: string, value: TValue): void {
+    const existing = this.indexByKey.get(key);
+    if (existing !== undefined) {
+      this.entries[existing] = [key, value];
+      return;
+    }
+    this.indexByKey.set(key, this.entries.length);
+    this.entries.push([key, value]);
+  }
+
+  get(key: string): TValue | undefined {
+    const index = this.indexByKey.get(key);
+    return index === undefined ? undefined : this.entries[index][1];
+  }
+
+  toObject(): DatabaseSettings["pluginCustomStorage"] {
+    return Object.fromEntries(this.entries);
+  }
+}
 
 const RECORD_TYPES: PersistedRecordType[] = [
   "meta",
@@ -66,22 +165,8 @@ const RECORD_TYPES: PersistedRecordType[] = [
 function increment(
   counts: Partial<Record<PersistedRecordType, number>>,
   type: PersistedRecordType,
-) {
+): void {
   counts[type] = (counts[type] ?? 0) + 1;
-}
-
-const RECORD_TYPE_STRINGS: readonly string[] = RECORD_TYPES;
-
-function requireSupportedRecord(record: unknown): void {
-  if (
-    !record ||
-    typeof record !== "object" ||
-    !("type" in record) ||
-    typeof record.type !== "string" ||
-    !RECORD_TYPE_STRINGS.includes(record.type)
-  ) {
-    throw new Error("Invalid streaming database record");
-  }
 }
 
 function requireNonNegativePosition(position: number, label: string): void {
@@ -90,35 +175,14 @@ function requireNonNegativePosition(position: number, label: string): void {
   }
 }
 
-/** Deep JSON validation; a JSON null payload stays valid. */
-function parseJsonValueOrThrow(value: unknown, message: string): JsonValue {
-  const parsed = parseJsonShape(value);
-  if (parsed === null && value !== null) throw new Error(message);
-  return parsed;
-}
-
-/** Deep JSON-object validation, or null when the value is not an object. */
-function parseJsonObjectValue(value: unknown): JsonObject | null {
-  const plain = parsePlainObject(value);
-  if (!plain) return null;
-  const parsed = parseJsonShape(plain);
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return null;
-  }
-  return parsed;
-}
-
-interface PendingCharacter {
-  position: number;
-  value: CollectedCharacterDraft;
-  chats: Array<{ position: number; value: CollectedChatDraft }>;
-}
-
-interface PendingGraph {
-  branches: JsonObject[];
-  activeBranchId?: string;
-  messages: Array<{ position: number; value: JsonObject }>;
-  links: Array<{ position: number; value: PendingGraphLink }>;
+/**
+ * Returns entries sorted by their numeric stream position.
+ * 숫자 스트림 위치 순으로 정렬된 엔트리 값을 반환한다.
+ */
+function sortPositionedEntries<T>(entries: PositionedEntry<T>[]): T[] {
+  return [...entries]
+    .sort((left, right) => left.position - right.position)
+    .map((entry) => entry.value);
 }
 
 /**
@@ -132,16 +196,21 @@ interface PendingGraph {
  * beyond the reconstructed aggregate itself are made.
  */
 export class PortableDatabaseStreamCollector {
-  private readonly database: JsonObject = {};
+  private readonly settings = new KeyValueEntries<SettingEntry["value"]>();
+  private readonly pluginStorage = new KeyValueEntries<
+    PluginStorageEntry["value"]
+  >();
   private readonly characters = new Map<string, PendingCharacter>();
   private readonly chats = new Set<string>();
   private readonly graphs = new Map<string, PendingGraph>();
   private readonly fragments = new Set<number>();
   private readonly counts: Partial<Record<PersistedRecordType, number>> = {};
   private readonly presetIds: string[] = [];
-  private readonly moduleEntries: PendingValueEntry[] = [];
-  private readonly pluginEntries: PendingValueEntry[] = [];
-  private readonly presetEntries: PendingValueEntry[] = [];
+  private readonly authorNotes: BackupAuthorNoteData[] = [];
+  private readonly moduleEntries: PositionedEntry<BackupModuleData>[] = [];
+  private readonly pluginEntries: PositionedEntry<CollectedPlugin>[] = [];
+  private readonly presetEntries: PositionedEntry<BackupPresetData>[] = [];
+  private authorNoteSettings: { allowScriptWrite: boolean } | null = null;
   private totalRecords = 0;
   private sourceRevision: number | null = null;
   private manifest: Manifest | null = null;
@@ -159,8 +228,7 @@ export class PortableDatabaseStreamCollector {
     return graph;
   }
 
-  private addRecord(record: PersistedRecord): void {
-    requireSupportedRecord(record);
+  private addRecord(record: ParsedBackupRecord): void {
     increment(this.counts, record.type);
     this.totalRecords++;
     this.addDatabaseRecord(record);
@@ -171,12 +239,7 @@ export class PortableDatabaseStreamCollector {
       throw new Error("Duplicate streaming database metadata");
     }
 
-    const formatVersion: unknown = record.formatVersion;
-    if (
-      formatVersion !== 1 ||
-      !Number.isSafeInteger(record.revision) ||
-      record.revision < 0
-    ) {
+    if (!Number.isSafeInteger(record.revision) || record.revision < 0) {
       throw new Error("Invalid streaming database metadata");
     }
 
@@ -184,48 +247,33 @@ export class PortableDatabaseStreamCollector {
   }
 
   private addAuthorNoteRecord(record: AuthorNoteEntry): void {
-    const notes = this.database.globalAuthorNotes;
-    const noteList = Array.isArray(notes) ? notes : [];
-    noteList.push(record.data);
-    this.database.globalAuthorNotes = noteList;
+    this.authorNotes.push(record.data);
   }
 
   private addSettingRecord(record: SettingEntry): void {
-    const value = parseJsonValueOrThrow(record.value, "Invalid streamed setting value");
-    this.database[record.key] = value;
+    this.settings.set(record.key, record.value);
   }
 
   private addPluginStorageRecord(record: PluginStorageEntry): void {
-    const storage = this.database.pluginCustomStorage;
-    const pluginStorage = parseJsonObjectValue(storage) ?? {};
-    const value = parseJsonValueOrThrow(
-      record.value,
-      "Invalid streamed plugin storage value",
-    );
-    pluginStorage[record.key] = value;
-    this.database.pluginCustomStorage = pluginStorage;
+    this.pluginStorage.set(record.key, record.value);
   }
 
   private addModuleRecord(record: ModuleEntry): void {
     requireNonNegativePosition(record.position, "module");
-    const value = parseJsonValueOrThrow(record.data, "Invalid streamed module data");
-    this.moduleEntries.push({ position: record.position, value });
+    this.moduleEntries.push({ position: record.position, value: record.data });
   }
 
   private addPluginRecord(record: PluginEntry): void {
     requireNonNegativePosition(record.position, "plugin");
-    const data = parseJsonObjectValue(record.data);
-    if (data === null) throw new Error("Invalid streamed plugin data");
     this.pluginEntries.push({
       position: record.position,
-      value: { ...data, script: record.script },
+      value: { ...record.data, script: record.script },
     });
   }
 
   private addPresetRecord(record: PresetEntry): void {
     requireNonNegativePosition(record.position, "preset");
-    const value = parseJsonValueOrThrow(record.data, "Invalid streamed preset data");
-    this.presetEntries.push({ position: record.position, value });
+    this.presetEntries.push({ position: record.position, value: record.data });
     this.presetIds[record.position] = record.id;
   }
 
@@ -235,12 +283,10 @@ export class PortableDatabaseStreamCollector {
       throw new Error(`Duplicate streamed character ${record.id}`);
     }
 
-    const data = parseJsonObjectValue(record.data);
-    if (data === null) throw new Error("Invalid streamed character data");
     this.characters.set(record.id, {
       position: record.position,
       value: {
-        ...data,
+        ...record.data,
         chaId: record.id,
         chats: [],
         detailsLoaded: true,
@@ -260,13 +306,11 @@ export class PortableDatabaseStreamCollector {
       throw new Error(`Duplicate streamed chat ${record.id}`);
     }
 
-    const data = parseJsonObjectValue(record.data);
-    if (data === null) throw new Error("Invalid streamed chat data");
     this.chats.add(record.id);
     owner.chats.push({
       position: record.position,
       value: {
-        ...data,
+        ...record.data,
         id: record.id,
         message: [],
         messageOffset: 0,
@@ -279,19 +323,18 @@ export class PortableDatabaseStreamCollector {
   }
 
   private addBranchRecord(record: BranchEntry): void {
-    const data = parseJsonObjectValue(record.data);
-    if (data === null) throw new Error("Invalid streamed branch data");
-    this.graph(record.chatId).branches.push(data);
+    this.graph(record.chatId).branches.push({
+      ...record.data,
+      createdAt: record.data.createdAt ?? 0,
+    });
   }
 
   private addMessageRecord(record: MessageEntry): void {
     requireNonNegativePosition(record.position, "message");
-    const data = parseJsonObjectValue(record.data);
-    if (data === null) throw new Error("Invalid streamed message data");
     const graph = this.graph(record.chatId);
     graph.messages.push({
       position: record.position,
-      value: { ...data, chatId: record.id },
+      value: { ...record.data, chatId: record.id },
     });
     graph.links.push({
       position: record.position,
@@ -304,7 +347,7 @@ export class PortableDatabaseStreamCollector {
     });
   }
 
-  private addDatabaseRecord(record: PersistedRecord): void {
+  private addDatabaseRecord(record: ParsedBackupRecord): void {
     switch (record.type) {
       case "meta":
         this.addMetaRecord(record);
@@ -313,7 +356,7 @@ export class PortableDatabaseStreamCollector {
         this.addAuthorNoteRecord(record);
         break;
       case "author-note-settings":
-        this.database.globalAuthorNoteSettings = {
+        this.authorNoteSettings = {
           allowScriptWrite: record.allowScriptWrite,
         };
         break;
@@ -334,7 +377,21 @@ export class PortableDatabaseStreamCollector {
     }
   }
 
-  private addGraphRecord(record: PersistedRecord): void {
+  private addGraphRecord(
+    record: Exclude<
+      ParsedBackupRecord,
+      {
+        type:
+          | "meta"
+          | "author-note"
+          | "author-note-settings"
+          | "setting"
+          | "plugin-storage"
+          | "module"
+          | "plugin";
+      }
+    >,
+  ): void {
     switch (record.type) {
       case "preset":
         this.addPresetRecord(record);
@@ -358,7 +415,7 @@ export class PortableDatabaseStreamCollector {
   }
 
   addFragment(fragment: Fragment): void {
-    const parsed: Fragment | null = Fragment.read(fragment);
+    const parsed: ParsedFragment | null = readParsedFragment(fragment);
     if (!parsed) throw new Error("Invalid streaming database fragment");
     if (this.fragments.has(parsed.index)) {
       throw new Error(`Duplicate streaming database fragment ${parsed.index}`);
@@ -409,59 +466,65 @@ export class PortableDatabaseStreamCollector {
     }
   }
 
-  private serializeGraph(graph: PendingGraph): JsonObject {
+  private serializeGraph(graph: PendingGraph): CollectedBranchGraph {
     return {
       branches: graph.branches,
       activeBranchId: graph.activeBranchId ?? null,
-      messages: graph.messages
-        .sort((left, right) => left.position - right.position)
-        .map((entry) => entry.value),
-      links: graph.links
-        .sort((left, right) => left.position - right.position)
-        .map((entry) => ({
-          messageId: entry.value.messageId,
-          position: entry.value.position,
-          parentMessageId: entry.value.parentMessageId ?? null,
-          originBranchId: entry.value.originBranchId,
-        })),
+      messages: sortPositionedEntries(graph.messages),
+      links: sortPositionedEntries(graph.links).map((link) => ({
+        messageId: link.messageId,
+        position: link.position,
+        parentMessageId: link.parentMessageId ?? null,
+        originBranchId: link.originBranchId,
+      })),
     };
   }
 
-  private materializeDatabase(): void {
-    this.database.characters = [...this.characters.values()]
+  private buildCharacters(): CollectedCharacterDraft[] {
+    return [...this.characters.values()]
       .sort((left, right) => left.position - right.position)
       .map((entry) => {
-        entry.value.chats = entry.chats
-          .sort((left, right) => left.position - right.position)
-          .map((chat) => chat.value);
+        entry.value.chats = sortPositionedEntries(entry.chats);
         return entry.value;
       });
-    const sortEntries = (entries: PendingValueEntry[]): JsonValue[] =>
-      [...entries]
-        .sort((left, right) => left.position - right.position)
-        .map((entry) => entry.value);
-    this.database.modules = sortEntries(this.moduleEntries);
-    if (this.counts.plugin) {
-      this.database.plugins = sortEntries(this.pluginEntries);
-    }
+  }
 
-    this.database.botPresets = sortEntries(this.presetEntries);
-    const activePresetId = this.database.activeBotPresetId;
-    this.database.botPresetsId =
+  private buildBranchGraphs(): CollectedBranchGraphMap {
+    const branchGraphs: CollectedBranchGraphMap = {};
+    for (const [chatId, graph] of this.graphs) {
+      branchGraphs[chatId] = this.serializeGraph(graph);
+    }
+    return branchGraphs;
+  }
+
+  private materializeDatabase(): CollectedPortableDatabase {
+    const activePresetId = this.settings.get("activeBotPresetId");
+    const botPresetsId =
       typeof activePresetId === "string"
         ? Math.max(0, this.presetIds.indexOf(activePresetId))
         : 0;
-    const pluginStorage = this.database.pluginCustomStorage;
-    this.database.pluginCustomStorage = parseJsonObjectValue(pluginStorage) ?? {};
-    this.database[NATIVE_BRANCH_GRAPHS_KEY] = Object.fromEntries(
-      [...this.graphs].map(([chatId, graph]) => [
-        chatId,
-        this.serializeGraph(graph),
-      ]),
-    );
+    const snapshot: CollectedPortableDatabase = {
+      ...this.settings.toObject(),
+      characters: this.buildCharacters(),
+      modules: sortPositionedEntries(this.moduleEntries),
+      botPresets: sortPositionedEntries(this.presetEntries),
+      botPresetsId,
+      pluginCustomStorage: this.pluginStorage.toObject(),
+      [NATIVE_BRANCH_GRAPHS_KEY]: this.buildBranchGraphs(),
+    };
+    if (this.authorNotes.length > 0) {
+      snapshot.globalAuthorNotes = this.authorNotes;
+    }
+    if (this.authorNoteSettings !== null) {
+      snapshot.globalAuthorNoteSettings = this.authorNoteSettings;
+    }
+    if (this.counts.plugin) {
+      snapshot.plugins = sortPositionedEntries(this.pluginEntries);
+    }
+    return snapshot;
   }
 
-  finish(): JsonObject {
+  finish(): CollectedPortableDatabase {
     const manifest = this.manifest;
     if (!manifest) throw new Error("Streaming database manifest is missing");
     this.requireManifestCompleteness(manifest);
@@ -472,7 +535,6 @@ export class PortableDatabaseStreamCollector {
 
     this.requireRecordCounts(manifest);
     this.requireGraphsPresent();
-    this.materializeDatabase();
-    return this.database;
+    return this.materializeDatabase();
   }
 }

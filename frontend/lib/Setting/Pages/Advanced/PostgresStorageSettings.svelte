@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
@@ -32,7 +33,7 @@
             revisions = config.enabled ? await getNodeStorage().sql.revision.list(20) : []
             tokenUsage = config.enabled ? await getNodeStorage().sql.stats.tokenUsage() : []
         } catch (error) {
-            loadError = `${error}`
+            loadError = describeBoundaryError(error)
         } finally {
             busy = false
         }

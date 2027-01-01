@@ -1,5 +1,6 @@
 import * as crypto from "node:crypto";
 import type { ProxyStreamArgs, ProxyStreamJob } from "../serverTypes.ts";
+import { describeBoundaryError } from "../boundaries/error.ts";
 import { toServerError } from "../http/serverError.ts";
 import { sanitizeTargetUrl } from "./proxyUrl.ts";
 import { normalizeForwardHeaders } from "./proxyHeaders.ts";
@@ -19,11 +20,21 @@ const MAX_PENDING_BYTES = Number.parseInt(
 ) || 512 * 1024;
 const DONE_GRACE_MS = 10000;
 
+type ProxyStreamEvent =
+  | { type: "chunk"; dataBase64: string }
+  | {
+      type: "upstream_headers";
+      status: number;
+      headers: Record<string, string>;
+    }
+  | { type: "done" }
+  | { type: "error"; status: number; message: string };
+
 export interface ProxyStreamJobController {
   readonly jobs: Map<string, ProxyStreamJob>;
   create(input: {
     heartbeatSec: number;
-    timeoutMs: unknown;
+    timeoutMs: number | string | undefined;
   }): ProxyStreamJob;
   run(job: ProxyStreamJob, input: ProxyStreamArgs): void;
   abort(jobId: string): void;
@@ -58,7 +69,7 @@ function dropPendingEvent(job: ProxyStreamJob): void {
   job.pendingBytes -= Buffer.byteLength(removed);
 }
 
-function pushEvent(job: ProxyStreamJob, event: unknown): void {
+function pushEvent(job: ProxyStreamJob, event: ProxyStreamEvent): void {
   job.updatedAt = Date.now();
   const text = JSON.stringify(event);
   if (job.clients.size === 0) {
@@ -137,7 +148,7 @@ async function runJob(
       message:
         toServerError(error).name === "AbortError"
           ? "Proxy stream job aborted"
-          : `${error}`,
+          : describeBoundaryError(error),
     });
     markDone(job);
   }
@@ -162,7 +173,7 @@ function shouldAbortStale(job: ProxyStreamJob, now: number): boolean {
 
 function createJob(
   jobs: Map<string, ProxyStreamJob>,
-  input: { heartbeatSec: number; timeoutMs: unknown },
+  input: { heartbeatSec: number; timeoutMs: number | string | undefined },
 ): ProxyStreamJob {
   const id = crypto.randomUUID();
   const timeoutMs = normalizeTimeout(Number(input.timeoutMs));

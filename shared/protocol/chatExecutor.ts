@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import type { OpenAIChat } from "../chat/types.ts";
+import {
+  multiModalSchema,
+  openAIChatSchema,
+} from "./domain/chatMessageSchemas.ts";
 
 import type { TokenizerEncoding } from "./compute.ts";
 
@@ -43,36 +47,16 @@ export interface NodeChatContinuationDecision {
 }
 
 const TOKENIZER_ENCODINGS = ["cl100k_base", "o200k_base"] as const;
-const VALID_ROLES = [
-  "system",
-  "user",
-  "assistant",
-  "function",
-] as const;
 
-const roleSchema = z.enum(VALID_ROLES);
-const multiModalSchema = z.looseObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-const messageSchema = z.looseObject({
-  role: roleSchema,
-  content: z.string(),
-  memo: z.string().optional(),
+const messageSchema = openAIChatSchema.extend({
   name: z
     .string()
     .nullish()
     .transform((value) => value ?? undefined),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
   multimodals: z
     .array(multiModalSchema)
     .nullish()
     .transform((value) => value ?? undefined),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
 });
 const messageArraySchema = z
   .array(messageSchema)
@@ -80,7 +64,7 @@ const messageArraySchema = z
 const integer = (min: number, max: number) =>
   z.number().int().min(min).max(max);
 const encodingSchema = z.enum(TOKENIZER_ENCODINGS);
-const planSchema = z.object({
+const planSchema = z.strictObject({
   formated: messageArraySchema,
   maxContextTokens: integer(1, 10_000_000),
   maxResponseTokens: integer(0, 10_000_000),
@@ -95,13 +79,18 @@ const planSchema = z.object({
     .transform((value) => value.slice(0, 512))
     .optional(),
 });
-const continuationSchema = z.object({
+const continuationSchema = z.strictObject({
   result: z.string(),
   encoding: encodingSchema,
   usedContinueTokens: integer(0, 10_000_000),
   minimumTokens: integer(0, 10_000_000),
   continueIncomplete: z.literal(true).optional(),
 });
+
+export type NodeChatPlanRequestInput = z.input<typeof planSchema>;
+export type NodeChatContinuationRequestInput = z.input<
+  typeof continuationSchema
+>;
 
 type NormalizedChatPlanRequest =
   | { value: NodeChatPlanRequest; error?: never }
@@ -111,11 +100,15 @@ type NormalizedChatContinuationRequest =
   | { value: NodeChatContinuationRequest; error?: never }
   | { value?: never; error: string };
 
+/**
+ * Validates and normalizes a Node chat generation planning request.
+ * Node 채팅 생성 계획 요청을 검증하고 정규화한다.
+ *
+ * @param input - Raw chat planning request. 원시 채팅 계획 요청.
+ * @returns Normalized plan request or a validation error. 정규화된 계획 요청 또는 검증 오류.
+ */
 function normalizeChatPlanRequest(
-  input: unknown,
-): NormalizedChatPlanRequest;
-function normalizeChatPlanRequest(
-  input?: unknown,
+  input: NodeChatPlanRequestInput | undefined,
 ): NormalizedChatPlanRequest {
   const parsed = planSchema.safeParse(input);
   if (!parsed.success) {
@@ -138,11 +131,15 @@ function normalizeChatPlanRequest(
   };
 }
 
+/**
+ * Validates and normalizes a Node chat continuation request.
+ * Node 채팅 이어쓰기 요청을 검증하고 정규화한다.
+ *
+ * @param input - Raw continuation request. 원시 이어쓰기 요청.
+ * @returns Normalized continuation request or a validation error. 정규화된 이어쓰기 요청 또는 검증 오류.
+ */
 function normalizeChatContinuationRequest(
-  input: unknown,
-): NormalizedChatContinuationRequest;
-function normalizeChatContinuationRequest(
-  input?: unknown,
+  input: NodeChatContinuationRequestInput | undefined,
 ): NormalizedChatContinuationRequest {
   const parsed = continuationSchema.safeParse(input);
   if (!parsed.success) {

@@ -60,18 +60,18 @@ const secretFingerprintCache = new Map<string, string>();
 const secretFingerprintSalt = crypto.randomBytes(16);
 let queryCacheBytes = 0;
 
-/** Hashes a value into a short base64url digest. 값을 짧은 base64url 다이제스트로 해시하는 함수. */
-export function hash(value?: unknown): string {
+/** Hashes a string into a short base64url digest. 문자열을 짧은 base64url 다이제스트로 해시하는 함수. */
+export function hash(value: string): string {
   return crypto
     .createHash("sha256")
-    .update(String(value))
+    .update(value)
     .digest("base64url")
     .slice(0, 32);
 }
 
 /** Derives an LRU-cached scrypt fingerprint for a secret. 비밀에 대해 LRU 캐시가 적용된 scrypt 지문을 파생하는 함수. */
-export function secretFingerprint(value?: unknown): string {
-  const secret = String(value);
+export function secretFingerprint(value: string): string {
+  const secret = value;
   const cached = secretFingerprintCache.get(secret);
   if (cached !== undefined) {
     secretFingerprintCache.delete(secret);
@@ -119,8 +119,8 @@ export function queryProviderFingerprint(config: HypaConfig): string {
 }
 
 /** Appends the `/embeddings` suffix to an endpoint URL. 엔드포인트 URL에 `/embeddings` 접미사를 붙이는 함수. */
-export function appendEmbeddingsPath(url?: unknown): string {
-  let raw = String(url);
+export function appendEmbeddingsPath(url: string): string {
+  let raw = url;
   if (raw.endsWith("/embeddings")) return raw;
   while (raw.endsWith("/")) raw = raw.slice(0, -1);
   return `${raw}/embeddings`;
@@ -176,7 +176,7 @@ export function putQueryCache(
   scope: string,
   embedding: readonly number[],
 ): void {
-  const vector = Float32Array.from(embedding, (value) => Number(value));
+  const vector = Float32Array.from(embedding);
   if (vector.length === 0) return;
   for (const value of vector) if (!Number.isFinite(value)) return;
   const bytes = vector.byteLength;

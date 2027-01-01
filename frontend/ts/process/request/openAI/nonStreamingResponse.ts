@@ -1,3 +1,8 @@
+import {
+  parseResponseWithRaw,
+  stringifyBoundaryResponse,
+  type RequestBoundaryResponse,
+} from "../../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
 import { formatOpenAIReasoningText } from "@risuai/chat-core/openAIProvider.ts";
@@ -22,7 +27,7 @@ import type { OpenAIChatExtra, OpenAIRequestBody, ToolCall } from "./types";
 
 export interface InterpretOpenAINonStreamingOptions {
   ok: boolean;
-  data: unknown;
+  data: RequestBoundaryResponse["data"];
   body: OpenAIRequestBody;
   arg: RequestDataArgumentExtended;
   retry: () => Promise<requestDataResponse>;
@@ -96,17 +101,11 @@ async function extractTextChoiceJson(
   extractJsonKey: string,
   arg: RequestDataArgumentExtended,
 ): Promise<string> {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return extractJSON(
-      parsed,
-      extractJsonKey,
-      await resolveRequestParserContext(arg),
-    );
-  } catch (error) {
-    console.log(error);
-    return text;
-  }
+  return extractJSON(
+    text,
+    extractJsonKey,
+    await resolveRequestParserContext(arg),
+  );
 }
 
 async function extractMessageChoiceJson(
@@ -116,7 +115,7 @@ async function extractMessageChoiceJson(
 ): Promise<string> {
   if (!first?.message) throw new Error("Missing response message");
   return extractJSON(
-    first.message.content ?? "",
+    typeof first.message.content === "string" ? first.message.content : "",
     extractJsonKey,
     await resolveRequestParserContext(arg),
   );
@@ -222,7 +221,11 @@ async function handleMultiGenResponse(
     const parserContext = await resolveRequestParserContext(arg);
     const result: ["char", string][] = choices.map((choice) => [
       "char",
-      extractJSON(choice.message?.content ?? "", extractJsonKey, parserContext),
+      extractJSON(
+        typeof choice.message?.content === "string" ? choice.message.content : "",
+        extractJsonKey,
+        parserContext,
+      ),
     ]);
     return { type: "multiline", result };
   }
@@ -236,7 +239,8 @@ async function handleMultiGenResponse(
 }
 
 type SuccessfulResponseContext = {
-  data: unknown;
+  parsed: OpenAIChatCompletionResponse | null;
+  rawText: string;
   options: InterpretOpenAINonStreamingOptions;
   jsonSchemaEnabled: boolean;
   simplifiedToolUse: boolean;
@@ -246,14 +250,13 @@ type SuccessfulResponseContext = {
 async function interpretSuccessfulResponse(
   context: SuccessfulResponseContext,
 ): Promise<requestDataResponse> {
-  const { data, options, jsonSchemaEnabled, simplifiedToolUse, requestRetrys } =
+  const { parsed, rawText, options, jsonSchemaEnabled, simplifiedToolUse, requestRetrys } =
     context;
   const { arg } = options;
-  const parsed = openAIChatCompletionResponseSchema.safeParse(data);
-  if (!parsed.success) {
-    return { type: "fail", result: m.errors_httpError() + JSON.stringify(data) };
+  if (!parsed) {
+    return { type: "fail", result: m.errors_httpError() + rawText };
   }
-  const response = parsed.data;
+  const response = parsed;
   const allToolCalls = collectAllToolCalls(response);
   const firstMessage = response.choices?.[0]?.message;
   if (firstMessage && allToolCalls.length > 0) {
@@ -309,25 +312,36 @@ export async function interpretOpenAINonStreamingResponse(
   const settings = await readNonStreamingSettings();
 
   if (ok) {
+    const decoded = parseResponseWithRaw(
+      data,
+      openAIChatCompletionResponseSchema,
+    );
     try {
       return await interpretSuccessfulResponse({
-        data,
+        parsed: decoded.parsed,
+        rawText: decoded.rawText,
         options,
         jsonSchemaEnabled: settings.jsonSchemaEnabled,
         simplifiedToolUse: settings.simplifiedToolUse,
         requestRetrys: settings.requestRetrys,
       });
     } catch {
-      return { type: "fail", result: m.errors_httpError() + JSON.stringify(data) };
+      return {
+        type: "fail",
+        result: m.errors_httpError() + stringifyBoundaryResponse(data),
+      };
     }
   }
 
-  const parsedError = openAIErrorResponseSchema.safeParse(data);
-  if (parsedError.success && parsedError.data.error?.message) {
+  const parsedError = parseResponseWithRaw(data, openAIErrorResponseSchema);
+  if (parsedError.parsed?.error?.message) {
     return {
       type: "fail",
-      result: m.errors_httpError() + parsedError.data.error.message,
+      result: m.errors_httpError() + parsedError.parsed.error.message,
     };
   }
-  return { type: "fail", result: m.errors_httpError() + JSON.stringify(data) };
+  return {
+    type: "fail",
+    result: m.errors_httpError() + parsedError.rawText,
+  };
 }

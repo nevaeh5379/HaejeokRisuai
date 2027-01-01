@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { SETTINGS_DEBOUNCE_MS } from "src/ts/setting/debouncedWrite";
   import { onDestroy, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -55,9 +56,11 @@
    * @param run - Async write task to enqueue. 큐에 넣을 비동기 쓰기 작업.
    */
   function enqueueWrite(run: () => Promise<void>): void {
-    writeQueue = writeQueue.then(run, run).catch((error: unknown) => {
-      console.error("Memory settings save failed", error);
-    });
+    writeQueue = writeQueue.then(run, run).catch(
+      onBoundaryError((error) => {
+        console.error("Memory settings save failed", error);
+      }),
+    );
   }
 
   /**

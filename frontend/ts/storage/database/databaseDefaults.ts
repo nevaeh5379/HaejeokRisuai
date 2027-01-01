@@ -1,195 +1,42 @@
-import type {
-  botPreset,
-  DatabaseSettings,
-  StreamingDisplayOptimizationMode,
-} from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import { z } from "zod";
-import { safeStructuredClone } from "../../util/polyfill";
-import { presetTemplate } from "../presets/presetDefaults";
-import { SETTINGS_STORE_EXCLUDED_KEYS } from "../sql/sqlDeferredSettings";
-import {
-  normalizeCoreDatabaseSettings,
-  type CoreValidatedDefaults,
-} from "./normalization/core";
-import {
-  normalizeContentDatabaseSettings,
-  type ContentValidatedDefaults,
-} from "./normalization/content";
-import {
-  normalizeProviderDatabaseSettings,
-  normalizePortablePreset,
-  type ProviderValidatedDefaults,
-} from "./normalization/providers";
-import {
-  normalizeFeatureDatabaseSettings,
-  type FeatureValidatedDefaults,
-} from "./normalization/features";
-import {
-  normalizeRuntimeDatabaseSettings,
-  type RuntimeValidatedDefaults,
-} from "./normalization/runtime";
-import { assignDefaultIfMissing } from "./normalization/normalizeUtils";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
+import { isNodeServer, isTauri } from "../../core/platform";
+import { defaultHotkeys } from "../../gui/defaulthotkeys";
+import { createHypaV3Preset } from "../../process/memory/hypav3Preset";
+import { normalizeTranslatorPresetState } from "../../translator/presets";
+import { applyLocalBackupPerformanceDefaults } from "../backup/localBackupPerformance";
+import type { LegacyDatabaseSnapshot } from "./legacyDatabaseSchema";
 
-export type SettingsInput = {
-  [K in keyof DatabaseSettings]?: unknown;
-};
-
-export type ValidatedSettingsDefaults = CoreValidatedDefaults &
-  ContentValidatedDefaults &
-  ProviderValidatedDefaults &
-  FeatureValidatedDefaults &
-  RuntimeValidatedDefaults;
-
-export type NormalizedSettingsInput = SettingsInput & ValidatedSettingsDefaults;
-
-/** Known settings remain optional unless the normalizer supplies their defaults. */
-export type NormalizedSettingsState = Partial<DatabaseSettings> &
-  Required<Pick<DatabaseSettings, keyof ValidatedSettingsDefaults>>;
-
-const NON_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
-
-/**
- * Validates that an input is a non-array object and returns it unchanged.
- * 입력이 배열이 아닌 객체인지 검증하고 변경 없이 반환함.
- */
-const objectInputSchema = z.looseObject({});
-const personaEntrySchema = z.looseObject({
-  largePortrait: z.unknown().optional(),
-});
-const portablePresetEntrySchema = z.looseObject({
-  promptTemplate: z.unknown().optional(),
-  openrouterProvider: z.unknown().optional(),
-  localNetworkMode: z.unknown().optional(),
-  localNetworkTimeoutSec: z.unknown().optional(),
-});
-const characterChatsSchema = z.looseObject({
-  chats: z.unknown().optional(),
-});
-const pluginsInputSchema = z.object({
-  plugins: z.unknown().optional(),
-});
-
-function requireObject(input: unknown, label: string): object {
-  const parsed = objectInputSchema.safeParse(input);
-  if (!parsed.success) {
-    throw new TypeError(`${label} must be a non-array object`);
-  }
-  if (input === null || typeof input !== "object") {
-    throw new TypeError(`${label} must be a non-array object`);
-  }
-
-  return input;
-}
-
-function assertSettingsOwnership(input: object): void {
-  for (const key of Object.keys(input)) {
-    if (NON_SETTINGS_KEYS.has(key)) {
-      throw new Error(`${key} is owned by another domain store`);
-    }
-  }
-}
-
-/**
- * Normalizes all settings domains in place on the provided object.
- * 제공된 객체에 모든 설정 도메인을 제자리에서 정규화함.
- */
-function normalizeSettingsObject(input: object): void {
-  assertSettingsOwnership(input);
-  normalizeCoreDatabaseSettings(input);
-  normalizeContentDatabaseSettings(input);
-  normalizeProviderDatabaseSettings(input);
-  normalizeFeatureDatabaseSettings(input);
-  normalizeRuntimeDatabaseSettings(input);
-}
-
-export function normalizeSettingsDefaults(
-  input: SettingsInput,
-): ValidatedSettingsDefaults;
-export function normalizeSettingsDefaults(input: object): unknown {
-  normalizeSettingsObject(input);
-  return input;
-}
-
-export function normalizeSettingsInput(
-  input: unknown,
-): NormalizedSettingsInput;
-export function normalizeSettingsInput(input: unknown): unknown {
-  const data = requireObject(input, "Settings input");
-  normalizeSettingsObject(data);
-  return data;
-}
-
-type DeepPartial<T> = T extends readonly (infer TItem)[]
-  ? DeepPartial<TItem>[]
-  : T extends object
-  ? { [TKey in keyof T]?: DeepPartial<T[TKey]> }
-  : T;
-
-type LegacyBotPresetInput = Omit<
-  DeepPartial<botPreset>,
-  "openrouterProvider"
-> & {
-  openrouterProvider?: botPreset["openrouterProvider"] | string;
-};
-
-type LegacyDatabaseOverrides = {
-  openrouterProvider?: Database["openrouterProvider"] | string;
-  largeChatPerformanceMode?: StreamingDisplayOptimizationMode;
-  botPresets?: LegacyBotPresetInput[];
-  botPresetsId?: number;
-};
-
-export type DatabaseInput = Omit<
-  DeepPartial<Database>,
-  keyof LegacyDatabaseOverrides
-> &
-  LegacyDatabaseOverrides &
-  JsonObject;
-//TODO 이게 전부다 Database 객체에 포함되어야 하지 않았을까....
-type AggregateDatabaseTarget = {
-  username?: unknown;
-  userIcon?: unknown;
-  userNote?: unknown;
-  personaPrompt?: unknown;
-  characters?: unknown;
-  plugins?: unknown;
-  modules?: unknown;
-  enabledModules?: unknown;
-  moduleFolders?: unknown;
-  moduleOrder?: unknown;
-  moduleSandboxGroups?: unknown;
-  personas?: unknown;
-  selectedPersona?: unknown;
-  botPresets?: unknown;
-  botPresetsId?: unknown;
-};
-
-export type NormalizedDatabaseInput = DatabaseInput &
-  NormalizedSettingsInput &
-  Required<
-    Pick<
-      Database,
-      | "characters"
-      | "personas"
-      | "selectedPersona"
-      | "modules"
-      | "enabledModules"
-    >
-  > & {
-    moduleFolders: JsonValue[];
-    moduleSandboxGroups: JsonValue[];
-  };
+type NormalizedDatabaseTarget = Database | LegacyDatabaseSnapshot;
 
 type LegacyPresetFieldTarget = {
-  NAIsettings?: unknown;
-  NAISettings?: unknown;
-  presetRegex?: unknown;
-  regex?: unknown;
-  reasoningEffort?: unknown;
-  reasonEffort?: unknown;
+  NAIsettings?: Database["NAIsettings"];
+  NAISettings?: Database["NAIsettings"];
+  presetRegex?: Database["presetRegex"];
+  regex?: Database["presetRegex"];
+  reasoningEffort?: Database["reasoningEffort"];
+  reasonEffort?: Database["reasoningEffort"];
 };
+
+const DEFAULT_FORMATTING_ORDER: Database["formatingOrder"] = [
+  "main",
+  "description",
+  "personaPrompt",
+  "chats",
+  "lastChat",
+  "jailbreak",
+  "lorebook",
+  "globalNote",
+  "authorNote",
+];
+
+const FALLBACK_MODEL_KEYS = [
+  "model",
+  "memory",
+  "emotion",
+  "translate",
+  "otherAx",
+] as const;
 
 /**
  * Migrates legacy preset field aliases in place.
@@ -211,20 +58,153 @@ function migrateLegacyPresetFields(root: LegacyPresetFieldTarget): void {
 }
 
 /**
+ * Normalizes formatting order, lorebook container state, and prompt template.
+ * 포맷팅 순서, 로어북 컨테이너 상태, 프롬프트 템플릿을 정규화함.
+ */
+function normalizeFormattingAndLore(data: NormalizedDatabaseTarget): void {
+  if (data.formatingOrder.length === 0) {
+    data.formatingOrder = [...DEFAULT_FORMATTING_ORDER];
+  } else if (!data.formatingOrder.includes("personaPrompt")) {
+    data.formatingOrder.splice(
+      data.formatingOrder.indexOf("main"),
+      0,
+      "personaPrompt",
+    );
+  }
+  if (data.loreBook.length === 0) {
+    data.loreBookPage = 0;
+    data.loreBook = [{ name: "My First LoreBook", data: [] }];
+  } else if (data.loreBook.length < data.loreBookPage) {
+    data.loreBookPage = 0;
+  }
+}
+
+/**
+ * Migrates single legacy ComfyUI workflow string into the workflows array.
+ * 단일 레거시 ComfyUI 워크플로우 문자열을 워크플로우 배열로 마이그레이션함.
+ */
+function normalizeComfyWorkflows(data: NormalizedDatabaseTarget): void {
+  const comfy = data.comfyConfig;
+  if (!("workflows" in comfy) || !Array.isArray(comfy.workflows)) return;
+  const workflows = comfy.workflows.map((item, index) => ({
+    id: item.id || `workflow-${index}`,
+    name: item.name,
+    workflow: item.workflow,
+  }));
+  if (workflows.length === 0 && comfy.workflow) {
+    workflows.push({
+      id: "legacy",
+      name: "Workflow",
+      workflow: comfy.workflow,
+    });
+    comfy.workflow = "";
+  }
+  comfy.workflows = workflows;
+  if (!workflows.some((item) => item.id === comfy.selectedWorkflowId)) {
+    comfy.selectedWorkflowId = workflows[0]?.id ?? "";
+  }
+}
+
+/**
+ * Appends newly introduced default hotkeys and enforces scroll-hotkey preference.
+ * 새로 추가된 기본 단축키를 보충하고 활성 캐릭터 스크롤 단축키 설정을 반영함.
+ */
+function normalizeHotkeys(data: NormalizedDatabaseTarget): void {
+  if (data.hotkeys.length === 0) {
+    data.hotkeys = safeStructuredClone(defaultHotkeys);
+  } else {
+    const existingActions = new Set(data.hotkeys.map((hotkey) => hotkey.action));
+    const missingHotkeys = defaultHotkeys.filter(
+      (hotkey) => !existingActions.has(hotkey.action),
+    );
+    if (missingHotkeys.length > 0) {
+      data.hotkeys = [...data.hotkeys, ...safeStructuredClone(missingHotkeys)];
+    }
+  }
+  if (!data.enableScrollToActiveChar) {
+    data.hotkeys = data.hotkeys.filter(
+      (hotkey) => hotkey.action !== "scrollToActiveChar",
+    );
+  }
+}
+
+function toLegacyHypaV3Preset(
+  name: string,
+  existingSettings: Parameters<typeof createHypaV3Preset>[1],
+) {
+  const preset = createHypaV3Preset(name, existingSettings);
+  return {
+    name: preset.name,
+    settings: {
+      summarizationModel: "",
+      ...preset.settings,
+    },
+  };
+}
+
+/**
+ * Normalizes HypaV3 presets, translator presets, overload flag, and fallback models.
+ * HypaV3 프리셋, 번역 프리셋, 과부하 플래그, 폴백 모델을 정규화함.
+ */
+function normalizeFeatureMigrations(data: NormalizedDatabaseTarget): void {
+  if (data.hypaV3Presets.length === 0) {
+    const prompt =
+      data.hypaV3Settings.summarizationPrompt || data.supaMemoryPrompt;
+    data.hypaV3Presets = [
+      toLegacyHypaV3Preset("Default", {
+        ...data.hypaV3Settings,
+        summarizationPrompt: prompt,
+      }),
+    ];
+  } else {
+    data.hypaV3Presets = data.hypaV3Presets.map((entry, index) =>
+      toLegacyHypaV3Preset(entry.name || `Preset ${index + 1}`, entry.settings),
+    );
+  }
+  const translator = normalizeTranslatorPresetState({
+    translatorPrompt: data.translatorPrompt,
+    translatorMaxResponse: data.translatorMaxResponse,
+    translatorPresets: data.translatorPresets,
+    translatorPresetId: data.translatorPresetId,
+  });
+  data.translatorPrompt = translator.translatorPrompt;
+  data.translatorMaxResponse = translator.translatorMaxResponse;
+  data.translatorPresets = translator.translatorPresets;
+  data.translatorPresetId = translator.translatorPresetId;
+  if (data.antiClaudeOverload) {
+    data.antiClaudeOverload = false;
+    data.antiServerOverloads = true;
+  }
+  for (const key of FALLBACK_MODEL_KEYS) {
+    data.fallbackModels[key] = data.fallbackModels[key].filter(Boolean);
+  }
+}
+
+/**
+ * Applies platform runtime constraints and local backup performance bounds.
+ * 플랫폼 런타임 제약과 로컬 백업 성능 한도를 적용함.
+ */
+function normalizeRuntimePolicy(data: NormalizedDatabaseTarget): void {
+  applyLocalBackupPerformanceDefaults(data);
+  if (!isNodeServer && !isTauri) {
+    data.promptInfoInsideChat = false;
+  }
+}
+
+/**
  * Mirrors legacy persona fields into the normalized persona shape.
  * 레거시 페르소나 필드를 정규화된 페르소나 형태로 반영함.
  */
-function normalizeLegacyPersonaMirrors(data: AggregateDatabaseTarget): {
+function normalizeLegacyPersonaMirrors(data: NormalizedDatabaseTarget): {
   username: string;
   userIcon: string;
   userNote: string;
   personaPrompt: string;
 } {
-  const username = typeof data.username === "string" ? data.username : "User";
-  const userIcon = typeof data.userIcon === "string" ? data.userIcon : "";
-  const userNote = typeof data.userNote === "string" ? data.userNote : "";
-  const personaPrompt =
-    typeof data.personaPrompt === "string" ? data.personaPrompt : "";
+  const username = data.username || "User";
+  const userIcon = data.userIcon || "";
+  const userNote = data.userNote || "";
+  const personaPrompt = data.personaPrompt || "";
   data.username = username;
   data.userIcon = userIcon;
   data.userNote = userNote;
@@ -233,22 +213,11 @@ function normalizeLegacyPersonaMirrors(data: AggregateDatabaseTarget): {
 }
 
 /**
- * Ensures a persona entry has a boolean largePortrait value.
- * 페르소나 항목에 불리언 largePortrait 값을 보장함.
- */
-function normalizePersonaEntry(item: unknown): unknown {
-  const parsed = personaEntrySchema.safeParse(item);
-  if (!parsed.success) return item;
-  if (parsed.data.largePortrait != null) return item;
-  return { ...parsed.data, largePortrait: false };
-}
-
-/**
  * Ensures the legacy persona list is populated and normalized.
  * 레거시 페르소나 목록이 채워지고 정규화되도록 보장함.
  */
 function normalizePersonas(
-  data: AggregateDatabaseTarget,
+  data: NormalizedDatabaseTarget,
   mirrors: {
     username: string;
     userIcon: string;
@@ -256,8 +225,7 @@ function normalizePersonas(
     personaPrompt: string;
   },
 ): void {
-  const existing = data.personas;
-  if (!Array.isArray(existing) || existing.length === 0) {
+  if (data.personas.length === 0) {
     data.personas = [
       {
         name: mirrors.username,
@@ -269,96 +237,42 @@ function normalizePersonas(
     ];
     return;
   }
-  data.personas = existing.map(normalizePersonaEntry);
+  for (const persona of data.personas) {
+    if ("largePortrait" in persona) {
+      persona.largePortrait ??= false;
+    }
+  }
 }
 
 /**
  * Repairs an out-of-range selected persona index.
  * 범위를 벗어난 선택된 페르소나 인덱스를 보정함.
  */
-function normalizeSelectedPersona(data: AggregateDatabaseTarget): void {
+function normalizeSelectedPersona(data: NormalizedDatabaseTarget): void {
   const selected = data.selectedPersona;
-  const personas = data.personas;
   const valid =
-    typeof selected === "number" &&
-    Number.isInteger(selected) &&
-    Array.isArray(personas) &&
-    Boolean(personas[selected]);
+    Number.isInteger(selected) && Boolean(data.personas[selected]);
   if (!valid) data.selectedPersona = 0;
 }
 
 /**
- * Normalizes a single portable preset entry while preserving other fields.
- * 다른 필드를 보존하면서 단일 휴대용 프리셋 항목을 정규화함.
+ * Ensures legacy bot presets have at least one default entry.
+ * 레거시 봇 프리셋에 최소 하나의 기본 항목이 존재하도록 보장함.
  */
-function normalizePortablePresetEntry(item: unknown): unknown {
-  const parsed = portablePresetEntrySchema.safeParse(item);
-  if (!parsed.success) return item;
-  const {
-    promptTemplate: template,
-    openrouterProvider: provider,
-    localNetworkMode,
-    localNetworkTimeoutSec,
-  } = parsed.data;
-  const entry = {
-    ...parsed.data,
-    ...(Array.isArray(template) ? { promptTemplate: template } : {}),
-    localNetworkMode,
-    localNetworkTimeoutSec,
-    ...(provider !== undefined ? { openrouterProvider: provider } : {}),
-  };
-  normalizePortablePreset(entry);
-  return entry;
-}
-
-/**
- * Ensures legacy bot presets exist and are normalized.
- * 레거시 봇 프리셋이 존재하고 정규화되도록 보장함.
- */
-function normalizeBotPresets(data: AggregateDatabaseTarget): void {
-  let presets = data.botPresets;
-  if (!Array.isArray(presets) || presets.length === 0) {
+function normalizeBotPresets(data: NormalizedDatabaseTarget): void {
+  if (data.botPresets.length === 0) {
+    const { promptTemplate, thinkingTokens, ...basePreset } = presetSchema.parse({});
     data.botPresets = [
       {
-        ...safeStructuredClone(presetTemplate),
+        ...basePreset,
+        ...(promptTemplate ? { promptTemplate } : {}),
+        ...(thinkingTokens !== null ? { thinkingTokens } : {}),
+        openAIKey: "",
+        forceReplaceUrl2: "",
         name: "Default",
       },
     ];
-    presets = data.botPresets;
   }
-  if (Array.isArray(presets)) {
-    data.botPresets = presets.map(normalizePortablePresetEntry);
-  }
-  assignDefaultIfMissing(data, "botPresetsId", 0);
-}
-
-/**
- * Normalizes a single chat streaming state entry.
- * 단일 채팅 스트리밍 상태 항목을 정규화함.
- */
-function normalizeChatStreaming(item: unknown): unknown {
-  if (item === null || typeof item !== "object" || Array.isArray(item)) {
-    return item;
-  }
-  return {
-    ...item,
-    isStreaming: false,
-    activeStreamingDisplayOptimizationMode: undefined,
-  };
-}
-
-/**
- * Normalizes streaming state across chats of one character or group.
- * 캐릭터 또는 그룹의 채팅 전반에 걸쳐 스트리밍 상태를 정규화함.
- */
-function normalizeCharacterStreaming(item: unknown): unknown {
-  const parsed = characterChatsSchema.safeParse(item);
-  if (!parsed.success) return item;
-  if (!Array.isArray(parsed.data.chats)) return item;
-  return {
-    ...parsed.data,
-    chats: parsed.data.chats.map(normalizeChatStreaming),
-  };
 }
 
 /**
@@ -366,76 +280,34 @@ function normalizeCharacterStreaming(item: unknown): unknown {
  * 모든 캐릭터 채팅의 런타임 스트리밍 플래그를 초기화함.
  */
 function normalizeCharacterStreamingList(
-  data: AggregateDatabaseTarget,
+  data: NormalizedDatabaseTarget,
 ): void {
-  const characters = data.characters;
-  if (Array.isArray(characters)) {
-    data.characters = characters.map(normalizeCharacterStreaming);
+  for (const entry of data.characters) {
+    for (const chat of entry.chats) {
+      chat.isStreaming = false;
+      if ("activeStreamingDisplayOptimizationMode" in chat) {
+        chat.activeStreamingDisplayOptimizationMode = undefined;
+      }
+    }
   }
 }
 
-function normalizeAggregateDomains(data: AggregateDatabaseTarget): void {
-  const mirrors = normalizeLegacyPersonaMirrors(data);
-  assignDefaultIfMissing(data, "characters", []);
-  assignDefaultIfMissing(data, "plugins", []);
-  assignDefaultIfMissing(data, "modules", []);
-  assignDefaultIfMissing(data, "enabledModules", []);
-  assignDefaultIfMissing(data, "moduleFolders", []);
-  assignDefaultIfMissing(data, "moduleOrder", []);
-  assignDefaultIfMissing(data, "moduleSandboxGroups", []);
-
-  normalizePersonas(data, mirrors);
-  normalizeSelectedPersona(data);
-  normalizeBotPresets(data);
-  normalizeCharacterStreamingList(data);
-}
-
 /**
- * Runs all database default normalizers in place on the target object.
- * 대상 객체에 모든 데이터베이스 기본값 정규화기를 제자리에서 실행함.
+ * Applies legacy database migrations in place on a Zod-validated legacy snapshot.
+ * Zod로 검증된 레거시 스냅샷에 레거시 데이터베이스 마이그레이션을 제자리에서 적용함.
  */
-function normalizeDatabaseObject(input: object): void {
+export function normalizeDatabaseDefaults(
+  input: NormalizedDatabaseTarget,
+): void {
   migrateLegacyPresetFields(input);
-  normalizeCoreDatabaseSettings(input);
-  normalizeContentDatabaseSettings(input);
-  normalizeProviderDatabaseSettings(input);
-  normalizeFeatureDatabaseSettings(input);
-  normalizeRuntimeDatabaseSettings(input, {
-    hasPlugins: objectHasPlugins(input),
-  });
-  normalizeAggregateDomains(input);
+  normalizeFormattingAndLore(input);
+  normalizeComfyWorkflows(input);
+  normalizeHotkeys(input);
+  normalizeFeatureMigrations(input);
+  normalizeRuntimePolicy(input);
+  const mirrors = normalizeLegacyPersonaMirrors(input);
+  normalizePersonas(input, mirrors);
+  normalizeSelectedPersona(input);
+  normalizeBotPresets(input);
+  normalizeCharacterStreamingList(input);
 }
-
-/**
- * Detects whether the runtime plugins field contains at least one entry.
- * 런타임 plugins 필드에 하나 이상의 항목이 있는지 감지함.
- */
-function objectHasPlugins(input: object): boolean {
-  const parsed = pluginsInputSchema.safeParse(input);
-  return (
-    parsed.success &&
-    Array.isArray(parsed.data.plugins) &&
-    parsed.data.plugins.length > 0
-  );
-}
-
-export function normalizeDatabaseDefaults(data: Database): Database;
-export function normalizeDatabaseDefaults(
-  data: DatabaseInput,
-): NormalizedDatabaseInput;
-export function normalizeDatabaseDefaults(
-  input: Database | DatabaseInput,
-): unknown {
-  normalizeDatabaseObject(input);
-  return input;
-}
-
-export function normalizeDatabaseInput(
-  input: unknown,
-): NormalizedDatabaseInput;
-export function normalizeDatabaseInput(input: unknown): unknown {
-  const data = requireObject(input, "Database input");
-  normalizeDatabaseObject(data);
-  return data;
-}
-

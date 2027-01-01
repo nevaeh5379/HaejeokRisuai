@@ -1,32 +1,20 @@
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { z } from "zod";
+import { parseToolArgsWithSchema } from "./mcpParsing.ts";
 import type { RPCToolCallContent } from "./mcplib";
 
-const BLOCKED_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
-const searchFilesArgsSchema = z.object({
-  pattern: z.string().optional().catch(undefined),
-  content: z.string().optional().catch(undefined),
-  path: z.string().optional().catch(undefined),
-  maxDepth: z.number().optional().catch(undefined),
-  caseSensitive: z.boolean().optional().catch(undefined),
+const fileSystemArgsSchema = z.strictObject({
+  path: z.string().optional(),
+  content: z.string().optional(),
+  pattern: z.string().optional(),
+  source: z.string().optional(),
+  destination: z.string().optional(),
+  maxDepth: z.number().optional(),
+  caseSensitive: z.boolean().optional(),
+  byContent: z.boolean().optional(),
+  showHidden: z.boolean().optional(),
 });
 
-/**
- * Reads an own enumerable property value from a JSON object while blocking prototype-related keys.
- * 프로토타입 관련 키를 차단하면서 JSON 객체의 고유 열거 가능 속성 값을 읽는다.
- */
-function readOwnField(obj: JsonObject, key: string): JsonValue | undefined {
-  if (BLOCKED_KEYS.has(key)) return undefined;
-  for (const [entryKey, value] of Object.entries(obj)) {
-    if (entryKey === key) return value;
-  }
-  return undefined;
-}
+export type FileSystemArgs = z.infer<typeof fileSystemArgsSchema>;
 
 export type SearchFilesArgs = {
   pattern?: string;
@@ -36,6 +24,22 @@ export type SearchFilesArgs = {
   caseSensitive: boolean;
 };
 
+export function parseFileSystemArgs(
+  args: string | undefined,
+): FileSystemArgs {
+  return parseToolArgsWithSchema(args, fileSystemArgsSchema);
+}
+
+export function toSearchFilesArgs(args: FileSystemArgs): SearchFilesArgs {
+  return {
+    pattern: args.pattern,
+    content: args.content,
+    path: args.path ?? "",
+    maxDepth: args.maxDepth ?? 10,
+    caseSensitive: args.caseSensitive ?? false,
+  };
+}
+
 export function noDirectoryResult(): RPCToolCallContent[] {
   return [
     {
@@ -43,40 +47,4 @@ export function noDirectoryResult(): RPCToolCallContent[] {
       text: "No directory available. Directory selection may have been cancelled or failed.",
     },
   ];
-}
-
-export function readStringField(
-  obj: JsonObject,
-  key: string,
-): string | undefined {
-  const value = readOwnField(obj, key);
-  return typeof value === "string" ? value : undefined;
-}
-
-export function readNumberField(
-  obj: JsonObject,
-  key: string,
-): number | undefined {
-  const value = readOwnField(obj, key);
-  return typeof value === "number" ? value : undefined;
-}
-
-export function readBooleanField(
-  obj: JsonObject,
-  key: string,
-): boolean | undefined {
-  const value = readOwnField(obj, key);
-  return typeof value === "boolean" ? value : undefined;
-}
-
-export function parseSearchFilesArgs(obj: JsonObject): SearchFilesArgs {
-  const parsed = searchFilesArgsSchema.safeParse(obj);
-  const data = parsed.success ? parsed.data : {};
-  return {
-    pattern: data.pattern,
-    content: data.content,
-    path: data.path || "",
-    maxDepth: data.maxDepth || 10,
-    caseSensitive: data.caseSensitive || false,
-  };
 }

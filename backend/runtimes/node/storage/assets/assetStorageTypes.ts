@@ -17,8 +17,8 @@ export interface StreamWriteOptions {
 
 /** Options accepted by thumbnail reads. 썸네일 읽기 옵션. */
 export interface ThumbnailReadOptions {
-  width?: unknown;
-  height?: unknown;
+  width?: number;
+  height?: number;
 }
 
 /** Aggregate object/byte counters reported by a storage backend. 저장소 백엔드의 객체/바이트 합계. */
@@ -64,15 +64,7 @@ export interface S3ConnectionSettings {
 }
 
 /** Input accepted by S3 connection tests. S3 연결 테스트 입력. */
-export interface S3ConnectionTestInput {
-  endpoint?: unknown;
-  bucket?: unknown;
-  accessKeyId?: unknown;
-  secretAccessKey?: unknown;
-  region?: unknown;
-  forcePathStyle?: unknown;
-  autoCreateBucket?: unknown;
-}
+export type S3ConnectionTestInput = Partial<S3ConnectionSettings>;
 
 /** Result of an S3 connection test. S3 연결 테스트 결과. */
 export interface S3ConnectionTestResult {
@@ -92,14 +84,13 @@ export interface AzureConnectionSettings {
 }
 
 /** Input accepted by Azure SQL connection tests. Azure SQL 연결 테스트 입력. */
-export interface AzureConnectionTestInput {
-  server?: unknown;
-  database?: unknown;
-  user?: unknown;
-  password?: unknown;
-  port?: unknown;
-  poolMax?: unknown;
-}
+export type AzureConnectionTestInput = Omit<
+  Partial<AzureConnectionSettings>,
+  "port" | "poolMax"
+> & {
+  port?: number | string;
+  poolMax?: number | string;
+};
 
 /** Result of an Azure SQL connection test. Azure SQL 연결 테스트 결과. */
 export interface AzureConnectionTestResult {
@@ -131,17 +122,17 @@ export interface ActiveAssetConfig {
 /** Config update payload accepted by the manager. 관리자가 수신하는 설정 업데이트 페이로드. */
 export interface AssetConfigUpdate {
   storageType?: string;
-  enabled?: unknown;
+  enabled?: boolean;
   endpoint?: string;
   bucket?: string;
   region?: string;
   forcePathStyle?: boolean;
   autoCreateBucket?: boolean;
-  accessKeyId?: unknown;
-  secretAccessKey?: unknown;
-  azureServer?: unknown;
-  azureDatabase?: unknown;
-  azureUser?: unknown;
-  azurePassword?: unknown;
-  azurePort?: unknown;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  azureServer?: string;
+  azureDatabase?: string;
+  azureUser?: string;
+  azurePassword?: string;
+  azurePort?: number | string;
 }

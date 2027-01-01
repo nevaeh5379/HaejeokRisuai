@@ -95,7 +95,7 @@ export const accessibilitySettingsItems: SettingItem[] = [
   {
     id: "acc.longPressToPopupEditor",
     type: "check",
-    labelKey: "longPressToPopupEditor",
+    fallbackLabel: "Long press to popup editor",
     bindKey: "longPressToPopupEditor",
     keywords: ["long", "press", "popup", "editor"],
   },

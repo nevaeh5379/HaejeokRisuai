@@ -2,8 +2,7 @@ import type { Chat } from "./chat.ts";
 import type { loreBook } from "./lorebook.ts";
 import type { customscript, triggerscript } from "./script.ts";
 import type { OnnxModelFiles } from "../onnxModelFiles.ts";
-import type { charBookExtensions } from "../database.ts";
-import type { JsonObject } from "../../json.ts";
+import type { charBookExtensions, charExtensions } from "../database.ts";
 
 /** Upstream compatibility declarations, kwaroran/Risuai commit
  * 39f1ac1472d0ef6907ee933c4cf25182ee2aec9f. Fork fields belong to internal domain types. */
@@ -146,7 +145,7 @@ export interface character {
   virtualscript?: string;
   scriptstate?: { [key: string]: string | number | boolean };
   depth_prompt?: { depth: number; prompt: string };
-  extentions?: JsonObject;
+  extentions?: charExtensions;
   largePortrait?: boolean;
   lorePlus?: boolean;
   inlayViewScreen?: boolean;

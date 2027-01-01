@@ -9,21 +9,35 @@
 // 1. Theme & Color Palette Definitions
 // ============================================================================
 
-export type ThemeKey =
-  "basic" | "custom" | "modern" | "smart" | "simple" | "log" | "raw";
+import type {
+  AvatarPosition,
+  AvatarShape,
+  ColorKey,
+  ExportFormat,
+  HeaderLayout,
+  HtmlScaleMode,
+  ImageAlign,
+  ImageFormat,
+  ImageStyle,
+  ReplacementRule,
+  SplitImageMode,
+  ThemeKey,
+} from "./settingsSchema";
 
-export type ColorKey =
-  | "dark"
-  | "classic"
-  | "light"
-  | "sepia"
-  | "ocean"
-  | "forest"
-  | "sunset"
-  | "cyberpunk"
-  | "monochrome"
-  | "highcontrast"
-  | "darkcontrast";
+export type {
+  AvatarPosition,
+  AvatarShape,
+  ColorKey,
+  ExportFormat,
+  HeaderLayout,
+  HtmlScaleMode,
+  ImageAlign,
+  ImageFormat,
+  ImageStyle,
+  ReplacementRule,
+  SplitImageMode,
+  ThemeKey,
+};
 
 export interface ColorPalette {
   name?: string;
@@ -55,8 +69,6 @@ export interface ThemeInfo {
 // 2. Image, Layout & Visual Styling Literal Types
 // ============================================================================
 
-export type ImageStyle = "none" | "gallery" | "modern" | "tape";
-export type ImageAlign = "left" | "center" | "right";
 export type ImageCropAspectRatio =
   | "original"
   | "1:1"
@@ -66,17 +78,8 @@ export type ImageCropAspectRatio =
   | "16:9"
   | "custom"
   | (string & {});
-export type HeaderLayout = "default" | "compact" | "banner" | "smart" | "cover";
-export type AvatarPosition =
-  "left" | "right" | "opposite" | "top-left" | "top-right" | "opposite-top";
-export type AvatarShape =
-  "theme" | "circle" | "square" | "rounded" | "squircle";
-export type ExportFormat = "basic" | "html" | "markdown" | "text";
-export type HtmlScaleMode = "font" | "full";
 export type ImageResolution = number | "auto";
 export type ImageLibrary = "html-to-image";
-export type ImageFormat = "png" | "jpeg" | "webp";
-export type SplitImageMode = "none" | "chunk" | "message";
 export type CustomFiltersMap = Record<string, boolean>;
 
 export interface OptionDescriptor<T extends string | number = string> {
@@ -88,15 +91,6 @@ export interface OptionDescriptor<T extends string | number = string> {
 // ============================================================================
 // 3. Replacement Rules & Progress Callbacks
 // ============================================================================
-
-export interface ReplacementRule {
-  id: string;
-  pattern: string;
-  replacement: string;
-  flags?: string;
-  isRegex?: boolean;
-  isEnabled?: boolean;
-}
 
 export interface ProgressUpdatePayload {
   current?: number;

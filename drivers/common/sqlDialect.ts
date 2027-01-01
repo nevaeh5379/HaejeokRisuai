@@ -7,21 +7,33 @@
  * 트랜잭션 소유권, 잠금, 진행률 보고는 드라이버가 담당한다.
  */
 
-import type { SqlBindValue, JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+import type { Insertable, Selectable } from "kysely";
+import type { CharacterTables } from "../../shared/protocol/tables/character.ts";
+import type { ChatTables } from "../../shared/protocol/tables/chat.ts";
+import type { ColdTables } from "../../shared/protocol/tables/cold.ts";
+import type { SystemTables } from "../../shared/protocol/tables/system.ts";
 import type { SqlColumnSpec, SqlTableSpec } from "./sqlTables.ts";
 import { sqlTable, sqlTableColumns } from "./sqlTables.ts";
 
-/** A row as handed to a dialect; keys are canonical column names. */
-export type SqlRow = JsonObject;
+type DatabaseTables = CharacterTables & ChatTables & ColdTables & SystemTables;
+
+/** A row returned by a SQL dialect query for any canonical database table. 정규 데이터베이스 테이블에 대해 SQL 방언 조회가 반환하는 행이다. */
+export type SqlRow = Selectable<DatabaseTables[keyof DatabaseTables]>;
+
+/** A row accepted by a SQL dialect write method for any canonical database table. 정규 데이터베이스 테이블에 대해 SQL 방언 쓰기 메서드가 허용하는 행이다. */
+export type SqlWriteRow = Insertable<DatabaseTables[keyof DatabaseTables]>;
 
 /**
- * Value a dialect can write to any column kind (JSON, raw bytes, or timestamp).
- * 방언이 모든 컬럼 종류에 기록할 수 있는 값(JSON, 원시 바이트, 타임스탬프).
+ * Value a dialect can bind to a SQL statement parameter.
+ * 방언이 SQL 문 매개변수에 바인드할 수 있는 값.
  */
-export type SqlWriteValue = JsonValue | Uint8Array | Date;
-
-/** A row as handed to a dialect write method; keys are canonical column names. */
-export type SqlWriteRow = { [key: string]: SqlWriteValue };
+export type SqlBindValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | Uint8Array
+  | null;
 
 /** One "delete rows whose position \>= length" instruction. */
 export type PositionalPruneSpec = {
@@ -61,18 +73,21 @@ export function sqlStringLiteral(value: string): string {
 }
 
 /** Serializes a `json` value for dialects that store JSON as text. */
-export function encodeJsonValue(value: unknown): string | null {
-  if (value === undefined || value === null) return "null";
-  if (typeof value === "string") {
-    try {
-      JSON.parse(value);
-      return value;
-    } catch {
-      return JSON.stringify(value);
-    }
-  }
+export { encodeJsonValue } from "./boundaries/sqlJson.ts";
 
-  return JSON.stringify(value);
+/**
+ * Normalizes a SQL `BIGINT` / `BIGSERIAL` column value to a JS number.
+ * PostgreSQL's `pg` driver returns `int8` values as strings at runtime even
+ * when shared table schemas declare them as `number`.
+ * SQL `BIGINT` / `BIGSERIAL` 컬럼 값을 JS 숫자로 정규화한다.
+ * 공유 테이블 스키마가 `number`로 선언하더라도 PostgreSQL `pg` 드라이버는
+ * 런타임에 `int8` 값을 문자열로 반환한다.
+ *
+ * @param value - Column value returned by the SQL driver. SQL 드라이버가 반환한 컬럼 값.
+ * @returns Numeric value. 숫자 값.
+ */
+export function readBigIntNumber(value: number | string): number {
+  return Number(value);
 }
 
 /**

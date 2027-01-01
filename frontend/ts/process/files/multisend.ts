@@ -4,7 +4,8 @@ import {
   selectChat,
 } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
+import { v4 } from "uuid";
 import { downloadFile } from "src/ts/core/globalApi.svelte";
 import { isTauri } from "src/ts/core/platform";
 import { HypaProcesser } from "../memory/hypamemory";
@@ -13,7 +14,7 @@ import { postInlayAsset } from "./inlays";
 import { z } from "zod";
 
 /** Validates one pdf.js text-content item at the parser boundary. */
-const pdfTextItemSchema = z.object({ str: z.string() });
+const pdfTextItemSchema = z.strictObject({ str: z.string() });
 
 type sendFileArg = {
   file: string;
@@ -57,7 +58,7 @@ async function resolvePoTarget(
   const [currentChar, currentChat, messages] = await Promise.all([
     sql.character.read(targetCharacterId, "chaId", "name").catch(() => null),
     sql.chat.read(targetChatId, "id").catch(() => null),
-    sql.message.list(targetChatId, { mode: "full" }),
+    loadChatMessages(sql, targetChatId),
   ]);
   if (!currentChar || !currentChat) {
     throw new Error("The multi-send target chat is no longer available");
@@ -108,9 +109,20 @@ async function flushPoBlankLine(
   const text = poMessageText(state);
   // Validate the target before sending, then read the produced response.
   await resolvePoTarget(targetCharacterId, targetChatId);
-  await saveChatMessage(targetChatId, {
+  const sql = await getSqlStorage();
+  await sql.message.create(targetChatId, {
+    chatId: v4(),
+    illustrations: [],
     role: "user",
     data: text,
+    saying: "",
+    time: Date.now(),
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
   const { sendChat } = await import("../index.svelte");
   await sendChat(-1, { targetCharacterId, targetChatId });

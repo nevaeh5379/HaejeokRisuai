@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { onMount } from "svelte";
     import { UploadCloudIcon } from "@lucide/svelte";
     import { SvelteSet } from "svelte/reactivity";
@@ -229,14 +230,8 @@
         if (!assetId) return;
 
         resolveAssetSrc(assetId)
-            .then((url) => {
-                if (version === inspectingLoadVersion) {
-                    inspectingSrcUrl = url;
-                }
-            })
-            .catch((error) => {
-                console.error("Failed to load full asset preview", error);
-            });
+            .then((url) => { if (version === inspectingLoadVersion) inspectingSrcUrl = url; })
+            .catch(onBoundaryError((error) => console.error("Failed to load full asset preview", error)));
 
         return () => {
             inspectingLoadVersion++;

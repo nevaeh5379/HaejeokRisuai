@@ -1,5 +1,11 @@
-import { z } from "zod";
-import { VECTOR_SEARCH_METRICS } from "../../../../shared/protocol/compute.ts";
+import type {
+  VectorIndexDescriptor,
+  VectorIndexEntry,
+  VectorIndexSearchResult,
+  VectorIndexStatusResponse,
+  VectorIndexUpsertResponse,
+  VectorSearchMetric,
+} from "../../../../shared/protocol/compute.ts";
 import {
   FLOAT_BYTES,
   MAX_DIMENSIONS,
@@ -30,27 +36,10 @@ import type {
   VectorIndexState,
 } from "./vectorIndexPersistence.ts";
 
-interface VectorIndexStatus {
-  ready: boolean;
-  missingIds: string[];
-  size: number;
-}
-
 interface SyncAccumulator {
   activeIds: Set<string>;
   missingIds: string[];
   pendingSignatures: Map<string, string>;
-}
-
-interface RawDescriptor {
-  id: unknown;
-  signature: unknown;
-}
-
-interface RawEntry {
-  id: unknown;
-  signature: unknown;
-  embedding: unknown;
 }
 
 interface ParsedEntry {
@@ -91,36 +80,17 @@ interface ClearCacheResult {
   diskBytes: number;
 }
 
-const rawDescriptorSchema = z.object({
-  id: z.unknown(),
-  signature: z.unknown(),
-});
-
-const rawEntrySchema = z.object({
-  id: z.unknown(),
-  signature: z.unknown(),
-  embedding: z.unknown(),
-});
-
 const indexes = new Map<string, VectorIndexState>();
 
-function requireIndexId(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > MAX_INDEX_ID_LENGTH
-  ) {
+function requireIndexId(value: string): string {
+  if (value.length === 0 || value.length > MAX_INDEX_ID_LENGTH) {
     throw new TypeError("Invalid vector index id");
   }
   return value;
 }
 
-function requireRevision(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > MAX_REVISION_LENGTH
-  ) {
+function requireRevision(value: string): string {
+  if (value.length === 0 || value.length > MAX_REVISION_LENGTH) {
     throw new TypeError("Invalid vector index revision");
   }
   return value;
@@ -183,27 +153,34 @@ function touchIndex(indexId: string, create = false): VectorIndexState | null {
   return index;
 }
 
+/**
+ * Checks whether the vector index already matches the given revision.
+ * 벡터 인덱스가 주어진 리비전과 이미 일치하는지 확인한다.
+ *
+ * @param indexId - Scoped vector index identifier. 스코프된 벡터 인덱스 식별자.
+ * @param revision - Expected revision hash. 기대하는 리비전 해시.
+ * @returns Readiness status and current vector count. 준비 상태와 현재 벡터 개수.
+ */
 function checkVectorIndexRevision(
-  indexId: unknown,
-  revision: unknown,
-): VectorIndexStatus {
+  indexId: string,
+  revision: string,
+): VectorIndexStatusResponse {
   const id = requireIndexId(indexId);
   const targetRevision = requireRevision(revision);
   const index = touchIndex(id, false);
   return {
-    ready: Boolean(index !== null && index.revision === targetRevision),
+    ready: index !== null && index.revision === targetRevision,
     missingIds: [],
     size: index?.vectors.size ?? 0,
   };
 }
 
 function recordDescriptor(
-  descriptor: RawDescriptor,
+  descriptor: VectorIndexDescriptor,
   index: VectorIndexState,
   accumulator: SyncAccumulator,
 ): void {
-  const id = String(descriptor.id ?? "");
-  const signature = String(descriptor.signature ?? "");
+  const { id, signature } = descriptor;
   if (!id) throw new TypeError("Vector id is required");
   accumulator.activeIds.add(id);
   const existing = index.vectors.get(id);
@@ -246,24 +223,23 @@ function applyRevisionState(
   }
 }
 
-function parseDescriptors(value: unknown): RawDescriptor[] {
-  if (!Array.isArray(value)) {
-    throw new TypeError("descriptors must be an array");
-  }
-  if (value.length > MAX_VECTORS_PER_INDEX) {
+/**
+ * Synchronizes a vector index against active descriptors and reports missing ids.
+ * 활성 디스크립터 목록과 벡터 인덱스를 동기화하고 누락된 id를 보고한다.
+ *
+ * @param indexId - Scoped vector index identifier. 스코프된 벡터 인덱스 식별자.
+ * @param descriptors - Active vector descriptors. 활성 벡터 디스크립터 목록.
+ * @param revision - Optional revision hash. 선택적 리비전 해시.
+ * @returns Readiness status, missing ids, and index size. 준비 상태, 누락 id, 인덱스 크기.
+ */
+function syncVectorIndex(
+  indexId: string,
+  descriptors: readonly VectorIndexDescriptor[],
+  revision: string | null = null,
+): VectorIndexStatusResponse {
+  if (descriptors.length > MAX_VECTORS_PER_INDEX) {
     throw new RangeError("Too many vectors");
   }
-  const parsed = z.array(rawDescriptorSchema).safeParse(value);
-  if (!parsed.success) throw new TypeError("Invalid vector descriptors");
-  return parsed.data;
-}
-
-function syncVectorIndex(
-  indexId: unknown,
-  descriptors: unknown,
-  revision: unknown = null,
-): VectorIndexStatus {
-  const parsedDescriptors = parseDescriptors(descriptors);
   const targetRevision = revision === null ? null : requireRevision(revision);
   const id = requireIndexId(indexId);
   const index = touchIndex(id, true);
@@ -276,7 +252,7 @@ function syncVectorIndex(
     missingIds: [],
     pendingSignatures: new Map(),
   };
-  for (const descriptor of parsedDescriptors) {
+  for (const descriptor of descriptors) {
     recordDescriptor(descriptor, index, accumulator);
   }
   removeInactiveVectors(index, accumulator.activeIds);
@@ -295,26 +271,13 @@ function syncVectorIndex(
   };
 }
 
-function parseEntries(value: unknown): RawEntry[] {
-  if (!Array.isArray(value)) throw new TypeError("entries must be an array");
-  const parsed = z.array(rawEntrySchema).safeParse(value);
-  if (!parsed.success) throw new TypeError("Invalid vector entries");
-  return parsed.data;
-}
-
-function parseEntryPayload(entry: RawEntry): ParsedEntry {
-  const id = String(entry.id ?? "");
-  const signature = String(entry.signature ?? "");
-  const rawEmbedding = entry.embedding;
-  if (!id || !Array.isArray(rawEmbedding)) {
-    throw new TypeError("Invalid vector entry");
-  }
+function parseEntryPayload(entry: VectorIndexEntry): ParsedEntry {
+  const { id, signature, embedding: rawEmbedding } = entry;
+  if (!id) throw new TypeError("Invalid vector entry");
   if (rawEmbedding.length === 0 || rawEmbedding.length > MAX_DIMENSIONS) {
     throw new RangeError("Invalid embedding dimensions");
   }
-  const embedding = Float32Array.from(rawEmbedding, (value: number) =>
-    Number(value),
-  );
+  const embedding = Float32Array.from(rawEmbedding);
   for (const value of embedding) {
     if (!Number.isFinite(value)) {
       throw new TypeError("Embedding contains a non-finite value");
@@ -323,7 +286,7 @@ function parseEntryPayload(entry: RawEntry): ParsedEntry {
   return { id, signature, embedding };
 }
 
-function upsertEntry(index: VectorIndexState, entry: RawEntry): void {
+function upsertEntry(index: VectorIndexState, entry: VectorIndexEntry): void {
   const { id, signature, embedding } = parseEntryPayload(entry);
   if (index.dimension !== null && index.dimension !== embedding.length) {
     throw new RangeError(
@@ -352,18 +315,25 @@ function promotePendingRevision(index: VectorIndexState): void {
   }
 }
 
+/**
+ * Inserts or updates vector entries in the specified index.
+ * 지정된 인덱스에 벡터 항목을 삽입하거나 갱신한다.
+ *
+ * @param indexId - Scoped vector index identifier. 스코프된 벡터 인덱스 식별자.
+ * @param entries - Vector entries to upsert. 업서트할 벡터 항목 목록.
+ * @returns Updated vector count. 갱신된 벡터 개수.
+ */
 function upsertVectorIndex(
-  indexId: unknown,
-  entries: unknown,
-): { size: number } {
-  const parsedEntries = parseEntries(entries);
+  indexId: string,
+  entries: readonly VectorIndexEntry[],
+): VectorIndexUpsertResponse {
   const id = requireIndexId(indexId);
   const index = touchIndex(id, true);
   if (!index) throw new Error("Vector index is unavailable");
-  if (index.vectors.size + parsedEntries.length > MAX_VECTORS_PER_INDEX) {
+  if (index.vectors.size + entries.length > MAX_VECTORS_PER_INDEX) {
     throw new RangeError("Too many vectors");
   }
-  for (const entry of parsedEntries) {
+  for (const entry of entries) {
     upsertEntry(index, entry);
   }
   promotePendingRevision(index);
@@ -408,7 +378,7 @@ function insertTopKCandidate(
 function rankVectors(
   vectors: [string, VectorEntry][],
   query: Float32Array,
-  metric: string,
+  metric: VectorSearchMetric,
   topK: number | null,
 ): [string, number][] {
   const compare = metric === "dot" ? dotProduct : cosineSimilarity;
@@ -418,6 +388,7 @@ function rankVectors(
       id,
       score(value.embedding),
     ]);
+    ranked.sort((a, b) => b[1] - a[1]);
     return topK === null ? ranked : ranked.slice(0, topK);
   }
   const best: [string, number][] = [];
@@ -428,54 +399,56 @@ function rankVectors(
   return best;
 }
 
-function coerceQuery(rawQuery: unknown, dimension: number | null): Float32Array {
-  if (
-    !Array.isArray(rawQuery) ||
-    rawQuery.length === 0 ||
-    rawQuery.length > MAX_DIMENSIONS
-  ) {
+function toQueryEmbedding(
+  rawQuery: readonly number[],
+  dimension: number | null,
+): Float32Array {
+  if (rawQuery.length === 0 || rawQuery.length > MAX_DIMENSIONS) {
     throw new RangeError("Invalid query embedding dimensions");
   }
-  const query = Float32Array.from(rawQuery, (value: number) => Number(value));
+  const query = Float32Array.from(rawQuery);
   if (dimension !== null && query.length !== dimension) {
     throw new RangeError("Query dimensions do not match the vector index");
   }
   return query;
 }
 
-function normalizeTopK(topK: unknown): number | null {
+function normalizeTopK(topK: number | null): number | null {
   if (topK === null) return null;
-  if (
-    typeof topK !== "number" ||
-    !Number.isSafeInteger(topK) ||
-    topK <= 0 ||
-    topK > MAX_VECTORS_PER_INDEX
-  ) {
+  if (!Number.isSafeInteger(topK) || topK <= 0 || topK > MAX_VECTORS_PER_INDEX) {
     throw new RangeError("Invalid vector search topK");
   }
   return topK;
 }
 
+/**
+ * Searches the vector index for each query embedding using the chosen metric.
+ * 선택한 거리 지표로 각 쿼리 임베딩에 대해 벡터 인덱스를 검색한다.
+ *
+ * @param indexId - Scoped vector index identifier. 스코프된 벡터 인덱스 식별자.
+ * @param queries - Query embedding vectors. 쿼리 임베딩 벡터 목록.
+ * @param metric - Similarity metric (`cosine` or `dot`). 유사도 지표(`cosine` 또는 `dot`).
+ * @param topK - Optional maximum number of ranked results per query. 쿼리당 최대 반환 개수.
+ * @returns Ranked `[id, score]` lists per query, or null when missing. 쿼리별 `[id, score]` 순위 목록 또는 미존재 시 null.
+ */
 function searchVectorIndex(
-  indexId: unknown,
-  queries: unknown,
-  metric: unknown = "cosine",
-  topK: unknown = null,
-): [string, number][][] | null {
-  if (!Array.isArray(queries)) throw new TypeError("queries must be an array");
-  if (
-    typeof metric !== "string" ||
-    !VECTOR_SEARCH_METRICS.some((allowed) => allowed === metric)
-  ) {
-    throw new TypeError("Invalid vector search metric");
-  }
+  indexId: string,
+  queries: readonly (readonly number[])[],
+  metric: VectorSearchMetric = "cosine",
+  topK: number | null = null,
+): VectorIndexSearchResult | null {
   const limit = normalizeTopK(topK);
   const id = requireIndexId(indexId);
   const index = touchIndex(id, false);
   if (!index) return null;
   const vectors = Array.from(index.vectors.entries());
   return queries.map((rawQuery) =>
-    rankVectors(vectors, coerceQuery(rawQuery, index.dimension), metric, limit),
+    rankVectors(
+      vectors,
+      toQueryEmbedding(rawQuery, index.dimension),
+      metric,
+      limit,
+    ),
   );
 }
 

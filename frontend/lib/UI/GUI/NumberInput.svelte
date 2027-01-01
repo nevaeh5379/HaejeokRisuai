@@ -44,11 +44,11 @@
     }
 
     let {
-        min = undefined,
-        max = undefined,
+        min,
+        max,
         size = 'sm',
         value = $bindable(),
-        id = undefined,
+        id,
         padding = true,
         marginBottom = false,
         fullwidth = false,

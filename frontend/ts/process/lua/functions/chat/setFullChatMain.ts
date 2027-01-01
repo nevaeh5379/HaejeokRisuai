@@ -5,7 +5,7 @@ import type { ScriptingApiDefinition } from "../../types";
 const logger = getLogger(["haejeok", "lua", "chat"]);
 
 const fullChatSchema = z.array(
-  z.object({
+  z.strictObject({
     role: z.enum(["user", "char"]),
     data: z.string(),
   }),
@@ -45,10 +45,26 @@ export const setFullChatMainApi: ScriptingApiDefinition = {
 
       ctx.state.chat.message = realValue.map((v, index) => {
         const previous = previousMessages.at(index);
+        if (previous) {
+          return {
+            ...previous,
+            role: v.role,
+            data: v.data,
+          };
+        }
         return {
-          ...(previous ?? {}),
+          chatId: crypto.randomUUID(),
+          illustrations: [],
           role: v.role,
           data: v.data,
+          saying: "",
+          time: Date.now(),
+          generationInfo: {},
+          promptInfo: {},
+          name: "",
+          otherUser: false,
+          disabled: false,
+          isComment: false,
         };
       });
       ctx.state.messagesMutated = true;

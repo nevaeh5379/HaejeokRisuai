@@ -2,14 +2,9 @@ import * as http from "http";
 import * as https from "https";
 import type { GetObjectCommandOutput, S3Client } from "@aws-sdk/client-s3";
 import type { Upload } from "@aws-sdk/lib-storage";
-import { z } from "zod";
+import { stringErrorCodeObjectSchema } from "../../../../../shared/protocol/boundaries/error.ts";
 import { loadS3 } from "../../util/runtimeModules.ts";
 import { MIGRATE_CONCURRENCY } from "./assetMigration.ts";
-
-/** Schema for Node socket errors carrying a string error code. 문자열 오류 코드를 포함하는 Node 소켓 오류 스키마. */
-const errorCodeSchema = z.object({
-  code: z.string(),
-});
 
 /** Loaded S3 SDK module surface. 로드된 S3 SDK 모듈 표면. */
 export type S3Sdk = Awaited<ReturnType<typeof loadS3>>;
@@ -81,7 +76,7 @@ export function createHttpAgents(): {
   // rejection; the agent only needs to stop Node from throwing here.
   const swallow = (err?: Error): void => {
     if (!err) return;
-    const parsed = errorCodeSchema.safeParse(err);
+    const parsed = stringErrorCodeObjectSchema.safeParse(err);
     const code = parsed.success ? parsed.data.code : undefined;
     if (code === "ECONNRESET" || code === "EPIPE" || code === "ECONNABORTED") {
       return;

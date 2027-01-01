@@ -72,7 +72,7 @@
         }
     }
 
-    const showIcon = $derived(settings.showHeaderIcon !== false)
+    const showIcon = $derived(settings.showHeaderIcon)
 
     function tagListGap(variant: string): string {
         return variant === 'default' ? '6px' : '5px'

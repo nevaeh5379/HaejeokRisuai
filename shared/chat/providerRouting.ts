@@ -1,4 +1,3 @@
-import type { LLMFormatValue } from "../protocol/modelFormat.ts";
 import { LLM_FORMATS } from "../protocol/modelFormat.ts";
 
 export type ProviderRoute =
@@ -47,7 +46,7 @@ const ROUTE_BY_FORMAT = new Map<number, ProviderRoute>([
 ]);
 
 function resolveProviderRoute(
-  format: LLMFormatValue | number,
+  format: number,
 ): ProviderRoute | null {
   return ROUTE_BY_FORMAT.get(format) ?? null;
 }

@@ -94,8 +94,7 @@ const nameEntriesSchema = z.array(z.tuple([z.string(), z.string()]));
  * @returns Validated name/id pairs. 검증된 이름/ID 쌍.
  */
 function parseNameEntries(json: string): NameEntry[] {
-  const raw: unknown = JSON.parse(json);
-  return nameEntriesSchema.parse(raw);
+  return nameEntriesSchema.parse(JSON.parse(json));
 }
 
 /**

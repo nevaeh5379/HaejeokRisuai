@@ -1,4 +1,4 @@
-import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { invoke } from "@tauri-apps/api/core";
 import * as path from "@tauri-apps/api/path";
@@ -9,7 +9,7 @@ import { z } from "zod";
 import { sleep } from "src/ts/util/util";
 
 /** Validates the local Python server key response at the HTTP boundary. */
-const localKeyResponseSchema = z.object({ dir: z.string() });
+const localKeyResponseSchema = z.strictObject({ dir: z.string() });
 
 /** Validates the llama.cpp tokenize endpoint response at the HTTP boundary. */
 const tokenizeResponseSchema = z.array(z.number());
@@ -68,8 +68,7 @@ async function installPython() {
 
 async function readLocalKeyFile(): Promise<string> {
   const response = await fetch("http://localhost:10026/");
-  const keyJson: unknown = await response.json();
-  const parsed = localKeyResponseSchema.parse(keyJson);
+  const parsed = localKeyResponseSchema.parse(await response.json());
   return await readTextFile(parsed.dir);
 }
 
@@ -107,17 +106,9 @@ export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
     const first = await sql.preset.list({ offset: 0, limit: 1 });
     targetId = first[0]?.id ?? null;
   }
-  const raw = targetId
-    ? await sql.preset.read(
-        targetId,
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-      )
-    : null;
-  const settings = raw ? createPresetSettings(raw) : createPresetSettings();
+  const settings = targetId
+    ? await sql.preset.read(targetId, ...PRESET_SETTING_KEYS)
+    : presetSchema.parse({});
   const modelPath = settings.aiModel.replace("local_", "");
   const b = await fetch("http://localhost:10026/llamacpp/tokenize", {
     method: "POST",
@@ -132,6 +123,5 @@ export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
     }),
   });
 
-  const tokens: unknown = await b.json();
-  return tokenizeResponseSchema.parse(tokens);
+  return tokenizeResponseSchema.parse(await b.json());
 }

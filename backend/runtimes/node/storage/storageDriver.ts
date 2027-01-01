@@ -20,11 +20,7 @@ import type { ServerSqlStorage, SqlVendor } from "../serverTypes.ts";
 import type { PostgresServerConfig } from "./storageRuntime.ts";
 import {
   describeThrownError,
-  parseBackupSection,
-  parseBooleanFlag,
-  parseStoredDbConfig,
   parseVendor,
-  parseVendorParams,
   type BackupSection,
   type VendorConnectionParams,
 } from "./storageConfigParsing.ts";
@@ -50,7 +46,7 @@ export interface BackupConfigInput {
   vendor: SqlVendor;
   params: VendorConnectionParams;
   mirroring: { enabled: boolean };
-  snapshot: { enabled: boolean; intervalMinutes: unknown };
+  snapshot: { enabled: boolean; intervalMinutes: number };
 }
 
 /** Backup configuration applied together with its storage instance. 저장소 인스턴스와 함께 적용된 백업 설정. */
@@ -125,21 +121,19 @@ export async function applyBackupConfig(
   savePath: string,
   { vendor, params, mirroring, snapshot }: BackupConfigInput,
 ): Promise<AppliedBackupConfig> {
-  const normalized = parseVendorParams(normalizeVendorParams(vendor, params));
-  const complete = parseBooleanFlag(isVendorConfigComplete(vendor, normalized));
-  const backupConfig = parseBackupSection(
-    complete
-      ? normalizeBackupConfigSection({
-          vendor,
-          enabled: true,
-          poolMax: normalized.poolMax,
-          params: normalized,
-          mirroring,
-          snapshot,
-        })
-      : null,
-  );
-  const stored = parseStoredDbConfig(readStoredDbConfig(savePath));
+  const normalized = normalizeVendorParams(vendor, params);
+  const complete = isVendorConfigComplete(vendor, normalized);
+  const backupConfig = complete
+    ? normalizeBackupConfigSection({
+        vendor,
+        enabled: true,
+        poolMax: normalized.poolMax,
+        params: normalized,
+        mirroring,
+        snapshot,
+      })
+    : null;
+  const stored = readStoredDbConfig(savePath);
   writeStoredDbConfig(savePath, {
     vendor: stored.vendor,
     enabled: stored.enabled,
@@ -260,9 +254,9 @@ export async function testConnection(
   vendor?: SqlVendor,
   rawParams: object = {},
 ): Promise<ConnectionTestResult> {
-  const params = parseVendorParams(normalizeVendorParams(vendor, rawParams));
+  const params = normalizeVendorParams(vendor, rawParams);
   const startupSettings = readStorageStartupSettings();
-  if (!parseBooleanFlag(isVendorConfigComplete(vendor, params))) {
+  if (!isVendorConfigComplete(vendor, params)) {
     return {
       success: false,
       error: "Required connection parameters are missing",
@@ -355,8 +349,8 @@ export async function applyDbConfig(
   savePath: string,
   { vendor, params, enabled }: DbConfigInput,
 ): Promise<ServerStorageResult> {
-  const normalized = parseVendorParams(normalizeVendorParams(vendor, params));
-  const complete = parseBooleanFlag(isVendorConfigComplete(vendor, normalized));
+  const normalized = normalizeVendorParams(vendor, params);
+  const complete = isVendorConfigComplete(vendor, normalized);
   const finalEnabled = enabled !== false && complete;
   writeStoredDbConfig(savePath, {
     vendor,
@@ -522,7 +516,7 @@ export async function createServerStorage(
   loadAzureEnvFile();
   loadOracleEnvFile();
 
-  const stored = parseStoredDbConfig(readStoredDbConfig(savePath));
+  const stored = readStoredDbConfig(savePath);
   const explicitVendor =
     options.vendor || process.env.DB_VENDOR || stored.vendor || undefined;
   const postgresConfig = options.postgresConfig ?? null;

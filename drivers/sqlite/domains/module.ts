@@ -1,10 +1,12 @@
+import { randomUuid } from "../kysely/binaryEncoding.ts";
+import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import {
   Module,
   type ModuleFields,
   type ModuleUpdate,
 } from "../../../shared/protocol/domain/module.ts";
 import * as moduleUtils from "../utils/module.ts";
-import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
+import { writeBatch, type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
 const moduleLog = namespaceLogger("module");
 
@@ -101,20 +103,24 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
    * Creates a module.
    * 모듈을 생성한다.
    */
-  async create(name: string): Promise<Module> {
-    const startedAt = Date.now();
-    moduleLog.debug("module.create start", { name });
-    const id = await moduleUtils.createModule(
-      this.ctx.db,
-      name,
-      this.ctx.setCurrentRevision,
-    );
-    moduleLog.debug("module.create done", {
-      id,
-      ms: Date.now() - startedAt,
-    });
+  async create(name: string, initial?: ModuleUpdate): Promise<Module> {
+    const id = initial?.id ?? randomUuid();
+    await this.createMany([{ ...initial, name, id }]);
     return this.ref(id);
   }
+
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"module">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "module:create", async trx => {
+      await insertOrdered(trx.$pickTables<keyof WriteTables>(), "system.module_records", rows,
+        ({ id = randomUuid(), ...fields }, position) =>
+          moduleUtils.insertModuleInTrx(trx, id, position, {
+            description: "", lorebook: [], regex: [], cjs: "", trigger: [], ...fields,
+          }));
+    });
+  }
+
 
   /**
    * Deletes a module.

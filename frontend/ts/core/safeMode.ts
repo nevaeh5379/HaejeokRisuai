@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isCapacitorAndroid, isTauri } from "./platform";
 import { nativeAppControl } from "../android/nativeAppControl";
 
-const SafeModeGlobalSchema = z.object({
+const SafeModeGlobalSchema = z.strictObject({
   __HAEJEOK_SAFE_MODE__: z.literal(true),
 });
 

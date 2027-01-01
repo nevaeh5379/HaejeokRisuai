@@ -75,8 +75,12 @@ async function verifyLegacyV3ColumnCoercion(): Promise<void> {
       const chat = await storage.chat.read("chat-coerced", "lastDate");
       expect(chat.lastDate).toBe(1714521600500);
 
-      const messages = await storage.message.list("chat-coerced");
-      expect(messages).toHaveLength(1);
+      const messageIds = await storage.message.list("chat-coerced");
+      expect(messageIds).toHaveLength(1);
+      const messages = await storage.message.readMany(messageIds, [
+        "data",
+        "time",
+      ]);
       expect(messages[0]?.data).toBe("hello");
       expect(messages[0]?.time).toBe(1714521600500);
     } finally {

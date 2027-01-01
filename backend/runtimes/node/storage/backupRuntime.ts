@@ -1,17 +1,17 @@
-import type { SqlCommit } from "../../../../shared/protocol/src/sqlCommit.ts";
 import {
   MIN_BACKUP_SNAPSHOT_INTERVAL_MINUTES,
   instantiateVendorStorage,
   isVendorConfigComplete,
   readStoredDbConfig,
 } from "./storageDriver.ts";
-import type { ServerError, ServerSqlStorage } from "../serverTypes.ts";
+import type { ServerSqlStorage } from "../serverTypes.ts";
 import type {
   BackupConfig,
   BackupProgress,
   BackupResult,
   BackupRuntime,
 } from "../api/db/backup/routes.ts";
+import { onBoundaryError } from "../boundaries/error.ts";
 import { toServerError } from "../http/serverError.ts";
 import type { StorageRuntime } from "./storageRuntime.ts";
 
@@ -26,8 +26,7 @@ export interface BackupRuntimeService {
     task: () => Promise<T>,
     label?: string,
   ): Promise<T | null>;
-  awaitBackgroundMirror(task: () => Promise<unknown>): Promise<void>;
-  mirrorCommitToBackup(commit: SqlCommit): Promise<void>;
+  scheduleMirrorSync(): void;
   mirrorFullBackupToBackup(
     onProgress?: (event: BackupProgress) => void,
   ): Promise<BackupResult>;
@@ -47,8 +46,12 @@ interface BackupRuntimeState {
   config: BackupConfig;
   runtime: BackupRuntime;
   snapshotTimer: ReturnType<typeof setInterval> | null;
+  mirrorTimer: ReturnType<typeof setTimeout> | null;
+  mirrorPending: boolean;
   mirrorChain: Promise<void>;
 }
+
+const MIRROR_DEBOUNCE_MS = 250;
 
 /** Dependencies passed to backup helpers. 백업 도우미가 받는 의존성. */
 interface BackupServiceContext {
@@ -126,48 +129,11 @@ function enqueueBackupWrite<T>(
   });
 }
 
-async function awaitBackgroundMirror(
-  context: BackupServiceContext,
-  task: () => Promise<unknown>,
-): Promise<void> {
-  try {
-    await enqueueBackupWrite(context, task, "mirror");
-  } catch {
-    // The primary write already succeeded. Waiting is for bounded memory and
-    // ordering; backup failure remains observable through backupRuntime.
-  }
-}
-
-/**
- * Replays one commit on the passive backup replica.
- *
- * The primary write already succeeded, so the replica gets the same commit with
- * only `baseRevision` replaced by the replica's current revision.
- * 커밋 하나를 패시브 백업 레플리카에 재생한다. 프라이머리 쓰기는 이미 성공했으므로,
- * `baseRevision`만 레플리카의 현재 리비전으로 바꿔 같은 커밋을 적용한다.
- *
- * @param commit - Commit accepted by primary storage. 프라이머리 저장소가 수락한 커밋.
- */
-async function mirrorCommitToBackup(
-  context: BackupServiceContext,
-  commit: SqlCommit,
-): Promise<void> {
-  const { storage } = context.state;
-  if (!storage) return;
-  const dbState = await storage.getState();
-  await storage.commit({
-    ...commit,
-    baseRevision: dbState.revision,
-  });
-}
-
 /**
  * Copies the whole primary database into the backup replica.
  *
- * A full snapshot is the only complete mirror: domain-level writes do not carry
- * a replayable commit, so they reach the replica through this path.
- * 프라이머리 데이터베이스 전체를 백업 레플리카로 복사한다. 도메인 단위 쓰기는
- * 재생 가능한 커밋을 갖지 않으므로 이 경로가 유일하게 완전한 미러다.
+ * A full snapshot mirrors writes across every domain.
+ * 전체 스냅샷으로 모든 도메인의 쓰기를 복제한다.
  *
  * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수.
  * @returns Result summary, or a skip marker when primary is empty.
@@ -223,6 +189,46 @@ async function runBackupSnapshot(
   context: BackupServiceContext,
 ): Promise<BackupResult> {
   return await mirrorFullBackupToBackup(context);
+}
+
+/**
+ * Enqueues a single coalesced write-through mirror pass when mirroring is active.
+ * 미러링이 활성화된 경우 병합된 쓰기 동기화 미러 작업을 1회 큐에 등록한다.
+ */
+function flushScheduledMirror(context: BackupServiceContext): void {
+  const { state } = context;
+  state.mirrorPending = false;
+  if (!state.storage?.isEnabled() || !state.config.mirroring.enabled) return;
+
+  void enqueueBackupWrite(
+    context,
+    () =>
+      mirrorFullBackupToBackup(context).then((result) => {
+        state.runtime.lastMirrorAt = new Date().toISOString();
+        state.runtime.lastMirrorError = null;
+        return result;
+      }),
+    "mirror",
+  ).catch(() => {
+    // Error details are already logged and recorded in state.runtime.lastMirrorError.
+  });
+}
+
+/**
+ * Schedules a debounced mirror sync after primary database mutations.
+ * 기본 데이터베이스 변경 이후 디바운스된 미러 동기화를 예약한다.
+ */
+function scheduleMirrorSync(context: BackupServiceContext): void {
+  const { state } = context;
+  if (!state.storage?.isEnabled() || !state.config.mirroring.enabled) return;
+  state.mirrorPending = true;
+  if (state.mirrorTimer) return;
+
+  state.mirrorTimer = setTimeout(() => {
+    state.mirrorTimer = null;
+    if (state.mirrorPending) flushScheduledMirror(context);
+  }, MIRROR_DEBOUNCE_MS);
+  state.mirrorTimer.unref();
 }
 
 /**
@@ -321,15 +327,17 @@ async function loadBackupStorageFromConfig(
         );
         syncBackupSnapshotTimer(context);
       })
-      .catch((error: ServerError) => {
-        console.error(
-          "[db-backup] Failed to initialize backup storage at startup:",
-          toServerError(error).message,
-        );
-        state.storage = null;
-        state.runtime.initialized = false;
-        state.runtime.lastFullSyncError = `startup: ${toServerError(error).message}`;
-      });
+      .catch(
+        onBoundaryError((error) => {
+          console.error(
+            "[db-backup] Failed to initialize backup storage at startup:",
+            error.message,
+          );
+          state.storage = null;
+          state.runtime.initialized = false;
+          state.runtime.lastFullSyncError = `startup: ${error.message}`;
+        }),
+      );
   } catch (error) {
     console.error(
       "[db-backup] Failed to read backup configuration:",
@@ -345,6 +353,11 @@ function syncBackupSnapshotTimer(context: BackupServiceContext): void {
     clearInterval(state.snapshotTimer);
     state.snapshotTimer = null;
   }
+  if (state.mirrorTimer) {
+    clearTimeout(state.mirrorTimer);
+    state.mirrorTimer = null;
+  }
+  state.mirrorPending = false;
   if (!state.storage?.isEnabled() || !state.config.snapshot.enabled) return;
 
   const intervalMinutes = Math.max(
@@ -378,6 +391,11 @@ async function deactivateBackupStorage(
     clearInterval(state.snapshotTimer);
     state.snapshotTimer = null;
   }
+  if (state.mirrorTimer) {
+    clearTimeout(state.mirrorTimer);
+    state.mirrorTimer = null;
+  }
+  state.mirrorPending = false;
   const previous = state.storage;
   state.storage = null;
   state.config = emptyBackupConfig();
@@ -396,6 +414,11 @@ async function closeBackupRuntime(
 ): Promise<void> {
   const { state } = context;
   if (state.snapshotTimer) clearInterval(state.snapshotTimer);
+  if (state.mirrorTimer) {
+    clearTimeout(state.mirrorTimer);
+    state.mirrorTimer = null;
+  }
+  state.mirrorPending = false;
   if (state.storage && typeof state.storage.close === "function") {
     await state.storage.close();
   }
@@ -430,6 +453,8 @@ export function createBackupRuntime(
         inFlight: false,
       },
       snapshotTimer: null,
+      mirrorTimer: null,
+      mirrorPending: false,
       mirrorChain: Promise.resolve(),
     },
   };
@@ -445,8 +470,7 @@ export function createBackupRuntime(
     },
     enqueueBackupWrite: (task, label) =>
       enqueueBackupWrite(context, task, label),
-    awaitBackgroundMirror: (task) => awaitBackgroundMirror(context, task),
-    mirrorCommitToBackup: (commit) => mirrorCommitToBackup(context, commit),
+    scheduleMirrorSync: () => scheduleMirrorSync(context),
     mirrorFullBackupToBackup: (onProgress) =>
       mirrorFullBackupToBackup(context, onProgress),
     restoreBackupToMainDatabase: (onProgress) =>

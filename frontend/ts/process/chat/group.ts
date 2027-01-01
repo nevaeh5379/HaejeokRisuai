@@ -5,7 +5,7 @@ import * as m from "src/paraglide/messages";
 
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
+import { v4 } from "uuid";
 import { saveImage } from "../../storage/files/assetPersistence";
 import { getCharImage } from "../../character/image";
 import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
@@ -41,14 +41,23 @@ async function readGroupFields(
 async function maybeAddFirstMessage(charId: string): Promise<void> {
   if (!(await alertConfirm(m.askLoadFirstMsg()))) return;
   const found = await findCharacterbyId(charId);
-  const message = {
-    role: "char" as const,
+  const chatId = activeSelection.chatId;
+  if (!chatId) return;
+  const sql = await getSqlStorage();
+  await sql.message.create(chatId, {
+    chatId: v4(),
+    illustrations: [],
+    role: "char",
     data: found.firstMessage,
     saying: charId,
     time: Date.now(),
-  };
-  const chatId = activeSelection.chatId;
-  if (chatId) await saveChatMessage(chatId, message);
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  });
 }
 
 async function appendGroupChar(

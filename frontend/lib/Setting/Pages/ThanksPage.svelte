@@ -12,7 +12,7 @@
         V: string[],
     }
 
-    const supporterSchema = z.object({
+    const supporterSchema = z.strictObject({
         amount: z.number(),
         name: z.string(),
     });
@@ -32,8 +32,7 @@
             return null;
         }
 
-        const payload: unknown = JSON.parse(bodyText);
-        const list = supporterListSchema.parse(payload);
+        const list = supporterListSchema.parse(JSON.parse(bodyText));
         const thanks: supporters = {
             //random names
             I: list.filter((v) => v.amount < 5).map((v) => v.name),

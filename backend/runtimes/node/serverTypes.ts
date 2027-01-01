@@ -1,8 +1,9 @@
+import type { DbVendor } from "../../../shared/protocol/storageConfig.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
 import type { IncomingMessage } from "node:http";
 import type { WebSocket } from "ws";
 
-export type SqlVendor = "postgres" | "oracle" | "azure";
+export type SqlVendor = DbVendor;
 export type SqlValidationState = {
   sourceRevision: number | null;
   entityPhase: boolean;
@@ -83,7 +84,7 @@ export interface CharxExportJob {
 export interface ProxyStreamArgs {
   targetUrl: string;
   method: string;
-  headers?: unknown;
+  headers?: Record<string, string>;
   bodyBase64?: string;
   clientIp?: string;
   timeoutMs?: number;
@@ -91,7 +92,7 @@ export interface ProxyStreamArgs {
 }
 export interface UpstreamRequestArgs {
   method: string;
-  headers?: unknown;
+  headers?: Record<string, string>;
   bodyBuffer?: Buffer;
   timeoutMs: number;
   signal?: AbortSignal;

@@ -90,16 +90,15 @@ async function countChatTokensDetailed(
   options: ChatTokenAccountingOptions,
 ): Promise<number[]> {
   const texts = collectChatTexts(chats, options);
-  const counts: unknown = await countTexts(texts);
-  if (!Array.isArray(counts) || counts.length !== texts.length) {
+  const counts = await countTexts(texts);
+  if (counts.length !== texts.length) {
     throw new TypeError("Text token counter returned an invalid count array");
   }
 
   const state: ChatTokenCountState = { index: 0 };
   const detailed: number[] = [];
-  const countValues: number[] = counts.map((entry: number): number => entry);
   for (const chat of chats) {
-    detailed.push(countChatTokenCost(chat, countValues, state, options));
+    detailed.push(countChatTokenCost(chat, counts, state, options));
   }
   return detailed;
 }

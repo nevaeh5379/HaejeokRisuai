@@ -119,7 +119,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
       sessions.at(-1),
   );
   let generating = $derived(
-    activeSession ? Boolean(btwRuntime.generating[activeSession.id]) : false,
+    activeSession ? btwRuntime.generating[activeSession.id] : false,
   );
   const presetQuery = createSqlQuery({
     domains: ["preset"],
@@ -507,8 +507,8 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
             role={message.role}
             totalLength={activeSession.messages.length}
             character={simpleCharacter}
-            isComment={message.isComment ?? false}
-            disabled={message.disabled ?? false}
+            isComment={message.isComment}
+            disabled={message.disabled}
             hideButtons={true}
             sourceMessage={message}
             {chatTarget}

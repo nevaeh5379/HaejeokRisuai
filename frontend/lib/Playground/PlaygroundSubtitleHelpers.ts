@@ -1,8 +1,7 @@
-import { z } from "zod";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
@@ -16,6 +15,15 @@ import {
   downloadFile,
 } from "src/ts/core/globalApi.svelte";
 import sendSound from "../../etc/send.mp3";
+import {
+  createWhisperProgressHandler,
+  parseWhisperChunks,
+  runWhisperTranscriber,
+  type WhisperChunk,
+  type WhisperProgressState,
+} from "src/ts/boundaries/whisper";
+
+export { createWhisperProgressHandler, parseWhisperChunks, type WhisperChunk };
 
 /**
  * Mode used to transcribe and translate media.
@@ -54,15 +62,6 @@ export type PresetSummary = {
   settings: PresetSettings;
 };
 
-/**
- * One Whisper timestamp chunk validated from a local transcription result.
- * 로컬 전사 결과에서 검증된 Whisper 타임스탬프 청크 하나.
- */
-export type WhisperChunk = {
-  timestamp: [number, number];
-  text: string;
-};
-
 // Prompt used when the LLM transcribes and translates media.
 // LLM이 미디어를 전사하고 번역할 때 사용하는 프롬프트.
 export const LLM_MODE_PROMPT =
@@ -96,36 +95,6 @@ const VIDEO_FILE_EXTENSIONS: readonly string[] = [
   "avi",
   "mov",
 ];
-
-const whisperChunkSchema = z.object({
-  timestamp: z.tuple([z.number(), z.number()]),
-  text: z.string(),
-});
-
-const whisperOutputSchema = z.object({
-  text: z.string(),
-  chunks: z.array(whisperChunkSchema).optional(),
-});
-
-const whisperProgressSchema = z.looseObject({
-  name: z.string(),
-  file: z.string(),
-  status: z.string(),
-  progress: z.number().optional(),
-});
-
-/**
- * Progress state accumulated while downloading the local Whisper model.
- * 로컬 Whisper 모델을 다운로드하는 동안 누적되는 진행 상태.
- */
-type WhisperProgressState = {
-  [key: string]: {
-    name: string;
-    file: string;
-    status: string;
-    progress?: number;
-  };
-};
 
 /**
  * Returns the prompt for the selected subtitle mode.
@@ -168,14 +137,14 @@ function emptyPresetSummary(): PresetSummary {
     id: null,
     name: "",
     image: "",
-    settings: createPresetSettings(),
+    settings: presetSchema.parse({}),
   };
 }
 
 // Fields read from the active preset.
 // 활성 프리셋에서 읽는 필드.
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] =
-  ["id", "position", "name", "image", ...PRESET_SETTING_KEYS];
+  ["name", "image", ...PRESET_SETTING_KEYS];
 
 /**
  * Builds a preset summary from a stored preset record.
@@ -189,11 +158,12 @@ function buildPresetSummary(
   id: string,
   raw: Pick<PresetFields, (typeof ALL_PRESET_READ_KEYS)[number]>,
 ): PresetSummary {
+  const { name, image, ...settings } = raw;
   return {
     id,
-    name: raw.name,
-    image: raw.image ?? "",
-    settings: createPresetSettings(raw),
+    name,
+    image: image ?? "",
+    settings,
   };
 }
 
@@ -552,20 +522,6 @@ export function webVttToSrt(text: string): string[] {
 }
 
 /**
- * Parses a local Whisper transcription result into timestamp chunks.
- * 로컬 Whisper 전사 결과를 타임스탬프 청크로 파싱함.
- *
- * @param raw - Unknown transcription result from the pipeline. 파이프라인에서 온 알 수 없는 전사 결과.
- * @returns Validated timestamp chunks. 검증된 타임스탬프 청크 목록.
- * @throws When the result is not a valid transcription output. 결과가 유효한 전사 출력이 아닐 때 발생함.
- */
-export function parseWhisperChunks(raw: unknown): WhisperChunk[] {
-  const candidate: unknown = Array.isArray(raw) ? raw[0] : raw;
-  const parsed = whisperOutputSchema.parse(candidate);
-  return parsed.chunks ?? [];
-}
-
-/**
  * Formats Whisper timestamp chunks as WebVTT text.
  * Whisper 타임스탬프 청크를 WebVTT 텍스트로 형식화함.
  *
@@ -588,35 +544,6 @@ export function formatWhisperChunks(chunks: WhisperChunk[]): string {
  */
 export function detectWhisperDevice(): "webgpu" | "wasm" {
   return "gpu" in navigator ? "webgpu" : "wasm";
-}
-
-/**
- * Builds a progress callback that reports download progress as text.
- * 다운로드 진행 상황을 텍스트로 보고하는 진행 콜백을 만듭니다.
- *
- * @param stats - Progress state accumulated by the callback. 콜백이 누적하는 진행 상태.
- * @param onProgress - Callback receiving formatted progress text. 형식화된 진행 텍스트를 받는 콜백.
- * @returns Progress callback for the pipeline. 파이프라인용 진행 콜백.
- */
-export function createWhisperProgressHandler(
-  stats: WhisperProgressState,
-  onProgress: (text: string) => void,
-): (progress: unknown) => void {
-  return (progress: unknown) => {
-    const parsed = whisperProgressSchema.safeParse(progress);
-    if (!parsed.success) {
-      return;
-    }
-    stats[`${parsed.data.name}${parsed.data.file}`] = parsed.data;
-    onProgress(
-      Object.values(stats)
-        .map(
-          (v) =>
-            `${v.name}-${v.file}: ${v.status} ${v.progress ? `[${v.progress.toFixed(2)}%]` : ""}`,
-        )
-        .join("\n"),
-    );
-  };
 }
 
 /**
@@ -765,11 +692,12 @@ export async function transcribeLocally(
     onProgress(message);
   }
   await sleep(10);
-  const rawResult: unknown = await transcriber(combined, {
-    return_timestamps: true,
-    language: sourceLang ?? undefined,
-  });
-  return formatWhisperChunks(parseWhisperChunks(rawResult));
+  const chunks = await runWhisperTranscriber(
+    transcriber,
+    combined,
+    sourceLang,
+  );
+  return formatWhisperChunks(chunks);
 }
 
 /**

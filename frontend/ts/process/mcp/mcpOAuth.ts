@@ -7,14 +7,14 @@ import type { MCPClient } from "./mcplib";
 const SHARED_TEXT_ENCODER = new TextEncoder();
 
 const tokenResponseSchema = z.object({
-  access_token: z.string().optional().catch(undefined),
-  refresh_token: z.string().optional().catch(undefined),
+  access_token: z.string().nullish(),
+  refresh_token: z.string().nullish(),
 });
 
 const discoveryResponseSchema = z.object({
-  authorization_endpoint: z.string().optional().catch(undefined),
-  token_endpoint: z.string().optional().catch(undefined),
-  registration_endpoint: z.string().optional().catch(undefined),
+  authorization_endpoint: z.string().nullish(),
+  token_endpoint: z.string().nullish(),
+  registration_endpoint: z.string().nullish(),
 });
 
 const registerClientResponseSchema = z.object({
@@ -26,10 +26,9 @@ const authHelperResponseSchema = z.object({
   success: z.literal(true),
   payload: z
     .object({
-      code: z.string().optional().catch(undefined),
+      code: z.string().nullish(),
     })
-    .optional()
-    .catch(undefined),
+    .nullish(),
 });
 
 type DiscoveryUrls = {
@@ -55,9 +54,8 @@ async function tryRefreshToken(client: MCPClient): Promise<boolean> {
     }).toString(),
   });
   if (tokenResponse.status === 200) return false;
-  const raw: unknown = await tokenResponse.json();
-  const parsed = tokenResponseSchema.safeParse(raw);
-  client.accessToken = parsed.success ? (parsed.data.access_token ?? null) : null;
+  const data = tokenResponseSchema.parse(await tokenResponse.json());
+  client.accessToken = data.access_token ?? null;
   return true;
 }
 
@@ -75,9 +73,7 @@ async function discoverUrls(discoveryUrl: URL): Promise<DiscoveryUrls> {
     registration_endpoint: discoveryUrl.origin + "/register",
   };
   if (oauthResponse.status !== 200) return defaults;
-  const raw: unknown = await oauthResponse.json();
-  const parsed = discoveryResponseSchema.safeParse(raw);
-  const data = parsed.success ? parsed.data : {};
+  const data = discoveryResponseSchema.parse(await oauthResponse.json());
   return {
     authorization_endpoint:
       data.authorization_endpoint ?? defaults.authorization_endpoint,
@@ -108,8 +104,9 @@ async function registerClient(
   if (registerResponse.status !== 201) {
     throw new Error("Failed to register client with OAuth server");
   }
-  const raw: unknown = await registerResponse.json();
-  const parsed = registerClientResponseSchema.safeParse(raw);
+  const parsed = registerClientResponseSchema.safeParse(
+    await registerResponse.json().catch(() => null),
+  );
   if (!parsed.success) {
     throw new Error("Failed to register client with OAuth server");
   }
@@ -161,8 +158,9 @@ async function requestAuthorizationCode(): Promise<string> {
     },
   );
 
-  const raw: unknown = await authHelperResponse.json();
-  const parsed = authHelperResponseSchema.safeParse(raw);
+  const parsed = authHelperResponseSchema.safeParse(
+    await authHelperResponse.json().catch(() => null),
+  );
   if (!parsed.success) {
     throw new Error("Failed to get authorization code from helper");
   }
@@ -209,9 +207,7 @@ async function exchangeAuthorizationCode(
     throw new Error("Failed to exchange authorization code for access token");
   }
 
-  const raw: unknown = await tokenResponse.json();
-  const parsed = tokenResponseSchema.safeParse(raw);
-  const data = parsed.success ? parsed.data : {};
+  const data = tokenResponseSchema.parse(await tokenResponse.json());
   const refreshToken = data.refresh_token ?? "";
   if (client.registerRefreshToken) {
     client.registerRefreshToken({

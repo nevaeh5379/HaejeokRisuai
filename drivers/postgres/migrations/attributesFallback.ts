@@ -1,11 +1,15 @@
-import { sql, type Kysely, type Transaction, type Updateable } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction, type Updateable } from "kysely";
 import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
-import type { ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
+import type { CharacterFields } from "../../../shared/protocol/domain/character.ts";
+import type { ChatFields, ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
 import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { decodeJsonValue } from "../jsonCodec.ts";
+import {
+  applyCharacterFallbackAttribute,
+  applyChatFallbackAttribute,
+  type CharacterFallbackGroups,
+} from "../boundaries/attributesFallback.ts";
+export { stripNul } from "../boundaries/attributesFallback.ts";
 import { characterPatch } from "../patch/character/index.ts";
 import { chatPatch } from "../patch/chat/index.ts";
 import { CHAT_RELATIONS } from "../patch/chat/relation.ts";
@@ -58,94 +62,13 @@ const GROUP_ARRAY_KEYS = new Set([
   "characterActive",
 ]);
 
+/** Concrete value stored in a legacy fallback attribute row. 레거시 폴백 속성 행에 저장되는 구체 값. */
+type FallbackAttrValue =
+  | NonNullable<ChatFields[keyof ChatFields]>
+  | NonNullable<CharacterFields[keyof CharacterFields]>;
+
 /** One legacy fallback attribute row read from `*.attributes`. `*.attributes`에서 읽은 레거시 폴백 속성 행. */
-type FallbackAttrRow = { key: string; value: JsonValue };
-
-/** Normalized `chat.script_state` scalar map. 정규화된 `chat.script_state` 스칼라 맵. */
-type ScriptStateMap = Record<string, string | number | boolean | null>;
-
-/** Group array payload collected while reading character fallback rows. 캐릭터 폴백 행 읽기 중 수집한 그룹 배열 페이로드. */
-type CharacterFallbackGroups = {
-  characters?: string[];
-  talks?: number[];
-  active?: boolean[];
-};
-
-function setProperty<T extends object>(
-  target: T,
-  key: string,
-  value: unknown,
-): T {
-  return { ...target, [key]: value };
-}
-
-/**
- * Recursively strips NUL (`\0`) characters from strings, arrays, and plain object
- * keys and values for migration into PostgreSQL columns and relation tables.
- * PostgreSQL 컬럼과 관계 테이블 이관을 위해 문자열·배열·일반 객체의 키와 값에서 NUL(`\0`) 문자를 재귀적으로 제거한다.
- *
- * @param value - Decoded legacy attribute value. 디코딩된 레거시 속성 값.
- * @returns Sanitized value free of NUL characters. NUL 문자가 제거된 값.
- */
-export function stripNul(
-  value: JsonValue | undefined,
-): JsonValue | undefined {
-  if (value === undefined) return undefined;
-  return stripNulValue(value);
-}
-
-function stripNulValue(value: JsonValue): JsonValue {
-  if (typeof value === "string") {
-    return value.replaceAll("\0", "");
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => stripNulValue(item));
-  }
-  if (value && typeof value === "object") {
-    const cleaned: JsonObject = {};
-    for (const [key, item] of Object.entries(value)) {
-      cleaned[key.replaceAll("\0", "")] = stripNulValue(item);
-    }
-    return cleaned;
-  }
-  return value;
-}
-
-/** Decodes one legacy attribute value and strips NUL characters. 레거시 속성 값 하나를 디코딩하고 NUL 문자를 제거한다. */
-function decodeFallbackAttr(value: JsonValue): JsonValue | undefined {
-  return stripNul(parseJsonValue(decodeJsonValue(value)) ?? undefined);
-}
-
-/**
- * Normalizes a legacy `scriptstate` object so every entry is a `chat.script_state`
- * scalar (`string | number | boolean | null`). Omits `undefined` entries and
- * stringifies unsupported values to prevent data loss.
- * 레거시 `scriptstate` 객체를 `chat.script_state` 스칼라 타입으로 정규화한다.
- * `undefined` 항목은 생략하고 비정형 값은 데이터 유실 방지를 위해 문자열로 변환한다.
- *
- * @param raw - Sanitized legacy scriptstate value. NUL이 제거된 레거시 scriptstate 값.
- * @returns Normalized scriptstate record, or `null` if input is not an object. 정규화된 객체, 입력이 객체가 아니면 `null`.
- */
-function normalizeLegacyScriptState(
-  raw: JsonValue | undefined,
-): ScriptStateMap | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const normalized: ScriptStateMap = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (typeof value === "number" && Number.isFinite(value)) {
-      normalized[key] = value;
-    } else if (
-      typeof value === "string" ||
-      typeof value === "boolean" ||
-      value === null
-    ) {
-      normalized[key] = value;
-    } else {
-      normalized[key] = JSON.stringify(value);
-    }
-  }
-  return normalized;
-}
+type FallbackAttrRow = { key: string; value: FallbackAttrValue };
 
 /**
  * Ensures `chat.script_state` and `cold.chat_script_state` CHECK constraints
@@ -248,34 +171,9 @@ function buildChatFallbackPatch(attrRows: readonly FallbackAttrRow[]): ChatUpdat
   let patch: ChatUpdate = {};
   for (const attr of attrRows) {
     if (!isProjectedChatKey(attr.key)) continue;
-
-    const decoded = decodeFallbackAttr(attr.value);
-    if (decoded === undefined) continue;
-
-    if (attr.key === "scriptstate") {
-      const normalized = normalizeLegacyScriptState(decoded);
-      if (normalized) patch.scriptstate = normalized;
-    } else {
-      patch = setProperty(patch, attr.key, decoded);
-    }
+    patch = applyChatFallbackAttribute(patch, attr.key, attr.value);
   }
   return patch;
-}
-
-/** Collects one group array attribute into the group payload. 그룹 배열 속성 하나를 그룹 페이로드에 모은다. */
-function collectGroupArray(
-  groups: CharacterFallbackGroups,
-  key: string,
-  decoded: JsonValue,
-): void {
-  if (!Array.isArray(decoded)) return;
-  if (key === "characters") {
-    groups.characters = decoded.map((item) => String(item));
-  } else if (key === "characterTalks") {
-    groups.talks = decoded.map((item) => Number(item));
-  } else {
-    groups.active = decoded.map((item) => Boolean(item));
-  }
 }
 
 /** Builds the `characterPatch` input and group arrays from fallback rows. 폴백 행으로 `characterPatch` 입력과 그룹 배열을 만든다. */
@@ -286,25 +184,21 @@ function buildCharacterFallbackPatch(attrRows: readonly FallbackAttrRow[]): {
   let patch: CharacterUpdate = {};
   const groups: CharacterFallbackGroups = {};
   for (const attr of attrRows) {
-    const decoded = decodeFallbackAttr(attr.value);
-    if (decoded === undefined) continue;
-
-    if (GROUP_ARRAY_KEYS.has(attr.key)) {
-      collectGroupArray(groups, attr.key, decoded);
-      continue;
-    }
-    if (
-      Object.hasOwn(CHARACTER_FIELD_COLUMNS, attr.key) ||
-      Object.hasOwn(CHARACTER_RELATIONS, attr.key)
-    ) {
-      patch = setProperty(patch, attr.key, decoded);
-    }
+    patch = applyCharacterFallbackAttribute(attr.value, {
+      patch,
+      groups,
+      key: attr.key,
+      isGroupKey: GROUP_ARRAY_KEYS.has(attr.key),
+      isCharacterKey:
+        Object.hasOwn(CHARACTER_FIELD_COLUMNS, attr.key) ||
+        Object.hasOwn(CHARACTER_RELATIONS, attr.key),
+    });
   }
   return { patch, groups };
 }
 
 /** Returns `true` when an empty column slot accepts a non-empty string. 빈 컬럼 슬롯에 비어 있지 않은 문자열을 채울 수 있으면 `true`를 반환한다. */
-function acceptsStringFill(existing: unknown, incoming: unknown): boolean {
+function acceptsStringFill<T>(existing: T, incoming: T): boolean {
   return (
     (existing === "" || existing == null) &&
     typeof incoming === "string" &&
@@ -319,13 +213,13 @@ function acceptsStringFill(existing: unknown, incoming: unknown): boolean {
 async function updateChatColumns(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
-  existingOf: (column: keyof ChatsTable) => unknown,
+  currentChat: Selectable<ChatsTable>,
   columns: Updateable<ChatsTable>,
 ): Promise<void> {
   let columnUpdate: Updateable<ChatsTable> = {};
   for (const column of typedKeys(columns)) {
     const incoming = columns[column];
-    const existing = existingOf(column);
+    const existing = currentChat[column];
     if (NON_NULLABLE_CHAT_COLUMNS.has(column)) {
       if (acceptsStringFill(existing, incoming)) {
         columnUpdate = { ...columnUpdate, [column]: incoming };
@@ -348,13 +242,13 @@ async function updateChatColumns(
 async function updateCharacterColumns(
   trx: Transaction<PostgresDatabase>,
   characterId: string,
-  existingOf: (column: keyof CharactersTable) => unknown,
+  currentCharacter: Selectable<CharactersTable>,
   columns: Updateable<CharactersTable>,
 ): Promise<void> {
   let columnUpdate: Updateable<CharactersTable> = {};
   for (const column of typedKeys(columns)) {
     const incoming = columns[column];
-    const existing = existingOf(column);
+    const existing = currentCharacter[column];
     if (NON_NULLABLE_CHARACTER_COLUMNS.has(column)) {
       if (acceptsStringFill(existing, incoming)) {
         columnUpdate = { ...columnUpdate, [column]: incoming };
@@ -543,12 +437,7 @@ async function migrateChatFallbackGroup(
   }
 
   const encoded = chatPatch(chatId, buildChatFallbackPatch(attrRows));
-  await updateChatColumns(
-    trx,
-    chatId,
-    (column) => currentChat[column],
-    encoded.columns,
-  );
+  await updateChatColumns(trx, chatId, currentChat, encoded.columns);
   await insertMissingChatRelations(trx, chatId, encoded.relations);
 
   await trx
@@ -590,7 +479,7 @@ async function migrateCharacterFallbackGroup(
   await updateCharacterColumns(
     trx,
     characterId,
-    (column) => currentCharacter[column],
+    currentCharacter,
     encoded.columns,
   );
   await insertMissingCharacterRelations(trx, characterId, encoded.relations);

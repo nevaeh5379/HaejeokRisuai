@@ -1,4 +1,11 @@
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+import {
+  readDbRowCell,
+  readDbRowNestedString,
+  type DbCellValue,
+} from "src/api/boundaries/storageAdminRows";
+
+export type { DbCellValue };
+export { readDbRowNestedString };
 
 /**
  * Reads a cell value from a row while preserving the runtime possibility that
@@ -10,11 +17,10 @@ import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
  * @returns The stored value or `undefined` when absent. 저장된 값, 없을 시 `undefined`.
  */
 export function readRowValue(
-  row: JsonObject | null | undefined,
+  row: object | null | undefined,
   key: string,
-): JsonValue | undefined {
-  if (!row) return undefined;
-  return row[key];
+): DbCellValue | undefined {
+  return readDbRowCell(row, key);
 }
 
 /**
@@ -24,9 +30,9 @@ export function readRowValue(
  * @param value - Cell value to format. 포맷할 셀 값.
  * @returns A human-readable value string. 사람이 읽을 수 있는 값 문자열.
  */
-export function formatRawValue(value: unknown): string {
+export function formatRawValue(value: DbCellValue | undefined): string {
   if (value === null || value === undefined) return "NULL";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") return value.json;
   return String(value);
 }
 
@@ -38,10 +44,13 @@ export function formatRawValue(value: unknown): string {
  * @param pretty - Whether object values use indented JSON. 객체 값 들여쓰기 여부.
  * @returns Clipboard text for the value. 값의 클립보드 텍스트.
  */
-export function formatClipboardValue(value: unknown, pretty: boolean): string {
+export function formatClipboardValue(
+  value: DbCellValue | undefined,
+  pretty: boolean,
+): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "object") {
-    return pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value);
+    return pretty ? value.prettyJson : value.json;
   }
   return String(value);
 }
@@ -53,21 +62,23 @@ export function formatClipboardValue(value: unknown, pretty: boolean): string {
  * @param value - Value to count keys on. 키를 셀 값.
  * @returns Number of own enumerable keys, or zero for non-objects. 자체 열거 가능 키 수, 비객체 시 0.
  */
-export function getObjectKeyCount(value: unknown): number {
-  if (value === null || typeof value !== "object") return 0;
-  return Object.keys(value).length;
+export function getObjectKeyCount(value: DbCellValue | undefined): number {
+  if (value === null || typeof value !== "object" || value.kind !== "object") {
+    return 0;
+  }
+  return value.keyCount;
 }
 
 /**
  * Reads a string property from a JSON object boundary value.
  * JSON 객체 경계 값에서 문자열 속성을 읽음.
  *
- * @param object - JSON object to inspect. 검사할 JSON 객체.
+ * @param object - Object to inspect. 검사할 객체.
  * @param key - Property name to read. 읽을 속성 이름.
  * @returns The string value when present and string-typed. 존재하고 문자열일 때 해당 값.
  */
-export function readJsonString(object: JsonObject, key: string): string | undefined {
-  const value = object[key];
+export function readJsonString(object: object, key: string): string | undefined {
+  const value = readRowValue(object, key);
   return typeof value === "string" ? value : undefined;
 }
 
@@ -75,12 +86,12 @@ export function readJsonString(object: JsonObject, key: string): string | undefi
  * Reads a numeric property from a JSON object boundary value.
  * JSON 객체 경계 값에서 숫자 속성을 읽음.
  *
- * @param object - JSON object to inspect. 검사할 JSON 객체.
+ * @param object - Object to inspect. 검사할 객체.
  * @param key - Property name to read. 읽을 속성 이름.
  * @returns The numeric value when present and number-typed. 존재하고 숫자일 때 해당 값.
  */
-export function readJsonNumber(object: JsonObject, key: string): number | undefined {
-  const value = object[key];
+export function readJsonNumber(object: object, key: string): number | undefined {
+  const value = readRowValue(object, key);
   return typeof value === "number" ? value : undefined;
 }
 
@@ -109,17 +120,17 @@ export function parseNumberLike(
  * Reads a number-like property from a JSON object boundary value.
  * JSON 객체 경계 값에서 숫자 형태의 속성을 읽음.
  *
- * @param object - JSON object to inspect. 검사할 JSON 객체.
+ * @param object - Object to inspect. 검사할 객체.
  * @param key - Property name to read. 읽을 속성 이름.
  * @param fallback - Value used when the property is absent or invalid. 속성이 없거나 잘못되었을 때 사용할 값.
  * @returns The parsed number or fallback. 변환된 숫자 또는 대체값.
  */
 export function readJsonNumberLike(
-  object: JsonObject,
+  object: object,
   key: string,
   fallback: number,
 ): number {
-  const value = object[key];
+  const value = readRowValue(object, key);
   if (typeof value === "number" || typeof value === "string") {
     return parseNumberLike(value, fallback);
   }

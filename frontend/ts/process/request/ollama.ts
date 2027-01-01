@@ -1,3 +1,4 @@
+import { parseOptionalResponse } from "../boundaries/request";
 import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { Ollama, type ChatRequest } from "ollama/dist/browser.mjs";
@@ -8,7 +9,6 @@ import {
   DEFAULT_OLLAMA_CLOUD_CHAT_URL,
   resolveOllamaCloudTransportUrl,
 } from "@risuai/chat-core/ollamaProvider.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { unstringlizeChat } from "../chat/stringlize";
 import { requestClaude } from "./anthropic";
 import type {
@@ -26,17 +26,15 @@ import { readPresetFields } from "./openAI/shared";
 
 type OllamaThinkMode = boolean | "low" | "medium" | "high";
 
-const ollamaMessageSchema = z.object({
+const ollamaMessageSchema = z.strictObject({
   role: z.string().optional(),
   content: z.string().optional(),
   thinking: z.string().optional(),
 });
 
-const ollamaResponseSchema = z.object({
+const ollamaResponseSchema = z.strictObject({
   message: ollamaMessageSchema.optional(),
 });
-
-const jsonObjectSchema = z.object({}).catchall(z.json());
 
 const fetchMethodSchema = z.enum(["POST", "GET", "PUT", "DELETE", "PATCH"]);
 
@@ -321,11 +319,6 @@ async function prepareOllamaRequest(
   return { requestBody, customHeaders };
 }
 
-function toWireJsonObject(value: object): JsonObject {
-  const serialized: unknown = JSON.parse(JSON.stringify(value));
-  return jsonObjectSchema.parse(serialized);
-}
-
 type OllamaExecutionContext = {
   arg: RequestDataArgumentExtended;
   target: OllamaTarget;
@@ -352,7 +345,7 @@ async function tryOllamaNodeTransport(
     LLMFormat.Ollama,
     {
       api: "native",
-      body: toWireJsonObject(nonStreamingRequest),
+      body: nonStreamingRequest,
       headers: {
         "Content-Type": "application/json",
         ...customHeaders,
@@ -362,12 +355,15 @@ async function tryOllamaNodeTransport(
   );
 }
 
-function parseOllamaResponseText(rawResponse: unknown): {
-  thinking: string;
-  content: string;
-} {
-  const parsed = ollamaResponseSchema.safeParse(rawResponse);
-  const message = parsed.success ? parsed.data.message : undefined;
+async function readOllamaNonStreamingMessage(
+  ollama: Ollama,
+  nonStreamingRequest: ChatRequest & { stream: false },
+  remoteTransport: Awaited<ReturnType<typeof tryOllamaNodeTransport>>,
+): Promise<{ thinking: string; content: string }> {
+  const raw = remoteTransport
+    ? remoteTransport.data
+    : await ollama.chat(nonStreamingRequest);
+  const message = parseOptionalResponse(raw, ollamaResponseSchema)?.message;
   return {
     thinking: message?.thinking ?? "",
     content: message?.content ?? "",
@@ -397,9 +393,11 @@ async function handleOllamaNonStreaming(
     };
   }
 
-  const rawResponse: unknown =
-    remoteTransport?.data ?? (await ollama.chat(nonStreamingRequest));
-  const { thinking, content } = parseOllamaResponseText(rawResponse);
+  const { thinking, content } = await readOllamaNonStreamingMessage(
+    ollama,
+    nonStreamingRequest,
+    remoteTransport,
+  );
   return {
     type: "success",
     result: await unstringlizeChat(

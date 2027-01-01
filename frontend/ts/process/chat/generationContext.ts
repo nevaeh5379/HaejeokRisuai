@@ -25,47 +25,21 @@ export interface ChatGenerationOverrides {
   pluginsEnabled?: boolean;
 }
 
-export function generationOverride(
+type DefinedOverrides = {
+  [K in keyof ChatGenerationOverrides]-?: Exclude<
+    ChatGenerationOverrides[K],
+    undefined
+  >;
+};
+
+export function generationOverride<K extends keyof ChatGenerationOverrides>(
   overrides: ChatGenerationOverrides | undefined,
-  key: "promptTemplate",
-  fallback: PromptItem[] | null,
-): PromptItem[] | null;
-export function generationOverride(
-  overrides: ChatGenerationOverrides | undefined,
-  key: "promptSettings",
-  fallback: PromptSettings,
-): PromptSettings;
-export function generationOverride(
-  overrides: ChatGenerationOverrides | undefined,
-  key: "mainPrompt" | "jailbreak" | "globalNote",
-  fallback: string,
-): string;
-export function generationOverride(
-  overrides: ChatGenerationOverrides | undefined,
-  key: "formatingOrder",
-  fallback: FormatingOrderItem[],
-): FormatingOrderItem[];
-export function generationOverride(
-  overrides: ChatGenerationOverrides | undefined,
-  key: "promptPreprocess" | "jailbreakToggle" | "suppressTriggers" | "skipMemory" | "pluginsEnabled",
-  fallback: boolean,
-): boolean;
-export function generationOverride(
-  overrides: ChatGenerationOverrides | undefined,
-  key: "moduleIds",
-  fallback: string[],
-): string[];
-export function generationOverride(
-  overrides: ChatGenerationOverrides | undefined,
-  key: "chatVariables",
-  fallback: Record<string, string>,
-): Record<string, string>;
-export function generationOverride(
-  overrides: ChatGenerationOverrides | undefined,
-  key: keyof ChatGenerationOverrides,
-  fallback: unknown,
-): unknown {
-  if (!overrides || !(key in overrides)) return fallback;
-  const value = overrides[key];
+  key: K,
+  fallback: DefinedOverrides[K],
+): DefinedOverrides[K] {
+  if (!overrides) return fallback;
+  const record: { [P in keyof DefinedOverrides]?: DefinedOverrides[P] | undefined } =
+    overrides;
+  const value = record[key];
   return value === undefined ? fallback : value;
 }

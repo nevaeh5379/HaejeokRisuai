@@ -23,7 +23,7 @@ export async function additionalInformations(
     const filteredChat = (
       await Promise.all(
         chats.message.slice(0, 4).map(async (chat) => {
-          let name = chat.saying ?? "";
+          let name = chat.saying;
 
           if (!name) {
             if (chat.role === "user") name = await getUserName(chatTarget);

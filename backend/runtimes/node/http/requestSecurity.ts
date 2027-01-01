@@ -1,10 +1,5 @@
 import * as net from "net";
-
-function firstHeaderValue(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
-  return "";
-}
+import { normalizeAuthHeader } from "./headerValues.ts";
 
 function hostnameFromHostHeader(value?: string | null): string {
   const raw: string = (value ?? "").trim();
@@ -21,7 +16,7 @@ function hostnameFromHostHeader(value?: string | null): string {
 }
 
 function isLoopbackHostname(hostname?: string): boolean {
-  const normalized: string = String(hostname || "")
+  const normalized: string = (hostname || "")
     .toLowerCase()
     .replace(/\.$/, "");
   if (normalized === "localhost" || normalized.endsWith(".localhost")) {
@@ -32,26 +27,26 @@ function isLoopbackHostname(hostname?: string): boolean {
 }
 
 function isForwardedProtoSecure(headers: Headers): boolean {
-  const forwardedProto: string = firstHeaderValue(
+  const forwardedProto: string = normalizeAuthHeader(
     headers.get("x-forwarded-proto"),
   )
     .split(",")[0]
     .trim()
     .toLowerCase();
   if (forwardedProto === "https") return true;
-  if (firstHeaderValue(headers.get("x-forwarded-ssl")).toLowerCase() === "on") {
+  if (normalizeAuthHeader(headers.get("x-forwarded-ssl")).toLowerCase() === "on") {
     return true;
   }
-  if (firstHeaderValue(headers.get("front-end-https")).toLowerCase() === "on") {
+  if (normalizeAuthHeader(headers.get("front-end-https")).toLowerCase() === "on") {
     return true;
   }
-  if (firstHeaderValue(headers.get("x-url-scheme")).toLowerCase() === "https") {
+  if (normalizeAuthHeader(headers.get("x-url-scheme")).toLowerCase() === "https") {
     return true;
   }
-  if (firstHeaderValue(headers.get("cf-visitor")).includes('"scheme":"https"')) {
+  if (normalizeAuthHeader(headers.get("cf-visitor")).includes('"scheme":"https"')) {
     return true;
   }
-  return /proto=https/i.test(firstHeaderValue(headers.get("forwarded")));
+  return /proto=https/i.test(normalizeAuthHeader(headers.get("forwarded")));
 }
 
 function isLoopbackAddress(address: string): boolean {

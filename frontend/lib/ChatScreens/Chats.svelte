@@ -115,7 +115,7 @@
       isSameChat &&
       totalCount > previousLength &&
       messages[messages.length - 1]?.role === "char" &&
-      autoScroll === true
+      autoScroll
     );
   }
 
@@ -135,7 +135,7 @@
    */
   function canAutoScrollToLatestMessage(wasAtBottom: boolean): boolean {
     const alwaysScroll = untrack(() => appSettings.alwaysScrollToNewMessage);
-    return !renderFromBeginning && (wasAtBottom || alwaysScroll === true);
+    return !renderFromBeginning && (wasAtBottom || alwaysScroll);
   }
 
   /**

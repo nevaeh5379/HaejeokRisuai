@@ -2,8 +2,7 @@
     import { usePresetSave } from "src/ts/setting/settingsSave";
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-  import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+  import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
   import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
@@ -23,13 +22,6 @@
     }
 
     let { instructionMode = false }: Props = $props();
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
@@ -42,15 +34,20 @@
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });

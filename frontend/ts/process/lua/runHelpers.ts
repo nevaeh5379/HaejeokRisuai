@@ -1,5 +1,10 @@
 import { v4 } from "uuid";
 import { z } from "zod";
+import { openAIChatSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
+import {
+  invokeLuaCallableWithSchema,
+  readLuaCallable,
+} from "../boundaries/lua";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -23,6 +28,7 @@ import type {
   Chat,
   DeclareApiFn,
   RunScriptedArg,
+  ScriptMeta,
   ScriptingEngineState,
 } from "./types";
 
@@ -33,10 +39,15 @@ const EDIT_MODES = new Set([
   "editOutput",
 ]);
 
-const luaFunctionSchema = z.function({
-  input: z.array(z.unknown()),
-  output: z.unknown(),
-});
+const luaHandlerResultSchema = z.union([
+  z.string(),
+  z.boolean(),
+  z.array(openAIChatSchema),
+  z.null(),
+  z.undefined(),
+]);
+
+export type LuaHandlerResult = z.infer<typeof luaHandlerResultSchema>;
 
 type LuaCallable = CachedLuaCallable;
 
@@ -55,7 +66,7 @@ export interface ScriptedExecution {
   chat: Chat | undefined;
   char: ScriptingEngineState["char"];
   data: string | OpenAIChat[];
-  meta: object;
+  meta: ScriptMeta;
   accessors: VariableAccessors;
   maxEngineEntries: number;
 }
@@ -65,7 +76,7 @@ interface InvocationContext {
   mode: string;
   accessKey: string;
   data: string | OpenAIChat[];
-  meta: object;
+  meta: ScriptMeta;
 }
 
 /**
@@ -239,9 +250,7 @@ function getLuaCallable(
   if (cache && cache.has(name)) {
     return cache.get(name) ?? null;
   }
-  const value: unknown = engine.global.get(name);
-  const parsed = luaFunctionSchema.safeParse(value);
-  const resolved = parsed.success ? parsed.data : null;
+  const resolved = readLuaCallable(engine.global, name);
   if (!engineState.cachedCallables) {
     engineState.cachedCallables = new Map();
   }
@@ -273,7 +282,7 @@ function handlerNameForMode(mode: string): string {
 async function invokeEditMode(
   engineState: ScriptingEngineState,
   invocation: InvocationContext,
-): Promise<unknown> {
+): Promise<LuaHandlerResult> {
   const func = getLuaCallable(engineState, invocation.engine, "callListenMain");
   if (!func) return undefined;
   const directString = invocation.mode === "editDisplay";
@@ -286,15 +295,49 @@ async function invokeEditMode(
     value,
     JSON.stringify(invocation.meta),
   );
-  if (directString) return raw;
-  if (typeof raw !== "string") return raw;
+  const checked = luaHandlerResultSchema.safeParse(raw);
+  const result = checked.success ? checked.data : undefined;
+  if (directString || typeof result !== "string") return result;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed;
+    const parsed = luaHandlerResultSchema.safeParse(JSON.parse(result));
+    return parsed.success ? parsed.data : result;
   } catch (error) {
     console.error(error);
-    return raw;
+    return result;
   }
+}
+
+/**
+ * Invokes the non-edit Lua handler for an invocation mode.
+ * 편집 모드가 아닌 Lua 핸들러를 호출함.
+ *
+ * @param func - Validated Lua callable. 검증된 Lua 호출 가능 함수.
+ * @param invocation - Invocation details. 호출 세부 정보.
+ * @returns Validated handler result. 검증된 핸들러 결과.
+ */
+async function callModeHandler(
+  func: LuaCallable,
+  invocation: InvocationContext,
+): Promise<LuaHandlerResult> {
+  if (invocation.mode === "onFormSubmit") {
+    return await invokeLuaCallableWithSchema(
+      func,
+      [invocation.accessKey, invocation.data, JSON.stringify(invocation.meta)],
+      luaHandlerResultSchema,
+    );
+  }
+  if (invocation.mode === "onButtonClick") {
+    return await invokeLuaCallableWithSchema(
+      func,
+      [invocation.accessKey, invocation.data],
+      luaHandlerResultSchema,
+    );
+  }
+  return await invokeLuaCallableWithSchema(
+    func,
+    [invocation.accessKey],
+    luaHandlerResultSchema,
+  );
 }
 
 /**
@@ -307,7 +350,7 @@ async function invokeEditMode(
 async function invokeEngineMode(
   engineState: ScriptingEngineState,
   invocation: InvocationContext,
-): Promise<unknown> {
+): Promise<LuaHandlerResult> {
   if (EDIT_MODES.has(invocation.mode)) {
     return await invokeEditMode(engineState, invocation);
   }
@@ -317,17 +360,7 @@ async function invokeEngineMode(
     handlerNameForMode(invocation.mode),
   );
   if (!func) return undefined;
-  if (invocation.mode === "onFormSubmit") {
-    return await func(
-      invocation.accessKey,
-      invocation.data,
-      JSON.stringify(invocation.meta),
-    );
-  }
-  if (invocation.mode === "onButtonClick") {
-    return await func(invocation.accessKey, invocation.data);
-  }
-  return await func(invocation.accessKey);
+  return await callModeHandler(func, invocation);
 }
 
 /**
@@ -341,10 +374,10 @@ async function invokeEngineMode(
 export async function runEngineInvocation(
   execution: ScriptedExecution,
   accessKey: string,
-): Promise<unknown> {
+): Promise<LuaHandlerResult> {
   const engine = execution.engineState.engine;
   if (!engine) return undefined;
-  let res: unknown;
+  let res: LuaHandlerResult;
   try {
     res = await invokeEngineMode(execution.engineState, {
       engine,

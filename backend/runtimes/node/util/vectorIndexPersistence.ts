@@ -5,6 +5,7 @@ import type { FileHandle } from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { z } from "zod";
+import { asError, errorMessage, onBoundaryError } from "../boundaries/error.ts";
 import {
   FLOAT_BYTES,
   MAX_DIMENSIONS,
@@ -79,12 +80,12 @@ interface PersistedFileInfo {
   mtimeMs: number;
 }
 
-const persistedMetadataSchema = z.object({
+const persistedMetadataSchema = z.strictObject({
   version: z.number(),
   indexId: z.string(),
   revision: z.string().nullable(),
   dimension: z.number().nullable(),
-  entries: z.array(z.object({ id: z.string(), signature: z.string() })),
+  entries: z.array(z.strictObject({ id: z.string(), signature: z.string() })),
 });
 
 const PERSIST_MAGIC = Buffer.from("RISUVEC1");
@@ -163,9 +164,11 @@ function schedulePersistencePrune(directory: string | null): void {
       // A failed prune must not break the persistence chain.
     })
     .then(() => prunePersistenceDirectory(directory))
-    .catch((error: unknown) => {
-      console.warn("[VectorIndex] Failed to prune persistent cache:", error);
-    });
+    .catch(
+      onBoundaryError((error) => {
+        console.warn("[VectorIndex] Failed to prune persistent cache:", error);
+      }),
+    );
 }
 
 function snapshotIndex(
@@ -240,7 +243,7 @@ async function writeIndexSnapshot(
     handle = undefined;
     await fsp.rename(tempPath, filePath);
     schedulePersistencePrune(directory);
-  } catch (error: unknown) {
+  } catch (error) {
     if (handle) {
       await handle.close().catch(() => {
         // Closing can fail after a write error; cleanup continues.
@@ -265,9 +268,11 @@ function enqueuePersist(
       // Earlier failures must not block later snapshots.
     })
     .then(() => writeIndexSnapshot(snapshotIndex(indexId, index), directory))
-    .catch((error: unknown) => {
-      console.warn("[VectorIndex] Failed to persist %s:", indexId, error);
-    });
+    .catch(
+      onBoundaryError((error) => {
+        console.warn("[VectorIndex] Failed to persist %s:", indexId, error);
+      }),
+    );
   persistPromises.set(indexId, next);
   void next.finally(() => {
     if (persistPromises.get(indexId) === next) persistPromises.delete(indexId);
@@ -318,10 +323,8 @@ async function readMetadataBuffer(handle: FileHandle): Promise<Buffer | null> {
   return metadataBuffer;
 }
 
-function parsePersistedMetadata(value: unknown): PersistedMetadata {
-  const parsed = persistedMetadataSchema.safeParse(value);
-  if (!parsed.success) throw new Error("Invalid vector index cache metadata");
-  const metadata = parsed.data;
+function parsePersistedMetadata(text: string): PersistedMetadata {
+  const metadata = persistedMetadataSchema.parse(JSON.parse(text));
   if (metadata.version !== PERSIST_VERSION) {
     throw new Error("Invalid vector index cache metadata version");
   }
@@ -336,9 +339,7 @@ async function readPersistedMetadata(
     handle = await fsp.open(filePath, "r");
     const metadataBuffer = await readMetadataBuffer(handle);
     if (!metadataBuffer) return null;
-    const metadata = parsePersistedMetadata(
-      JSON.parse(metadataBuffer.toString("utf8")),
-    );
+    const metadata = parsePersistedMetadata(metadataBuffer.toString("utf8"));
     const stat = await handle.stat();
     return { metadata, size: stat.size };
   } catch {
@@ -376,7 +377,7 @@ function parsePersistedCacheMetadata(
   const json = encoded
     .subarray(PERSIST_HEADER_BYTES, PERSIST_HEADER_BYTES + metadataLength)
     .toString("utf8");
-  const metadata = parsePersistedMetadata(JSON.parse(json));
+  const metadata = parsePersistedMetadata(json);
   if (metadata.indexId !== indexId) {
     throw new Error(
       "Vector index cache metadata does not match the requested index",
@@ -497,9 +498,9 @@ function buildPersistedIndex(
 function reportInvalidCache(
   indexId: string,
   filePath: string,
-  error: unknown,
+  error: Error,
 ): void {
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = errorMessage(error);
   console.warn(
     "[VectorIndex] Ignoring invalid persisted cache for %s:",
     indexId,
@@ -517,8 +518,8 @@ function loadPersistedIndex(indexId: string): VectorIndexState | null {
   if (!filePath || !fs.existsSync(filePath)) return null;
   try {
     return buildPersistedIndex(indexId, filePath);
-  } catch (error: unknown) {
-    reportInvalidCache(indexId, filePath, error);
+  } catch (error) {
+    reportInvalidCache(indexId, filePath, asError(error));
     return null;
   }
 }

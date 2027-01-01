@@ -1,17 +1,17 @@
 function isLocalBackupImportUploadPath(path?: string): boolean {
   return /^\/api\/local-backup\/import\/jobs\/[^/]+\/(?:file|chunks)$/.test(
-    String(path || ""),
+    path || "",
   );
 }
 
 function isLocalBackupImportFinalizePath(path?: string): boolean {
   return /^\/api\/local-backup\/import\/jobs\/[^/]+\/finalize-upload$/.test(
-    String(path || ""),
+    path || "",
   );
 }
 
 function isLocalBackupImportControlPath(path?: string): boolean {
-  const normalized: string = String(path || "");
+  const normalized: string = path || "";
   return (
     /^\/api\/local-backup\/import\/jobs\/[^/]+\/file$/.test(normalized) ||
     isLocalBackupImportFinalizePath(normalized)
@@ -19,7 +19,7 @@ function isLocalBackupImportControlPath(path?: string): boolean {
 }
 
 function isReadOnlyRequestMethod(method?: string): boolean {
-  const normalized: string = String(method || "").toUpperCase();
+  const normalized: string = (method || "").toUpperCase();
   return (
     normalized === "GET" || normalized === "HEAD" || normalized === "OPTIONS"
   );

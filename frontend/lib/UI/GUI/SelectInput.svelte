@@ -34,7 +34,7 @@
     }
 
     let {
-        id = undefined,
+        id,
         value = $bindable(),
         className = "",
         size = 'md',

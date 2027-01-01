@@ -70,8 +70,22 @@ const ALL_CHARACTER_READ_KEYS: [
 
 const audioBytesSchema = z.instanceof(Uint8Array);
 
-const voicevoxQuerySchema = z.object({
-  accent_phrases: z.array(z.json()),
+const voicevoxMoraSchema = z.strictObject({
+  text: z.string(),
+  consonant: z.string().nullable().optional(),
+  consonant_length: z.number().nullable().optional(),
+  vowel: z.string(),
+  vowel_length: z.number(),
+  pitch: z.number(),
+});
+const voicevoxAccentPhraseSchema = z.strictObject({
+  accent: z.number(),
+  moras: z.array(voicevoxMoraSchema),
+  pause_mora: voicevoxMoraSchema.nullable().optional(),
+  is_interrogative: z.boolean().optional(),
+});
+const voicevoxQuerySchema = z.strictObject({
+  accent_phrases: z.array(voicevoxAccentPhraseSchema),
   prePhonemeLength: z.number(),
   postPhonemeLength: z.number(),
   outputSamplingRate: z.number(),
@@ -80,19 +94,19 @@ const voicevoxQuerySchema = z.object({
 });
 type VoicevoxQuery = z.infer<typeof voicevoxQuerySchema>;
 
-const huggingfaceRetrySchema = z.object({ estimated_time: z.number() });
-const gptSoVitsPathSchema = z.object({ message: z.string() });
-const openAiFailureSchema = z.object({
-  error: z.object({ message: z.string() }).partial(),
+const huggingfaceRetrySchema = z.strictObject({ estimated_time: z.number() });
+const gptSoVitsPathSchema = z.strictObject({ message: z.string() });
+const openAiFailureSchema = z.strictObject({
+  error: z.strictObject({ message: z.string() }).partial(),
 });
-const elevenVoicesSchema = z.object({
-  voices: z.array(z.object({ voice_id: z.string(), name: z.string() })),
+const elevenVoicesSchema = z.strictObject({
+  voices: z.array(z.strictObject({ voice_id: z.string(), name: z.string() })),
 });
 const voicevoxSpeakersSchema = z.array(
-  z.object({
+  z.strictObject({
     name: z.string(),
     styles: z.array(
-      z.object({ name: z.string(), id: z.union([z.number(), z.string()]) }),
+      z.strictObject({ name: z.string(), id: z.union([z.number(), z.string()]) }),
     ),
   }),
 );
@@ -131,9 +145,9 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
  * @param data - Payload to describe. 설명할 페이로드.
  * @returns Decoded text. 디코드된 텍스트.
  */
-function decodeResponseText(data: unknown): string {
+function decodeResponseText(data: GlobalFetchResult["data"]): string {
   if (data instanceof Uint8Array) return new TextDecoder().decode(data);
-  return `${data}`;
+  return typeof data === "string" ? data : JSON.stringify(data);
 }
 
 /**
@@ -445,7 +459,7 @@ async function reportOpenAiAudioResult(
       const bytes = audioBytesSchema.parse(response.data);
       await playAudio(toArrayBuffer(bytes), "audio/mpeg", ctx);
     } catch (error) {
-      await alertError(m.errors_httpError() + `${error}`);
+      await alertError(m.errors_httpError() + String(error));
     }
     return;
   }
@@ -824,6 +838,8 @@ async function dispatchTtsMode(
     case "fishspeech":
       await speakWithFishSpeech(text, character, settings);
       return;
+    default:
+      return;
   }
 }
 
@@ -844,7 +860,7 @@ export async function sayTTS(
     if (beforeResult.skip) return;
     await dispatchTtsMode(beforeResult.ctx.text, character, settings);
   } catch (error) {
-    await alertError(`TTS Error: ${error}`);
+    await alertError(`TTS Error: ${String(error)}`);
   }
 }
 

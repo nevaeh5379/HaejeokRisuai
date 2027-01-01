@@ -1,7 +1,5 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import type { JsonRecord } from "@risuai/protocol/json.ts";
 import { SvelteMap } from "svelte/reactivity";
-import { z } from "zod";
 
 import type { BackupAssetScope } from "@risuai/backup-core/export/assetScope";
 
@@ -14,7 +12,7 @@ export interface DomainAssetInfo {
 
 export type DatabaseDraft = Partial<Database>;
 
-export interface DomainHandler<T = unknown> {
+export interface DomainHandler<T> {
   readonly key: CoreDomainKey;
   collectAssets(
     data: T,
@@ -235,7 +233,9 @@ export const PresetDomainHandler: DomainHandler<PresetAssetList> = {
   },
 };
 
-export const PluginStorageDomainHandler: DomainHandler<JsonRecord> = {
+export const PluginStorageDomainHandler: DomainHandler<
+  Database["pluginCustomStorage"]
+> = {
   key: "pluginCustomStorage",
   collectAssets() {
     // Plugin custom storage does not reference core managed asset files directly
@@ -245,36 +245,23 @@ export const PluginStorageDomainHandler: DomainHandler<JsonRecord> = {
   },
 };
 
-const folderImageItemSchema = z.object({
-  name: z.unknown().optional(),
-  img: z.unknown().optional(),
-  imgFile: z.unknown().optional(),
-});
-
-function readOptionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
+/**
+ * Collects folder image asset references from `db.characterOrder`.
+ * `db.characterOrder`에서 폴더 이미지 에셋 참조를 수집한다.
+ *
+ * @param order - Character and folder order entries from the database. 데이터베이스의 캐릭터·폴더 정렬 항목 목록.
+ * @param addAsset - Callback receiving each discovered asset reference. 발견한 에셋 참조를 받는 콜백.
+ */
 function collectFolderImageAssets(
-  order: unknown,
+  order: Database["characterOrder"] | undefined,
   addAsset: AssetAdder,
 ): void {
   if (!Array.isArray(order)) return;
   for (const item of order) {
-    const parsed = folderImageItemSchema.safeParse(item);
-    if (!parsed.success) continue;
-    const rawName = parsed.data.name;
-    const name = typeof rawName === "string" ? rawName : "";
-    addAsset(
-      readOptionalString(parsed.data.img),
-      "Folder",
-      `${name} Folder Image`,
-    );
-    addAsset(
-      readOptionalString(parsed.data.imgFile),
-      "Folder",
-      `${name} Folder Image File`,
-    );
+    if (typeof item === "string") continue;
+    const name = item.name;
+    addAsset(item.img, "Folder", `${name} Folder Image`);
+    addAsset(item.imgFile, "Folder", `${name} Folder Image File`);
   }
 }
 
@@ -306,7 +293,10 @@ export type CoreDomainKey =
   | "pluginCustomStorage"
   | "settings";
 
-export const DOMAIN_REGISTRY: Record<CoreDomainKey, DomainHandler<unknown>> = {
+export const DOMAIN_REGISTRY: Record<
+  CoreDomainKey,
+  { readonly key: CoreDomainKey; ensureDomain(db: DatabaseDraft): void }
+> = {
   characters: CharacterDomainHandler,
   personas: PersonaDomainHandler,
   modules: ModuleDomainHandler,

@@ -205,8 +205,11 @@ export function buildAzureSqlPoolConfig(
  * Parses an integer setting, falling back when invalid.
  * 정수 설정을 파싱하며 유효하지 않으면 기본값으로 폴백한다.
  */
-export function parseIntegerSetting(value: unknown, fallback: number): number {
-  const source = value || String(fallback);
-  const parsed = Number.parseInt(String(source), 10);
+export function parseIntegerSetting(
+  value: number | string | undefined,
+  fallback: number,
+): number {
+  if (value === undefined || value === "") return fallback;
+  const parsed = typeof value === "number" ? value : Number.parseInt(value, 10);
   return Number.isNaN(parsed) ? fallback : parsed;
 }

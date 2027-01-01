@@ -214,14 +214,12 @@ async function emitResponsesChunk(
 }
 
 function parseStreamEvent(data: string): ResponsesStreamEvent | null {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(data);
+    const result = responsesStreamEventSchema.safeParse(JSON.parse(data));
+    return result.success ? result.data : null;
   } catch {
     return null;
   }
-  const result = responsesStreamEventSchema.safeParse(parsed);
-  return result.success ? result.data : null;
 }
 
 function extractSseEventData(rawEvent: string): string | null {
@@ -331,14 +329,13 @@ function readChunkText(chunk: StreamResponseChunk): string {
 function parseStoredResponsesCalls(
   raw: string | undefined,
 ): ResponseFunctionCallItem[] {
-  let parsed: unknown;
+  if (!raw) return [];
   try {
-    parsed = JSON.parse(raw || "{}");
+    const result = responsesStoredCallsSchema.safeParse(JSON.parse(raw));
+    return normalizeResponsesStoredCalls(result.success ? result.data : null);
   } catch {
     return [];
   }
-  const result = responsesStoredCallsSchema.safeParse(parsed ?? {});
-  return normalizeResponsesStoredCalls(result.success ? result.data : null);
 }
 
 async function fetchToolStreamResponse(

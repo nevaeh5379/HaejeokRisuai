@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { globalFetch } from "../../core/globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
@@ -30,7 +29,7 @@ async function prepareCohereRequest(
     arg.formated,
     arg.modelInfo.internalID || arg.aiModel,
   );
-  if (conversation.ok === false) {
+  if (!conversation.ok) {
     return {
       ok: false,
       response: { type: "fail", result: conversation.error },
@@ -81,7 +80,7 @@ export async function requestCohere(
     !arg.customURL && arg.modelInfo.format === LLMFormat.Cohere
       ? await tryExecuteNodeProviderTransport(
           LLMFormat.Cohere,
-          { body: z.json().parse(body), headers },
+          { body, headers },
           arg.abortSignal,
         )
       : null;

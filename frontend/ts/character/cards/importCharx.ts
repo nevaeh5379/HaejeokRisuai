@@ -5,22 +5,24 @@ import { CharXImporter } from "../../process/files/processzip";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { parseJsonText } from "./importParse";
-import { normalizeCardInput } from "./importNormalize";
 import { importCardSpec } from "./importCardSpec";
 import { getLastCharacterIndex } from "./importShared";
-import type { ImportProcessFile, NormalizedCard } from "./importTypes";
+import {
+  charaCardV3Schema,
+  type CharaCardV3,
+  type ImportProcessFile,
+} from "./importTypes";
 
 /**
- * Applies module triggers and scripts onto a normalized card.
- * 모듈 트리거와 스크립트를 정규화된 카드에 적용함.
+ * Applies module triggers and scripts onto a parsed v3 card.
+ * 모듈 트리거와 스크립트를 파싱된 v3 카드에 적용함.
  *
- * @param card - Normalized card. 정규화된 카드.
+ * @param card - Parsed v3 card. 파싱된 v3 카드.
  * @param md - Parsed module. 파싱된 모듈.
  */
-function applyModuleToCard(card: NormalizedCard, md: RisuModule): void {
-  const risuai = card.data.risuai ?? {};
-  card.data.risuai = risuai;
+function applyModuleToCard(card: CharaCardV3, md: RisuModule): void {
+  const risuai = card.data.extensions.risuai ?? {};
+  card.data.extensions.risuai = risuai;
   risuai.triggerscript = md.trigger ?? [];
   risuai.customScripts = md.regex ?? [];
 }
@@ -49,28 +51,21 @@ export async function importCharxFile(
     void alertError(m.errors_noData());
     return null;
   }
-  const normalized = normalizeCardInput({
-    kind: "json",
-    json: parseJsonText(cardData),
-  });
-  if (!normalized || normalized.spec !== "chara_card_v3") {
-    void alertError(m.errors_noData());
-    return null;
-  }
+  const card = charaCardV3Schema.parse(JSON.parse(cardData));
 
   const moduleData = importer.moduleData;
   let overrideLorebook: loreBook[] | null = null;
   if (moduleData) {
     const md = await readModule(Buffer.from(moduleData));
     if (md) {
-      applyModuleToCard(normalized, md);
+      applyModuleToCard(card, md);
       if (md.lorebook) overrideLorebook = md.lorebook;
     }
   }
   await importer.done();
 
   const wantsCharacter = f.returnCharacter === true;
-  const result = await importCardSpec(normalized, {
+  const result = await importCardSpec(card, {
     mode: "normal",
     assetDict: importer.assets,
     overrideLorebook,

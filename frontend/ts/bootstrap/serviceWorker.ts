@@ -2,6 +2,10 @@ import { setUsingSw } from "../core/globalApi.svelte";
 import { isCapacitor, isTauri } from "../core/platform";
 import { LoadingStatusState } from "../core/stores.svelte";
 import { waitForCompatibleServiceWorkerController } from "./serviceWorkerProtocol";
+import {
+  parseServiceWorkerOpenChat,
+  type OpenChatMessage,
+} from "../boundaries/ui";
 
 let swMessageHandlerInstalled = false;
 
@@ -13,28 +17,6 @@ async function unregisterTauriServiceWorker(): Promise<void> {
     // Tauri does not use the web service worker. Cleanup failure must never
     // block native startup or trigger the web reload recovery path.
   }
-}
-
-interface OpenChatMessage {
-  chatId: string;
-  characterId?: string;
-}
-
-/**
- * Extracts an `OPEN_CHAT` payload from an unknown service-worker message
- * value, validating the `chatId` field at runtime.
- * 알 수 없는 서비스 워커 메시지 값에서 `OPEN_CHAT` 페이로드를 추출하며
- * `chatId` 필드를 런타임에 검증함.
- */
-function extractOpenChatMessage(data: unknown): OpenChatMessage | null {
-  if (data === null || typeof data !== "object") return null;
-  if (!("type" in data) || data.type !== "OPEN_CHAT") return null;
-  if (!("chatId" in data) || typeof data.chatId !== "string") return null;
-  const characterId = "characterId" in data ? data.characterId : undefined;
-  return {
-    chatId: data.chatId,
-    characterId: typeof characterId === "string" ? characterId : undefined,
-  };
 }
 
 /**
@@ -58,8 +40,7 @@ async function openChatFromMessage(message: OpenChatMessage): Promise<void> {
 function installServiceWorkerMessageHandler(): void {
   if (swMessageHandlerInstalled) return;
   navigator.serviceWorker.addEventListener("message", (event: MessageEvent) => {
-    const data: unknown = event.data;
-    const message = extractOpenChatMessage(data);
+    const message = parseServiceWorkerOpenChat(event);
     if (!message) return;
     void openChatFromMessage(message).catch(() => {});
   });

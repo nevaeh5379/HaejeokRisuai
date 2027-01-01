@@ -14,14 +14,12 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
-  createPresetSettings,
   PRESET_SETTING_KEYS,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
-import { normalizeSettingsDefaults } from "../storage/database/databaseDefaults";
-import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
+import { createDefaultDatabaseSettings } from "../storage/database/databaseSettingsSchema";
 import type { SettingsState } from "../setting/types";
 import { BoundedCache } from "../memory/boundedCache";
 import { getImageCacheLimit } from "../memory/imageCacheLimits";
@@ -52,11 +50,9 @@ export type ParserSettingsView = Pick<
   | "jailbreakToggle"
 >;
 
-const DEFAULT_PARSER_SETTINGS: ParserSettingsView = {
-  ...createPresetSettings(),
-  ...normalizeSettingsDefaults({}),
-};
-const DEFAULT_PARSER_PRESET: PresetSettings = createPresetSettings();
+const DEFAULT_PARSER_SETTINGS: ParserSettingsView =
+  createDefaultDatabaseSettings();
+const DEFAULT_PARSER_PRESET: PresetSettings = presetSchema.parse({});
 
 export type ParserModules = Awaited<ReturnType<typeof getModules>>;
 export type ParserModuleLorebooks = Awaited<
@@ -95,11 +91,6 @@ interface SyncedParserRoom {
 
 let syncedParserRoom = $state.raw<SyncedParserRoom | null>(null);
 
-const ALL_PARSER_PRESET_KEYS: [
-  keyof PresetFields,
-  ...(keyof PresetFields)[],
-] = ["id", ...PRESET_SETTING_KEYS];
-
 /**
  * Loads the active preset settings from SQL storage for component-scoped
  * `createSqlQuery` subscriptions so `{{model}}` and `{{axmodel}}` reflect the
@@ -119,8 +110,7 @@ export async function loadActiveParserPreset(): Promise<PresetSettings> {
     targetId = first[0]?.id ?? null;
   }
   if (!targetId) return DEFAULT_PARSER_PRESET;
-  const raw = await sql.preset.read(targetId, ...ALL_PARSER_PRESET_KEYS);
-  return createPresetSettings(raw);
+  return await sql.preset.read(targetId, ...PRESET_SETTING_KEYS);
 }
 
 /**
@@ -347,21 +337,7 @@ export function currentParserSettings(): ParserSettingsView {
  *
  * @returns Settings with an empty plugin list. 빈 플러그인 목록이 들어간 설정.
  */
-const DEFAULT_CBS_SETTINGS: DatabaseSettings = {
-  ...legacyDatabaseSchema.parse({}),
-  ...createPresetSettings(),
-  ...normalizeSettingsDefaults({}),
-  nanogptSubRequestModel: "",
-  nanogptSubRequestModelName: "",
-  nanogptSubProvider: "",
-  nanogptSubUseSubscriptionEndpoint: false,
-  ollamaSubModel: "",
-  ollamaSubModelName: "",
-  ollamaCloudSubModel: "",
-  ollamaCloudSubModelName: "",
-  personaNote: false,
-  sdProvider: "",
-};
+const DEFAULT_CBS_SETTINGS: DatabaseSettings = createDefaultDatabaseSettings();
 
 let cachedCbsSettingsSource: ParserSettingsView | undefined;
 let cachedCbsSettingsValue: DatabaseSettings | undefined;

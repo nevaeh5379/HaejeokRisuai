@@ -1,104 +1,89 @@
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+import { multiModalSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
+import {
+  parseJsonCollectionLength,
+  parseJsonIncludesCollection,
+} from "../boundaries/json";
+import {
+  TriggerJsonArray,
+  TriggerJsonDict,
+  parseJsonArrayText,
+  parseJsonObjectText,
+} from "../boundaries/triggerJson";
+import { z } from "zod";
 
-export type OptionalJsonObject = { [key: string]: JsonValue | undefined };
-type JsonInputValue = string | number | boolean | object | null | undefined;
+export {
+  TriggerJsonArray,
+  TriggerJsonDict,
+  parseJsonArrayText,
+  parseJsonObjectText,
+};
 
-type JsonParseResult =
-  | { ok: true; value: JsonValue }
-  | { ok: false };
+const displayChatContentPartSchema = z.object({
+  type: z.string().optional(),
+  text: z.string().optional(),
+});
 
-function parseJsonUnknown(value: unknown): JsonParseResult {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean"
-  ) {
-    return { ok: true, value };
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value)
-      ? { ok: true, value }
-      : { ok: false };
-  }
-  if (Array.isArray(value)) return parseJsonArrayUnknown(value);
-  if (value && typeof value === "object") return parseJsonObjectUnknown(value);
-  return { ok: false };
+/**
+ * Schema for one chat request entry inspected or mutated by trigger IO effects.
+ * 트리거 IO 이펙트가 조회·수정하는 채팅 요청 항목의 스키마.
+ */
+export const displayChatEntrySchema = z.object({
+  role: z.string().optional(),
+  content: z
+    .union([z.string(), z.array(displayChatContentPartSchema)])
+    .optional(),
+  memo: z.string().optional(),
+  name: z.string().optional(),
+  removable: z.boolean().optional(),
+  attr: z.array(z.string()).optional(),
+  multimodals: z.array(multiModalSchema).optional(),
+  thoughts: z.array(z.string()).optional(),
+  cachePoint: z.boolean().optional(),
+});
+export type DisplayChatEntry = z.infer<typeof displayChatEntrySchema>;
+
+/**
+ * Parses a JSON text and returns its length when it is an array or string.
+ * JSON 텍스트를 파싱하여 배열 또는 문자열일 때 길이를 반환한다.
+ *
+ * @param text - Raw JSON text. 원시 JSON 텍스트.
+ * @returns Array/string length, or `0` otherwise. 배열/문자열 길이 또는 `0`.
+ */
+export function parseJsonLengthText(text: string): number {
+  return parseJsonCollectionLength(text);
 }
 
-function parseJsonArrayUnknown(value: readonly JsonInputValue[]): JsonParseResult {
-  const result: JsonValue[] = [];
-  for (const item of value) {
-    const parsed = parseJsonUnknown(item);
-    if (!parsed.ok) return { ok: false };
-    result.push(parsed.value);
-  }
-  return { ok: true, value: result };
-}
-
-function parseJsonObjectUnknown(value: object): JsonParseResult {
-  const result: JsonObject = {};
-  for (const [key, item] of Object.entries(value)) {
-    const parsed = parseJsonUnknown(item);
-    if (!parsed.ok) return { ok: false };
-    result[key] = parsed.value;
-  }
-  return { ok: true, value: result };
-}
-
-function parseJsonRaw(text: string): JsonParseResult {
-  try {
-    const raw: unknown = JSON.parse(text);
-    return parseJsonUnknown(raw);
-  } catch {
-    return { ok: false };
-  }
-}
-
-export function parseJsonTextValue(text: string): JsonValue | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  return parsed.value;
-}
-
-export function parseJsonArrayText(text: string): JsonValue[] | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  return Array.isArray(parsed.value) ? parsed.value : null;
-}
-
-export function parseJsonObjectText(text: string): OptionalJsonObject | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  if (parsed.value === null || typeof parsed.value !== "object") return null;
-  if (Array.isArray(parsed.value)) return null;
-  return parsed.value;
-}
-
+/**
+ * Parses a serialized display chat array for trigger request-state effects.
+ * 트리거 요청 상태 이펙트를 위해 직렬화된 표시 채팅 배열을 파싱한다.
+ *
+ * @param text - Raw JSON text. 원시 JSON 텍스트.
+ * @returns Parsed `DisplayChatEntry[]` or `null`. 파싱된 `DisplayChatEntry[]` 또는 `null`.
+ */
 export function parseJsonChatArrayText(
   text: string,
-): OptionalJsonObject[] | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  if (!Array.isArray(parsed.value)) return null;
-  const result: OptionalJsonObject[] = [];
-  for (const item of parsed.value) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) {
-      return null;
-    }
-    result.push(item);
+): DisplayChatEntry[] | null {
+  try {
+    const arr = z.array(displayChatEntrySchema).safeParse(JSON.parse(text));
+    return arr.success ? arr.data : null;
+  } catch {
+    return null;
   }
-  return result;
 }
 
+/**
+ * Parses a JSON array or string and tests whether it includes `needle`.
+ * JSON 배열 또는 문자열을 파싱하여 `needle` 포함 여부를 검사한다.
+ *
+ * @param text - Raw JSON text. 원시 JSON 텍스트.
+ * @param needle - Substring or array item to search for. 검색할 문자열 또는 항목.
+ * @returns Inclusion result, or `null` when not an array/string. 포함 여부 또는 `null`.
+ */
 export function parseJsonIncludesText(
   text: string,
   needle: string,
 ): boolean | null {
-  const parsed = parseJsonRaw(text);
-  if (!parsed.ok) return null;
-  if (Array.isArray(parsed.value)) return parsed.value.includes(needle);
-  if (typeof parsed.value === "string") return parsed.value.includes(needle);
-  return null;
+  return parseJsonIncludesCollection(text, needle);
 }
 
 export function getArrayItem<T>(
@@ -115,26 +100,9 @@ export function getRecordItem<T>(
   return record[key];
 }
 
-export function getOptionalJsonItem(
-  record: OptionalJsonObject,
-  key: string,
-): JsonValue | undefined {
-  return record[key];
-}
-
-export function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
 export function getStringItem(
   value: string,
   index: number,
 ): string | undefined {
   return value[index];
-}
-
-export function jsonValueToVarString(value: JsonValue | undefined): string {
-  if (value === undefined || value === null) return "null";
-  if (typeof value === "string") return value;
-  return String(value);
 }

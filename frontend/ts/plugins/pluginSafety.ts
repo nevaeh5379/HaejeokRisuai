@@ -3,12 +3,25 @@ import { hasher } from "../util/hash";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 
-export interface CheckResult {
-  isSafe: boolean;
-  errors: PluginSafetyErrors[];
-  checkerVersion: number;
-  modifiedCode: string;
-}
+const userFriendlyRuleAlertKeySchema = z.enum([
+  "eval",
+  "globalAccess",
+  "thisOutsideClass",
+  "errorInVerification",
+  "storageAccess",
+]);
+
+const safetyErrorSchema = z.strictObject({
+  message: z.string(),
+  userAlertKey: userFriendlyRuleAlertKeySchema,
+});
+
+const checkResultSchema = z.strictObject({
+  isSafe: z.boolean(),
+  errors: z.array(safetyErrorSchema),
+  checkerVersion: z.number(),
+  modifiedCode: z.string(),
+});
 
 type DangerousNodeType =
   | "CallExpression"
@@ -16,12 +29,11 @@ type DangerousNodeType =
   | "Identifier"
   | "ThisExpression"
   | "DefaultWarning";
-type UserFriendlyRuleAlertKey =
-  | "eval"
-  | "globalAccess"
-  | "thisOutsideClass"
-  | "errorInVerification"
-  | "storageAccess";
+type UserFriendlyRuleAlertKey = z.infer<typeof userFriendlyRuleAlertKeySchema>;
+
+export type PluginSafetyErrors = z.infer<typeof safetyErrorSchema>;
+
+export type CheckResult = z.infer<typeof checkResultSchema>;
 
 interface BlacklistRule {
   nodeType: DangerousNodeType;
@@ -57,11 +69,6 @@ const SAFETY_BLACKLIST: BlacklistRule[] = [
   },
 ];
 
-export type PluginSafetyErrors = {
-  message: string; //message for developers
-  userAlertKey: UserFriendlyRuleAlertKey; //key for user-friendly alert messages
-};
-
 // Increment this version if the safety rules change to invalidate the cache
 const checkerVersion = 3;
 
@@ -81,36 +88,6 @@ const IDENTIFIER_RENAMES: Record<string, string> = {
   ownerDocument: "safeOwnerDocument",
   constructor: "safeConstructor",
 };
-
-const safetyErrorSchema = z.object({
-  message: z.string(),
-  userAlertKey: z.enum([
-    "eval",
-    "globalAccess",
-    "thisOutsideClass",
-    "errorInVerification",
-    "storageAccess",
-  ]),
-});
-
-const checkResultSchema = z.object({
-  isSafe: z.boolean(),
-  errors: z.array(safetyErrorSchema),
-  checkerVersion: z.number(),
-  modifiedCode: z.string(),
-});
-
-/**
- * Validates a cached {@link CheckResult} at the storage boundary.
- * 저장소 경계에서 캐시된 {@link CheckResult}를 검증함.
- *
- * @param value - Runtime value to parse. 파싱할 런타임 값.
- * @returns Parsed check result, or `null`. 파싱된 검사 결과이거나 `null`.
- */
-function parseCachedCheckResult(value: unknown): CheckResult | null {
-  const parsed = checkResultSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
 
 /**
  * Removes a safety cache entry, ignoring storage failures.
@@ -142,15 +119,14 @@ function readSafetyCache(cacheKey: string): CheckResult | null {
     return null;
   }
   if (!cachedResult) return null;
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(cachedResult);
+    const parsed = checkResultSchema.safeParse(JSON.parse(cachedResult));
+    if (parsed.success && parsed.data.checkerVersion === checkerVersion) {
+      return parsed.data;
+    }
   } catch {
-    removeSafetyCacheEntry(cacheKey);
-    return null;
+    // Malformed cache entry is evicted below.
   }
-  const result = parseCachedCheckResult(parsed);
-  if (result && result.checkerVersion === checkerVersion) return result;
   removeSafetyCacheEntry(cacheKey);
   return null;
 }

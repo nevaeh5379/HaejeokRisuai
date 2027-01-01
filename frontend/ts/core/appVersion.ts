@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const buildTag: unknown = import.meta.env.HAEJEOK_VITE_BUILD_TAG;
+const buildTag = z.string().optional().parse(import.meta.env.HAEJEOK_VITE_BUILD_TAG);
 const stableTag = z
   .union([
     z.literal(""),
@@ -10,6 +10,5 @@ const stableTag = z
   .parse(import.meta.env.HAEJEOK_VITE_STABLE_TAG);
 
 export const appVer =
-  stableTag ||
-  (typeof buildTag === "string" && buildTag !== "" ? buildTag : "bunknown");
+  stableTag || (buildTag && buildTag !== "" ? buildTag : "bunknown");
 export const appSubVer: string = "";

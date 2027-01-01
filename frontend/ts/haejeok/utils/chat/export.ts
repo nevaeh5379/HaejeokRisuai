@@ -7,6 +7,7 @@ import { getUserName } from "src/ts/util/util";
 import { findCharacterbyId } from "src/ts/character/lookup";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { translateHTML } from "src/ts/translator/translator";
 import {
   loadPortableBranchGraphForExport,
@@ -78,8 +79,8 @@ type ChatJsonExportMode = "compatible" | "native";
 type ExportChat = ChatFields & {
   message: Message[];
   /** @deprecated Session-level branching, retained for migration only. */
-  branch?: unknown;
-  branchState?: unknown;
+  branch?: object | null;
+  branchState?: object | null;
 };
 
 /** Character fields needed to render an export. */
@@ -129,7 +130,7 @@ async function loadExportSource(chatId: string): Promise<ExportChatSource> {
   if (!characterId) {
     throw new Error(`Chat ${chatId} is not linked to a character`);
   }
-  const messages = await sql.message.list(chatId, { mode: "full" });
+  const messages = await loadChatMessages(sql, chatId);
   const character = await sql.character.read(
     characterId,
     "type",

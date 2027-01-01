@@ -662,6 +662,8 @@ function applyTextTheme(
     case "custom":
       applyCustomTextTheme(context);
       break;
+    default:
+      break;
   }
 }
 

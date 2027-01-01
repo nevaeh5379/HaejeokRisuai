@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import type { Writable } from "node:stream";
 import type { AssetEntry, AssetReadResult, AssetStorage } from "../../serverTypes.ts";
+import { onBoundaryError } from "../../boundaries/error.ts";
 
 export interface BulkWriteStream {
   stream: Writable;
@@ -51,7 +52,7 @@ export class BulkWriteAccumulator {
   private readonly targetPaths = new Set<string>();
   private readonly completedCatalogEntries: AssetEntry[] = [];
   private readonly pendingFinalizations = new Set<Promise<void>>();
-  private finalizationError: unknown = null;
+  private finalizationError: Error | null = null;
 
   get openFileCount(): number {
     return this.receivingFiles.size;
@@ -280,10 +281,11 @@ export class BulkWriteAccumulator {
           size: Number(file.expectedSize),
         });
       })
-      .catch((error: unknown) => {
-        this.finalizationError ??=
-          error instanceof Error ? error : new Error(String(error));
-      })
+      .catch(
+        onBoundaryError((error) => {
+          this.finalizationError ??= error;
+        }),
+      )
       .finally(() => {
         this.pendingFinalizations.delete(finalize);
       });

@@ -5,46 +5,23 @@ import { safeStructuredClone } from "../../util/polyfill";
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
 } from "@risuai/protocol/domain/presetSchema.ts";
-import type {
-  PresetFields,
-  PresetUpdate,
-} from "@risuai/protocol/domain/preset.ts";
+import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type {
   BotPresetSummary,
   ISqlStorage,
   StoredBotPreset,
 } from "@risuai/storage-core/sqlStorage";
-import {
-  encode as encodeMsgpack,
-} from "msgpackr/index-no-eval";
+import { encode as encodeMsgpack } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { encodeRPack } from "../../rpack/rpack_js";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
-import { createPresetSettingsState, type PresetApplyPolicy } from "./presetState";
 import {
-  buildDefaultImportedPreset,
-  buildNaiPreset,
-  buildStPreset,
-  isNaiPreset,
-  isStPreset,
-  readImportedPreset,
+  parseImportedPreset,
+  type ImportedPreset,
   type ImportedPresetFile,
 } from "./presetImport";
-export {
-  createActivePresetSnapshot,
-  createPresetSettingsState,
-} from "./presetState";
-export { normalizePromptTemplate } from "./promptTemplateNormalization";
-
-const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
 
 /**
  * Removes the storage identity field from a cloned preset object.
@@ -57,12 +34,12 @@ function omitPresetId<T extends { id?: string }>(value: T): Omit<T, "id"> {
 }
 
 /**
- * Builds a new preset payload with a fresh name and saves it at the end.
- * 새 이름을 가진 새 프리셋 페이로드를 만들어 끝에 저장함.
+ * Saves an imported preset payload at the end of the preset list.
+ * 가져온 프리셋 페이로드를 프리셋 목록 끝에 저장함.
+ *
+ * @param preset - Parsed imported preset payload. 파싱된 가져온 프리셋 페이로드.
  */
-async function saveImportedPreset(
-  preset: Partial<botPreset> & { id?: string; name?: string },
-): Promise<void> {
+async function saveImportedPreset(preset: ImportedPreset): Promise<void> {
   const summaries = await listPresetSummaries();
   await savePresetToStorage(preset, summaries.length);
 }
@@ -96,13 +73,17 @@ async function loadPresetById(
   storage?: ISqlStorage,
 ): Promise<StoredBotPreset> {
   const sql = storage ?? (await getSqlStorage());
-  const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
-  const parsed = createPresetSettings(raw);
+  const { name, image, ...settings } = await sql.preset.read(
+    id,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
-    ...parsed,
-    id: raw.id,
-    name: raw.name,
-    image: raw.image ?? "",
+    ...settings,
+    id,
+    name,
+    image: image ?? "",
   };
 }
 
@@ -130,23 +111,27 @@ async function activatePresetById(
 }
 
 async function savePresetToStorage(
-  preset: Partial<botPreset> & { id?: string; name?: string },
+  preset: ImportedPreset,
   position?: number,
   storage?: ISqlStorage,
 ): Promise<string> {
   const sql = storage ?? (await getSqlStorage());
-  const normalized = createPresetSettings(preset);
+  const { id, name, image, openAIKey, forceReplaceUrl2, ...rawSettings } =
+    preset;
+  void openAIKey;
+  void forceReplaceUrl2;
+  const normalized = presetSchema.parse(rawSettings);
   const patch: PresetUpdate = {
     ...normalized,
-    name: preset.name ?? "New Preset",
-    ...(preset.image !== undefined ? { image: preset.image } : {}),
+    name: name ?? "New Preset",
+    ...(image !== undefined ? { image } : {}),
   };
-  if (preset.id) {
-    await sql.preset.update(preset.id, patch);
+  if (id) {
+    await sql.preset.update(id, patch);
     if (position !== undefined) {
-      await sql.preset.move(preset.id, position);
+      await sql.preset.move(id, position);
     }
-    return preset.id;
+    return id;
   }
   const created = await sql.preset.create(patch.name ?? "New Preset");
   await created.update(patch);
@@ -164,21 +149,6 @@ export async function copyPreset(id: number) {
   await savePresetToStorage(newPres, summaries.length);
 }
 
-export async function getPresetApplyPolicy(): Promise<PresetApplyPolicy> {
-  const sql = await getSqlStorage();
-  const settings = await sql.setting.getMany([
-    "doNotChangeSeperateModels",
-    "doNotChangeFallbackModels",
-    "disableSeperateParameterChangeOnPresetChange",
-  ]);
-  return {
-    doNotChangeSeperateModels: settings.doNotChangeSeperateModels ?? false,
-    doNotChangeFallbackModels: settings.doNotChangeFallbackModels ?? false,
-    disableSeperateParameterChangeOnPresetChange:
-      settings.disableSeperateParameterChangeOnPresetChange ?? false,
-  };
-}
-
 export async function changeToPreset(id = 0) {
   const summaries = await listPresetSummaries();
   if (!Number.isInteger(id) || id < 0 || id >= summaries.length) return;
@@ -188,7 +158,18 @@ export async function changeToPreset(id = 0) {
 export async function applyPresetToCurrentState(
   preset: botPreset,
 ): Promise<void> {
-  await updateActivePreset(createPresetSettingsState(preset));
+  const { name, image, openAIKey, forceReplaceUrl2, ...rawSettings } = preset;
+  void name;
+  void image;
+  void openAIKey;
+  void forceReplaceUrl2;
+  await updateActivePreset(
+    presetSchema.parse({
+      ...rawSettings,
+      openrouterSubRequestModel: rawSettings.openrouterRequestModel,
+      customProxySubRequestModel: rawSettings.customProxyRequestModel,
+    }),
+  );
 }
 
 export async function downloadPreset(
@@ -242,20 +223,17 @@ export async function downloadPreset(
   };
 }
 
-export async function importPreset(
-  f: ImportedPresetFile | null = null,
-) {
-  const file = f ?? (await selectSingleFile(["json", "preset", "risupreset", "risup"]));
+/**
+ * Selects and imports a preset file into storage.
+ * 프리셋 파일을 선택해 저장소로 가져옴.
+ *
+ * @param f - Optional preset file override. 선택적 프리셋 파일 지정.
+ */
+export async function importPreset(f: ImportedPresetFile | null = null) {
+  const file =
+    f ?? (await selectSingleFile(["json", "preset", "risupreset", "risup"]));
   if (!file) return;
 
-  const raw = await readImportedPreset(file);
-  if (isNaiPreset(raw)) {
-    await saveImportedPreset(buildNaiPreset(raw));
-    return;
-  }
-  if (isStPreset(raw)) {
-    await saveImportedPreset(buildStPreset(raw));
-    return;
-  }
-  await saveImportedPreset(buildDefaultImportedPreset(raw));
+  const preset = await parseImportedPreset(file);
+  await saveImportedPreset(preset);
 }

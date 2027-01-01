@@ -1,6 +1,5 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-import type { PluginStorageValue } from "@risuai/protocol/domain/pluginTypes.ts";
 import {
   PERSONA_DATA_KEYS,
   type PersonaFields,
@@ -98,7 +97,7 @@ async function listPersonaSnapshots(
  */
 async function loadPluginCustomStorageMap(
   storage: ISqlStorage,
-): Promise<Record<string, PluginStorageValue>> {
+): Promise<object> {
   const count = await storage.pluginCustomStorage.count();
   if (count === 0) return {};
   const keys = await storage.pluginCustomStorage.keys({
@@ -111,11 +110,7 @@ async function loadPluginCustomStorageMap(
       return [key, value] as const;
     }),
   );
-  const result: Record<string, PluginStorageValue> = {};
-  for (const [key, value] of entries) {
-    result[key] = value;
-  }
-  return result;
+  return Object.fromEntries(entries);
 }
 
 /**

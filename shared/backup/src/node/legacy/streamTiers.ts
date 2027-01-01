@@ -6,6 +6,7 @@ import {
   type WriteStream,
 } from "node:fs";
 import { join } from "node:path";
+import type { BackupRecordEncoder } from "../../boundaries/nodeBackup.ts";
 import type { LegacyBackupSqlRecord } from "../../format/legacyRecords.ts";
 
 export type ByteSink = (bytes: Uint8Array) => void | Promise<void>;
@@ -31,11 +32,11 @@ export class RecordTierWriter {
 
   private readonly directory: string;
   private readonly outputPath: string;
-  private readonly encodeRecord: (record: LegacyBackupSqlRecord) => unknown;
+  private readonly encodeRecord: BackupRecordEncoder;
   constructor(
     directory: string,
     outputPath: string,
-    encodeRecord: (record: LegacyBackupSqlRecord) => unknown,
+    encodeRecord: BackupRecordEncoder,
   ) {
     this.directory = directory;
     this.outputPath = outputPath;
@@ -79,7 +80,7 @@ export class RecordTierWriter {
     }
   }
 
-  encode(record: LegacyBackupSqlRecord): unknown {
+  encode(record: LegacyBackupSqlRecord): ReturnType<BackupRecordEncoder> {
     return this.encodeRecord(record);
   }
 

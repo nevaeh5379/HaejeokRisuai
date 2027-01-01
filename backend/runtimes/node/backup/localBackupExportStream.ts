@@ -204,7 +204,7 @@ async function readAllPluginCustomStorageKeys(
 
 /** Encodes a logical asset name to its hex storage key. 논리 자산 이름을 16진수 저장소 키로 인코딩한다. */
 function hexAssetKey(key: string): string {
-  return String(keyToHex(key));
+  return keyToHex(key);
 }
 
 /** Opens a server-backup storage entry. 서버 백업 저장소 항목을 연다. */
@@ -217,7 +217,7 @@ async function openServerBackupStorageEntry(
       ? await storage.openReadStream(hexAssetKey(key))
       : await storage.read(hexAssetKey(key));
   return {
-    exists: Boolean(opened.exists),
+    exists: opened.exists,
     source: opened.stream ?? opened.buffer ?? null,
     size: Number(opened.contentLength ?? opened.buffer?.length),
   };
@@ -257,7 +257,7 @@ async function loadServerBackupColdStorageItems(storageRuntime: StorageRuntime) 
   const items = [];
   for (const key of await listServerBackupColdStorageKeys(storageRuntime)) {
     const loaded = await storageRuntime.getStorage().coldStorage.get(key);
-    if (loaded === null || loaded === undefined) continue;
+    if (loaded === null) continue;
     items.push({ key, value: loaded });
   }
   return items;
@@ -269,7 +269,7 @@ async function assertServerBackupRevision(
   expectedRevision: number,
 ) {
   const completedState = await storageRuntime.getStorage().getState();
-  if (Number(completedState.revision) !== Number(expectedRevision)) {
+  if (completedState.revision !== expectedRevision) {
     throw new Error(
       `Database changed during backup (revision ${expectedRevision} -> ${completedState.revision}); please retry`,
     );
@@ -450,7 +450,7 @@ interface BranchPageState {
 }
 
 /** Strips the routing chatId from a branch message payload. 분기 메시지 페이로드에서 라우팅 chatId를 제거한다. */
-function branchMessageData(message: object): unknown {
+function branchMessageData(message: object): object {
   const entries = Object.entries(message).filter(
     ([key]) => key !== "chatId",
   );
@@ -602,7 +602,7 @@ async function streamPortableServerDatabase(
   const expectedRecords = Math.max(0, Number(summary?.records.total) || 0);
   const pageSize = options.pageSize ?? LOCAL_BACKUP_EXPORT_DEFAULT_PAGE_SIZE;
   const writer = new PortableDatabaseExportWriter({
-    revision: Number(initialState.revision),
+    revision: initialState.revision,
     expectedRecords,
     fragmentRecords: options.fragmentRecords,
     encodeDatabase: encodeLocalBackupDatabase,
@@ -616,7 +616,7 @@ async function streamPortableServerDatabase(
   await writer.emit({
     type: "meta",
     formatVersion: 1,
-    revision: Number(initialState.revision),
+    revision: initialState.revision,
   });
   await emitSettings(ctx);
   await emitAuthorNotes(ctx);
@@ -698,7 +698,7 @@ function createExportAdapter(
       listServerBackupColdStorageKeys(deps.storageRuntime),
     async loadColdStorage(key: string) {
       const loaded = await deps.storageRuntime.getStorage().coldStorage.get(key);
-      return loaded === null || loaded === undefined
+      return loaded === null
         ? { exists: false }
         : { exists: true, value: loaded };
     },

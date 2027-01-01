@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { ChevronUpIcon, ChevronDownIcon } from "@lucide/svelte";
@@ -407,7 +408,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
       
       bulkResummaryState.translation = result;
     } catch (error) {
-      bulkResummaryState.translation = `Translation failed: ${error}`;
+      bulkResummaryState.translation = `Translation failed: ${describeBoundaryError(error)}`;
     } finally {
       bulkResummaryState.isTranslating = false;
     }

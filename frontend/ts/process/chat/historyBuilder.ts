@@ -3,8 +3,7 @@ import type {
   Message,
 } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { PRESET_SETTING_KEYS, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -279,7 +278,7 @@ function resolveMessageRole(input: MessageRoleInput) {
     "promptSettings",
     input.activePreset.promptSettings,
   );
-  const speaker = input.findCharacter(input.message.saying ?? "");
+  const speaker = input.findCharacter(input.message.saying);
   const shouldWrapName = shouldWrapRoleName(
     input,
     speaker,
@@ -383,7 +382,7 @@ async function formatHistoryMessage(
   input: FormatHistoryMessageInput,
 ): Promise<OpenAIChat> {
   const { message, currentChar, nowChatroom, chatTarget } = input;
-  message.chatId ??= v4();
+  message.chatId ||= v4();
   const payload = await resolveHistoryMessagePayload(input);
   const roleResult = resolveMessageRole({
     message,
@@ -517,7 +516,7 @@ async function runStartTrigger(
   active = getActiveMessages(triggeredChat);
   const nextTokens = currentTokens + triggerResult.tokens;
   return {
-    stopSending: !!triggerResult.stopSending,
+    stopSending: triggerResult.stopSending,
     currentChat: triggeredChat,
     currentTokens: nextTokens,
     active,
@@ -593,18 +592,9 @@ export async function buildChatHistory(options: BuildChatHistoryOptions) {
     activePresetHandle?.id ??
     (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
     null;
-  const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-    "id",
-    "position",
-    "name",
-    "image",
-    ...PRESET_SETTING_KEYS,
-  ];
   const activePreset = activePresetId
-    ? createPresetSettings(
-        await sql.preset.read(activePresetId, ...ALL_PRESET_READ_KEYS),
-      )
-    : createPresetSettings();
+    ? await sql.preset.read(activePresetId, ...PRESET_SETTING_KEYS)
+    : presetSchema.parse({});
   const scriptContext = options.generation?.suppressTriggers
     ? undefined
     : await prepareScriptExecutionContext(

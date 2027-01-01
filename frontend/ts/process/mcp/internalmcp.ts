@@ -1,7 +1,8 @@
 //Although these are TECHNICALLY not MCPs, but for the users, we will stick to that name
 
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import type { MCPToolCallContext } from "./mcp.ts";
 import type {
+  MCPServerCapabilities,
   MCPServerInfo,
   MCPTool,
   RPCToolCallContent,
@@ -16,7 +17,7 @@ export class MCPClientLike {
 
   constructor(url: string) {
     this.url = url;
-    const capabilities: JsonObject = {
+    const capabilities: MCPServerCapabilities = {
       tools: {},
     };
     this.serverInfo = {
@@ -39,8 +40,8 @@ export class MCPClientLike {
 
   callTool(
     toolName: string,
-    args: unknown,
-    context?: unknown,
+    args: string | undefined,
+    context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     void args;
     void context;

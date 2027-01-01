@@ -4,6 +4,7 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { appVer } from "../core/appVersion";
 import { hubURL } from "./hub";
 import { isNodeServer, isTauri } from "../core/platform";
+import { readHubListResponse } from "../boundaries/misc";
 
 export type hubType = {
   name: string;
@@ -46,7 +47,7 @@ const nullableOptionalString = z
  * 숫자형 `hidden`, null 가능한 선택 DB 컬럼만 선별적으로 처리함.
  */
 export const hubTypeSchema: z.ZodType<hubType> = z
-  .object({
+  .strictObject({
     name: z.string(),
     desc: z.string(),
     download: z.union([z.string(), z.number()]).transform(String),
@@ -82,8 +83,11 @@ export const hubTypeSchema: z.ZodType<hubType> = z
  * entry never discards the entire page, while logging validation failures.
  * 원본 허브 카드 배열을 항목별로 파싱해, 하나의 비정상 항목 때문에 전체
  * 페이지가 버려지지 않도록 하되 검증 실패는 경고 로그로 남김.
+ *
+ * @param items - Raw card entries from the hub response. 허브 응답의 원본 카드 항목 배열.
+ * @returns Validated hub cards. 검증된 허브 카드 목록.
  */
-const hubCardListSchema = z.array(z.unknown()).transform((items): hubType[] => {
+function parseHubCards(items: Iterable<object | null | undefined>): hubType[] {
   const cards: hubType[] = [];
   for (const item of items) {
     const parsed = hubTypeSchema.safeParse(item);
@@ -97,15 +101,7 @@ const hubCardListSchema = z.array(z.unknown()).transform((items): hubType[] => {
     }
   }
   return cards;
-});
-
-const hubListResponseSchema = z.union([
-  hubCardListSchema,
-  z.object({
-    additionalHTML: z.string().nullish(),
-    cards: hubCardListSchema.nullish(),
-  }),
-]);
+}
 
 /**
  * Labels the runtime platform for the hub request header.
@@ -136,24 +132,16 @@ export async function getRisuHub(arg: {
       },
     );
     if (!response.ok) return [];
-    const parsed: unknown = await response.json();
-    const parsedResult = hubListResponseSchema.safeParse(parsed);
-    if (!parsedResult.success) {
-      console.warn(
-        "[hubCatalog] Invalid hub list response",
-        parsedResult.error.issues,
-      );
+    const result = await readHubListResponse(response, parseHubCards);
+    if (!result) {
+      console.warn("[hubCatalog] Invalid hub list response");
       return [];
     }
-    const result = parsedResult.data;
     const sql = await getSqlStorage();
     const blockedRealmCreators =
       (await sql.setting.get("blockedRealmCreators")) ?? [];
-    if (Array.isArray(result)) {
-      return filterBlockedRealmCards(result, blockedRealmCreators);
-    }
     hubAdditionalHTML = result.additionalHTML || hubAdditionalHTML;
-    return filterBlockedRealmCards(result.cards ?? [], blockedRealmCreators);
+    return filterBlockedRealmCards(result.cards, blockedRealmCreators);
   } catch (error) {
     console.error("[hubCatalog] Failed to fetch hub catalog", error);
     return [];

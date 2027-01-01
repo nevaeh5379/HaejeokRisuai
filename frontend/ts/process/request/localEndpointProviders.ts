@@ -3,13 +3,12 @@ import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
 import { globalFetch } from "../../core/globalApi.svelte";
 import { risuChatParser } from "../../parser/parser.svelte";
 
-import { OobaParams } from "../chat/prompt";
+import type { OobaParamKey } from "../chat/prompt";
 import { getStopStrings, unstringlizeChat } from "../chat/stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
 import {
@@ -28,42 +27,75 @@ import {
 } from "./shared";
 import { readPresetFields } from "./openAI/shared";
 
-type JsonBody = { [key: string]: JsonValue | undefined };
+type OobaLegacyRequestBody = {
+  max_new_tokens: number;
+  do_sample: boolean;
+  temperature: number;
+  top_p: number;
+  typical_p: number;
+  repetition_penalty: number;
+  encoder_repetition_penalty: number;
+  top_k: number;
+  min_length: number;
+  no_repeat_ngram_size: number;
+  num_beams: number;
+  penalty_alpha: number;
+  length_penalty: number;
+  early_stopping: boolean;
+  truncation_length: number;
+  ban_eos_token: boolean;
+  stopping_strings: string[];
+  seed: number;
+  add_bos_token: boolean;
+  topP: number;
+  prompt: string;
+};
 
-const oobaLegacyResponseSchema = z.object({
+type OobaParamOverrides = Partial<
+  Pick<OobaChatCompletionRequestParams, OobaParamKey>
+>;
+
+type OobaRequestBody = {
+  prompt: string;
+  presence_penalty: number;
+  frequency_penalty: number;
+  logit_bias: Record<string, number>;
+  max_tokens: number;
+  stop: string[];
+  temperature: number;
+  top_p: number;
+} & OobaParamOverrides;
+
+const oobaLegacyResponseSchema = z.strictObject({
   results: z
-    .array(z.object({ text: z.string().optional() }))
+    .array(z.strictObject({ text: z.string().optional() }))
     .min(1),
 });
 
-const oobaResponseSchema = z.object({
+const oobaResponseSchema = z.strictObject({
   choices: z
-    .array(z.object({ text: z.string().optional() }))
+    .array(z.strictObject({ text: z.string().optional() }))
     .min(1),
 });
 
-const koboldResponseSchema = z.object({
-  results: z.array(z.object({ text: z.string() })).min(1),
+const koboldResponseSchema = z.strictObject({
+  results: z.array(z.strictObject({ text: z.string() })).min(1),
 });
 
-const oobaLegacyWsEventSchema = z.object({
+const oobaLegacyWsEventSchema = z.strictObject({
   event: z.string().optional(),
   text: z.string().optional(),
 });
-
-const oobaParamValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 
 const DEFAULT_OBA_ARGS: OobaChatCompletionRequestParams = {
   mode: "instruct",
 };
 
-function parseJsonUnknown(value: string): unknown {
-  return JSON.parse(value);
-}
+const abortReasonStringSchema = z.string();
 
 function getAbortReasonString(signal?: AbortSignal): string | undefined {
-  const reason: unknown = signal?.reason;
-  return typeof reason === "string" ? reason : undefined;
+  const parsed = abortReasonStringSchema.safeParse(signal?.reason);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function toTemplateCharacter(
@@ -151,7 +183,7 @@ async function prepareOobaLegacyRequest(
     arg.aiModel === "textgen_webui"
       ? {}
       : { "X-API-KEY": config.mancerHeader };
-  const baseBody: JsonBody = {
+  const baseBody: OobaLegacyRequestBody = {
     max_new_tokens: config.maxResponse,
     do_sample: config.ooba.do_sample,
     temperature: config.presetTemperature / 100,
@@ -187,14 +219,12 @@ type OobaLegacyPrepared = Awaited<
 >;
 
 function processOobaLegacySocketMessage(
-  rawData: unknown,
+  rawData: string,
   controller: ReadableStreamDefaultController<StreamResponseChunk>,
   state: { readed: string },
   close: () => void,
 ): void {
-  const parsed = oobaLegacyWsEventSchema.safeParse(
-    parseJsonUnknown(String(rawData)),
-  );
+  const parsed = oobaLegacyWsEventSchema.safeParse(JSON.parse(rawData));
   if (!parsed.success) return;
   const message = parsed.data;
   if (message.event === "stream_end") {
@@ -234,7 +264,9 @@ async function requestOobaLegacyStreaming(
     start(controller) {
       const state = { readed: "" };
       socket.onmessage = (event) => {
-        processOobaLegacySocketMessage(event.data, controller, state, close);
+        const parsed = abortReasonStringSchema.safeParse(event.data);
+        if (!parsed.success) return;
+        processOobaLegacySocketMessage(parsed.data, controller, state, close);
       };
       socket.send(JSON.stringify(prepared.bodyTemplate));
     },
@@ -275,7 +307,7 @@ async function handleOobaLegacyHttpResponse(
   } catch (error) {
     return {
       type: "fail",
-      result: m.errors_httpError() + `${error}`,
+      result: m.errors_httpError() + String(error),
     };
   }
 }
@@ -341,20 +373,51 @@ async function readOobaConfig() {
   };
 }
 
-function applyOobaBodyOverrides(
-  body: JsonBody,
+function selectOobaParams(
   overrides: OobaChatCompletionRequestParams,
-): JsonBody {
-  const result: JsonBody = { ...body };
-  for (const [key, value] of Object.entries(overrides)) {
-    const parsed = oobaParamValueSchema.safeParse(value);
-    if (OobaParams.includes(key) && parsed.success) {
-      result[key] = parsed.data;
-    } else if (result[key]) {
-      delete result[key];
-    }
-  }
-  return result;
+): OobaParamOverrides {
+  return {
+    tokenizer: overrides.tokenizer,
+    min_p: overrides.min_p,
+    top_k: overrides.top_k,
+    repetition_penalty: overrides.repetition_penalty,
+    repetition_penalty_range: overrides.repetition_penalty_range,
+    typical_p: overrides.typical_p,
+    tfs: overrides.tfs,
+    top_a: overrides.top_a,
+    epsilon_cutoff: overrides.epsilon_cutoff,
+    eta_cutoff: overrides.eta_cutoff,
+    guidance_scale: overrides.guidance_scale,
+    negative_prompt: overrides.negative_prompt,
+    penalty_alpha: overrides.penalty_alpha,
+    mirostat_mode: overrides.mirostat_mode,
+    mirostat_tau: overrides.mirostat_tau,
+    mirostat_eta: overrides.mirostat_eta,
+    temperature_last: overrides.temperature_last,
+    do_sample: overrides.do_sample,
+    seed: overrides.seed,
+    encoder_repetition_penalty: overrides.encoder_repetition_penalty,
+    no_repeat_ngram_size: overrides.no_repeat_ngram_size,
+    min_length: overrides.min_length,
+    num_beams: overrides.num_beams,
+    length_penalty: overrides.length_penalty,
+    early_stopping: overrides.early_stopping,
+    truncation_length: overrides.truncation_length,
+    max_tokens_second: overrides.max_tokens_second,
+    custom_token_bans: overrides.custom_token_bans,
+    auto_max_new_tokens: overrides.auto_max_new_tokens,
+    ban_eos_token: overrides.ban_eos_token,
+    add_bos_token: overrides.add_bos_token,
+    skip_special_tokens: overrides.skip_special_tokens,
+    grammar_string: overrides.grammar_string,
+  };
+}
+
+function applyOobaBodyOverrides(
+  body: OobaRequestBody,
+  overrides: OobaChatCompletionRequestParams,
+): OobaRequestBody {
+  return { ...body, ...selectOobaParams(overrides) };
 }
 
 async function prepareOobaRequest(
@@ -370,14 +433,14 @@ async function prepareOobaRequest(
     config.localStopStrings,
     arg,
   );
-  const initialBody: JsonBody = {
+  const initialBody: OobaRequestBody = {
     prompt,
     presence_penalty: arg.PresensePenalty || config.presencePenalty / 100,
     frequency_penalty: arg.frequencyPenalty || config.frequencyPenalty / 100,
     logit_bias: {},
     max_tokens: arg.maxTokens,
     stop: stopStrings,
-    temperature: arg.temperature,
+    temperature: arg.temperature ?? 0.8,
     top_p: config.topP,
   };
   const overriddenBody = applyOobaBodyOverrides(

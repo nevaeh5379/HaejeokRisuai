@@ -1,7 +1,17 @@
 import { z } from "zod";
 import { isTauriWindows } from "../core/platform";
 
-export type WindowsBackdropEffect = "acrylic" | "mica" | "tabbed";
+/**
+ * Valid Windows native backdrop material effects.
+ * 유효한 Windows 네이티브 백드롭 재질 효과 스키마.
+ */
+export const windowsBackdropEffectSchema = z.enum(["acrylic", "mica", "tabbed"]);
+
+/**
+ * Windows native backdrop material effect type.
+ * Windows 네이티브 백드롭 재질 효과 타입.
+ */
+export type WindowsBackdropEffect = z.infer<typeof windowsBackdropEffectSchema>;
 
 export interface WindowsTransparencyPreferences {
   enabled: boolean;
@@ -19,29 +29,38 @@ const DEFAULT_PREFERENCES: WindowsTransparencyPreferences = {
 
 let eventListenerReady = false;
 
-const RawPreferencesSchema = z.object({
-  enabled: z.boolean().catch(DEFAULT_PREFERENCES.enabled),
-  effect: z
-    .enum(["acrylic", "mica", "tabbed"])
-    .catch(DEFAULT_PREFERENCES.effect),
-  opacity: z.unknown().optional(),
+const storedPreferencesSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  effect: windowsBackdropEffectSchema.optional(),
+  opacity: z.union([z.number(), z.string()]).optional(),
 });
 
-function normalizeOpacity(opacity: unknown): number {
+/**
+ * Clamps an optional numeric or string opacity value to an integer in 0..100,
+ * defaulting when non-finite.
+ * 선택적 숫자 또는 문자열 불투명도 값을 0..100 정수로 제한하며, 유한하지
+ * 않으면 기본값을 반환함.
+ */
+function normalizeOpacity(opacity: number | string | undefined): number {
   const numeric = Number(opacity);
   return Number.isFinite(numeric)
     ? Math.min(100, Math.max(0, Math.round(numeric)))
     : DEFAULT_PREFERENCES.opacity;
 }
 
+/**
+ * Validates and normalizes Windows transparency preferences into concrete
+ * defaults for absent fields.
+ * Windows 투명도 설정을 검증하고 누락된 필드는 기본값으로 정규화함.
+ */
 function normalizePreferences(
-  value: unknown,
+  value: z.input<typeof storedPreferencesSchema> | null,
 ): WindowsTransparencyPreferences {
-  const parsed = RawPreferencesSchema.safeParse(value);
+  const parsed = storedPreferencesSchema.safeParse(value);
   if (!parsed.success) return { ...DEFAULT_PREFERENCES };
   return {
-    enabled: parsed.data.enabled,
-    effect: parsed.data.effect,
+    enabled: parsed.data.enabled ?? DEFAULT_PREFERENCES.enabled,
+    effect: parsed.data.effect ?? DEFAULT_PREFERENCES.effect,
     opacity: normalizeOpacity(parsed.data.opacity),
   };
 }
@@ -52,10 +71,12 @@ export function getWindowsTransparencyPreferences(): WindowsTransparencyPreferen
   }
 
   try {
-    const parsed: unknown = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? "null",
+    const parsed = storedPreferencesSchema.safeParse(
+      JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null"),
     );
-    return normalizePreferences(parsed);
+    return parsed.success
+      ? normalizePreferences(parsed.data)
+      : { ...DEFAULT_PREFERENCES };
   } catch {
     return { ...DEFAULT_PREFERENCES };
   }

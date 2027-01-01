@@ -1,65 +1,154 @@
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { parseToolArgsWithSchema } from "../mcpParsing.ts";
+import { z } from "zod";
 
-const BLOCKED_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
+const stringValueSchema = z
+  .union([z.string(), z.number(), z.boolean()])
+  .transform(String);
+
+const alternateGreetingsSchema = z
+  .array(z.union([z.string(), z.number(), z.boolean(), z.null()]))
+  .transform((items) =>
+    items
+      .filter((item) => item !== null)
+      .map((item) => String(item)),
+  );
+
+export const characterInfoDataSchema = z.strictObject({
+  name: stringValueSchema.optional(),
+  greeting: stringValueSchema.optional(),
+  description: stringValueSchema.optional(),
+  replaceGlobalNote: stringValueSchema.optional(),
+  alternateGreetings: alternateGreetingsSchema.optional(),
+  backgroundEmbedding: stringValueSchema.optional(),
+});
+export type CharacterInfoData = z.infer<typeof characterInfoDataSchema>;
+
+export const moduleInfoDataSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  name: stringValueSchema.optional(),
+  description: stringValueSchema.optional(),
+  lowLevelAccess: z.boolean().optional(),
+  backgroundEmbedding: stringValueSchema.optional(),
+  customModuleToggle: stringValueSchema.optional(),
+});
+export type ModuleInfoData = z.infer<typeof moduleInfoDataSchema>;
+
+const toolArgsShape = {
+  id: z.string().optional(),
+  fields: z.array(z.string()).optional(),
+  count: z.number().optional(),
+  offset: z.number().optional(),
+  names: z.array(z.string()).optional(),
+  name: z.string().optional(),
+  content: z.string().optional(),
+  keys: z.array(z.string()).optional(),
+  newName: z.string().optional(),
+  alwaysActive: z.boolean().optional(),
+  in: z.string().optional(),
+  out: z.string().optional(),
+  type: z.string().optional(),
+  flag: z.string().optional(),
+  ableFlag: z.boolean().optional(),
+  code: z.string().optional(),
+  assetName: z.string().optional(),
+};
+
+export const characterToolArgsSchema = z.strictObject({
+  ...toolArgsShape,
+  data: characterInfoDataSchema.optional(),
+});
+export type CharacterToolArgs = z.infer<typeof characterToolArgsSchema>;
+
+export const moduleToolArgsSchema = z.strictObject({
+  ...toolArgsShape,
+  data: moduleInfoDataSchema.optional(),
+});
+export type ModuleToolArgs = z.infer<typeof moduleToolArgsSchema>;
+
+export function parseCharacterToolArgs(
+  args: string | undefined,
+): CharacterToolArgs {
+  return parseToolArgsWithSchema(args, characterToolArgsSchema);
+}
+
+export function parseModuleToolArgs(
+  args: string | undefined,
+): ModuleToolArgs {
+  return parseToolArgsWithSchema(args, moduleToolArgsSchema);
+}
+
+const lorebookOptionsSchema = z.strictObject({
+  content: z.string().optional(),
+  keys: z.array(z.string()).optional(),
+  newName: z.string().optional(),
+  alwaysActive: z.boolean().optional(),
+});
+export type LorebookOptions = z.infer<typeof lorebookOptionsSchema>;
+
+const lorebookStringKeysSchema = z.array(z.string());
+
+export type LorebookArgsInput =
+  | [options: LorebookOptions]
+  | [content?: string, keys?: string[], newName?: string, alwaysActive?: boolean];
 
 /**
- * Reads an own enumerable property value from a JSON object while blocking prototype-related keys.
- * 프로토타입 관련 키를 차단하면서 JSON 객체의 고유 열거 가능 속성 값을 읽는다.
+ * Normalizes positional or object lorebook setter arguments into typed options.
+ * 위치 기반 또는 객체 형태의 로어북 설정 인자를 타입된 옵션으로 정규화함.
  */
-function readOwnField(obj: JsonObject, key: string): JsonValue | undefined {
-  if (BLOCKED_KEYS.has(key)) return undefined;
-  for (const [entryKey, value] of Object.entries(obj)) {
-    if (entryKey === key) return value;
+export function normalizeLorebookArgs(
+  args: LorebookArgsInput,
+): LorebookOptions {
+  const [first, second, third, fourth] = args;
+  if (first && typeof first === "object") {
+    return lorebookOptionsSchema.parse(first);
   }
-  return undefined;
+  const keys = lorebookStringKeysSchema.safeParse(second);
+  return lorebookOptionsSchema.parse({
+    content: typeof first === "string" ? first : undefined,
+    keys: keys.success ? keys.data : undefined,
+    newName: typeof third === "string" ? third : undefined,
+    alwaysActive: typeof fourth === "boolean" ? fourth : undefined,
+  });
 }
 
-export function parseArgsObject(args: unknown): JsonObject {
-  return parseJsonObject(args) ?? {};
-}
+const regexScriptOptionsSchema = z.strictObject({
+  newName: z.string().optional(),
+  regexIn: z.string().optional(),
+  regexOut: z.string().optional(),
+  type: z.string().optional(),
+  flag: z.string().optional(),
+  ableFlag: z.boolean().optional(),
+});
+export type RegexScriptOptions = z.infer<typeof regexScriptOptionsSchema>;
 
-export function readStringField(
-  obj: JsonObject,
-  key: string,
-): string | undefined {
-  const value = readOwnField(obj, key);
-  return typeof value === "string" ? value : undefined;
-}
+export type RegexScriptArgsInput =
+  | [options: RegexScriptOptions]
+  | [
+      newName?: string,
+      regexIn?: string,
+      regexOut?: string,
+      type?: string,
+      flag?: string,
+      ableFlag?: boolean,
+    ];
 
-export function readNumberField(
-  obj: JsonObject,
-  key: string,
-): number | undefined {
-  const value = readOwnField(obj, key);
-  return typeof value === "number" ? value : undefined;
-}
-
-export function readBooleanField(
-  obj: JsonObject,
-  key: string,
-): boolean | undefined {
-  const value = readOwnField(obj, key);
-  return typeof value === "boolean" ? value : undefined;
-}
-
-export function readStringArrayField(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item === "string") result.push(item);
+/**
+ * Normalizes positional or object regex-script setter arguments into typed options.
+ * 위치 기반 또는 객체 형태의 정규식 스크립트 설정 인자를 타입된 옵션으로 정규화함.
+ */
+export function normalizeRegexScriptArgs(
+  args: RegexScriptArgsInput,
+): RegexScriptOptions {
+  const [first, second, third, fourth, fifth, sixth] = args;
+  if (first && typeof first === "object") {
+    return regexScriptOptionsSchema.parse(first);
   }
-  return result;
+  return regexScriptOptionsSchema.parse({
+    newName: typeof first === "string" ? first : undefined,
+    regexIn: typeof second === "string" ? second : undefined,
+    regexOut: typeof third === "string" ? third : undefined,
+    type: typeof fourth === "string" ? fourth : undefined,
+    flag: typeof fifth === "string" ? fifth : undefined,
+    ableFlag: typeof sixth === "boolean" ? sixth : undefined,
+  });
 }
-
-export function readObjectField(
-  obj: JsonObject,
-  key: string,
-): JsonObject | undefined {
-  return parseJsonObject(readOwnField(obj, key)) ?? undefined;
-}
-

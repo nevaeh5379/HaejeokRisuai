@@ -5,10 +5,10 @@ import type {
   NodePostgresColumnInfo,
   NodePostgresTableData,
   NodePostgresTableInfo,
+  NodePostgresTableRow,
   NodePostgresTokenUsage,
 } from "../../../shared/protocol/databaseApi.ts";
 import { createDbExplorerIdentifierValidator } from "../../common/sqlStorageCommon.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import type { PostgresDatabase } from "../type.ts";
 
@@ -213,7 +213,7 @@ type ExplorerPageRequest = {
 };
 
 /** One page of explorer rows plus its total count. */
-type ExplorerPageResult = { rows: JsonObject[]; total: number };
+type ExplorerPageResult = { rows: NodePostgresTableRow[]; total: number };
 
 /** Fetches one explorer page, optionally ILIKE-filtered over its columns. */
 async function fetchExplorerPage(
@@ -224,7 +224,7 @@ async function fetchExplorerPage(
   const order = sql.raw(request.orderExpr);
 
   if (request.search.length === 0) {
-    const rowResult = await sql<JsonObject>`
+    const rowResult = await sql<NodePostgresTableRow>`
       SELECT ${selectList}
       FROM ${table}
       ORDER BY ${order} NULLS LAST
@@ -245,7 +245,7 @@ async function fetchExplorerPage(
     (name) => sql`(${sql.raw(`"${name}"`)})::text ILIKE ${escaped}`,
   );
   const whereExpr = sql`WHERE (${sql.join(conditions, sql` OR `)})`;
-  const rowResult = await sql<JsonObject>`
+  const rowResult = await sql<NodePostgresTableRow>`
     SELECT ${selectList}
     FROM ${table}
     ${whereExpr}
@@ -350,7 +350,7 @@ export async function getTokenUsageStats(
 
   return result.rows.map((row) => ({
     model: row.model,
-    messageCount: Number(row.message_count),
+    messageCount: row.message_count,
     totalInputTokens: Number(row.total_input_tokens),
     totalOutputTokens: Number(row.total_output_tokens),
   }));
@@ -374,8 +374,8 @@ type BotChatStatsRow = {
 
 /** Maps one aggregate row onto its bot chat statistics entry. */
 function mapBotChatStatsRow(row: BotChatStatsRow): NodePostgresBotChatStats {
-  const totalSessions = Number(row.total_sessions);
-  const totalMessages = Number(row.total_messages);
+  const totalSessions = row.total_sessions;
+  const totalMessages = row.total_messages;
   return {
     id: row.id,
     name: row.name,
@@ -384,13 +384,13 @@ function mapBotChatStatsRow(row: BotChatStatsRow): NodePostgresBotChatStats {
     isGroup: row.kind === "group",
     totalSessions,
     totalMessages,
-    userMessages: Number(row.user_messages),
-    botMessages: Number(row.bot_messages),
-    longestSessionMessages: Number(row.longest_session_messages),
+    userMessages: row.user_messages,
+    botMessages: row.bot_messages,
+    longestSessionMessages: row.longest_session_messages,
     lastActiveDate:
       row.last_active_date === null ? null : Number(row.last_active_date),
-    avgBotMessageLen: Number(row.avg_bot_message_len),
-    avgUserMessageLen: Number(row.avg_user_message_len),
+    avgBotMessageLen: row.avg_bot_message_len,
+    avgUserMessageLen: row.avg_user_message_len,
     avgMessagesPerSession:
       totalSessions > 0 ? Math.round(totalMessages / totalSessions) : 0,
   };

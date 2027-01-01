@@ -31,14 +31,14 @@ import {
 import type { TauriChatWindowPresentation } from "./tauriChatWindowGeometry";
 import {
   cloneTab,
-  parseDragPayload,
+  dragPayloadSchema,
 } from "./tauriChatDragPayload";
 import type { TauriChatDragPayload } from "./tauriChatDragPayload";
 import {
-  parseStoredTabsSnapshot,
-  parseStoredWorkspaceSnapshot,
   readStoredJson,
   removeStorage,
+  tabsSnapshotSchema,
+  workspaceSnapshotSchema,
   writeStorage,
 } from "./tauriChatWorkspaceStorage";
 
@@ -206,7 +206,7 @@ async function emitDockPreview(
 export async function updateTauriChatDockPreview(
   payload: TauriChatDragPayload,
 ): Promise<string | null> {
-  if (!isTauri || !parseDragPayload(payload)) return null;
+  if (!isTauri || !dragPayloadSchema.safeParse(payload).success) return null;
   const targetWindowId = await findTauriWorkspaceWindowUnderCursor(
     payload.sourceWindowId,
   );
@@ -404,10 +404,12 @@ export async function restoreTauriChatWorkspaceWindowState(
   if (!launch) return false;
 
   const key = `${LAUNCH_STORAGE_PREFIX}${launch.windowId}`;
-  const stored =
-    readStoredJson(key) ??
-    readStoredJson(`${WINDOW_STORAGE_PREFIX}${launch.windowId}`);
-  const snapshot = parseStoredTabsSnapshot(stored);
+  const snapshot =
+    readStoredJson(key, tabsSnapshotSchema) ??
+    readStoredJson(
+      `${WINDOW_STORAGE_PREFIX}${launch.windowId}`,
+      tabsSnapshotSchema,
+    );
   if (!snapshot) return false;
   removeStorage(key);
 
@@ -531,7 +533,7 @@ async function registerTabTransferListener(
       (event) => {
         const payload = event.payload;
         if (
-          !parseDragPayload(payload) ||
+          !dragPayloadSchema.safeParse(payload).success ||
           payload.sourceWindowId === windowId
         ) {
           return;
@@ -619,8 +621,9 @@ async function registerAuxiliaryWindowListeners(
  * 지속된 매니저 상태를 복원하고 종료된 보조 창을 제거함.
  */
 async function initializeMainWindowWorkspace(): Promise<void> {
-  const persisted = parseStoredWorkspaceSnapshot(
-    readStoredJson(WORKSPACE_STORAGE_KEY),
+  const persisted = readStoredJson(
+    WORKSPACE_STORAGE_KEY,
+    workspaceSnapshotSchema,
   );
   if (persisted) {
     try {
@@ -686,7 +689,7 @@ export async function requestTauriChatTabTransferToWindow(
 ): Promise<boolean> {
   if (
     !isTauri ||
-    !parseDragPayload(payload) ||
+    !dragPayloadSchema.safeParse(payload).success ||
     !isWorkspaceWindowId(targetWindowId) ||
     targetWindowId === payload.sourceWindowId
   ) {
@@ -706,7 +709,7 @@ export async function requestTauriChatTabTransferToWindow(
     TAB_TRANSFER_ACK_EVENT,
     (event) => {
       const received = event.payload;
-      if (!parseDragPayload(received)) return;
+      if (!dragPayloadSchema.safeParse(received).success) return;
       if (received.transferId !== payload.transferId) return;
       if (received.sourceWindowId !== payload.sourceWindowId) return;
       if (received.tab.id !== payload.tab.id) return;
@@ -730,7 +733,7 @@ export async function watchTauriChatTabTransferAck(
   payload: TauriChatDragPayload,
   onAccepted: () => void,
 ): Promise<() => void> {
-  if (!isTauri || !parseDragPayload(payload)) return () => {};
+  if (!isTauri || !dragPayloadSchema.safeParse(payload).success) return () => {};
   const { getCurrentWebviewWindow } =
     await import("@tauri-apps/api/webviewWindow");
   const current = getCurrentWebviewWindow();
@@ -739,7 +742,7 @@ export async function watchTauriChatTabTransferAck(
     TAB_TRANSFER_ACK_EVENT,
     (event) => {
       const ack = event.payload;
-      if (!parseDragPayload(ack)) return;
+      if (!dragPayloadSchema.safeParse(ack).success) return;
       if (
         ack.transferId !== payload.transferId ||
         ack.sourceWindowId !== payload.sourceWindowId
@@ -789,7 +792,7 @@ export async function acceptTauriChatTabDrop(
   groupId?: string,
   targetIndex?: number,
 ): Promise<boolean> {
-  if (!isTauri || !parseDragPayload(payload)) return false;
+  if (!isTauri || !dragPayloadSchema.safeParse(payload).success) return false;
   const targetWindowId = getCurrentChatWorkspaceWindowId();
   if (payload.sourceWindowId === targetWindowId) return false;
 

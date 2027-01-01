@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { COLD_STORAGE_HEADER } from "../format/coldStorage.ts";
 import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
 import type { BackupAssetMap, BackupAssetScope } from "../export/assetScope.ts";
@@ -8,41 +9,62 @@ type PresetRecord = Extract<LegacyBackupSqlRecord, { type: "preset" }>;
 type CharacterRecord = Extract<LegacyBackupSqlRecord, { type: "character" }>;
 type MessageRecord = Extract<LegacyBackupSqlRecord, { type: "message" }>;
 
-/** Loose view of streamed record payloads; all fields validated on use. */
-interface InventoryRecordView {
-  coldstorage?: unknown;
-  coldStoragedChats?: unknown;
-  name?: unknown;
-  data?: unknown;
-  icon?: unknown;
-  image?: unknown;
-  assets?: unknown;
-  emotionImages?: unknown;
-  type?: unknown;
-  additionalAssets?: unknown;
-  vits?: unknown;
-  ccAssets?: unknown;
-  files?: unknown;
-  uri?: unknown;
-  img?: unknown;
-  imgFile?: unknown;
-}
+const assetRefTupleSchema = z.array(z.string()).min(2);
 
-function parseRecordView(value: unknown): InventoryRecordView | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
+const characterInventorySchema = z.object({
+  name: z.string().optional(),
+  image: z.string().optional(),
+  type: z.string().optional(),
+  coldstorage: z.string().optional(),
+  coldStoragedChats: z.array(z.string()).optional(),
+  emotionImages: z.array(assetRefTupleSchema).optional(),
+  additionalAssets: z.array(assetRefTupleSchema).optional(),
+  vits: z
+    .object({ files: z.record(z.string(), z.string()).optional() })
+    .nullable()
+    .optional(),
+  ccAssets: z
+    .array(
+      z.object({
+        uri: z.string().optional(),
+        name: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
 
-/** Reads one part of a tuple-shaped asset reference ([id, label]). */
-function assetRefPart(
-  value: unknown,
-  index: 0 | 1,
-): unknown {
-  if (!Array.isArray(value)) return undefined;
-  return value[index];
-}
+const firstMessageInventorySchema = z.object({
+  data: z.string().optional(),
+});
+
+const moduleInventorySchema = z.object({
+  name: z.string().optional(),
+  icon: z.string().optional(),
+  assets: z.array(assetRefTupleSchema).optional(),
+});
+
+const presetInventorySchema = z.object({
+  name: z.string().optional(),
+  image: z.string().optional(),
+});
+
+const personaAssetListSchema = z.array(
+  z.object({
+    name: z.string().optional(),
+    icon: z.string().optional(),
+  }),
+);
+
+const characterOrderAssetListSchema = z.array(
+  z.union([
+    z.string(),
+    z.object({
+      name: z.string().optional(),
+      img: z.string().optional(),
+      imgFile: z.string().optional(),
+    }),
+  ]),
+);
 
 /**
  * Character bookkeeping reconstructed from a streamed database, used to
@@ -82,7 +104,9 @@ export function createStreamingColdStorageInventory(): StreamingColdStorageInven
  * tracking with asset selection and records which referenced cold payloads
  * could actually be emitted.
  */
-export class StreamingBackupExportInventory implements StreamingColdStorageInventory {
+export class StreamingBackupExportInventory
+  implements StreamingColdStorageInventory
+{
   readonly referencedColdStorageKeys: Set<string> = new Set<string>();
   readonly chatOwners: Map<string, string> = new Map<string, string>();
   readonly coldStorageCharacters: Map<string, ColdStorageChatCharacter> =
@@ -134,25 +158,14 @@ export interface StreamingInventoryCollectOptions {
   coldStorageHeader?: string;
 }
 
-function collectColdStoragedChatKeys(raw: unknown): string[] {
-  const keys: string[] = [];
-  if (!Array.isArray(raw)) return keys;
-  for (const key of raw) {
-    if (typeof key === "string") keys.push(key);
-  }
-  return keys;
-}
-
 function collectCharacterInventory(
   inventory: StreamingColdStorageInventory,
   record: CharacterRecord,
 ): void {
-  const data = parseRecordView(record.data);
-  const coldstorage =
-    typeof data?.coldstorage === "string" ? data.coldstorage : undefined;
-  const coldStoragedChats = collectColdStoragedChatKeys(
-    data?.coldStoragedChats,
-  );
+  const parsed = characterInventorySchema.safeParse(record.data);
+  const data = parsed.success ? parsed.data : undefined;
+  const coldstorage = data?.coldstorage;
+  const coldStoragedChats = data?.coldStoragedChats ?? [];
   if (coldstorage) inventory.referencedColdStorageKeys.add(coldstorage);
   for (const key of coldStoragedChats) {
     inventory.referencedColdStorageKeys.add(key);
@@ -160,7 +173,7 @@ function collectCharacterInventory(
 
   inventory.coldStorageCharacters.set(record.id, {
     chaId: record.id,
-    name: typeof data?.name === "string" ? data.name : "Unknown Character",
+    name: data?.name ?? "Unknown Character",
     coldstorage,
     coldStoragedChats,
     chats: [],
@@ -172,22 +185,18 @@ function collectFirstMessageInventory(
   record: MessageRecord,
   coldStorageHeader: string,
 ): void {
-  const firstMessage = parseRecordView(record.data);
-  if (
-    typeof firstMessage?.data !== "string" ||
-    !firstMessage.data.startsWith(coldStorageHeader)
-  ) {
-    return;
-  }
+  const parsed = firstMessageInventorySchema.safeParse(record.data);
+  const text = parsed.success ? parsed.data.data : undefined;
+  if (!text || !text.startsWith(coldStorageHeader)) return;
 
-  const key = firstMessage.data.slice(coldStorageHeader.length);
+  const key = text.slice(coldStorageHeader.length);
   if (!key) return;
   inventory.referencedColdStorageKeys.add(key);
   const owner = inventory.chatOwners.get(record.chatId);
   const character = owner
     ? inventory.coldStorageCharacters.get(owner)
     : undefined;
-  character?.chats.push({ message: [{ data: firstMessage.data }] });
+  character?.chats.push({ message: [{ data: text }] });
 }
 
 /**
@@ -220,37 +229,47 @@ export function collectStreamingInventoryRecord(
 
 function addAssetKey(
   assetMap: BackupAssetMap,
-  key: unknown,
+  key: string | undefined,
   category: string,
   name: string,
 ): void {
-  if (typeof key === "string" && key.length > 0) {
+  if (key && key.length > 0) {
     assetMap.set(key, { charName: category, assetName: name });
   }
 }
 
-function collectPersonaAssets(assetMap: BackupAssetMap, value: unknown): void {
-  if (!Array.isArray(value)) return;
-  for (const persona of value) {
-    const view = parseRecordView(persona);
+function collectPersonaSettingAssets(
+  assetMap: BackupAssetMap,
+  value: SettingRecord["value"],
+): void {
+  const parsed = personaAssetListSchema.safeParse(value);
+  if (!parsed.success) return;
+  for (const persona of parsed.data) {
     addAssetKey(
       assetMap,
-      view?.icon,
+      persona.icon,
       "Persona",
-      `${String(view?.name ?? "User")} Icon`,
+      `${persona.name ?? "User"} Icon`,
     );
   }
 }
 
-function collectOrderItemAssets(assetMap: BackupAssetMap, value: unknown): void {
-  if (!Array.isArray(value)) return;
-  for (const item of value) {
-    if (!item || typeof item === "string") continue;
-    const view = parseRecordView(item);
-    if (!view) continue;
-    const folder = String(view.name ?? "Folder");
-    addAssetKey(assetMap, view.img, "Folder", `${folder} Folder Image`);
-    addAssetKey(assetMap, view.imgFile, "Folder", `${folder} Folder Image File`);
+function collectOrderSettingAssets(
+  assetMap: BackupAssetMap,
+  value: SettingRecord["value"],
+): void {
+  const parsed = characterOrderAssetListSchema.safeParse(value);
+  if (!parsed.success) return;
+  for (const item of parsed.data) {
+    if (typeof item === "string") continue;
+    const folder = item.name ?? "Folder";
+    addAssetKey(assetMap, item.img, "Folder", `${folder} Folder Image`);
+    addAssetKey(
+      assetMap,
+      item.imgFile,
+      "Folder",
+      `${folder} Folder Image File`,
+    );
   }
 }
 
@@ -260,36 +279,31 @@ function collectSettingAssets(
   record: SettingRecord,
 ): void {
   if (record.key === "personas") {
-    collectPersonaAssets(assetMap, record.value);
+    collectPersonaSettingAssets(assetMap, record.value);
     return;
   }
-  if (record.key === "userIcon") {
+  if (record.key === "userIcon" && typeof record.value === "string") {
     addAssetKey(assetMap, record.value, "User Settings", "User Icon");
     return;
   }
-  if (record.key === "customBackground") {
+  if (record.key === "customBackground" && typeof record.value === "string") {
     addAssetKey(assetMap, record.value, "User Settings", "Custom Background");
     return;
   }
   if (scope === "essential" && record.key === "characterOrder") {
-    collectOrderItemAssets(assetMap, record.value);
+    collectOrderSettingAssets(assetMap, record.value);
   }
 }
 
 function collectRefListAssets(
   assetMap: BackupAssetMap,
-  value: unknown,
+  items: readonly string[][] | undefined,
   characterName: string,
   fallback: string,
 ): void {
-  if (!Array.isArray(value)) return;
-  for (const asset of value) {
-    addAssetKey(
-      assetMap,
-      assetRefPart(asset, 1),
-      characterName,
-      String(assetRefPart(asset, 0) ?? fallback),
-    );
+  if (!items) return;
+  for (const asset of items) {
+    addAssetKey(assetMap, asset[1], characterName, asset[0] || fallback);
   }
 }
 
@@ -298,8 +312,9 @@ function collectModuleAssets(
   scope: BackupAssetScope,
   record: ModuleRecord,
 ): void {
-  const mod = parseRecordView(record.data);
-  const moduleName = typeof mod?.name === "string" ? mod.name : "Unknown Module";
+  const parsed = moduleInventorySchema.safeParse(record.data);
+  const mod = parsed.success ? parsed.data : undefined;
+  const moduleName = mod?.name ?? "Unknown Module";
   addAssetKey(assetMap, mod?.icon, "Module", `${moduleName} Icon`);
   if (scope !== "all") return;
   collectRefListAssets(assetMap, mod?.assets, "Module", "Asset");
@@ -311,42 +326,29 @@ function collectPresetAssets(
   record: PresetRecord,
 ): void {
   if (scope !== "essential") return;
-  const preset = parseRecordView(record.data);
+  const parsed = presetInventorySchema.safeParse(record.data);
+  const preset = parsed.success ? parsed.data : undefined;
   addAssetKey(
     assetMap,
     preset?.image,
     "Preset",
-    `${typeof preset?.name === "string" ? preset.name : "Preset"} Preset Image`,
+    `${preset?.name ?? "Preset"} Preset Image`,
   );
 }
 
-function collectVitsAssets(
+function collectExtraCharacterAssets(
   assetMap: BackupAssetMap,
-  data: InventoryRecordView | null,
+  data: z.infer<typeof characterInventorySchema>,
   characterName: string,
 ): void {
-  const vits = parseRecordView(data?.vits);
-  const vitsFiles = vits ? parseRecordView(vits.files) : null;
-  for (const [name, key] of Object.entries(vitsFiles ?? {})) {
+  collectRefListAssets(assetMap, data.emotionImages, characterName, "Emotion");
+  if (data.type === "group") return;
+  collectRefListAssets(assetMap, data.additionalAssets, characterName, "Asset");
+  for (const [name, key] of Object.entries(data.vits?.files ?? {})) {
     addAssetKey(assetMap, key, characterName, name);
   }
-}
-
-function collectCcAssets(
-  assetMap: BackupAssetMap,
-  data: InventoryRecordView | null,
-  characterName: string,
-): void {
-  const ccAssets = data?.ccAssets;
-  if (!Array.isArray(ccAssets)) return;
-  for (const asset of ccAssets) {
-    const assetRecord = parseRecordView(asset);
-    addAssetKey(
-      assetMap,
-      assetRecord?.uri,
-      characterName,
-      typeof assetRecord?.name === "string" ? assetRecord.name : "Asset",
-    );
+  for (const asset of data.ccAssets ?? []) {
+    addAssetKey(assetMap, asset.uri, characterName, asset.name ?? "Asset");
   }
 }
 
@@ -355,29 +357,17 @@ function collectCharacterAssets(
   scope: BackupAssetScope,
   record: CharacterRecord,
 ): void {
-  const data = parseRecordView(record.data);
-  const characterName =
-    typeof data?.name === "string" ? data.name : "Unknown Character";
+  const parsed = characterInventorySchema.safeParse(record.data);
+  const data = parsed.success ? parsed.data : undefined;
+  const characterName = data?.name ?? "Unknown Character";
   addAssetKey(
     assetMap,
     data?.image,
     characterName,
     scope === "essential" ? "Profile Image" : "Main Image",
   );
-  if (scope !== "all") return;
-
-  collectRefListAssets(assetMap, data?.emotionImages, characterName, "Emotion");
-
-  if (data?.type === "group") return;
-  collectRefListAssets(
-    assetMap,
-    data?.additionalAssets,
-    characterName,
-    "Asset",
-  );
-
-  collectVitsAssets(assetMap, data, characterName);
-  collectCcAssets(assetMap, data, characterName);
+  if (scope !== "all" || !data) return;
+  collectExtraCharacterAssets(assetMap, data, characterName);
 }
 
 function collectAssetRecord(

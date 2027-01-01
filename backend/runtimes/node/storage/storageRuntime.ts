@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { z } from "zod";
 import type {
   PrimaryStorageFailure,
   PrimaryStorageRuntime,
@@ -8,6 +9,13 @@ import type {
   ServerSqlStorage,
   SqlVendor,
 } from "../serverTypes.ts";
+import {
+  parseVendor,
+  SUPPORTED_VENDOR_NAMES,
+  toRethrowableError,
+  type StoredDbConfig,
+  type VendorConnectionParams,
+} from "./storageConfigParsing.ts";
 import {
   StoragePayloadError,
   createServerStorage,
@@ -25,18 +33,13 @@ import {
   sanitizeSensitiveText,
   startupErrorHint,
 } from "../http/startupDiagnostics.ts";
+import { onBoundaryError } from "../boundaries/error.ts";
 import { toServerError } from "../http/serverError.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import {
-  parseBooleanFlag,
-  parseStoredDbConfig,
-  parseVendor,
-  parseVendorParams,
-  SUPPORTED_VENDOR_NAMES,
-  toRethrowableError,
-  type StoredDbConfig,
-  type VendorConnectionParams,
-} from "./storageConfigParsing.ts";
+  normalizePostgresPoolMax,
+  validatePostgresConnectionString,
+} from "../boundaries/storageConfig.ts";
+import type { MaskedDbParams } from "../api/dbConfig/schema.ts";
 
 /** Postgres-compatible connection settings kept for config endpoints. 설정 엔드포인트용 Postgres 호환 연결 설정. */
 export interface PostgresServerConfig {
@@ -91,30 +94,10 @@ export interface StorageRuntime {
     params: VendorConnectionParams,
     options?: { migrate?: boolean },
   ): Promise<DbConfigResponse>;
-  validatePostgresConnectionString(value: unknown): string;
-  normalizePostgresPoolMax(value: unknown): number;
+  validatePostgresConnectionString(value: string): string;
+  normalizePostgresPoolMax(value: number | string): number;
   maskPostgresConnectionString(value: string): string;
 }
-
-/**
- * Masked view of the stored vendor connection params where secrets are replaced
- * by presence booleans.
- * 비밀값을 존재 여부 boolean으로 대체한 저장 벤더 연결 파라미터의 마스킹 뷰.
- */
-type MaskedDbParams = {
-  connectionString?: string;
-  server?: string;
-  database?: string;
-  user?: string;
-  password?: string;
-  tnsAlias?: string;
-  walletPath?: string;
-  walletPassword?: string;
-  port?: number | string;
-  poolMax?: number | string;
-  hasPassword?: boolean;
-  hasWalletPassword?: boolean;
-};
 
 /** Shape returned by the generic database config endpoint. 범용 데이터베이스 설정 엔드포인트 응답 형태. */
 export interface DbConfigResponse {
@@ -160,24 +143,30 @@ interface BootstrapHints {
   bootstrapUrl: string;
 }
 
+/** Stored legacy `__postgres_config.json` schema. 저장된 레거시 `__postgres_config.json` 스키마. */
+const storedPostgresConfigSchema = z.strictObject({
+  enabled: z.boolean().nullable().optional(),
+  connectionString: z.string().nullable().optional(),
+  poolMax: z.number().nullable().optional(),
+});
+
 /** Reads the legacy `__postgres_config.json` file. 레거시 `__postgres_config.json` 파일을 읽는다. */
 function readStoredPostgresConfig(configPath: string): PostgresServerConfig {
   if (!existsSync(configPath)) {
     return { enabled: false, connectionString: "", poolMax: 10 };
   }
   try {
-    const parsed = parseJsonObject(
+    const parsed = storedPostgresConfigSchema.safeParse(
       JSON.parse(readFileSync(configPath, "utf8")),
     );
-    if (!parsed) {
+    if (!parsed.success) {
       return { enabled: false, connectionString: "", poolMax: 10 };
     }
-    const connectionString = parsed.connectionString;
-    const poolMax = parsed.poolMax;
+    const connectionString = parsed.data.connectionString;
+    const poolMax = parsed.data.poolMax;
     return {
-      enabled: parsed.enabled === true,
-      connectionString:
-        typeof connectionString === "string" ? connectionString : "",
+      enabled: parsed.data.enabled === true,
+      connectionString: connectionString ?? "",
       poolMax:
         typeof poolMax === "number" &&
         Number.isSafeInteger(poolMax) &&
@@ -222,52 +211,9 @@ function resolveInitialPostgresServerConfig(input: {
   return input.storedConfig;
 }
 
-/** Validates a PostgreSQL connection string payload. PostgreSQL 연결 문자열 페이로드를 검증한다. */
-function validatePostgresConnectionString(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > 4096
-  ) {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string must contain 1 to 4096 characters",
-    );
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string is not a valid URL",
-    );
-  }
-  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string must use postgres:// or postgresql://",
-    );
-  }
-  if (!parsed.hostname || !parsed.pathname || parsed.pathname === "/") {
-    throw new StoragePayloadError(
-      "PostgreSQL connection string must include a host and database name",
-    );
-  }
-  return value;
-}
-
 /** Identity mask kept for response parity. 응답 일관성용 항등 마스킹. */
 function maskPostgresConnectionString(value: string): string {
   return value || "";
-}
-
-/** Validates a PostgreSQL pool size payload. PostgreSQL 풀 크기 페이로드를 검증한다. */
-function normalizePostgresPoolMax(value: unknown): number {
-  const parsed = Number.parseInt(String(value), 10);
-  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 100) {
-    throw new StoragePayloadError(
-      "PostgreSQL pool size must be an integer from 1 to 100",
-    );
-  }
-  return parsed;
 }
 
 /** Builds the API failure record for a primary storage error. 기본 저장소 오류의 API 실패 레코드를 생성한다. */
@@ -419,7 +365,7 @@ function recordInitializeSuccess(
 function recordInitializeFailure(
   state: StorageRuntimeState,
   storage: ServerSqlStorage,
-  error: unknown,
+  error: Error,
 ): void {
   if (storage !== state.postgresStorage) return;
   setPrimaryStorageRuntime(
@@ -464,9 +410,9 @@ async function initializeStorage(
       (ok) => {
         recordInitializeSuccess(state, storage, vendor, ok);
       },
-      (error: unknown) => {
+      onBoundaryError((error) => {
         recordInitializeFailure(state, storage, error);
-      },
+      }),
     )
     .finally(() => {
       if (state.attempt === attempt) state.attempt = null;
@@ -475,7 +421,7 @@ async function initializeStorage(
   try {
     return await guardedPromise;
   } catch (error) {
-    recordInitializeFailure(state, storage, error);
+    recordInitializeFailure(state, storage, toServerError(error));
     throw toRethrowableError(error);
   }
 }
@@ -495,13 +441,13 @@ async function persistPostgresServerConfig(
 
 /** Builds the generic DB config response from stored and runtime state. 저장 상태와 런타임 상태로 범용 DB 설정 응답을 생성한다. */
 function buildDbConfigResponse(state: StorageRuntimeState): DbConfigResponse {
-  const stored = parseStoredDbConfig(readStoredDbConfig(state.savePath));
+  const stored = readStoredDbConfig(state.savePath);
   const effectiveVendor = stored.vendor || state.dbVendor;
   return {
     vendor: state.dbVendor,
     enabled: state.postgresStorage.isEnabled(),
     configured:
-      parseBooleanFlag(isVendorConfigComplete(state.dbVendor, stored.params)) ||
+      isVendorConfigComplete(state.dbVendor, stored.params) ||
       state.postgresStorage.isEnabled(),
     managedByEnvironment: state.storageManagedByEnvironment,
     revision: null,
@@ -652,8 +598,8 @@ async function replaceConfiguration(
   if (!SUPPORTED_VENDOR_NAMES.includes(vendor)) {
     throw new StoragePayloadError(`Unsupported vendor: ${vendor}`);
   }
-  const normalized = parseVendorParams(normalizeVendorParams(vendor, params));
-  if (!parseBooleanFlag(isVendorConfigComplete(vendor, normalized))) {
+  const normalized = normalizeVendorParams(vendor, params);
+  if (!isVendorConfigComplete(vendor, normalized)) {
     throw new StoragePayloadError(
       "Required connection parameters are missing",
     );
@@ -663,7 +609,7 @@ async function replaceConfiguration(
     poolMax: normalized.poolMax || 10,
   });
   await validateReplacementStorage(state, candidateStorage, vendor);
-  const previousStored = parseStoredDbConfig(readStoredDbConfig(state.savePath));
+  const previousStored = readStoredDbConfig(state.savePath);
   await persistReplacementConfiguration(state, {
     vendor,
     normalized,
@@ -674,9 +620,7 @@ async function replaceConfiguration(
   const previousStorage = state.postgresStorage;
   state.postgresStorage = candidateStorage;
   state.dbVendor = vendor;
-  state.storageManagedByEnvironment = parseBooleanFlag(
-    isStorageManagedByEnvironment(vendor),
-  );
+  state.storageManagedByEnvironment = isStorageManagedByEnvironment(vendor);
   setPrimaryStorageRuntime(state, "ready");
   await retirePreviousStorage(previousStorage);
 
@@ -773,7 +717,7 @@ export async function createStorageRuntime(
   const created = await createServerStorage(savePath, {
     postgresConfig: postgresServerConfig,
   });
-  const initialStoredConfig = parseStoredDbConfig(readStoredDbConfig(savePath));
+  const initialStoredConfig = readStoredDbConfig(savePath);
   const initiallyConfigured =
     created.storage.isEnabled() ||
     Boolean(
@@ -785,9 +729,7 @@ export async function createStorageRuntime(
     postgresConfigPath,
     startup,
     dbVendor: created.vendor,
-    storageManagedByEnvironment: parseBooleanFlag(
-      isStorageManagedByEnvironment(created.vendor),
-    ),
+    storageManagedByEnvironment: isStorageManagedByEnvironment(created.vendor),
     postgresServerConfig,
     postgresStorage: created.storage,
     runtime: {

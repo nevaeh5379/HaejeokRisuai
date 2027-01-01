@@ -8,7 +8,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
@@ -16,10 +16,6 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 type Chat = ChatFields & { message: Message[] };
-
-function textOr(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
-}
 
 /**
  * Runtime preset and global settings needed to prepare prompt sections.
@@ -164,7 +160,7 @@ function buildLegacyMainPrompts(input: LegacyPromptInput) {
     "mainPrompt",
     runtime.preset.mainPrompt,
   );
-  const systemPrompt = textOr(currentChar.systemPrompt, "");
+  const systemPrompt = currentChar.systemPrompt;
   const mainPrompt =
     systemPrompt.replaceAll("{{original}}", baseMainPrompt) || baseMainPrompt;
   const promptPreprocess = generationOverride(
@@ -216,7 +212,7 @@ function buildLegacyGlobalNote(input: LegacyPromptInput) {
     "globalNote",
     runtime.preset.globalNote,
   );
-  const replaceGlobalNote = textOr(currentChar.replaceGlobalNote, "");
+  const replaceGlobalNote = currentChar.replaceGlobalNote;
   const globalNote =
     replaceGlobalNote.replaceAll("{{original}}", baseGlobalNote) ||
     baseGlobalNote;
@@ -551,16 +547,8 @@ async function loadActivePresetSettings(sql: ISqlStorage) {
     const first = await sql.preset.list({ offset: 0, limit: 1 });
     targetId = first.at(0)?.id ?? null;
   }
-  if (!targetId) return createPresetSettings();
-  const raw = await sql.preset.read(
-    targetId,
-    "id",
-    "position",
-    "name",
-    "image",
-    ...PRESET_SETTING_KEYS,
-  );
-  return createPresetSettings(raw);
+  if (!targetId) return presetSchema.parse({});
+  return await sql.preset.read(targetId, ...PRESET_SETTING_KEYS);
 }
 
 async function loadPromptRuntimeSettings(

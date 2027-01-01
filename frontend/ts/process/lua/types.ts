@@ -13,15 +13,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import type { Mutex } from "../../util/mutex";
 
+import type {
+  CachedLuaCallable,
+  LuaApiFunction,
+} from "../boundaries/lua";
+
+export type { CachedLuaCallable, LuaApiFunction };
+
 export type Chat = ChatFields & { message: Message[] };
 
 export type ScriptingCharacterInput = CharacterRuntimeFields;
 
 export type ResolvedScriptingCharacter = CharacterRuntimeFields;
-
-export type CachedLuaCallable = (
-  ...args: Array<string | OpenAIChat[]>
-) => unknown;
 
 export interface ScriptingEngineState {
   code?: string;
@@ -54,6 +57,11 @@ export interface ScriptingEngineState {
   }>;
 }
 
+export type ScriptMeta = {
+  index?: number;
+  data?: Record<string, FormDataEntryValue | FormDataEntryValue[]>;
+};
+
 export interface RunScriptedArg {
   char?: ScriptingCharacterInput;
   chat?: Chat;
@@ -63,7 +71,7 @@ export interface RunScriptedArg {
   setVar?: (key: string, value: string) => boolean | void;
   getVar?: (key: string) => string;
   lowLevelAccess?: boolean;
-  meta?: object;
+  meta?: ScriptMeta;
   mode?: string;
   subModel?: string;
   sourceModuleId?: string;
@@ -76,8 +84,6 @@ export interface RunScriptedArg {
     sourceModuleId: string | undefined;
   }>;
 }
-
-export type LuaApiFunction = (...args: never[]) => unknown;
 
 export type DeclareApiFn = (name: string, func: LuaApiFunction) => void;
 

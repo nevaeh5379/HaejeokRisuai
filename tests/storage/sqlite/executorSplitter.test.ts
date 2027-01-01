@@ -2,6 +2,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
+import { promptFieldsBase } from "../../../drivers/common/projectionBases.ts";
 import { splitSqlStatements } from "../../../drivers/sqlite/adapters/executor.ts";
 import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SQLITE_SCHEMA_SQL } from "../../../drivers/sqlite/schemaSql.ts";
@@ -200,7 +201,7 @@ describe("SqliteStorage spread-safe domain bindings", () => {
       expect(await script.count()).toBe(0);
 
       const prompt = { ...storage.prompt };
-      expect(await prompt.read()).toEqual({});
+      expect(await prompt.read()).toEqual(promptFieldsBase());
 
       const pluginCustomStorage = { ...storage.pluginCustomStorage };
       await pluginCustomStorage.set("k", "v");

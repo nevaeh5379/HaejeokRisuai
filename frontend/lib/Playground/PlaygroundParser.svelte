@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     let input = $state("");
@@ -7,7 +8,7 @@
         try {
             output = await ParseMarkdown(input)
         } catch (e) {
-            output = `Error: ${e}`
+            output = `Error: ${describeBoundaryError(e)}`
         }
     }
 </script>

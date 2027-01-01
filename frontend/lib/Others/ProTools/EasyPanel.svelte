@@ -3,7 +3,7 @@
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+  import { PRESET_SETTING_KEYS, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import * as m from "src/paraglide/messages";
     import SegmentedControl from "src/lib/UI/GUI/SegmentedControl.svelte";
     import ModelList from "src/lib/UI/ModelList.svelte";
@@ -56,22 +56,20 @@
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(
+            const { name, image, ...settings } = await sql.preset.read(
                 targetId,
-                "id",
-                "position",
                 "name",
                 "image",
                 ...PRESET_SETTING_KEYS,
             );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });

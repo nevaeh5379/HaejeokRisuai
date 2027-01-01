@@ -1,9 +1,7 @@
 import { decodeInlayAssetBackup, type InlayAsset } from "../format/inlayCodec.ts";
+import type { InlayRestoreResult } from "../boundaries/restoreBoundary.ts";
 
-export type InlayRestoreResult =
-  | { status: "restored" }
-  | { status: "invalid"; error: unknown }
-  | { status: "storage-error"; error: unknown };
+export type { InlayRestoreResult };
 
 export type InlayRestoreDecode = (data: Uint8Array) => InlayAsset;
 

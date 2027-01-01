@@ -1,15 +1,16 @@
+import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { sql } from "kysely";
-import { randomUUID } from "node:crypto";
 import {
   Preset,
   type PresetFields,
   type PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { botPreset } from "../../../shared/protocol/domain/database.ts";
+import type { StoredBotPresetData } from "../../common/domainSchemas.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import * as presetUtils from "../utils/preset.ts";
 import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
-import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
+import { writeBatch, type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
 const presetLog = namespaceLogger("preset");
 
@@ -36,28 +37,28 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     }
     if (plan.includeName) {
       query = query
-        .select(["bp.name", sql<unknown>`CASE WHEN bp.name = '' AND bp.data ? 'name' THEN bp.data -> 'name' END`.as("__name_data")])
+        .select(["bp.name", sql<string | null>`CASE WHEN bp.name = '' AND bp.data ? 'name' THEN bp.data -> 'name' END`.as("__name_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeImage) {
       query = query
-        .select(["bp.image", sql<unknown>`CASE WHEN bp.image = '' AND bp.data ? 'image' THEN bp.data -> 'image' END`.as("__image_data")])
+        .select(["bp.image", sql<string | null>`CASE WHEN bp.image = '' AND bp.data ? 'image' THEN bp.data -> 'image' END`.as("__image_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeApiType) {
       query = query
-        .select(["bp.api_type", sql<unknown>`CASE WHEN bp.api_type = '' AND bp.data ? 'apiType' THEN bp.data -> 'apiType' END`.as("__api_type_data")])
+        .select(["bp.api_type", sql<string | null>`CASE WHEN bp.api_type = '' AND bp.data ? 'apiType' THEN bp.data -> 'apiType' END`.as("__api_type_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeAiModel) {
       query = query
-        .select(["bp.ai_model", sql<unknown>`CASE WHEN bp.ai_model = '' AND bp.data ? 'aiModel' THEN bp.data -> 'aiModel' END`.as("__ai_model_data")])
+        .select(["bp.ai_model", sql<string | null>`CASE WHEN bp.ai_model = '' AND bp.data ? 'aiModel' THEN bp.data -> 'aiModel' END`.as("__ai_model_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.jsonKeys.length > 0) {
       query = query
         .select(
-          sql<JsonObject>`(
+          sql<StoredBotPresetData>`(
             SELECT coalesce(jsonb_object_agg(k, bp.data -> k), '{}'::jsonb)
             FROM unnest(${plan.jsonKeys}::text[]) AS k
             WHERE bp.data ? k
@@ -145,8 +146,10 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
       id,
       patchKeys: Object.keys(patch),
     });
-    const parsed = presetUtils.parseUpdatePatch(patch);
-    if (parsed.setEntries.length === 0 && parsed.clearedKeys.length === 0) {
+    const { id: suppliedId, position, ...fields } = patch;
+    if (suppliedId !== undefined && suppliedId !== id) throw new Error("Preset ID mismatch");
+    const parsed = presetUtils.parseUpdatePatch(fields);
+    if (position === undefined && parsed.setEntries.length === 0 && parsed.clearedKeys.length === 0) {
       presetLog.debug("preset.update skipped: empty patch", { id });
       return;
     }
@@ -173,7 +176,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .updateTable("system.bot_presets")
         .set({
           ...next.columnUpdates,
-          data: next.serializedData,
+          position,
+          data: sql<botPreset>`${next.serializedData}::jsonb`,
           content_hash: next.contentHash,
           updated_at: sql`now()`,
         })
@@ -190,47 +194,38 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
    * Creates a new preset.
    * 새 프리셋을 생성한다.
    */
-  async create(name: string): Promise<Preset> {
-    const startedAt = Date.now();
-    presetLog.debug("preset.create start", { name });
-    presetUtils.validateCreateName(name);
+  async create(name: string, initial?: PresetUpdate): Promise<Preset> {
+    const id = initial?.id ?? crypto.randomUUID();
+    await this.createMany([{ ...initial, name, id }]);
+    return this.ref(id);
+  }
 
-    const id = randomUUID();
-    const record = presetUtils.buildInitialPresetRecord(name);
-
-    await this.ctx.db.transaction().execute(async (trx) => {
-      await lockStorageRevision(trx);
-
-      const maxRow = await trx
-        .selectFrom("system.bot_presets")
-        .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
-        .executeTakeFirstOrThrow();
-      const nextPosition = (Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : -1) + 1;
-
-      await beginRevision(trx, "preset:create");
-
-      await trx
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"preset">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "preset:create", async trx => {
+      await insertOrdered(trx.$pickTables<keyof WriteTables>(), "system.bot_presets", rows,
+        async ({ id = crypto.randomUUID(), ...fields }, position) => {
+          presetUtils.validateCreateName(fields.name);
+          const record = await presetUtils.buildInitialPresetRecord(fields);
+          await trx
         .insertInto("system.bot_presets")
         .values({
           preset_id: id,
-          position: nextPosition,
+          position,
           name: record.nameColumn,
           image: record.imageColumn,
           api_type: record.apiTypeColumn,
           ai_model: record.aiModelColumn,
-          data: record.serializedData,
+          data: sql<botPreset>`${record.serializedData}::jsonb`,
           content_hash: record.contentHash,
           updated_at: sql`now()`,
         })
         .execute();
+        });
     });
-
-    presetLog.debug("preset.create done", {
-      id,
-      ms: Date.now() - startedAt,
-    });
-    return this.ref(id);
   }
+
 
   /**
    * Deletes a preset.

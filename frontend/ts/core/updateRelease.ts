@@ -3,11 +3,11 @@ import type { UpdateChannel } from "./updateChannel";
 
 const releasesUrl =
   "https://api.github.com/repos/nevaeh5379/HaejeokRisuai/releases";
-const releaseSchema = z.object({
+const releaseSchema = z.strictObject({
   tag_name: z.string(),
   draft: z.boolean(),
   prerelease: z.boolean(),
-  assets: z.array(z.object({ name: z.string() })),
+  assets: z.array(z.strictObject({ name: z.string() })),
 });
 const releasePage = z.array(releaseSchema);
 type Release = z.infer<typeof releaseSchema>;

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { OpenRealmStore } from "src/ts/core/stores.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -361,7 +362,7 @@
                 imageUrlCache.set(char.chaId, batchMap.get(image) ?? null)
             }
             if (isMounted) imageUrlCache = new SvelteMap(imageUrlCache)
-        }).catch((err) => {
+        }).catch(onBoundaryError((err) => {
             console.error('Failed to batch load character images', err)
             for (const { item: { char }, image } of toLoadWithImages) {
                 inFlightIds.delete(char.chaId)
@@ -370,7 +371,7 @@
                 }
             }
             if (isMounted) imageUrlCache = new SvelteMap(imageUrlCache)
-        })
+        }))
     }
 
     $effect(() => {

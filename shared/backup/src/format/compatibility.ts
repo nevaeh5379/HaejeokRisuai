@@ -1,39 +1,54 @@
-import { z } from "zod";
+import type { Illustration } from "../../../protocol/src/illustration.ts";
+import type { OpenAIChat } from "../../../chat/types.ts";
+import type { SerializableHypaV2Data } from "../../../protocol/domain/hypaV2Data.ts";
+import type { SerializableHypaV3Data } from "../../../protocol/domain/hypaV3Data.ts";
+import type { ModuleFolder } from "../../../protocol/domain/modules.ts";
+import type { StreamingDisplayOptimizationMode } from "../../../protocol/domain/legacy/chat.ts";
+import type { ChatBranchInfo } from "../../../protocol/domain/databaseRecords.ts";
 import { COLD_STORAGE_HEADER } from "./coldStorage.ts";
-import { parseJsonShape, parsePlainObject } from "./jsonShape.ts";
-import type { JsonValue } from "../../../protocol/json.ts";
 
 export type CloneValue = <T>(value: T) => T;
 export type IdFactory = () => string;
-export type ColdStorageValueMap = ReadonlyMap<string, unknown>;
 
-export interface CompatibilityOptions {
-  cloneValue?: CloneValue;
-  coldStorageHeader?: string;
-  idFactory?: IdFactory;
+type ScriptStateRecord = Record<string, string | number | boolean | null>;
+
+/** Legacy generation metadata carried by a compatibility message. */
+export interface LegacyMessageGenerationInfo {
+  model?: string | null;
+  generationId?: string | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  maxContext?: number | null;
+  stageTiming?: {
+    stage1?: number | null;
+    stage2?: number | null;
+    stage3?: number | null;
+    stage4?: number | null;
+  } | null;
 }
 
-type LegacyMessageLike = {
-  chatId?: string;
-  data?: JsonValue;
-};
+/** Prompt metadata carried by a legacy compatibility message. */
+export interface LegacyMessagePromptInfo {
+  promptName?: string | null;
+  promptToggles?: Array<{ key: string; value?: string | null }> | null;
+  promptText?: OpenAIChat[] | null;
+}
 
-const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonValueSchema),
-    z.record(z.string(), jsonValueSchema),
-  ]),
-);
-
-/** Validates the legacy message fields used during compatibility migration. */
-const legacyMessageSchema = z.looseObject({
-  chatId: z.string().optional(),
-  data: jsonValueSchema.optional(),
-});
+/** Legacy message shape used during compatibility migration. */
+export interface LegacyMessageLike {
+  illustrations?: Illustration[] | null;
+  role?: "user" | "char" | null;
+  data?: string | null;
+  saying?: string | null;
+  chatId?: string | null;
+  time?: number | null;
+  generationInfo?: LegacyMessageGenerationInfo | null;
+  promptInfo?: LegacyMessagePromptInfo | null;
+  name?: string | null;
+  otherUser?: boolean | null;
+  disabled?: boolean | "allBefore" | null;
+  isComment?: boolean | null;
+}
 
 type LegacyBookmarkLike = {
   messageId: string;
@@ -45,67 +60,73 @@ type LegacyBranchLike = {
   reason?: string;
   createdAt?: number;
   messages?: LegacyMessageLike[];
-  scriptstate?: JsonValue | null;
-  GLGlobalVariables?: JsonValue | null;
+  scriptstate?: ScriptStateRecord | null;
+  GLGlobalVariables?: Record<string, string> | null;
   useLocallySetGlobalVariables?: boolean | null;
 };
 
-type LegacyBranchStateLike = {
+export type LegacyBranchStateLike = {
   activeBranchId?: string;
   baseMessageIndex: number;
   branches?: LegacyBranchLike[];
 };
 
-type LegacyChatLike = {
+export interface LegacyChatLike {
   id?: string;
   name?: string;
   message?: LegacyMessageLike[];
-  localLore?: JsonValue[];
-  hypaV2Data?: JsonValue;
-  hypaV3Data?: JsonValue;
-  scriptstate?: JsonValue;
-  GLGlobalVariables?: JsonValue;
+  localLore?: object[];
+  hypaV2Data?: SerializableHypaV2Data;
+  hypaV3Data?: SerializableHypaV3Data;
+  scriptstate?: ScriptStateRecord;
+  GLGlobalVariables?: Record<string, string>;
   useLocallySetGlobalVariables?: boolean;
   bookmarks?: Array<string | LegacyBookmarkLike>;
   bookmarkNames?: Record<string, string>;
-  branch?: JsonValue;
+  branch?: ChatBranchInfo;
   branchState?: LegacyBranchStateLike;
   isStreaming?: boolean;
-  activeStreamingDisplayOptimizationMode?: JsonValue;
+  activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
   preventMessageCompaction?: boolean;
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
   messageOffset?: number;
   messageTotal?: number;
   detailsLoaded?: boolean;
-};
+}
 
-type LegacyCharacterLike = {
+export interface LegacyCharacterLike {
   chaId?: string;
+  type?: string;
   chats?: LegacyChatLike[];
   chatPage?: number;
   coldstorage?: string;
-  coldStoragedChats?: JsonValue;
-  additionalAssetFolders?: JsonValue;
-  additionalAssetFolderAssignments?: JsonValue;
-};
-
-function parseMessageList(value: unknown): LegacyMessageLike[] | null {
-  if (!Array.isArray(value)) return null;
-  const messages: LegacyMessageLike[] = [];
-  for (let index = 0; index < value.length; index += 1) {
-    const item: unknown = value[index];
-    const parsed = legacyMessageSchema.safeParse(item);
-    if (!parsed.success) return null;
-    messages.push(parsed.data);
-  }
-  return messages;
+  coldStoragedChats?: string[];
+  additionalAssetFolders?: Array<{
+    id: string;
+    name: string;
+    parentId?: string;
+  }>;
+  additionalAssetFolderAssignments?: Record<string, string>;
 }
 
-function parseJsonField(value: unknown): JsonValue | undefined {
-  if (value === undefined) return undefined;
-  const parsed = parseJsonShape(value);
-  return parsed === null ? undefined : parsed;
+/** Stored cold-storage payload shapes supported during compatibility materialization. */
+export interface StoredColdRecord {
+  message?: LegacyMessageLike[];
+  character?: LegacyCharacterLike;
+  hypaV2Data?: SerializableHypaV2Data | null;
+  hypaV3Data?: SerializableHypaV3Data | null;
+  scriptstate?: ScriptStateRecord | null;
+  localLore?: object[];
+}
+
+export type ColdStorageValue = string | LegacyMessageLike[] | StoredColdRecord;
+export type ColdStorageValueMap = ReadonlyMap<string, ColdStorageValue>;
+
+export interface CompatibilityOptions {
+  cloneValue?: CloneValue;
+  coldStorageHeader?: string;
+  idFactory?: IdFactory;
 }
 
 function randomUUID(): string {
@@ -129,58 +150,26 @@ function resolveOptions(options: CompatibilityOptions = {}) {
 function coldStorageValue(
   values: ColdStorageValueMap | undefined,
   key: string | undefined,
-): unknown {
+): ColdStorageValue | undefined {
   if (!key || !values) return undefined;
   return values.get(key);
 }
 
-interface StoredColdRecordFields {
-  message?: LegacyMessageLike[];
-  hypaV2Data?: JsonValue;
-  hypaV3Data?: JsonValue;
-  scriptstate?: JsonValue;
-  localLore?: unknown;
-}
-
-function parseStoredColdRecord(value: unknown): StoredColdRecordFields | null {
-  const record = parsePlainObject(value);
-  if (!record) return null;
-  const message = "message" in record ? parseMessageList(record.message) : null;
-  return {
-    message: message ?? undefined,
-    hypaV2Data: parseJsonField("hypaV2Data" in record ? record.hypaV2Data : undefined),
-    hypaV3Data: parseJsonField("hypaV3Data" in record ? record.hypaV3Data : undefined),
-    scriptstate: parseJsonField(
-      "scriptstate" in record ? record.scriptstate : undefined,
-    ),
-    localLore: "localLore" in record ? record.localLore : undefined,
-  };
-}
-
-function parseStoredColdCharacter(value: unknown): LegacyCharacterLike | null {
-  const record = parsePlainObject(value);
-  if (!record) return null;
-  const character = "character" in record ? record.character : undefined;
-  if (!character || typeof character !== "object" || Array.isArray(character)) {
-    return null;
-  }
-  return character;
-}
-
 function applyStoredColdRecord(
   chat: LegacyChatLike,
-  stored: unknown,
+  stored: StoredColdRecord,
   cloneValue: CloneValue,
 ): void {
-  const record = parseStoredColdRecord(stored);
-  if (!record || !record.message) return;
-  chat.message = cloneValue(record.message);
-  chat.hypaV2Data = cloneValue(record.hypaV2Data);
-  chat.hypaV3Data = cloneValue(record.hypaV3Data);
-  chat.scriptstate = cloneValue(record.scriptstate);
+  if (!stored.message) return;
+  chat.message = cloneValue(stored.message);
+  chat.hypaV2Data =
+    stored.hypaV2Data == null ? undefined : cloneValue(stored.hypaV2Data);
+  chat.hypaV3Data =
+    stored.hypaV3Data == null ? undefined : cloneValue(stored.hypaV3Data);
+  chat.scriptstate =
+    stored.scriptstate == null ? undefined : cloneValue(stored.scriptstate);
   chat.localLore = cloneValue(
-    (Array.isArray(record.localLore) ? record.localLore : chat.localLore) ??
-      [],
+    (Array.isArray(stored.localLore) ? stored.localLore : chat.localLore) ?? [],
   );
 }
 
@@ -198,9 +187,9 @@ function materializeColdChat(
 
   const key = pointer.slice(coldStorageHeader.length);
   const stored = coldStorageValue(values, key);
-  const messages = parseMessageList(stored);
-  if (messages) {
-    chat.message = cloneValue(messages);
+  if (stored === undefined || typeof stored === "string") return chat;
+  if (Array.isArray(stored)) {
+    chat.message = cloneValue(stored);
     return chat;
   }
   applyStoredColdRecord(chat, stored, cloneValue);
@@ -219,7 +208,10 @@ function resolveColdCharacterRestore(
   let base: LegacyCharacterLike = source;
   let wholeCharacterRestored = !source.coldstorage;
   const stored = coldStorageValue(values, source.coldstorage);
-  const character = parseStoredColdCharacter(stored);
+  const character =
+    stored !== undefined && typeof stored !== "string" && !Array.isArray(stored)
+      ? stored.character
+      : undefined;
   if (character && (!source.chaId || character.chaId === source.chaId)) {
     base = character;
     wholeCharacterRestored = true;
@@ -244,7 +236,9 @@ function materializeColdCharacterForCompatibility(
   );
   const unresolved = character.chats.some((chat) => {
     const firstData = chat.message?.[0]?.data;
-    return typeof firstData === "string" && firstData.startsWith(coldStorageHeader);
+    return (
+      typeof firstData === "string" && firstData.startsWith(coldStorageHeader)
+    );
   });
   if (wholeCharacterRestored && !unresolved) {
     delete character.coldstorage;
@@ -304,10 +298,7 @@ function resolveBookmarkTarget(
 
 function remapBookmarks(chat: LegacyChatLike, idMap: Map<string, string>) {
   if (!Array.isArray(chat.bookmarks)) return;
-  const names =
-    chat.bookmarkNames && typeof chat.bookmarkNames === "object"
-      ? chat.bookmarkNames
-      : {};
+  const names = chat.bookmarkNames ?? {};
 
   const next: LegacyBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {
@@ -324,7 +315,7 @@ function applyScriptStateField(
   branch: LegacyBranchLike,
   cloneValue: CloneValue,
 ): void {
-  if (!Object.prototype.hasOwnProperty.call(branch, "scriptstate")) return;
+  if (!Object.hasOwn(branch, "scriptstate")) return;
   if (branch.scriptstate == null) delete chat.scriptstate;
   else chat.scriptstate = cloneValue(branch.scriptstate);
 }
@@ -334,7 +325,7 @@ function applyGlobalVariablesField(
   branch: LegacyBranchLike,
   cloneValue: CloneValue,
 ): void {
-  if (!Object.prototype.hasOwnProperty.call(branch, "GLGlobalVariables")) {
+  if (!Object.hasOwn(branch, "GLGlobalVariables")) {
     return;
   }
   if (branch.GLGlobalVariables == null) delete chat.GLGlobalVariables;
@@ -345,12 +336,7 @@ function applyLocalVariablesField(
   chat: LegacyChatLike,
   branch: LegacyBranchLike,
 ): void {
-  if (
-    !Object.prototype.hasOwnProperty.call(
-      branch,
-      "useLocallySetGlobalVariables",
-    )
-  ) {
+  if (!Object.hasOwn(branch, "useLocallySetGlobalVariables")) {
     return;
   }
   if (branch.useLocallySetGlobalVariables == null) {
@@ -365,7 +351,7 @@ function applyBranchScriptState(
   branch: LegacyBranchLike | undefined,
   cloneValue: CloneValue,
 ) {
-  if (!branch || typeof branch !== "object") return;
+  if (!branch) return;
   if (chat.branchState?.activeBranchId === branch.id) return;
   applyScriptStateField(chat, branch, cloneValue);
   applyGlobalVariablesField(chat, branch, cloneValue);
@@ -382,14 +368,7 @@ interface StandaloneChatInput {
 }
 
 function makeStandaloneChat(input: StandaloneChatInput): LegacyChatLike {
-  const {
-    source,
-    messages,
-    name,
-    idFactory,
-    cloneValue,
-    branch,
-  } = input;
+  const { source, messages, name, idFactory, cloneValue, branch } = input;
   const chat = cloneValue(source);
   const cloned = cloneMessagesWithFreshIds(messages, idFactory, cloneValue);
   chat.id = idFactory();
@@ -419,9 +398,17 @@ function branchNameSuffix(
     return { suffix: "", branchIndex, rerollIndex };
   }
   if (branch.reason === "reroll") {
-    return { suffix: ` (Reroll ${rerollIndex + 1})`, branchIndex, rerollIndex: rerollIndex + 1 };
+    return {
+      suffix: ` (Reroll ${rerollIndex + 1})`,
+      branchIndex,
+      rerollIndex: rerollIndex + 1,
+    };
   }
-  return { suffix: ` (Branch ${branchIndex + 1})`, branchIndex: branchIndex + 1, rerollIndex };
+  return {
+    suffix: ` (Branch ${branchIndex + 1})`,
+    branchIndex: branchIndex + 1,
+    rerollIndex,
+  };
 }
 
 function expandChatBranchesForCompatibility(
@@ -441,7 +428,7 @@ function expandChatBranchesForCompatibility(
   const ordered = [...state.branches].sort((left, right) => {
     if (left.reason === "root" && right.reason !== "root") return -1;
     if (right.reason === "root" && left.reason !== "root") return 1;
-    return Number(left.createdAt || 0) - Number(right.createdAt || 0);
+    return (left.createdAt || 0) - (right.createdAt || 0);
   });
   let branchIndex = 0;
   let rerollIndex = 0;
@@ -491,7 +478,7 @@ function expandCharacterBranchesForCompatibility(
       idFactory,
       options,
     );
-    if (index === Number(materialized.chatPage || 0)) {
+    if (index === (materialized.chatPage || 0)) {
       nextChatPage = nextChats.length + expanded.activeIndex;
     }
 
@@ -523,7 +510,7 @@ function expandCharactersForCompatibility(
 
 interface LegacyDatabaseView {
   characters?: LegacyCharacterLike[];
-  moduleFolders?: JsonValue;
+  moduleFolders?: ModuleFolder[];
 }
 
 function makeLegacyCompatibleDatabase<T extends object>(
@@ -531,7 +518,7 @@ function makeLegacyCompatibleDatabase<T extends object>(
   coldStorageValues: ColdStorageValueMap = new Map(),
   options: CompatibilityOptions = {},
 ): T {
-  if (typeof database !== "object" || Array.isArray(database)) return database;
+  if (Array.isArray(database)) return database;
   const portable = { ...database };
   const view: LegacyDatabaseView = portable;
   if (Array.isArray(view.characters)) {
@@ -550,8 +537,6 @@ function makeLegacyCompatibleDatabase<T extends object>(
   delete view.moduleFolders;
   return portable;
 }
-
-export type { LegacyCharacterLike, LegacyChatLike, LegacyMessageLike };
 
 export {
   COLD_STORAGE_HEADER,

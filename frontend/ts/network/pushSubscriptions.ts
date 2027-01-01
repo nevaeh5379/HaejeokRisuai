@@ -3,7 +3,7 @@ import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "../network/nodeClientSession";
 import { isCapacitor, isNodeServer } from "../core/platform";
 
-const VapidPublicKeySchema = z.object({
+const VapidPublicKeySchema = z.strictObject({
   publicKey: z.string().min(1),
 });
 
@@ -68,8 +68,7 @@ async function ensurePushSubscription(
     headers: await pushAuthHeaders(),
   });
   if (!keyResponse.ok) return null;
-  const keyData: unknown = await keyResponse.json();
-  const parsed = VapidPublicKeySchema.safeParse(keyData);
+  const parsed = VapidPublicKeySchema.safeParse(await keyResponse.json());
   if (!parsed.success) return null;
   return registration.pushManager.subscribe({
     userVisibleOnly: true,

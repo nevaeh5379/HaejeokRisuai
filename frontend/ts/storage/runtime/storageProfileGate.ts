@@ -20,16 +20,7 @@ export const storageProfileGate = writable<StorageProfileGateState>({
   status: "idle",
 });
 
-/**
- * Formats an unknown startup or connection error into a user-facing string.
- * 알 수 없는 시작 또는 연결 오류를 사용자에게 표시할 문자열로 변환함.
- *
- * @param error - Thrown error value. 발생한 오류 값.
- * @returns Human-readable error text. 사람이 읽을 수 있는 오류 문구.
- */
-export function describeStorageStartupError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+export { describeBoundaryError as describeStorageStartupError } from "@risuai/protocol/boundaries/error.ts";
 
 /**
  * Opens the blocking startup recovery screen for a failed remote profile.

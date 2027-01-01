@@ -97,12 +97,13 @@ export async function drainTemporaryUpload(
   request.state.initialized = true;
 
   let totalSize = 0;
-  for await (const value of request.passThrough) {
+  const chunks: AsyncIterable<Buffer | Uint8Array | string> =
+    request.passThrough;
+  for await (const value of chunks) {
     if (isUploadAborted(request.state)) {
       throw new Error("Azure SQL asset upload aborted");
     }
-    const chunkValue: unknown = value;
-    const incoming = toRowBuffer(chunkValue);
+    const incoming = toRowBuffer(value);
     if (!incoming) {
       throw new Error("Azure SQL asset upload chunk is not binary");
     }

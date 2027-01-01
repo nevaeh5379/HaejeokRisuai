@@ -3,6 +3,7 @@ import { z } from "zod";
 import { triggerscriptSchema } from "src/ts/character/cards/importTriggerSchema";
 import { downloadFile } from "src/ts/files/downloadFile";
 import { safeStructuredClone } from "src/ts/util/polyfill";
+import { parseJsonOrFormatFallback } from "src/ts/boundaries/ui";
 
 /** Internal clipboard payload for copied triggers or effects. 복사된 트리거 또는 이펙트를 위한 내부 클립보드 페이로드. */
 export type TriggerV2Clipboard =
@@ -17,9 +18,8 @@ export type TriggerV2Clipboard =
  * @param text - JSON text to parse. 파싱할 JSON 텍스트.
  */
 export function importTriggerText(value: triggerscript[], text: string): void {
-    const raw: unknown = JSON.parse(text);
-    const parsed = z.array(triggerscriptSchema).safeParse(raw);
-    if (!parsed.success) return;
+    const parsed = parseJsonOrFormatFallback(text, z.array(triggerscriptSchema));
+    if (!parsed.matched) return;
     for (const trigger of parsed.data) {
         value.push(trigger);
     }

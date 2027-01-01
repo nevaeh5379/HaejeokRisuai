@@ -28,25 +28,13 @@ export interface StorageExplorerSettingsImageCandidate {
     data: Uint8Array;
 }
 
+import { formatBoundaryErrorMessage } from "src/ts/boundaries/error";
+
 /**
  * Converts an unknown thrown value into a readable display message.
  * 알 수 없는 예외 값을 읽기 쉬운 표시 메시지로 변환함.
- *
- * @param error - Thrown error value. 발생한 오류 값.
- * @returns Displayable error text. 표시 가능한 오류 텍스트.
  */
-export function getStorageExplorerSettingsErrorMessage(error: unknown): string {
-    if (typeof error === "object" && error !== null && "message" in error) {
-        const message = error.message;
-        if (typeof message === "string" && message.length > 0) {
-            return message;
-        }
-    }
-    if (error instanceof Error) {
-        return error.message || `${error}`;
-    }
-    return `${error}`;
-}
+export const getStorageExplorerSettingsErrorMessage = formatBoundaryErrorMessage;
 
 /**
  * Creates the editable backend form state from a server configuration.

@@ -1,7 +1,4 @@
-import { z } from "zod";
-import type { JsonValue } from "@risuai/protocol/json.ts";
-
-const jsonValueSchema = z.json();
+import { isValidJsonText } from "../boundaries/request";
 
 const relaxedJsonKeywords = [
   ["True", "true"],
@@ -78,25 +75,18 @@ function normalizeRelaxedJsonKeywords(value: string) {
   return normalized;
 }
 
-function tryParseJson(value: string): JsonValue | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    return undefined;
-  }
-  const result = jsonValueSchema.safeParse(parsed);
-  return result.success ? result.data : undefined;
+/**
+ * Normalizes and validates a relaxed `json::` additional parameter string.
+ * 완화된 `json::` 추가 매개변수 문자열을 정규화하고 검증함.
+ *
+ * @param rawValue - Raw parameter string after `json::`. `json::` 뒤의 원본 매개변수 문자열.
+ * @returns Validated JSON text, or `null` when invalid. 검증된 JSON 텍스트, 유효하지 않으면 `null`.
+ */
+export function normalizeAdditionalParamJsonText(
+  rawValue: string,
+): string | null {
+  const normalized = normalizeRelaxedJsonKeywords(rawValue);
+  return isValidJsonText(normalized) ? normalized : null;
 }
 
-export function parseAdditionalParamJsonValue(
-  value: string,
-): JsonValue | undefined {
-  const direct = tryParseJson(value);
-  if (direct !== undefined) return direct;
 
-  const normalized = normalizeRelaxedJsonKeywords(value);
-  if (normalized === value) return undefined;
-
-  return tryParseJson(normalized);
-}

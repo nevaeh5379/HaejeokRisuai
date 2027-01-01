@@ -1,20 +1,24 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
 import {
   splitCharacter,
   splitChat,
   splitMessage,
 } from "../codecs/relationalCodec.ts";
+import {
+  parseCharacterDocument,
+  parseChatDocument,
+  parseMessageDocument,
+} from "./splitDocumentSchemas.ts";
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import {
   EXTENSION_NODE_PAGE_SIZE,
-  asJsonObject,
-  decodeExtensionNodes,
+  decodeExtensionObject,
   extensionNodeRowSchema,
-  loadExtensionNodesStreamed,
-  loadMessageExtensionNodesStreamed,
+  loadExtensionObjectStreamed,
+  loadMessageExtensionObjectStreamed,
   type ExtensionNodeRow,
 } from "./extensionNodes.ts";
 import {
@@ -24,6 +28,7 @@ import {
   createMessageBatchBuffers,
   flushMessageBatchBuffers,
   flushMessageBatchBuffersIfLarge,
+  readSqlRowProperty,
   idRowSchema,
   normalizeLegacyPosition,
   pushSplitMessageRows,
@@ -34,7 +39,7 @@ import {
   type SqliteMigrationProgressCallback,
 } from "./migrationHelpers.ts";
 
-export const legacyCharacterBaseSchema = z.object({
+export const legacyCharacterBaseSchema = z.strictObject({
   id: z.string(),
   position: z.number(),
   kind: z.string(),
@@ -47,7 +52,7 @@ const characterRowSchema = legacyCharacterBaseSchema.extend({
   creation_time: sqliteNullableTimestampSchema,
   modification_time: sqliteNullableTimestampSchema,
 });
-export const legacyChatBaseSchema = z.object({
+export const legacyChatBaseSchema = z.strictObject({
   id: z.string(),
   character_id: z.string(),
   position: z.number(),
@@ -58,7 +63,7 @@ export const legacyChatBaseSchema = z.object({
 const chatRowSchema = legacyChatBaseSchema.extend({
   note: z.string(),
 });
-export const legacyMessageBaseSchema = z.object({
+export const legacyMessageBaseSchema = z.strictObject({
   id: z.string(),
   position: z.number(),
   role: z.string(),
@@ -75,7 +80,7 @@ const messageRowSchema = legacyMessageBaseSchema.extend({
 const keyedExtensionNodeRowSchema = extensionNodeRowSchema.extend({
   message_id: z.string(),
 });
-const messageNodeCountRowSchema = z.object({
+const messageNodeCountRowSchema = z.strictObject({
   message_id: z.string(),
   node_count: z.union([z.number(), z.string()]),
 });
@@ -93,22 +98,21 @@ type LegacyV3MessageRow = z.infer<typeof messageRowSchema>;
 function buildCharacterBase(
   row: z.infer<typeof characterRowSchema>,
   tags: string[],
-): JsonObject {
-  const base: JsonObject = {
+): SqlRow {
+  return {
     type: row.kind === "group" ? "group" : "character",
     name: row.name,
     tags,
+    ...(row.image !== null ? { image: row.image } : {}),
+    ...(row.trash_time !== null ? { trashTime: row.trash_time } : {}),
+    ...(row.creation_time !== null ? { creation_date: row.creation_time } : {}),
+    ...(row.modification_time !== null
+      ? { modification_date: row.modification_time }
+      : {}),
+    ...(row.last_interaction_time !== null
+      ? { lastInteraction: row.last_interaction_time }
+      : {}),
   };
-  if (row.image !== null) base.image = row.image;
-  if (row.trash_time !== null) base.trashTime = row.trash_time;
-  if (row.creation_time !== null) base.creation_date = row.creation_time;
-  if (row.modification_time !== null) {
-    base.modification_date = row.modification_time;
-  }
-  if (row.last_interaction_time !== null) {
-    base.lastInteraction = row.last_interaction_time;
-  }
-  return base;
 }
 
 /**
@@ -164,19 +168,20 @@ export async function migrateLegacyV3Characters(
 
     const base = buildCharacterBase(row, tags);
     const decoded = hasNodes
-      ? asJsonObject(
-          await loadExtensionNodesStreamed(
-            trx,
-            "character_extension_nodes",
-            id,
-          ),
+      ? await loadExtensionObjectStreamed(
+          trx,
+          "character_extension_nodes",
+          id,
         )
       : null;
     const merged = decoded ? { ...decoded, ...base } : { ...base };
     const split = splitCharacter({
       id: row.id,
       position: normalizeLegacyPosition(row.position),
-      data: merged,
+      data: parseCharacterDocument(
+        merged,
+        row.kind === "group" ? "group" : "character",
+      ),
     });
     await writeCharacterSplit(trx, row.id, split);
     migratedIds.add(row.id);
@@ -210,21 +215,22 @@ async function migrateSingleLegacyV3Chat(
   const row = chatRowSchema.parse(firstRow);
   if (!migratedCharacterIds.has(row.character_id)) return false;
 
-  const base: JsonObject = { name: row.name, note: row.note };
-  if (row.folder_id !== null) base.folderId = row.folder_id;
-  if (row.last_message_time !== null) base.lastDate = row.last_message_time;
+  const base = {
+    name: row.name,
+    note: row.note,
+    ...(row.folder_id !== null ? { folderId: row.folder_id } : {}),
+    ...(row.last_message_time !== null ? { lastDate: row.last_message_time } : {}),
+  };
 
   const decoded = hasNodes
-    ? asJsonObject(
-        await loadExtensionNodesStreamed(trx, "chat_extension_nodes", id),
-      )
+    ? await loadExtensionObjectStreamed(trx, "chat_extension_nodes", id)
     : null;
   const merged = decoded ? { ...decoded, ...base } : { ...base };
   const split = splitChat({
     id: row.id,
     characterId: row.character_id,
     position: normalizeLegacyPosition(row.position),
-    data: merged,
+    data: parseChatDocument(merged),
   });
   await writeChatSplit(trx, row.id, split);
   return true;
@@ -287,27 +293,30 @@ export async function migrateLegacyV3Chats(
  */
 function buildMessageDocument(
   row: LegacyV3MessageRow,
-  decoded: JsonObject | null,
-): JsonObject {
+  decoded: SqlRow | null,
+): SqlRow {
   const base = decoded ?? {};
   const content =
     row.content_encoded !== null
       ? decodeUtf16LeBase64(row.content_encoded)
       : (row.content_text ?? "");
 
-  const merged: JsonObject = {
+  const merged: SqlRow = {
     ...base,
     role: row.role === "char" ? "char" : "user",
     data: content,
+    ...(row.sender_name !== null ? { name: row.sender_name } : {}),
+    ...(row.sent_time !== null ? { time: row.sent_time } : {}),
   };
-  if (row.sender_name !== null) merged.name = row.sender_name;
-  if (row.sent_time !== null) merged.time = row.sent_time;
-  applyGenerationInfo(merged, base.generationInfo, {
-    model: row.generation_model,
-    inputTokens: row.input_tokens,
-    outputTokens: row.output_tokens,
-  });
-  return merged;
+  return applyGenerationInfo(
+    merged,
+    readSqlRowProperty(base, "generationInfo"),
+    {
+      model: row.generation_model,
+      inputTokens: row.input_tokens,
+      outputTokens: row.output_tokens,
+    },
+  );
 }
 
 /**
@@ -358,7 +367,7 @@ async function loadSmallMessageNodeBatch(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
   messageIds: readonly string[],
-  target: Map<string, JsonObject>,
+  target: Map<string, SqlRow>,
 ): Promise<void> {
   if (messageIds.length === 0) return;
   const placeholders = sql.join(
@@ -383,7 +392,7 @@ async function loadSmallMessageNodeBatch(
     }
   }
   for (const [messageId, rows] of grouped.entries()) {
-    const decoded = asJsonObject(decodeExtensionNodes(rows));
+    const decoded = decodeExtensionObject(rows);
     if (decoded) target.set(messageId, decoded);
   }
 }
@@ -406,11 +415,11 @@ async function decodeMessageExtensionObjects(
   chatId: string,
   messages: readonly LegacyV3MessageRow[],
 ): Promise<{
-  readonly smallDecoded: Map<string, JsonObject>;
+  readonly smallDecoded: Map<string, SqlRow>;
   readonly largeIds: Set<string>;
 }> {
   const counts = await countMessageExtensionNodes(trx, chatId, messages);
-  const smallDecoded = new Map<string, JsonObject>();
+  const smallDecoded = new Map<string, SqlRow>();
   const largeIds = new Set<string>();
   let batchIds: string[] = [];
   let batchNodes = 0;
@@ -488,21 +497,19 @@ async function migrateMessagePage(
   };
   const decoded = options.hasNodes
     ? await decodeMessageExtensionObjects(trx, chatId, messages)
-    : { smallDecoded: new Map<string, JsonObject>(), largeIds: new Set<string>() };
+    : { smallDecoded: new Map<string, SqlRow>(), largeIds: new Set<string>() };
   const buffers = createMessageBatchBuffers();
 
   for (const message of messages) {
     const ext = decoded.largeIds.has(message.id)
-      ? asJsonObject(
-          await loadMessageExtensionNodesStreamed(trx, chatId, message.id),
-        )
+      ? await loadMessageExtensionObjectStreamed(trx, chatId, message.id)
       : (decoded.smallDecoded.get(message.id) ?? null);
     const doc = buildMessageDocument(message, ext);
     const split = splitMessage({
       id: message.id,
       chatId,
       position: normalizeLegacyPosition(message.position),
-      data: doc,
+      data: parseMessageDocument(doc),
     });
     pushSplitMessageRows(buffers, chatId, split, options.nowIso);
     await flushMessageBatchBuffersIfLarge(trx, buffers);

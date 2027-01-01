@@ -1,9 +1,31 @@
+import { z } from "zod";
 import {
-  parseJsonArrayText,
-  parseJsonObjectText,
-  type JsonObject,
-  type JsonValue,
-} from "./json";
+  parseCbsArrayText,
+  parseCbsContainerText,
+  parseCbsDictText,
+  parseCbsValueText,
+  type CbsArray,
+  type CbsContainer,
+  type CbsDict,
+} from "./boundaries/cbsJson";
+
+export {
+  parseCbsArrayText,
+  parseCbsContainerText,
+  parseCbsDictText,
+  parseCbsValueText,
+  type CbsArray,
+  type CbsContainer,
+  type CbsDict,
+};
+
+export const cbsPrimitiveSchema = z.union([
+  z.string(),
+  z.number().finite(),
+  z.boolean(),
+  z.null(),
+]);
+export type CbsPrimitive = z.infer<typeof cbsPrimitiveSchema>;
 
 const enMonthLongFormatter = new Intl.DateTimeFormat("en-US", {
   month: "long",
@@ -149,28 +171,29 @@ export function dateTimeFormat(main: string, time = 0): string {
 }
 
 /**
- * Parses a `§`-delimited or JSON array literal into JSON values.
- * `§` 구분 또는 JSON 배열 문자열을 JSON 값 배열로 파싱함.
+ * Parses a `§`-delimited or JSON array literal into opaque entries.
+ * `§` 구분 또는 JSON 배열 문자열을 불투명 항목 배열로 파싱함.
  *
  * @param p1 - Raw list text. 원본 목록 텍스트.
- * @returns Parsed JSON values. 파싱된 JSON 값 배열.
+ * @returns Parsed entries. 파싱된 항목 배열.
  */
-export function parseArray(p1: string): JsonValue[] {
-  const parsed = parseJsonArrayText(p1);
+export function parseArray(p1: string): CbsArray {
+  const parsed = parseCbsArrayText(p1);
   if (parsed !== null) return parsed;
 
   return p1.split("§");
 }
 
 /**
- * Parses a JSON object string, falling back to an empty object.
- * JSON 객체 문자열을 파싱하며 실패 시 빈 객체를 반환함.
+ * Parses a JSON object string, returning an empty dictionary when invalid.
+ * JSON 객체 문자열을 파싱하며 유효하지 않으면 빈 딕셔너리를 반환함.
  *
  * @param p1 - Raw object text. 원본 객체 텍스트.
- * @returns Parsed JSON object. 파싱된 JSON 객체.
+ * @returns Parsed CBS dictionary. 파싱된 CBS 딕셔너리.
  */
-export function parseDict(p1: string): JsonObject {
-  return parseJsonObjectText(p1) ?? {};
+export function parseDict(p1: string): CbsDict {
+  const parsed = parseCbsDictText(p1);
+  return parsed === null ? {} : parsed;
 }
 
 /**
@@ -180,11 +203,9 @@ export function parseDict(p1: string): JsonObject {
  * @param p1 - Values to serialize. 직렬화할 값들.
  * @returns JSON string. JSON 문자열.
  */
-export function makeArray(p1: JsonValue[]): string {
-  const len = p1.length;
+export function makeArray(p1: CbsArray): string {
   let needsEscape = false;
-  for (let i = 0; i < len; i++) {
-    const item = p1[i];
+  for (const item of p1) {
     if (typeof item === "string" && item.includes("::")) {
       needsEscape = true;
       break;
@@ -192,14 +213,11 @@ export function makeArray(p1: JsonValue[]): string {
   }
   if (!needsEscape) return JSON.stringify(p1);
 
-  const escaped = new Array<JsonValue>(len);
-  for (let i = 0; i < len; i++) {
-    const item = p1[i];
-    escaped[i] =
-      typeof item === "string" && item.includes("::")
-        ? item.replaceAll("::", "\\u003A\\u003A")
-        : item;
-  }
+  const escaped = Array.from(p1, (item) =>
+    typeof item === "string" && item.includes("::")
+      ? item.replaceAll("::", "\\u003A\\u003A")
+      : item,
+  );
   return JSON.stringify(escaped);
 }
 

@@ -1,6 +1,5 @@
 <script lang="ts">
-    import { Template } from '@huggingface/jinja';
-    import { z } from "zod";
+    import { renderJinjaPlayground } from "src/ts/process/boundaries/jinjaPlayground";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     let input = $state("");
     let json = $state(JSON.stringify({
@@ -15,12 +14,10 @@
         "bos_token": ""
     }, null, 4))
     let output = $state("");
+
     const onInput = () => {
         try {
-            const template = new Template(input);
-            const parsed: unknown = JSON.parse(json);
-            const values = z.record(z.string(), z.unknown()).parse(parsed);
-            output = template.render(values);
+            output = renderJinjaPlayground(input, json);
         } catch (e) {
             // Log the stack when available, otherwise log the thrown value.
             console.error(e instanceof Error ? (e.stack ?? e.message) : e);

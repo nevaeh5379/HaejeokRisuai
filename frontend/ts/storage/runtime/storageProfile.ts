@@ -1,30 +1,26 @@
 /**
  * Configuration that determines where the application stores its data.
  * 애플리케이션 데이터 저장 위치를 결정하는 설정.
- *
- * @module storageProfile
  */
 
 import { z } from "zod";
 
-const storageProfileRawSchema = z.discriminatedUnion("mode", [
-  z.object({
-    version: z.literal(1),
-    mode: z.literal("local"),
-  }),
-  z.object({
-    version: z.literal(1),
-    mode: z.literal("remote"),
-    baseUrl: z.string(),
-    allowInsecureHttp: z.boolean(),
-  }),
-]);
-
-const storageMethodsSchema = z.object({
-  getItem: z.function(),
-  setItem: z.function(),
-  removeItem: z.function(),
+const localStorageProfileSchema = z.strictObject({
+  version: z.literal(1),
+  mode: z.literal("local"),
 });
+
+const remoteStorageProfileSchema = z.strictObject({
+  version: z.literal(1),
+  mode: z.literal("remote"),
+  baseUrl: z.string(),
+  allowInsecureHttp: z.boolean(),
+});
+
+const storageProfileRawSchema = z.discriminatedUnion("mode", [
+  localStorageProfileSchema,
+  remoteStorageProfileSchema,
+]);
 
 /**
  * The key used to store and retrieve the storage profile from `localStorage`.
@@ -45,33 +41,17 @@ export type StorageProfilePlatform = "web" | "tauri" | "capacitor" | "node";
  * A storage profile that saves data locally on the current device.
  * 현재 기기에 데이터를 로컬로 저장하는 설정.
  */
-export interface LocalStorageProfile {
-  /** Profile schema version. Always `1`. / 설정 스키마 버전. 항상 `1`. */
-  readonly version: 1;
-  /** Storage mode. / 저장 모드. */
-  readonly mode: "local";
-}
+export type LocalStorageProfile = Readonly<
+  z.infer<typeof localStorageProfileSchema>
+>;
 
 /**
  * A storage profile that saves data to a remote server.
  * 원격 서버에 데이터를 저장하는 설정.
  */
-export interface RemoteStorageProfile {
-  /** Profile schema version. Always `1`. / 설정 스키마 버전. 항상 `1`. */
-  readonly version: 1;
-  /** Storage mode. / 저장 모드. */
-  readonly mode: "remote";
-  /**
-   * The base URL of the remote storage server. Must be an origin only (no path, query, or fragment).
-   * 원격 저장 서버 기본 URL. Origin 형태여야 함 (경로, 쿼리, 프래그먼트 제외).
-   */
-  readonly baseUrl: string;
-  /**
-   * Whether to allow insecure HTTP connections. HTTPS is always allowed.
-   * 보안되지 않은 HTTP 연결 허용 여부. HTTPS는 항상 허용.
-   */
-  readonly allowInsecureHttp: boolean;
-}
+export type RemoteStorageProfile = Readonly<
+  z.infer<typeof remoteStorageProfileSchema>
+>;
 
 /**
  * A union type representing either a local or remote storage profile.
@@ -232,7 +212,7 @@ export class RemoteStorageUrl {
    * @param input - The URL string to parse. Leading/trailing whitespace is trimmed. / 파싱할 URL 문자열. 앞뒤 공백 제거됨.
    * @param options - Validation options. / 검증 옵션.
    * @returns A validated `RemoteStorageUrl` instance. / 검증된 `RemoteStorageUrl` 인스턴스.
-   * @throws {StorageProfileError} If the input is empty, not a valid URL, or fails validation rules. / 입력값이 비어 있거나, 유효하지 않은 URL이거나, 검증 규칙 위반 시 발생.
+   * @throws {@link StorageProfileError} If the input is empty, not a valid URL, or fails validation rules. / 입력값이 비어 있거나, 유효하지 않은 URL이거나, 검증 규칙 위반 시 발생.
    */
   static parse(
     input: string,
@@ -263,10 +243,9 @@ export class RemoteStorageUrl {
    * @returns A validated `RemoteStorageUrl` instance, or `null` if validation fails. / 검증된 `RemoteStorageUrl` 인스턴스 또는 검증 실패 시 `null`.
    */
   static tryParse(
-    input: unknown,
+    input: string,
     options: RemoteStorageUrlOptions,
   ): RemoteStorageUrl | null {
-    if (typeof input !== "string") return null;
     try {
       return RemoteStorageUrl.parse(input, options);
     } catch {
@@ -283,7 +262,7 @@ export class RemoteStorageUrl {
    *
    * @param url - The URL to validate. / 검증할 URL.
    * @param options - Validation options. / 검증 옵션.
-   * @throws {StorageProfileError} On the first validation failure. / 첫 검증 실패 시 발생.
+   * @throws {@link StorageProfileError} On the first validation failure. / 첫 검증 실패 시 발생.
    */
   private static assertAllowed(
     url: URL,
@@ -356,7 +335,7 @@ export class StorageProfileFactory {
    * @param baseUrl - The URL of the remote storage server. / 원격 저장 서버 URL.
    * @param options - Validation options for the server URL. / 서버 URL 검증 옵션.
    * @returns A `RemoteStorageProfile` instance. / `RemoteStorageProfile` 인스턴스.
-   * @throws {StorageProfileError} If the `baseUrl` is invalid or fails validation. / `baseUrl`이 유효하지 않거나 검증 실패 시 발생.
+   * @throws {@link StorageProfileError} If the `baseUrl` is invalid or fails validation. / `baseUrl`이 유효하지 않거나 검증 실패 시 발생.
    */
   static remote(
     baseUrl: string,
@@ -380,7 +359,7 @@ export class StorageProfileFactory {
    * @param value - The data to parse. / 파싱할 데이터.
    * @returns A `StorageProfile` instance, or `null` if the data cannot be parsed. / `StorageProfile` 인스턴스 또는 파싱 실패 시 `null`.
    */
-  static parse(value: unknown): StorageProfile | null {
+  static parse(value: StorageProfile | object): StorageProfile | null {
     const parsed = storageProfileRawSchema.safeParse(value);
     if (!parsed.success) return null;
     if (parsed.data.mode === "local") return StorageProfileFactory.local();
@@ -407,39 +386,22 @@ export class StorageProfileFactory {
    * @param value - The value to check. / 확인할 값.
    * @returns `true` if the value is a valid `StorageProfile`. / 유효한 `StorageProfile`이면 `true`.
    */
-  static isStorageProfile(value: unknown): boolean {
+  static isStorageProfile(value: StorageProfile | object): boolean {
     return StorageProfileFactory.parse(value) !== null;
   }
 }
 
-function callStorageFunction(
-  fn: unknown,
-  receiver: object,
-  args: string[],
-): unknown {
-  if (typeof fn !== "function") return undefined;
-  return Reflect.apply(fn, receiver, args);
-}
-
 function readLocalStorageStore(): StorageProfileStore | null {
   if (typeof localStorage === "undefined") return null;
-  const candidate: unknown = localStorage;
-  if (candidate === null || typeof candidate !== "object") return null;
-  const parsed = storageMethodsSchema.safeParse(candidate);
-  if (!parsed.success) return null;
-  const { getItem, setItem, removeItem } = parsed.data;
-  return {
-    getItem: (key) => {
-      const value = callStorageFunction(getItem, candidate, [key]);
-      return typeof value === "string" ? value : null;
-    },
-    setItem: (key, value) => {
-      callStorageFunction(setItem, candidate, [key, value]);
-    },
-    removeItem: (key) => {
-      callStorageFunction(removeItem, candidate, [key]);
-    },
-  };
+  const store: Partial<StorageProfileStore> = localStorage;
+  if (
+    typeof store.getItem !== "function" ||
+    typeof store.setItem !== "function" ||
+    typeof store.removeItem !== "function"
+  ) {
+    return null;
+  }
+  return localStorage;
 }
 
 /**
@@ -476,7 +438,7 @@ export class StorageProfileRepository {
    * `globalThis.localStorage`를 사용하는 Repository 생성.
    *
    * @returns A `StorageProfileRepository` using `localStorage`. / `localStorage` 기반 `StorageProfileRepository` 인스턴스.
-   * @throws {StorageProfileError} If `localStorage` is not available in the environment. / `localStorage` 사용 불가 시 발생.
+   * @throws {@link StorageProfileError} If `localStorage` is not available in the environment. / `localStorage` 사용 불가 시 발생.
    */
   static default(): StorageProfileRepository {
     try {
@@ -505,7 +467,9 @@ export class StorageProfileRepository {
     const encoded = this.store.getItem(this.key);
     if (!encoded) return null;
     try {
-      return StorageProfileFactory.parse(JSON.parse(encoded));
+      const parsed = storageProfileRawSchema.safeParse(JSON.parse(encoded));
+      if (!parsed.success) return null;
+      return StorageProfileFactory.parse(parsed.data);
     } catch {
       return null;
     }
@@ -516,7 +480,7 @@ export class StorageProfileRepository {
    * 설정을 파싱하여 저장소에 저장.
    *
    * @param profile - The profile to save. / 저장할 설정.
-   * @throws {StorageProfileError} If the profile is invalid and cannot be saved. / 설정이 유효하지 않아 저장 불가 시 발생.
+   * @throws {@link StorageProfileError} If the profile is invalid and cannot be saved. / 설정이 유효하지 않아 저장 불가 시 발생.
    */
   save(profile: StorageProfile): void {
     const parsed = StorageProfileFactory.parse(profile);

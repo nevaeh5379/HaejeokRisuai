@@ -1,77 +1,4 @@
-export type ModelJobStatus = (typeof MODEL_JOB_STATUSES)[number];
-
-export type TerminalModelJobStatus =
-  (typeof MODEL_JOB_TERMINAL_STATUSES)[number];
-
-export type ModelJobFilter = (typeof MODEL_JOB_FILTERS)[number];
-
-export interface CreateModelJobRequest {
-  targetUrl: string;
-  method?: string;
-  headers?: Record<string, string>;
-  body: string;
-  chatId: string;
-  generationId?: string;
-  protocol?: string;
-  model?: string;
-  speakerId?: string;
-  streaming?: boolean;
-  recoverable?: boolean;
-  timeoutMs?: number;
-}
-
-export interface NormalizedCreateModelJobRequest {
-  targetUrl: string;
-  targetOrigin: string;
-  method: "POST";
-  headers?: Record<string, string>;
-  body: string;
-  chatId: string;
-  generationId: string | null;
-  protocol: string;
-  model: string | null;
-  speakerId: string | null;
-  streaming: boolean;
-  recoverable: boolean;
-  timeoutMs?: number;
-}
-
-export interface DurableModelJobRecord {
-  id: string;
-  chatId: string;
-  generationId: string | null;
-  protocol: string;
-  model: string | null;
-  speakerId: string | null;
-  targetOrigin?: string;
-  streaming: boolean;
-  recoverable: boolean;
-  status: ModelJobStatus;
-  upstreamStatus: number | null;
-  contentType?: string | null;
-  error: string | null;
-  createdAt: number;
-  endedAt?: number | null;
-  bytes?: number;
-  claimed?: boolean;
-  sourceClientId?: string | null;
-}
-
-export interface CreateModelJobResponse {
-  jobId: string;
-}
-
-export interface ListModelJobsResponse {
-  jobs: DurableModelJobRecord[];
-}
-
-export type NormalizeModelJobCreateResult =
-  | {
-      value: NormalizedCreateModelJobRequest;
-      error?: never;
-      httpStatus?: never;
-    }
-  | { value?: never; error: string; httpStatus: number };
+import { z } from "zod";
 
 const MODEL_JOB_STATUSES: readonly ["running", "done", "failed", "aborted"] =
   Object.freeze(["running", "done", "failed", "aborted"]);
@@ -81,102 +8,166 @@ const MODEL_JOB_FILTERS: readonly ["active", "unclaimed", "running"] =
   Object.freeze(["active", "unclaimed", "running"]);
 const DEFAULT_MODEL_JOB_MAX_BODY_BYTES: number = 16 * 1024 * 1024;
 
-function property(value: object, key: string): unknown {
-  return Object.getOwnPropertyDescriptor(value, key)?.value;
-}
+export const modelJobStatusSchema = z.enum(MODEL_JOB_STATUSES);
+export const terminalModelJobStatusSchema = z.enum(MODEL_JOB_TERMINAL_STATUSES);
+export const modelJobFilterSchema = z.enum(MODEL_JOB_FILTERS);
 
-function optionalString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
+export type ModelJobStatus = z.infer<typeof modelJobStatusSchema>;
+export type TerminalModelJobStatus = z.infer<
+  typeof terminalModelJobStatusSchema
+>;
+export type ModelJobFilter = z.infer<typeof modelJobFilterSchema>;
 
-function boundedString(value: unknown, maxLength: number): string | null {
-  return typeof value === "string" ? value.slice(0, maxLength) : null;
-}
+const MODEL_JOB_TEXT_LIMIT = 160;
 
-function parseTargetUrl(value: unknown): URL | null {
-  if (typeof value !== "string" || !value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url : null;
-  } catch {
-    return null;
+const boundedOptionalTextSchema = (maxLength: number) =>
+  z
+    .string()
+    .transform((value) => value.slice(0, maxLength))
+    .optional();
+
+export const createModelJobRequestSchema = z.object({
+  targetUrl: z.url({ protocol: /^https?$/ }),
+  method: z.string().optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  body: z.string().optional(),
+  chatId: z.string().min(1),
+  generationId: z.string().optional(),
+  protocol: z.string().optional(),
+  model: boundedOptionalTextSchema(MODEL_JOB_TEXT_LIMIT),
+  speakerId: boundedOptionalTextSchema(MODEL_JOB_TEXT_LIMIT),
+  streaming: z.boolean().optional(),
+  recoverable: z.boolean().optional(),
+  timeoutMs: z.number().optional(),
+});
+export type CreateModelJobRequest = z.infer<
+  typeof createModelJobRequestSchema
+>;
+
+export const normalizedCreateModelJobRequestSchema = z.strictObject({
+  targetUrl: z.string(),
+  targetOrigin: z.string(),
+  method: z.literal("POST"),
+  headers: z.record(z.string(), z.string()).optional(),
+  body: z.string(),
+  chatId: z.string().min(1),
+  generationId: z.string().nullable(),
+  protocol: z.string(),
+  model: z.string().nullable(),
+  speakerId: z.string().nullable(),
+  streaming: z.boolean(),
+  recoverable: z.boolean(),
+  timeoutMs: z.number().optional(),
+});
+export type NormalizedCreateModelJobRequest = z.infer<
+  typeof normalizedCreateModelJobRequestSchema
+>;
+
+export const durableModelJobRecordSchema = z.strictObject({
+  id: z.string(),
+  chatId: z.string(),
+  generationId: z.string().nullable(),
+  protocol: z.string(),
+  model: z.string().nullable(),
+  speakerId: z.string().nullable(),
+  targetOrigin: z.string().optional(),
+  streaming: z.boolean(),
+  recoverable: z.boolean(),
+  status: modelJobStatusSchema,
+  upstreamStatus: z.number().nullable(),
+  contentType: z.string().nullable().optional(),
+  error: z.string().nullable(),
+  createdAt: z.number(),
+  endedAt: z.number().nullable().optional(),
+  bytes: z.number().optional(),
+  claimed: z.boolean().optional(),
+  sourceClientId: z.string().nullable().optional(),
+});
+export type DurableModelJobRecord = z.infer<
+  typeof durableModelJobRecordSchema
+>;
+
+export const createModelJobResponseSchema = z.strictObject({
+  jobId: z.string(),
+});
+export type CreateModelJobResponse = z.infer<
+  typeof createModelJobResponseSchema
+>;
+
+export const listModelJobsResponseSchema = z.strictObject({
+  jobs: z.array(durableModelJobRecordSchema),
+});
+export type ListModelJobsResponse = z.infer<typeof listModelJobsResponseSchema>;
+
+export type NormalizeModelJobCreateResult =
+  | {
+      value: NormalizedCreateModelJobRequest;
+      error?: never;
+      httpStatus?: never;
+    }
+  | { value?: never; error: string; httpStatus: number };
+
+function normalizeError(error: z.ZodError): NormalizeModelJobCreateResult {
+  const field = error.issues[0]?.path.at(0) ?? null;
+  if (field === "targetUrl") {
+    return { error: "Invalid target URL", httpStatus: 400 };
   }
+  if (field === "method") {
+    return { error: "Invalid method", httpStatus: 400 };
+  }
+  if (field === null || field === "chatId") {
+    return { error: "chatId is required", httpStatus: 400 };
+  }
+  return { error: "Invalid request body", httpStatus: 400 };
 }
 
-function parseHeaders(value: unknown): Record<string, string> | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const result: Record<string, string> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (typeof item !== "string") return undefined;
-    result[key] = item;
-  }
-  return result;
-}
-
-function normalizeValue(
-  body: object,
+function buildNormalizedRequest(
+  request: CreateModelJobRequest,
   targetUrl: URL,
-  maxBodyBytes: number,
-): NormalizeModelJobCreateResult {
-  const rawBody = property(body, "body");
-  const requestBody = typeof rawBody === "string" ? rawBody : "";
-  if (Buffer.byteLength(requestBody, "utf8") > maxBodyBytes) {
-    return { error: "Request body too large", httpStatus: 413 };
-  }
-  const methodValue = property(body, "method");
-  const method =
-    typeof methodValue === "string" ? methodValue.toUpperCase() : "POST";
-  if (method !== "POST") return { error: "Invalid method", httpStatus: 400 };
-
-  const generationId = optionalString(property(body, "generationId"));
-  const protocolValue = property(body, "protocol");
-  const model = boundedString(property(body, "model"), 160);
-  const speakerId = boundedString(property(body, "speakerId"), 160);
-  const timeout = property(body, "timeoutMs");
+  body: string,
+): NormalizedCreateModelJobRequest {
   return {
-    value: {
-      targetUrl: targetUrl.toString(),
-      targetOrigin: `${targetUrl.origin}${targetUrl.pathname}`,
-      method: "POST",
-      headers: parseHeaders(property(body, "headers")),
-      body: requestBody,
-      chatId: "",
-      generationId,
-      protocol: typeof protocolValue === "string" ? protocolValue : "unknown",
-      model,
-      speakerId,
-      streaming: property(body, "streaming") === true,
-      recoverable: property(body, "recoverable") !== false,
-      timeoutMs: typeof timeout === "number" ? timeout : undefined,
-    },
+    targetUrl: targetUrl.toString(),
+    targetOrigin: `${targetUrl.origin}${targetUrl.pathname}`,
+    method: "POST",
+    headers: request.headers,
+    body,
+    chatId: request.chatId,
+    generationId: request.generationId ?? null,
+    protocol: request.protocol ?? "unknown",
+    model: request.model ?? null,
+    speakerId: request.speakerId ?? null,
+    streaming: request.streaming === true,
+    recoverable: request.recoverable !== false,
+    timeoutMs: request.timeoutMs,
   };
 }
 
+/**
+ * Validates and normalizes a durable model-job creation request.
+ * 내구성 모델 잡 생성 요청을 검증하고 정규화한다.
+ *
+ * @param arg - Raw model-job create request. 원시 모델 잡 생성 요청.
+ * @param options - Body size limit overrides. 본문 크기 제한 재정의.
+ * @returns Normalized request or a client error. 정규화된 요청 또는 클라이언트 오류.
+ */
 function normalizeModelJobCreateRequest(
-  arg: unknown,
-  options?: { maxBodyBytes?: number },
-): NormalizeModelJobCreateResult;
-function normalizeModelJobCreateRequest(
-  arg?: unknown,
+  arg: CreateModelJobRequest | undefined,
   { maxBodyBytes = DEFAULT_MODEL_JOB_MAX_BODY_BYTES }: {
     maxBodyBytes?: number;
   } = {},
 ): NormalizeModelJobCreateResult {
-  if (!arg || typeof arg !== "object" || Array.isArray(arg)) {
-    return { error: "chatId is required", httpStatus: 400 };
+  const parsed = createModelJobRequestSchema.safeParse(arg);
+  if (!parsed.success) return normalizeError(parsed.error);
+  const request = parsed.data;
+  const requestBody = request.body ?? "";
+  if (Buffer.byteLength(requestBody, "utf8") > maxBodyBytes) {
+    return { error: "Request body too large", httpStatus: 413 };
   }
-  const chatId = property(arg, "chatId");
-  if (typeof chatId !== "string" || !chatId) {
-    return { error: "chatId is required", httpStatus: 400 };
-  }
-  const targetUrl = parseTargetUrl(property(arg, "targetUrl"));
-  if (!targetUrl) return { error: "Invalid target URL", httpStatus: 400 };
-  const result = normalizeValue(arg, targetUrl, maxBodyBytes);
-  if ("error" in result) return result;
-  return { value: { ...result.value, chatId } };
+  const method = (request.method ?? "POST").toUpperCase();
+  if (method !== "POST") return { error: "Invalid method", httpStatus: 400 };
+  const targetUrl = new URL(request.targetUrl);
+  return { value: buildNormalizedRequest(request, targetUrl, requestBody) };
 }
 
 export {

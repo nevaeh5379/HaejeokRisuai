@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
+import type { Database } from "../../../../protocol/domain/legacy/database.ts";
+import type {
+  character,
+  groupChat,
+} from "../../../../protocol/domain/legacy/character.ts";
+import type { Chat, Message } from "../../../../protocol/domain/legacy/chat.ts";
+import {
+  sqlSettingUpsertSchema,
+  type SqlSettingUpsert,
+} from "../../../../protocol/domain/settingSchema.ts";
 import settings from "../../../../protocol/settings.ts";
-import type { JsonObject } from "../../../../protocol/json.ts";
 
 const LEGACY_PERSONA_MIRROR_KEY_SET = new Set<string>(
   settings.LEGACY_PERSONA_MIRROR_KEYS,
@@ -15,7 +23,7 @@ export interface FullBackupPayloadOptions {
 interface FullBackupCharacterRecord {
   id: string;
   position: number;
-  data: unknown;
+  data: object;
 }
 
 /** Chat row emitted by the full backup payload. */
@@ -23,7 +31,7 @@ interface FullBackupChatRecord {
   id: string;
   characterId: string;
   position: number;
-  data: unknown;
+  data: object;
 }
 
 /** Message row emitted by the full backup payload. */
@@ -31,7 +39,7 @@ interface FullBackupMessageRecord {
   id: string;
   chatId: string;
   position: number;
-  data: unknown;
+  data: object;
 }
 
 /** Per-chat list of emitted message ids. */
@@ -46,39 +54,6 @@ interface FullBackupChatManifest {
   ids: string[];
 }
 
-/** Source chat shape read from the database. */
-interface FullPayloadSourceChat {
-  id?: string;
-  message?: Array<{ chatId?: string }>;
-  messagesLoaded?: boolean;
-  detailsLoaded?: boolean;
-}
-
-/** Source shape read from the database. */
-interface FullPayloadSourceCharacter {
-  chaId?: string;
-  chats?: FullPayloadSourceChat[];
-  detailsLoaded?: boolean;
-}
-
-const sourceMessageSchema = z.looseObject({
-  chatId: z.string().optional().catch(undefined),
-});
-
-const sourceChatSchema = z.looseObject({
-  id: z.string().optional().catch(undefined),
-  message: z.array(sourceMessageSchema).optional().catch(undefined),
-  messagesLoaded: z.boolean().optional().catch(undefined),
-  detailsLoaded: z.boolean().optional().catch(undefined),
-});
-
-/** Validates untrusted character rows while preserving their extra fields. */
-const sourceCharacterSchema = z.looseObject({
-  chaId: z.string().optional().catch(undefined),
-  chats: z.array(sourceChatSchema).optional().catch(undefined),
-  detailsLoaded: z.boolean().optional().catch(undefined),
-});
-
 /** Accumulated payload rows emitted while walking the source database. */
 interface FullBackupPayloadRows {
   characters: FullBackupCharacterRecord[];
@@ -89,16 +64,25 @@ interface FullBackupPayloadRows {
   messageManifests: FullBackupMessageManifest[];
 }
 
-function characterDataOf(character: FullPayloadSourceCharacter): object {
-  const data = { ...character };
+type FullBackupCharacter = (character | groupChat) & {
+  detailsLoaded?: boolean;
+};
+
+type FullBackupChat = Chat & {
+  messagesLoaded?: boolean;
+  detailsLoaded?: boolean;
+};
+
+function characterDataOf(entry: FullBackupCharacter): object {
+  const data: Partial<FullBackupCharacter> = { ...entry };
   delete data.chats;
   delete data.chaId;
   delete data.detailsLoaded;
   return data;
 }
 
-function chatDataOf(chat: FullPayloadSourceChat): object {
-  const data = { ...chat };
+function chatDataOf(chat: FullBackupChat): object {
+  const data: Partial<FullBackupChat> = { ...chat };
   delete data.message;
   delete data.id;
   delete data.messagesLoaded;
@@ -106,39 +90,36 @@ function chatDataOf(chat: FullPayloadSourceChat): object {
   return data;
 }
 
-function messageDataOf(message: { chatId?: string }): object {
-  const data = { ...message };
+function messageDataOf(message: Message): object {
+  const data: Partial<Message> = { ...message };
   delete data.chatId;
   return data;
 }
 
 function collectRootUpserts(
-  database: JsonObject,
-): Array<{ key: string; value: unknown }> {
-  const rootUpserts: Array<{ key: string; value: unknown }> = [];
+  database: Partial<Database>,
+): SqlSettingUpsert[] {
+  const rootUpserts: SqlSettingUpsert[] = [];
   for (const [key, value] of Object.entries(database)) {
-    if (
-      key === "characters" ||
-      value === null ||
-      LEGACY_PERSONA_MIRROR_KEY_SET.has(key)
-    ) {
+    if (key === "characters" || LEGACY_PERSONA_MIRROR_KEY_SET.has(key)) {
       continue;
     }
 
-    rootUpserts.push({ key, value });
+    const parsed = sqlSettingUpsertSchema.safeParse({ key, value });
+    if (parsed.success) rootUpserts.push(parsed.data);
   }
   return rootUpserts;
 }
 
 function collectMessageRecords(
   rows: FullBackupPayloadRows,
-  chat: FullPayloadSourceChat,
+  chat: FullBackupChat,
   chatId: string,
   idFactory: () => string,
 ): void {
   const messageIds: string[] = [];
   if (chat.messagesLoaded !== false) {
-    const sourceMessages = Array.isArray(chat.message) ? chat.message : [];
+    const sourceMessages = chat.message;
     for (
       let messagePosition = 0;
       messagePosition < sourceMessages.length;
@@ -163,7 +144,7 @@ function collectMessageRecords(
 function collectChatRecords(
   rows: FullBackupPayloadRows,
   characterId: string,
-  sourceChats: FullPayloadSourceChat[],
+  sourceChats: FullBackupChat[],
   idFactory: () => string,
 ): void {
   const chatIds: string[] = [];
@@ -190,7 +171,7 @@ function collectChatRecords(
 }
 
 function collectCharacterRecords(
-  sourceCharacters: FullPayloadSourceCharacter[],
+  sourceCharacters: FullBackupCharacter[],
   idFactory: () => string,
 ): FullBackupPayloadRows {
   const rows: FullBackupPayloadRows = {
@@ -207,45 +188,38 @@ function collectCharacterRecords(
     characterPosition < sourceCharacters.length;
     characterPosition++
   ) {
-    const character = sourceCharacters[characterPosition];
-    const characterId = character.chaId || idFactory();
-    character.chaId = characterId;
+    const entry = sourceCharacters[characterPosition];
+    const characterId = entry.chaId || idFactory();
+    entry.chaId = characterId;
     rows.characterIds.push(characterId);
 
     rows.characters.push({
       id: characterId,
       position: characterPosition,
-      data: characterDataOf(character),
+      data: characterDataOf(entry),
     });
 
-    const sourceChats = Array.isArray(character.chats) ? character.chats : [];
-    collectChatRecords(rows, characterId, sourceChats, idFactory);
+    collectChatRecords(rows, characterId, entry.chats, idFactory);
   }
 
   return rows;
 }
 
-function parseSourceCharacters(
-  value: unknown,
-): FullPayloadSourceCharacter[] {
-  const sourceCharacters: FullPayloadSourceCharacter[] = [];
-  if (!Array.isArray(value)) return sourceCharacters;
-  for (let index = 0; index < value.length; index += 1) {
-    const item: unknown = value[index];
-    const parsed = sourceCharacterSchema.safeParse(item);
-    if (parsed.success) sourceCharacters.push(parsed.data);
-  }
-  return sourceCharacters;
-}
-
+/**
+ * Builds a full-replacement SQL sync payload from a typed database snapshot.
+ * 타입이 지정된 데이터베이스 스냅샷에서 전체 교체 SQL 동기화 페이로드를 생성함.
+ *
+ * @param database - Source database snapshot. 원본 데이터베이스 스냅샷.
+ * @param options - Optional ID generator overrides. 선택적 ID 생성기 재정의 옵션.
+ * @returns Full backup payload ready for SQL commit. SQL 커밋용 전체 백업 페이로드.
+ */
 export function buildFullBackupPayload(
-  database: JsonObject,
+  database: Partial<Database>,
   options: FullBackupPayloadOptions = {},
 ) {
   const idFactory = options.idFactory ?? randomUUID;
   const rootUpserts = collectRootUpserts(database);
-  const sourceCharacters = parseSourceCharacters(database.characters);
-  const rows = collectCharacterRecords(sourceCharacters, idFactory);
+  const rows = collectCharacterRecords(database.characters ?? [], idFactory);
 
   return {
     replaceAll: true,

@@ -5,9 +5,9 @@
  * Uses `.svelte.ts` extension to support reactive `langState` via Svelte 5 runes.
  */
 
-import type { SettingItem, SettingContext } from "./types";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { stringMapSchema } from "@risuai/protocol/domain/primitives.ts";
+import type { SettingItem, SettingContext, SettingsState, SettingKey } from "./types";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
 import * as m from "src/paraglide/messages";
@@ -29,7 +29,8 @@ import {
 
 export const langState = $state({ changed: false });
 
-type LocaleMessages = JsonObject;
+const localeMessagesSchema = stringMapSchema;
+type LocaleMessages = Record<string, string>;
 
 /**
  * Lazy JSON loaders for the raw message file of every supported locale.
@@ -65,7 +66,8 @@ const localeMessageLoaders = {
 async function loadLocaleMessages(lang: string): Promise<LocaleMessages> {
   const loader = localeMessageLoaders[resolveLocale(lang)];
   const module = await loader();
-  return parseJsonObject(module.default) ?? {};
+  const parsed = localeMessagesSchema.safeParse(module.default);
+  return parsed.success ? parsed.data : {};
 }
 
 /**
@@ -78,7 +80,7 @@ async function loadLocaleMessages(lang: string): Promise<LocaleMessages> {
  * @param ctx - Setting context. / 설정 컨텍스트.
  */
 async function handleUiLanguageChange(
-  val: unknown,
+  val: SettingsState[SettingKey],
   ctx: SettingContext,
 ): Promise<void> {
   let targetLanguage = typeof val === "string" ? val : (ctx.db.language ?? "");
@@ -122,17 +124,6 @@ async function handleUiLanguageChange(
 }
 
 /**
- * Reads the message of a caught value, preferring Error instances.
- * 포획된 값의 메시지를 읽되 Error 인스턴스를 우선함.
- *
- * @param error - Caught value. / 포획된 값.
- * @returns The message string. / 메시지 문자열.
- */
-function caughtMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/**
  * Imports a previously exported translation cache JSON file.
  * 이전에 내보낸 번역 캐시 JSON 파일을 가져옴.
  */
@@ -145,19 +136,17 @@ async function importTranslationCache(): Promise<void> {
       return;
     }
     const text = await files[0].text();
-    const parsed: unknown = JSON.parse(text);
-    const data = parseJsonObject(parsed);
-    if (data === null) {
-      void alertError("Invalid JSON format");
-      return;
-    }
-    const entries: [string, string][] = [];
-    for (const [key, value] of Object.entries(data)) {
-      if (typeof value !== "string") {
+    let messages: Record<string, string>;
+    try {
+      const validated = localeMessagesSchema.safeParse(JSON.parse(text));
+      if (!validated.success) {
         void alertError("Invalid JSON format");
         return;
       }
-      entries.push([key, value]);
+      messages = validated.data;
+    } catch {
+      void alertError("Invalid JSON format");
+      return;
     }
 
     const confirmed = await alertConfirm(
@@ -165,9 +154,7 @@ async function importTranslationCache(): Promise<void> {
     );
     if (!confirmed) return;
     alertWait(m.loading());
-    const { count, failed } = await importLLMCacheFromJSON(
-      Object.fromEntries(entries),
-    );
+    const { count, failed } = await importLLMCacheFromJSON(messages);
     if (failed > 0) {
       void alertError(
         m.importTranslationCacheFailed()
@@ -183,7 +170,7 @@ async function importTranslationCache(): Promise<void> {
       );
     }
   } catch (e) {
-    void alertError(caughtMessage(e));
+    void alertError(describeBoundaryError(e));
   }
 }
 
@@ -296,7 +283,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplKey",
     bindKey: "deeplOptions",
     getValue: (ctx) => ctx.db.deeplOptions?.key,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "string") {
         const current = ctx.db.deeplOptions ?? { key: "", freeApi: false };
         ctx.db.deeplOptions = { ...current, key: value };
@@ -313,7 +300,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplFreeKey",
     bindKey: "deeplOptions",
     getValue: (ctx) => ctx.db.deeplOptions?.freeApi,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "boolean") {
         const current = ctx.db.deeplOptions ?? { key: "", freeApi: false };
         ctx.db.deeplOptions = { ...current, freeApi: value };
@@ -330,7 +317,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplXUrl",
     bindKey: "deeplXOptions",
     getValue: (ctx) => ctx.db.deeplXOptions?.url,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "string") {
         const current = ctx.db.deeplXOptions ?? { url: "", token: "" };
         ctx.db.deeplXOptions = { ...current, url: value };
@@ -347,7 +334,7 @@ export const languageSettingsItems: SettingItem[] = [
     labelKey: "deeplXToken",
     bindKey: "deeplXOptions",
     getValue: (ctx) => ctx.db.deeplXOptions?.token,
-    setValue: (ctx, value: unknown) => {
+    setValue: (ctx, value) => {
       if (typeof value === "string") {
         const current = ctx.db.deeplXOptions ?? { url: "", token: "" };
         ctx.db.deeplXOptions = { ...current, token: value };
@@ -472,7 +459,7 @@ export const languageSettingsItems: SettingItem[] = [
           );
           alertNormal(m.exportTranslationCacheSuccess());
         } catch (e) {
-          void alertError(caughtMessage(e));
+          void alertError(describeBoundaryError(e));
         }
       },
     },
@@ -508,7 +495,7 @@ export const languageSettingsItems: SettingItem[] = [
           await clearLLMCache();
           alertNormal(m.clearTranslationCacheSuccess());
         } catch (e) {
-          void alertError(caughtMessage(e));
+          void alertError(describeBoundaryError(e));
         }
       },
     },

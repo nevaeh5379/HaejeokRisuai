@@ -3,7 +3,13 @@ import {
   TranslatorBacking,
 } from "@browsermt/bergamot-translator";
 import { gunzipSync } from "fflate";
+import { z } from "zod";
 import { asBuffer } from "../util/util";
+
+const cachedModelRecordSchema = z.object({
+  checksum: z.string(),
+  buffer: z.instanceof(ArrayBuffer),
+});
 
 // Cache Translations Models
 class CacheDB {
@@ -41,19 +47,12 @@ class CacheDB {
       const request = store.get(url);
 
       request.onsuccess = () => {
-        const result: unknown = request.result;
-        if (
-          typeof result !== "object" ||
-          result === null ||
-          !("checksum" in result) ||
-          !("buffer" in result) ||
-          !(result.buffer instanceof ArrayBuffer) ||
-          result.checksum !== checksum
-        ) {
+        const parsed = cachedModelRecordSchema.safeParse(request.result);
+        if (!parsed.success || parsed.data.checksum !== checksum) {
           resolve(null);
           return;
         }
-        resolve(result.buffer);
+        resolve(parsed.data.buffer);
       };
 
       request.onerror = () =>

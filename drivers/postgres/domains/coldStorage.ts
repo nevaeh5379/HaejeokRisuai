@@ -1,3 +1,4 @@
+import type { StorageEntry } from "../../../shared/protocol/domain/storageWrites.ts";
 import * as coldStorageUtils from "../utils/coldStorage.ts";
 import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
@@ -56,7 +57,7 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
    * Reads a cold storage payload; returns `null` when missing.
    * 콜드 스토리지 페이로드를 읽는다. 없으면 `null`을 반환한다.
    */
-  async get(key: string): Promise<unknown | null> {
+  async get(key: string): Promise<string | null> {
     const startedAt = Date.now();
     coldStorageLog.debug("coldStorage.get start", { key });
     const item = await coldStorageUtils.getColdStorageItem(this.ctx.db, key);
@@ -72,14 +73,14 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
    * Sets a cold storage payload.
    * 콜드 스토리지 페이로드를 저장한다.
    */
-  async set(key: string, value: unknown): Promise<void> {
-    const startedAt = Date.now();
-    coldStorageLog.debug("coldStorage.set start", { key });
-    await coldStorageUtils.setColdStorageItem(this.ctx.db, key, value);
-    coldStorageLog.debug("coldStorage.set done", {
-      key,
-      ms: Date.now() - startedAt,
-    });
+  async set(key: string, value: string): Promise<void> {
+    return this.setMany([{ key, value }]);
+  }
+
+  /** Writes archives in a single transaction. 단일 트랜잭션으로 아카이브를 저장한다. */
+  async setMany(entries: readonly StorageEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    await coldStorageUtils.setColdStorageItems(this.ctx.db, entries);
   }
 
   /**

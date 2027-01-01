@@ -1,7 +1,5 @@
 import { v4 } from "uuid";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
-import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
-import type { JsonValue, JsonObject } from "@risuai/protocol/json.ts";
 import type { RisuPersona } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { createBlankChar } from "./defaults";
@@ -11,94 +9,6 @@ type Character =
   import("@risuai/protocol/domain/character.ts").CharacterFields;
 type GroupChat = import("@risuai/protocol/domain/database.ts").groupChat;
 type ModuleLorebook = NonNullable<RisuModule["lorebook"]>;
-
-/**
- * Validates the phrase list of one raw rule, null when malformed.
- * 원시 규칙의 문구 목록을 검증하고 잘못된 경우 null을 반환함.
- */
-function toRulePhrases(value: JsonValue | undefined): string[] | null {
-  if (!Array.isArray(value)) return null;
-  const phrases: string[] = [];
-  for (const phrase of value) {
-    if (typeof phrase !== "string") return null;
-    phrases.push(phrase);
-  }
-  return phrases;
-}
-
-/**
- * Narrows a raw value to a known rule role, undefined otherwise.
- * 원시 값을 알려진 규칙 역할로 좁히고 그 외에는 undefined를 반환함.
- */
-function toRuleRole(value: JsonValue | undefined): ModuleRequestRule["role"] {
-  if (value === "user") return "user";
-  if (value === "assistant") return "assistant";
-  if (value === "system") return "system";
-  return undefined;
-}
-
-/**
- * Narrows a raw value to a known match mode, undefined otherwise.
- * 원시 값을 알려진 일치 모드로 좁히고 그 외에는 undefined를 반환함.
- */
-function toRuleMatchMode(
-  value: JsonValue | undefined,
-): ModuleRequestRule["matchMode"] {
-  if (value === "any") return "any";
-  if (value === "all") return "all";
-  if (value === "all_request") return "all_request";
-  return undefined;
-}
-
-/**
- * Applies the optional rule fields onto the rule in place.
- * 선택적 규칙 필드를 규칙에 제자리에서 적용함.
- */
-function applyOptionalRuleFields(
-  rule: ModuleRequestRule,
-  value: JsonObject,
-): void {
-  const sourceModuleId = value.sourceModuleId;
-  if (typeof sourceModuleId === "string") rule.sourceModuleId = sourceModuleId;
-  const role = toRuleRole(value.role);
-  if (role !== undefined) rule.role = role;
-  const lastMessages = value.lastMessages;
-  if (typeof lastMessages === "number") rule.lastMessages = lastMessages;
-  const matchMode = toRuleMatchMode(value.matchMode);
-  if (matchMode !== undefined) rule.matchMode = matchMode;
-}
-
-/**
- * Validates one raw module request rule, null when malformed.
- * 원시 모듈 요청 규칙 하나를 검증하고 잘못된 경우 null을 반환함.
- */
-function toModuleRequestRule(value: JsonValue): ModuleRequestRule | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const enabled = value.enabled;
-  if (typeof enabled !== "boolean") return null;
-  const phrases = toRulePhrases(value.phrases);
-  if (phrases === null) return null;
-
-  const rule: ModuleRequestRule = { enabled, phrases };
-  applyOptionalRuleFields(rule, value);
-  return rule;
-}
-
-/**
- * Parses raw extension data into module request rules, undefined when absent.
- * 원시 확장 데이터를 모듈 요청 규칙으로 파싱하고 없으면 undefined를 반환함.
- */
-function toModuleRequestRules(
-  value: JsonValue | undefined,
-): ModuleRequestRule[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const rules: ModuleRequestRule[] = [];
-  for (const item of value) {
-    const rule = toModuleRequestRule(item);
-    if (rule) rules.push(rule);
-  }
-  return rules;
-}
 
 /**
  * Applies first-message lore content, extracting `<FM>` and `<FM_alt>` blocks.
@@ -186,11 +96,11 @@ function assignModuleScalars(char: character, m: RisuModule): void {
 function applyModuleSubModel(char: character, m: RisuModule): void {
   if (m.subModel) {
     char.extentions ??= {};
-    char.extentions["moduleSubModel"] = m.subModel;
+    char.extentions.moduleSubModel = m.subModel;
   }
   if (m.subModelRequestRules?.length) {
     char.extentions ??= {};
-    char.extentions["moduleSubModelRequestRules"] = m.subModelRequestRules;
+    char.extentions.moduleSubModelRequestRules = m.subModelRequestRules;
   }
 }
 
@@ -232,7 +142,6 @@ function buildIndicatorLoreEntry(
 export function convertCharacterToModule(c: character): RisuModule {
   const lorebook: ModuleLorebook = [...c.globalLore];
   const extentions = c.extentions;
-  const subModelValue = extentions?.["moduleSubModel"];
   const mod: RisuModule = {
     name: c.name,
     description: c.creatorNotes,
@@ -247,10 +156,8 @@ export function convertCharacterToModule(c: character): RisuModule {
     customModuleToggle: c.customModuleToggle,
     id: v4(),
     icon: c.image,
-    subModel: typeof subModelValue === "string" ? subModelValue : undefined,
-    subModelRequestRules: toModuleRequestRules(
-      extentions?.["moduleSubModelRequestRules"],
-    ),
+    subModel: extentions?.moduleSubModel,
+    subModelRequestRules: extentions?.moduleSubModelRequestRules,
   };
 
   if (c.desc) {

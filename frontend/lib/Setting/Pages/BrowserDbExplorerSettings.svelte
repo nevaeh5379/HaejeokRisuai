@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import { RefreshCwIcon, TableIcon, XIcon } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
@@ -33,7 +34,7 @@
             const storage = await getLocalStorage()
             tables = await storage.table.list()
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
             tables = []
         } finally {
             busy = false

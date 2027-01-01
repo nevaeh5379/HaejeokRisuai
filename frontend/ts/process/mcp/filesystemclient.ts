@@ -1,14 +1,11 @@
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { FILE_SYSTEM_TOOLS } from "./filesystemTools";
 import {
   noDirectoryResult,
-  parseSearchFilesArgs,
-  readBooleanField,
-  readNumberField,
-  readStringField,
+  parseFileSystemArgs,
+  toSearchFilesArgs,
+  type FileSystemArgs,
   type SearchFilesArgs,
 } from "./filesystemArgs";
 
@@ -88,55 +85,39 @@ export class FileSystemClient extends MCPClientLike {
 
   private getToolHandlers(): Record<
     string,
-    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+    ((args: FileSystemArgs) => Promise<RPCToolCallContent[]>) | undefined
   > {
     return {
-      fs_read_file: (args) =>
-        this.readFile(readStringField(args, "path") ?? ""),
+      fs_read_file: (args) => this.readFile(args.path ?? ""),
       fs_write_file: (args) =>
-        this.writeFile(
-          readStringField(args, "path") ?? "",
-          readStringField(args, "content") ?? "",
-        ),
-      fs_list_directory: (args) =>
-        this.listDirectory(readStringField(args, "path") || ""),
+        this.writeFile(args.path ?? "", args.content ?? ""),
+      fs_list_directory: (args) => this.listDirectory(args.path ?? ""),
       fs_create_directory: (args) =>
-        this.createDirectory(readStringField(args, "path") ?? ""),
-      fs_delete_file: (args) =>
-        this.deleteFile(readStringField(args, "path") ?? ""),
-      fs_search_files: (args) => this.searchFiles(parseSearchFilesArgs(args)),
+        this.createDirectory(args.path ?? ""),
+      fs_delete_file: (args) => this.deleteFile(args.path ?? ""),
+      fs_search_files: (args) => this.searchFiles(toSearchFilesArgs(args)),
       fs_copy_file: (args) =>
-        this.copyFile(
-          readStringField(args, "source") ?? "",
-          readStringField(args, "destination") ?? "",
-        ),
+        this.copyFile(args.source ?? "", args.destination ?? ""),
       fs_move_file: (args) =>
-        this.moveFile(
-          readStringField(args, "source") ?? "",
-          readStringField(args, "destination") ?? "",
-        ),
-      fs_get_file_info: (args) =>
-        this.getFileInfo(readStringField(args, "path") ?? ""),
+        this.moveFile(args.source ?? "", args.destination ?? ""),
+      fs_get_file_info: (args) => this.getFileInfo(args.path ?? ""),
       fs_find_duplicates: (args) =>
-        this.findDuplicates(
-          readStringField(args, "path") || "",
-          readBooleanField(args, "byContent") || false,
-        ),
+        this.findDuplicates(args.path ?? "", args.byContent ?? false),
       fs_tree_view: (args) =>
         this.getTreeView(
-          readStringField(args, "path") || "",
-          readNumberField(args, "maxDepth") || 5,
-          readBooleanField(args, "showHidden") || false,
+          args.path ?? "",
+          args.maxDepth ?? 5,
+          args.showHidden ?? false,
         ),
     };
   }
 
   async callTool(
     toolName: string,
-    args: unknown,
+    args: string | undefined,
   ): Promise<RPCToolCallContent[]> {
     try {
-      const obj = parseJsonObject(args) ?? {};
+      const obj = parseFileSystemArgs(args);
       const handler = this.getToolHandlers()[toolName];
       if (!handler) {
         return [

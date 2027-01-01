@@ -26,7 +26,6 @@ import {
   Fragment,
   Manifest,
 } from "../../shared/backup/src/stream/databaseBackup.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
 import { LocalFsStorage } from "../../backend/runtimes/node/storage/assets/assetLocalFsStorage.ts";
 import { openDirectRestoreAsset } from "../../backend/runtimes/node/storage/localBackupAssetRestore.ts";
@@ -271,7 +270,7 @@ class ClientRestoreHost
    * @param key - Cold-storage item key. 콜드 스토리지 항목 키.
    * @param value - Decoded cold-storage payload. 디코딩된 콜드 스토리지 페이로드.
    */
-  async restoreColdStorage(key: string, value: unknown): Promise<boolean> {
+  async restoreColdStorage(key: string, value: string): Promise<boolean> {
     await this.storage.coldStorage.set(key, value);
     return true;
   }
@@ -283,7 +282,7 @@ class ClientRestoreHost
    * @param key - Plugin cold-storage item key. 플러그인 콜드 스토리지 항목 키.
    * @param value - Decoded plugin cold-storage payload. 디코딩된 플러그인 콜드 스토리지 페이로드.
    */
-  async restorePluginColdStorage(key: string, value: unknown): Promise<boolean> {
+  async restorePluginColdStorage(key: string, value: string): Promise<boolean> {
     await this.storage.coldStorage.set(key, value);
     return true;
   }
@@ -352,7 +351,7 @@ async function applyLegacyReplacement(
   const prepared = preparePortableDatabaseForBranchRestore(
     normalizePortableBackupSnapshot(decodedDb),
   );
-  const pluginStorage = parseJsonObject(prepared.database.pluginCustomStorage);
+  const pluginStorage = prepared.database.pluginCustomStorage;
   if (pluginStorage) {
     prepared.database.pluginCustomStorage = await restoreUpstreamPluginStorage(
       pluginStorage,

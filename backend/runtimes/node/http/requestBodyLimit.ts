@@ -71,8 +71,8 @@ export function createRequestBodyLimitMiddleware(): MiddlewareHandler {
 
     if (
       c.req.method === "POST" &&
-      (requestPath === "/api/v1/storage/rpc" ||
-        requestPath === "/api/v1/storage/rpc/batch")
+      (requestPath === "/api/v1/trpc" ||
+        requestPath.startsWith("/api/v1/trpc/"))
     ) {
       return storageRpcLimit(c, next);
     }

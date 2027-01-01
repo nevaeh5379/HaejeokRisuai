@@ -5,19 +5,22 @@ import {
   type ExecutionId,
 } from "./executableNodeDTO";
 import { LGraphEventMode } from "./globalEnums";
-import type {
-  ComfyJsonObject,
-  ComfyJsonValue,
-  InputSpec,
-  NodeId,
-  ObjectInfo,
-  SerializedGraph,
-  SerializedLink,
-  SerializedNode,
-  SerializedWorkflow,
-  Slot,
-  SlotType,
-  Widget,
+import {
+  namedWidgetValuesSchema,
+  type ComfyWidgetEntry,
+  type InputSpec,
+  type NamedWidgetValues,
+  type NodeId,
+  type ObjectInfo,
+  type SerializedGraph,
+  type SerializedLink,
+  type SerializedLinkTuple,
+  type SerializedNode,
+  type SerializedNodeProperties,
+  type SerializedWorkflow,
+  type Slot,
+  type SlotType,
+  type Widget,
 } from "./types";
 import { widgetValueStore } from "./widgetValueStore";
 
@@ -30,7 +33,7 @@ export class WorkflowLink implements SerializedLink {
   type: SlotType;
   readonly originIsIoNode: boolean;
   constructor(
-    value: SerializedLink | [NodeId, NodeId, number, NodeId, number, SlotType],
+    value: SerializedLink | SerializedLinkTuple,
     graph: WorkflowGraph,
   ) {
     const data = Array.isArray(value)
@@ -61,25 +64,13 @@ export class WorkflowLink implements SerializedLink {
   }
 }
 
-/** Parsed `proxyWidgets` entry: target node id and widget name. */
-type ProxyWidgetTarget = { nodeId: NodeId; name: string };
-
 /** Saved widget value sources: positional array and/or named map. */
 type WidgetSources = {
-  values: ComfyJsonValue[] | ComfyJsonObject | undefined;
-  named: ComfyJsonObject | undefined;
+  values: SerializedNode["widgets_values"];
+  named: NamedWidgetValues | undefined;
 };
 
 type ObjectInfoEntry = NonNullable<ObjectInfo[string]>;
-
-/** Parses one untrusted `proxyWidgets` entry; malformed entries are skipped. */
-function parseProxyTarget(target: ComfyJsonValue): ProxyWidgetTarget | null {
-  if (!Array.isArray(target) || target.length < 2) return null;
-  const [nodeId, name] = target;
-  if (typeof nodeId !== "string" && typeof nodeId !== "number") return null;
-  if (typeof name !== "string") return null;
-  return { nodeId, name };
-}
 
 /**
  * Saved widget metadata distinguishes value inputs from link-only sockets.
@@ -113,11 +104,15 @@ function resolveWidgetValue(
   sources: WidgetSources,
   name: string,
   index: number,
-  fallback: ComfyJsonValue | undefined,
-): ComfyJsonValue | undefined {
+  fallback: ComfyWidgetEntry | undefined,
+): ComfyWidgetEntry | undefined {
   const { named, values } = sources;
-  if (named && Object.hasOwn(named, name)) return named[name];
-  if (Array.isArray(values)) return values[index];
+  if (named && Object.hasOwn(named, name)) {
+    return named[name];
+  }
+  if (Array.isArray(values)) {
+    return values[index];
+  }
   return fallback;
 }
 
@@ -125,7 +120,7 @@ function applyProxyWidgetValue(
   graph: WorkflowGraph,
   nodeId: NodeId,
   name: string,
-  value: ComfyJsonValue | undefined,
+  value: ComfyWidgetEntry | undefined,
 ): void {
   const widget = graph
     .getNodeById(nodeId)
@@ -139,7 +134,7 @@ export class WorkflowNode {
   readonly title: string;
   readonly mode: LGraphEventMode;
   readonly comfyClass: string;
-  readonly properties: ComfyJsonObject;
+  readonly properties: SerializedNodeProperties;
   readonly inputs: Slot[];
   readonly outputs: Slot[];
   readonly widgets: Widget[] = [];
@@ -216,7 +211,8 @@ export class WorkflowNode {
     if (!Array.isArray(values) || !values.length) {
       throw new Error(`Primitive node ${this.id} has no saved value.`);
     }
-    this.applyToGraph = () => this.propagatePrimitive(values[0]);
+    const savedValue = values[0];
+    this.applyToGraph = () => this.propagatePrimitive(savedValue);
   }
 
   /** Virtual and inactive nodes never hydrate backend widgets. */
@@ -229,12 +225,13 @@ export class WorkflowNode {
   }
 
   private resolveNamedValues(
-    values: ComfyJsonValue[] | ComfyJsonObject | undefined,
-  ): ComfyJsonObject | undefined {
-    return (
-      this.source.widgets_values_named ??
-      (!Array.isArray(values) && values ? values : undefined)
-    );
+    values: SerializedNode["widgets_values"],
+  ): NamedWidgetValues | undefined {
+    if (this.source.widgets_values_named) {
+      return this.source.widgets_values_named;
+    }
+    const parsed = namedWidgetValuesSchema.safeParse(values);
+    return parsed.success ? parsed.data : undefined;
   }
 
   private initWidgets(def: ObjectInfoEntry | undefined): void {
@@ -342,7 +339,7 @@ export class WorkflowNode {
   }
 
   private propagatePrimitive(
-    value: ComfyJsonValue,
+    value: ComfyWidgetEntry | undefined,
     visited = new Set<WorkflowNode>(),
   ) {
     if (visited.has(this)) {
@@ -369,15 +366,14 @@ export class WorkflowNode {
     graph.owner = this;
     const proxy = this.properties.proxyWidgets;
     const values = this.source.widgets_values;
-    if (!Array.isArray(proxy) || !Array.isArray(values)) return;
-    for (const [index, target] of proxy.entries()) {
-      const parsed = parseProxyTarget(target);
-      if (!parsed) continue;
+    if (!proxy || !Array.isArray(values)) return;
+    for (let index = 0; index < proxy.length; index += 1) {
+      const [nodeId, name] = proxy[index];
       const value = values[index];
-      if (String(parsed.nodeId) === "-1") {
-        this.attachRootProxyWidget(graph, parsed.name, value);
+      if (String(nodeId) === "-1") {
+        this.attachRootProxyWidget(graph, name, value);
       } else {
-        applyProxyWidgetValue(graph, parsed.nodeId, parsed.name, value);
+        applyProxyWidgetValue(graph, nodeId, name, value);
       }
     }
   }
@@ -386,7 +382,7 @@ export class WorkflowNode {
   private attachRootProxyWidget(
     graph: WorkflowGraph,
     name: string,
-    value: ComfyJsonValue | undefined,
+    value: ComfyWidgetEntry | undefined,
   ): void {
     const slot =
       this.inputs.find((item) => item.name === name) ?? {
@@ -425,9 +421,6 @@ export class WorkflowGraph {
     root?: WorkflowGraph,
     ancestors = new Set<string>(),
   ) {
-    if (!Array.isArray(source.nodes) || !Array.isArray(source.links)) {
-      throw new Error("Workflow nodes or links are missing.");
-    }
     this.id = source.id ?? `workflow-${this.instanceId}`;
     this.rootGraph = root ?? this;
     this.definitions = new Map(root?.definitions);

@@ -181,7 +181,7 @@ bind:this={textareaInput}
         autocomplete = 'off',
         placeholder = '',
         value = $bindable(),
-        id = undefined,
+        id,
         padding = true,
         margin = "none",
         onInput = () => {},

@@ -11,6 +11,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
     import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
     import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -90,7 +91,7 @@
             const chatId = activeSelection.chatId;
             if (!chatId) return [];
             const sql = await getSqlStorage();
-            return sql.message.list(chatId);
+            return loadChatMessages(sql, chatId);
         },
     });
     let activeMessages = $derived(messagesQuery.data ?? []);
@@ -105,7 +106,7 @@
                 ...message,
                 chatId: message.chatId,
                 originalIndex: index,
-                saying: message.saying ?? '',
+                saying: message.saying,
             });
         });
 
@@ -293,33 +294,18 @@
 
                         {#if expandAll || expandedBookmarks.has(msg.chatId)}
                             <div class="p-1 border-t border-darkborderc">
-                                {#if chara && String(chara.type) === 'group'}
-                                    <Chat
-                                        idx={msg.originalIndex}
-                                        message={msg.data}
-                                        name={msg.speaker?.name}
-                                        img={getBookmarkImage(msg.speaker?.image)}
-                                        role={msg.role}
-                                        messageGenerationInfo={msg.generationInfo}
-                                        rerollIcon={false}
-                                        largePortrait={msg.speaker?.largePortrait}
-                                        character={msg.saying}
-                                        isLastMemory={false}
-                                    />
-                                {:else}
-                                    <Chat
-                                        idx={msg.originalIndex}
-                                        message={msg.data}
-                                        name={msg.role === 'user' ? userName : chara?.name}
-                                        img={msg.role === 'user' ? getUserBookmarkImage() : getBookmarkImage(chara?.image)}
-                                        role={msg.role}
-                                        messageGenerationInfo={msg.generationInfo}
-                                        rerollIcon={false}
-                                        largePortrait={chara?.largePortrait}
-                                        character={simpleChar}
-                                        isLastMemory={false}
-                                    />
-                                {/if}
+                                <Chat
+                                    idx={msg.originalIndex}
+                                    message={msg.data}
+                                    name={msg.role === 'user' ? userName : chara?.name}
+                                    img={msg.role === 'user' ? getUserBookmarkImage() : getBookmarkImage(chara?.image)}
+                                    role={msg.role}
+                                    messageGenerationInfo={msg.generationInfo}
+                                    rerollIcon={false}
+                                    largePortrait={chara?.largePortrait}
+                                    character={simpleChar}
+                                    isLastMemory={false}
+                                />
                             </div>
                         {/if}
                     </div>

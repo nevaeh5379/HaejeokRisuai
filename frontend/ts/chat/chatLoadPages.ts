@@ -6,7 +6,7 @@ export const LOW_SPEC_CHAT_LOAD_INITIAL_PAGES = 4;
 export const LOW_SPEC_CHAT_LOAD_ADDITIONAL_PAGES = 6;
 
 export function normalizeChatLoadPages(
-  value: unknown,
+  value: number | undefined,
   fallback: number,
 ): number {
   const fallbackValue =

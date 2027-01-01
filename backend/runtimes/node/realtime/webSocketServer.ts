@@ -1,75 +1,48 @@
 import type { IncomingMessage } from "node:http";
 import type { ServerType } from "@hono/node-server";
 import type { Duplex } from "node:stream";
+import { TRPCError } from "@trpc/server";
+import { applyWSSHandler } from "@trpc/server/adapters/ws";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
-import type {
-  BackendApiRouter,
-  StorageRpcCallInput,
-  StorageRpcDispatchResult,
-} from "../../../api/router.ts";
+import { z } from "zod";
+import type { StorageTrpcContext } from "../../../api/trpc/init.ts";
+import { storageTrpcRouter } from "../../../api/trpc/router.ts";
 import type { AuthService } from "../auth/authService.ts";
 import type { RealtimeEventHub } from "../http/realtimeEvents.ts";
 import type { ProxyService } from "../proxy/proxyService.ts";
-import { z } from "zod";
-import { parseJsonObject, parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
-import type { JsonValue, JsonObject } from "../../../../shared/protocol/json.ts";
 
-const authMessageSchema = z.object({
-  type: z.unknown().optional(),
-  auth: z.unknown().optional(),
-  clientId: z.unknown().optional(),
-  lastEventId: z.unknown().optional(),
+const authMessageSchema = z.strictObject({
+  type: z.string().optional(),
+  auth: z.string().optional(),
+  clientId: z.string().nullable().optional(),
+  lastEventId: z.union([z.string(), z.number()]).nullable().optional(),
 });
 
-const rpcCallSchema = z.object({
-  domain: z.unknown().optional(),
-  method: z.unknown().optional(),
-  args: z.unknown().optional(),
-});
-
-const rpcFrameSchema = z.object({
-  id: z.unknown().optional(),
-  type: z.unknown().optional(),
-  domain: z.unknown().optional(),
-  method: z.unknown().optional(),
-  args: z.unknown().optional(),
-  calls: z.unknown().optional(),
-  ts: z.unknown().optional(),
+const wsConnectionParamsSchema = z.strictObject({
+  auth: z.string(),
+  clientId: z.string().nullable().optional(),
 });
 
 const STORAGE_RPC_WS_MAX_PAYLOAD = 128 * 1024 * 1024;
-const STORAGE_RPC_WS_MAX_BATCH = 256;
 
 /** Dependencies for WebSocket upgrade handling. */
 export interface WebSocketServerDependencies {
   auth: AuthService;
   proxy: ProxyService;
   realtime: RealtimeEventHub;
-  storageRpc?: BackendApiRouter["dispatchRpc"];
+  createStorageTrpcContext?: (
+    sourceClientId: string | null,
+  ) => StorageTrpcContext;
 }
-
-type RpcCall = StorageRpcCallInput;
-type BatchResult =
-  | ({ ok: true } & Extract<
-      StorageRpcDispatchResult,
-      { ok: true }
-    >["body"])
-  | { ok: false; error: string; code: string; status: number };
 
 function firstString(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? "";
   return value ?? "";
 }
 
-function authValue(value: unknown): unknown {
-  if (!Array.isArray(value)) return value;
-  return parseJsonValue(value[0]);
-}
-
-function authHeaders(value: unknown): Headers {
+function authHeaders(auth: string | undefined): Headers {
   const headers = new Headers();
-  const auth = authValue(value);
-  if (typeof auth === "string" && auth) headers.set("risu-auth", auth);
+  if (auth) headers.set("risu-auth", auth);
   return headers;
 }
 
@@ -77,19 +50,6 @@ function rawMessageText(raw: RawData): string {
   if (raw instanceof ArrayBuffer) return Buffer.from(raw).toString();
   if (Array.isArray(raw)) return Buffer.concat(raw).toString();
   return raw.toString();
-}
-
-function parseMessage(raw: RawData): JsonObject | null {
-  return parseJsonObject(JSON.parse(rawMessageText(raw)));
-}
-
-function readString(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function readArgs(value: unknown): JsonValue[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => [parseJsonValue(item) ?? null]);
 }
 
 function rejectSocket(socket: Duplex, status: string): void {
@@ -147,7 +107,7 @@ async function handleUpgrade(
       return;
     }
     if (reqUrl.pathname === "/api/v1/storage/ws") {
-      if (!deps.storageRpc) {
+      if (!deps.createStorageTrpcContext) {
         rejectSocket(socket, "404 Not Found");
         return;
       }
@@ -189,7 +149,7 @@ async function handleRealtimeMessage(
   ws: WebSocket,
   deps: WebSocketServerDependencies,
 ): Promise<boolean> {
-  const parsed = authMessageSchema.safeParse(parseMessage(raw));
+  const parsed = authMessageSchema.safeParse(JSON.parse(rawMessageText(raw)));
   if (!parsed.success || !(await authenticateRealtime(parsed.data, deps))) {
     return false;
   }
@@ -225,170 +185,37 @@ function attachRealtimeServer(
   });
 }
 
-function safeSend(ws: WebSocket, payload: unknown): void {
-  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
-}
-
-function readRpcCall(value: unknown): RpcCall {
-  const parsed = rpcCallSchema.safeParse(parseJsonObject(value));
-  if (!parsed.success) {
-    return { domain: undefined, method: undefined, args: [] };
-  }
-  return {
-    domain: readString(parsed.data.domain) || undefined,
-    method: readString(parsed.data.method) || undefined,
-    args: readArgs(parsed.data.args),
-  };
-}
-
-async function dispatchBatch(
-  calls: readonly JsonObject[],
-  dispatchRpc: BackendApiRouter["dispatchRpc"],
-  sourceClientId: string | null,
-): Promise<BatchResult[]> {
-  const results: BatchResult[] = [];
-  for (const entry of calls) {
-    const call = readRpcCall(entry);
-    const outcome = await dispatchRpc({ ...call, sourceClientId });
-    if (outcome.ok) {
-      results.push({ ok: true, ...outcome.body });
-    } else {
-      results.push({
-        ok: false,
-        error: outcome.error,
-        code: outcome.code,
-        status: outcome.status,
-      });
-    }
-  }
-  return results;
-}
-
-function sendBatchError(
-  ws: WebSocket,
-  id: number,
-  message: string,
-  status: number,
-): void {
-  safeSend(ws, {
-    type: "rpc_batch_result",
-    id,
-    ok: false,
-    error: message,
-    status,
-  });
-}
-
-async function handleRpcFrame(
-  ws: WebSocket,
-  frame: z.infer<typeof rpcFrameSchema>,
-  dispatchRpc: BackendApiRouter["dispatchRpc"],
-  sourceClientId: string | null,
-): Promise<void> {
-  const id = frame.id;
-  if (typeof id !== "number" || !Number.isSafeInteger(id)) return;
-  const type = frame.type;
-  if (type === "rpc") {
-    const outcome = await dispatchRpc({
-      domain: readString(frame.domain) || undefined,
-      method: readString(frame.method) || undefined,
-      args: readArgs(frame.args),
-      sourceClientId,
-    });
-    if (outcome.ok) {
-      safeSend(ws, { type: "rpc_result", id, ok: true, ...outcome.body });
-    } else {
-      safeSend(ws, {
-        type: "rpc_result",
-        id,
-        ok: false,
-        error: outcome.error,
-        code: outcome.code,
-        status: outcome.status,
-      });
-    }
-    return;
-  }
-  if (type !== "rpc_batch") return;
-  const calls = frame.calls;
-  if (!Array.isArray(calls)) {
-    sendBatchError(ws, id, "calls array is required", 400);
-    return;
-  }
-  if (calls.length > STORAGE_RPC_WS_MAX_BATCH) {
-    sendBatchError(
-      ws,
-      id,
-      `Batch size ${calls.length} exceeds limit of ${STORAGE_RPC_WS_MAX_BATCH}`,
-      400,
-    );
-    return;
-  }
-  const results = await dispatchBatch(
-    calls,
-    dispatchRpc,
-    sourceClientId,
-  );
-  safeSend(ws, { type: "rpc_batch_result", id, ok: true, results });
-}
-
-async function handleStorageMessage(
-  raw: RawData,
-  ws: WebSocket,
-  deps: WebSocketServerDependencies,
-): Promise<boolean> {
-  const parsed = authMessageSchema.safeParse(parseMessage(raw));
-  if (!parsed.success || !(await authenticateRealtime(parsed.data, deps))) {
-    return false;
-  }
-  const clientId = readString(parsed.data.clientId);
-  const sourceClientId = clientId.length > 0 ? clientId : null;
-  safeSend(ws, { type: "authenticated" });
-  const dispatchRpc = deps.storageRpc;
-  if (!dispatchRpc) throw new Error("Storage RPC unavailable");
-  ws.on("message", (frameRaw) => {
-    const parsedFrame = rpcFrameSchema.safeParse(parseMessage(frameRaw));
-    if (!parsedFrame.success) return;
-    if (parsedFrame.data.type === "ping") {
-      safeSend(ws, {
-        type: "pong",
-        ts: parsedFrame.data.ts ?? Date.now(),
-      });
-      return;
-    }
-    void handleRpcFrame(ws, parsedFrame.data, dispatchRpc, sourceClientId).catch(
-      () => {},
-    );
-  });
-  return true;
-}
-
-function attachStorageRpcServer(
-  server: WebSocketServer,
+/**
+ * Attaches the tRPC WebSocket adapter (`applyWSSHandler`) to the storage WS server.
+ * 저장소 WS 서버에 tRPC WebSocket 어댑터(`applyWSSHandler`)를 연결한다.
+ */
+function attachStorageTrpcWsServer(
+  wss: WebSocketServer,
   deps: WebSocketServerDependencies,
 ): void {
-  server.on("connection", (ws: WebSocket) => {
-    if (!deps.storageRpc) {
-      ws.close(1011, "Storage RPC unavailable");
-      return;
-    }
-    const authTimer = setTimeout(
-      () => ws.close(1008, "Authentication timeout"),
-      10_000,
-    );
-    authTimer.unref();
-    ws.once("message", (raw) => {
-      void handleStorageMessage(raw, ws, deps)
-        .then((authenticated) => {
-          clearTimeout(authTimer);
-          if (!authenticated) ws.close(1008, "Unauthorized");
-        })
-        .catch(() => {
-          clearTimeout(authTimer);
-          ws.close(1008, "Invalid authentication message");
-        });
-    });
-    ws.once("close", () => clearTimeout(authTimer));
+  const createStorageContext = deps.createStorageTrpcContext;
+  if (!createStorageContext) return;
+  applyWSSHandler({
+    wss,
+    router: storageTrpcRouter,
+    keepAlive: {
+      enabled: true,
+      pingMs: 30_000,
+      pongWaitMs: 5_000,
+    },
+    createContext: async (opts) => {
+      const parsed = wsConnectionParamsSchema.safeParse(
+        opts.info.connectionParams,
+      );
+      if (
+        !parsed.success ||
+        !(await deps.auth.isAuthorizedHeaders(authHeaders(parsed.data.auth)))
+      ) {
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "Unauthorized" });
+      }
+      const clientId = parsed.data.clientId?.trim() || null;
+      return createStorageContext(clientId);
+    },
   });
 }
 
@@ -426,8 +253,8 @@ function attachProxyConnection(
 }
 
 /**
- * Attaches realtime, storage RPC, and proxy-stream WebSocket endpoints.
- * 실시간·저장소 RPC·프록시 스트림 웹소켓 엔드포인트를 연결한다.
+ * Attaches realtime, storage tRPC WebSocket, and proxy-stream WebSocket endpoints.
+ * 실시간·저장소 tRPC 웹소켓·프록시 스트림 웹소켓 엔드포인트를 연결한다.
  */
 export function attachWebSocketServer(
   server: ServerType,
@@ -453,7 +280,7 @@ export function attachWebSocketServer(
     },
   );
   attachRealtimeServer(realtimeWsServer, deps);
-  attachStorageRpcServer(storageRpcWsServer, deps);
+  attachStorageTrpcWsServer(storageRpcWsServer, deps);
   wsServer.on(
     "connection",
     (ws: WebSocket, _req: IncomingMessage, jobId?: string) => {

@@ -32,10 +32,10 @@ export {
 };
 export type { LLMModel };
 
-const googleDynamicSchema = z.object({
+const googleDynamicSchema = z.strictObject({
   models: z
     .array(
-      z.object({
+      z.strictObject({
         name: z.string(),
         displayName: z.string().optional(),
         supportedGenerationMethods: z.array(z.string()).optional(),
@@ -44,10 +44,10 @@ const googleDynamicSchema = z.object({
     .optional(),
 });
 
-const anthropicDynamicSchema = z.object({
+const anthropicDynamicSchema = z.strictObject({
   data: z
     .array(
-      z.object({
+      z.strictObject({
         id: z.string(),
         display_name: z.string(),
       }),
@@ -55,8 +55,8 @@ const anthropicDynamicSchema = z.object({
     .optional(),
 });
 
-const openaiDynamicSchema = z.object({
-  data: z.array(z.object({ id: z.string() })),
+const openaiDynamicSchema = z.strictObject({
+  data: z.array(z.strictObject({ id: z.string() })),
 });
 
 /**
@@ -88,6 +88,52 @@ function stripModelsNamespace(name: string): string {
   return name.startsWith("models/") ? name.replace("models/", "") : name;
 }
 
+type GoogleDynamicModelEntry = NonNullable<
+  z.infer<typeof googleDynamicSchema>["models"]
+>[number];
+
+/**
+ * Builds a dynamic Google Cloud `LLMModel` entry from a validated API record.
+ * 검증된 API 레코드에서 동적 Google Cloud `LLMModel` 항목을 생성함.
+ *
+ * @param model - Validated Google model metadata. 검증된 Google 모델 메타데이터.
+ * @param id - Model id with `models/` prefix stripped. `models/` 접두사가 제거된 모델 id.
+ * @returns Dynamic `LLMModel` entry. 동적 `LLMModel` 항목.
+ */
+function buildGoogleDynamicModel(
+  model: GoogleDynamicModelEntry,
+  id: string,
+): LLMModel {
+  const displayName = model.displayName || id;
+  return {
+    id: "dynamic_google_" + id,
+    name: displayName,
+    shortName: displayName,
+    fullName: displayName,
+    internalID: id,
+    provider: LLMProvider.GoogleCloud,
+    format: LLMFormat.GoogleCloud,
+    flags: [
+      LLMFlags.hasImageInput,
+      LLMFlags.poolSupported,
+      LLMFlags.hasAudioInput,
+      LLMFlags.hasVideoInput,
+      LLMFlags.hasStreaming,
+      LLMFlags.requiresAlternateRole,
+      LLMFlags.geminiThinking,
+    ],
+    parameters: [
+      "thinking_tokens",
+      "temperature",
+      "top_k",
+      "top_p",
+      "presence_penalty",
+      "frequency_penalty",
+    ],
+    tokenizer: LLMTokenizer.GoogleCloud,
+  };
+}
+
 /**
  * Registers dynamic Google Cloud models from the Generative Language API.
  * Generative Language API에서 동적 Google Cloud 모델을 등록함.
@@ -103,8 +149,9 @@ async function registerGoogleDynamicModels(
       method: "GET",
     },
   );
-  const json: unknown = await res.json();
-  const parsed = googleDynamicSchema.safeParse(json);
+  const parsed = googleDynamicSchema.safeParse(
+    await res.json().catch(() => null),
+  );
   if (!parsed.success) return;
 
   for (const model of parsed.data.models ?? []) {
@@ -115,33 +162,7 @@ async function registerGoogleDynamicModels(
     const id = stripModelsNamespace(model.name);
     if (isModelRegistered(id)) continue;
 
-    const dynamicModel: LLMModel = {
-      id: "dynamic_google_" + id,
-      name: model.displayName || id,
-      shortName: model.displayName || id,
-      fullName: model.displayName || id,
-      internalID: id,
-      provider: LLMProvider.GoogleCloud,
-      format: LLMFormat.GoogleCloud,
-      flags: [
-        LLMFlags.hasImageInput,
-        LLMFlags.poolSupported,
-        LLMFlags.hasAudioInput,
-        LLMFlags.hasVideoInput,
-        LLMFlags.hasStreaming,
-        LLMFlags.requiresAlternateRole,
-        LLMFlags.geminiThinking,
-      ],
-      parameters: [
-        "thinking_tokens",
-        "temperature",
-        "top_k",
-        "top_p",
-        "presence_penalty",
-        "frequency_penalty",
-      ],
-      tokenizer: LLMTokenizer.GoogleCloud,
-    };
+    const dynamicModel = buildGoogleDynamicModel(model, id);
     LLMModels.push(dynamicModel);
     LLMModelsMap.set(dynamicModel.id, dynamicModel);
   }
@@ -164,8 +185,9 @@ async function registerAnthropicDynamicModels(
     },
   });
 
-  const json: unknown = await res.json();
-  const parsed = anthropicDynamicSchema.safeParse(json);
+  const parsed = anthropicDynamicSchema.safeParse(
+    await res.json().catch(() => null),
+  );
   if (!parsed.success) return;
 
   for (const model of parsed.data.data ?? []) {
@@ -211,8 +233,9 @@ async function registerOpenAIDynamicModels(apiKey: string): Promise<void> {
       Authorization: "Bearer " + apiKey,
     },
   });
-  const json: unknown = await res.json();
-  const parsed = openaiDynamicSchema.safeParse(json);
+  const parsed = openaiDynamicSchema.safeParse(
+    await res.json().catch(() => null),
+  );
   if (!parsed.success) throw new Error("Invaild Openai Model Response");
 
   let i = 0;

@@ -1,5 +1,4 @@
 import type { character, groupChat } from "./character.ts";
-import type { JsonRecord } from "../../json.ts";
 import type { loreBook } from "./lorebook.ts";
 import type { RisuPlugin } from "./plugin.ts";
 import type { botPreset } from "./preset.ts";
@@ -443,7 +442,7 @@ export interface Database {
   verbosity: number;
   dynamicOutput?: DynamicOutput;
   hubServerType?: string;
-  pluginCustomStorage: JsonRecord;
+  pluginCustomStorage: object;
   ImagenModel: string;
   ImagenImageSize: string;
   ImagenAspectRatio: string;
@@ -501,6 +500,10 @@ export interface Database {
   lastLoadedLoadoutName: string;
   moveInsteadOfCopyOnCMPConvert?: boolean;
   skipSavingAssetsOnWebSync?: boolean;
+  localBackupDatabasePageRecords?: number;
+  localBackupFragmentRecords?: number;
+  localBackupWriterBufferKiB?: number;
+  localBackupProgressUpdateMs?: number;
 }
 
 export type FormatingOrderItem =

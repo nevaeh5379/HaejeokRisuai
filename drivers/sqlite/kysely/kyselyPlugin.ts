@@ -23,7 +23,7 @@ import {
   type UnknownRow,
   type UpdateQueryNode as UpdateQueryNodeType,
 } from "kysely";
-import { base64ToBytes } from "./binaryEncoding.ts";
+import { coerceCellValue } from "../boundaries/sqlCells.ts";
 import {
   COLUMN_KINDS_BY_TABLE,
   UNAMBIGUOUS_COLUMN_KINDS,
@@ -323,46 +323,6 @@ function collectReturningColumnKinds(
     recordSelectionKinds(selection, scope, result);
   }
   return result;
-}
-
-/**
- * Parses a JSON string safely, preserving the original string if malformed.
- * JSON 문자열을 안전하게 파싱하며, 유효하지 않으면 원본 문자열을 유지한다.
- *
- * @param raw - Raw JSON text from SQLite. SQLite에서 읽은 원시 JSON 문자열.
- * @returns Parsed value or the original string on failure. 파싱된 값 또는 실패 시 원본 문자열.
- */
-function safeParseJsonCell(raw: string): unknown {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed;
-  } catch {
-    return raw;
-  }
-}
-
-/**
- * Coerces a single SQLite result cell according to its relational column kind.
- * 관계형 컬럼 종류에 따라 단일 SQLite 결과 셀 값을 변환한다.
- *
- * @param value - Raw cell value from SQLite. SQLite에서 읽은 원시 셀 값.
- * @param kind - Target relational column kind. 대상 관계형 컬럼 종류.
- * @returns Coerced value. 변환된 값.
- */
-function coerceCellValue(value: unknown, kind: RelationalColumnKind): unknown {
-  if (value === null || value === undefined) return value;
-  if (kind === "boolean") {
-    if (value === 0) return false;
-    if (value === 1) return true;
-    return value;
-  }
-  if (kind === "json" && typeof value === "string") {
-    return safeParseJsonCell(value);
-  }
-  if (kind === "binary" && typeof value === "string") {
-    return base64ToBytes(value);
-  }
-  return value;
 }
 
 /**

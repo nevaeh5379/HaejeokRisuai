@@ -1,5 +1,14 @@
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
+import type {
+  OpenAIJsonSchemaResponseFormat,
+  OpenAIThinkingConfig,
+  OpenAIToolDefinition,
+} from "@risuai/chat-core/openAIProvider.ts";
+import type {
+  ResponseAnnotation,
+  ResponseReasoningValue,
+  ToolParameters,
+} from "./schemas";
 
 export type ResponseInputItem = {
   content: (
@@ -25,7 +34,7 @@ export type ResponseOutputContent =
   | {
       type: "output_text";
       text: string;
-      annotations: JsonValue[];
+      annotations: ResponseAnnotation[];
     }
   | {
       type: "refusal";
@@ -58,8 +67,8 @@ export type ResponseReasoningItem = {
   type: "reasoning";
   id?: string;
   status?: string;
-  summary?: JsonValue;
-  content?: JsonValue;
+  summary?: ResponseReasoningValue | null;
+  content?: ResponseReasoningValue | null;
   text?: string;
   summary_text?: string;
   reasoning_text?: string;
@@ -120,7 +129,7 @@ export type OpenAIChatExtra = {
   function?: {
     name: string;
     description?: string;
-    parameters: JsonValue;
+    parameters: ToolParameters;
     strict: boolean;
   };
   tool_call_id?: string;
@@ -135,7 +144,7 @@ export type OpenAIRequestBody = {
   logit_bias?: Record<number, number>;
   stream?: boolean;
   service_tier?: string;
-  tools?: JsonValue;
-  thinking?: JsonValue;
-  response_format?: JsonValue;
+  tools?: OpenAIToolDefinition[];
+  thinking?: OpenAIThinkingConfig;
+  response_format?: OpenAIJsonSchemaResponseFormat;
 };

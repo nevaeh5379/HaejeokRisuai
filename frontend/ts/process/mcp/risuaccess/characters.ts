@@ -11,7 +11,6 @@ import type {
   CharacterUpdate,
 } from "@risuai/protocol/domain/character.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import {
   type MCPTool,
   MCPToolHandler,
@@ -20,39 +19,27 @@ import {
 import { getCharacter } from "./utils";
 import { CHARACTER_TOOLS } from "./characterTools";
 import {
-  parseArgsObject,
-  readBooleanField,
-  readNumberField,
-  readObjectField,
-  readStringArrayField,
-  readStringField,
+  normalizeLorebookArgs,
+  normalizeRegexScriptArgs,
+  parseCharacterToolArgs,
+  type CharacterInfoData,
+  type CharacterToolArgs,
+  type LorebookArgsInput,
+  type LorebookOptions,
+  type RegexScriptArgsInput,
+  type RegexScriptOptions,
 } from "./toolArgs";
 import {
   characterAssetName,
   characterLorebookName,
   characterRegexScriptName,
   clampPagination,
-  coerceStringArrayValue,
-  coerceStringValue,
   getReadCharacterFieldKey,
   getWriteCharacterFieldKey,
 } from "./characterHelpers";
 
-type SetCharacterLorebookOptions = {
-  content?: string;
-  keys?: string[];
-  newName?: string;
-  alwaysActive?: boolean;
-};
-
-type SetCharacterRegexScriptOptions = {
-  newName?: string;
-  regexIn?: string;
-  regexOut?: string;
-  type?: string;
-  flag?: string;
-  ableFlag?: boolean;
-};
+type SetCharacterLorebookOptions = LorebookOptions;
+type SetCharacterRegexScriptOptions = RegexScriptOptions;
 
 type CharacterLookupResult =
   | { ok: true; char: CharacterFields }
@@ -76,55 +63,8 @@ function groupChatError(): RPCToolCallContent[] {
   ];
 }
 
-type SetCharacterLorebookArgs =
-  | [options: SetCharacterLorebookOptions]
-  | [content?: string, keys?: string[], newName?: string, alwaysActive?: boolean];
-
-type SetCharacterRegexScriptArgs =
-  | [options: SetCharacterRegexScriptOptions]
-  | [
-      newName?: string,
-      regexIn?: string,
-      regexOut?: string,
-      type?: string,
-      flag?: string,
-      ableFlag?: boolean,
-    ];
-
-function normalizeCharacterLorebookArgs(
-  args: SetCharacterLorebookArgs,
-): SetCharacterLorebookOptions {
-  const [first, second, third, fourth] = args;
-  if (first && typeof first === "object") return first;
-  let keys: string[] | undefined;
-  if (Array.isArray(second)) {
-    keys = [];
-    for (const item of second) {
-      if (typeof item === "string") keys.push(item);
-    }
-  }
-  return {
-    content: typeof first === "string" ? first : undefined,
-    keys: keys,
-    newName: typeof third === "string" ? third : undefined,
-    alwaysActive: typeof fourth === "boolean" ? fourth : undefined,
-  };
-}
-
-function normalizeCharacterRegexScriptArgs(
-  args: SetCharacterRegexScriptArgs,
-): SetCharacterRegexScriptOptions {
-  const [first, second, third, fourth, fifth, sixth] = args;
-  if (first && typeof first === "object") return first;
-  return {
-    newName: typeof first === "string" ? first : undefined,
-    regexIn: typeof second === "string" ? second : undefined,
-    regexOut: typeof third === "string" ? third : undefined,
-    type: typeof fourth === "string" ? fourth : undefined,
-    flag: typeof fifth === "string" ? fifth : undefined,
-    ableFlag: typeof sixth === "boolean" ? sixth : undefined,
-  };
-}
+type SetCharacterLorebookArgs = LorebookArgsInput;
+type SetCharacterRegexScriptArgs = RegexScriptArgsInput;
 
 function getCustomScripts(char: CharacterFields): customscript[] {
   if (Array.isArray(char.customscript)) return char.customscript;
@@ -144,32 +84,19 @@ function getFirstTriggerEffect(char: CharacterFields) {
   return Array.isArray(trigger.effect) ? trigger.effect.at(0) : undefined;
 }
 
-function buildCharacterPatch(data: JsonObject): CharacterUpdate {
+function buildCharacterPatch(data: CharacterInfoData): CharacterUpdate {
   const patch: CharacterUpdate = {};
-  for (const [field, value] of Object.entries(data)) {
-    const key = getWriteCharacterFieldKey(field);
-    switch (key) {
-      case "name":
-        patch.name = coerceStringValue(value);
-        break;
-      case "firstMessage":
-        patch.firstMessage = coerceStringValue(value);
-        break;
-      case "desc":
-        patch.desc = coerceStringValue(value);
-        break;
-      case "replaceGlobalNote":
-        patch.replaceGlobalNote = coerceStringValue(value);
-        break;
-      case "alternateGreetings":
-        patch.alternateGreetings = coerceStringArrayValue(value);
-        break;
-      case "backgroundHTML":
-        patch.backgroundHTML = coerceStringValue(value);
-        break;
-      default:
-        break;
-    }
+  if (data.name !== undefined) patch.name = data.name;
+  if (data.greeting !== undefined) patch.firstMessage = data.greeting;
+  if (data.description !== undefined) patch.desc = data.description;
+  if (data.replaceGlobalNote !== undefined) {
+    patch.replaceGlobalNote = data.replaceGlobalNote;
+  }
+  if (data.alternateGreetings !== undefined) {
+    patch.alternateGreetings = data.alternateGreetings;
+  }
+  if (data.backgroundEmbedding !== undefined) {
+    patch.backgroundHTML = data.backgroundEmbedding;
   }
   return patch;
 }
@@ -270,105 +197,69 @@ export class CharacterHandler extends MCPToolHandler {
 
   private getQueryToolHandlers(): Record<
     string,
-    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+    ((args: CharacterToolArgs) => Promise<RPCToolCallContent[]>) | undefined
   > {
     return {
       "risu-get-character-info": (args) =>
-        this.getCharacterInfo(
-          readStringField(args, "id") ?? "",
-          readStringArrayField(args.fields) ?? [],
-        ),
+        this.getCharacterInfo(args.id ?? "", args.fields ?? []),
       "risu-list-character-lorebooks": (args) =>
-        this.getCharacterLorebooks(
-          readStringField(args, "id") ?? "",
-          readNumberField(args, "count"),
-          readNumberField(args, "offset"),
-        ),
+        this.getCharacterLorebooks(args.id ?? "", args.count, args.offset),
       "risu-get-character-lorebook": (args) =>
-        this.getCharacterLorebook(
-          readStringField(args, "id") ?? "",
-          readStringArrayField(args.names) ?? [],
-        ),
+        this.getCharacterLorebook(args.id ?? "", args.names ?? []),
       "risu-get-character-regex-scripts": (args) =>
-        this.getCharacterRegexScripts(readStringField(args, "id") ?? ""),
+        this.getCharacterRegexScripts(args.id ?? ""),
       "risu-get-character-additional-assets": (args) =>
-        this.getCharacterAdditionalAssets(readStringField(args, "id") ?? ""),
+        this.getCharacterAdditionalAssets(args.id ?? ""),
       "risu-get-character-lua-script": (args) =>
-        this.getCharacterLuaScript(readStringField(args, "id") ?? ""),
+        this.getCharacterLuaScript(args.id ?? ""),
       "risu-list-characters": (args) =>
-        this.listCharacters(
-          readNumberField(args, "count"),
-          readNumberField(args, "offset"),
-        ),
+        this.listCharacters(args.count, args.offset),
     };
   }
 
   private getMutationToolHandlers(): Record<
     string,
-    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+    ((args: CharacterToolArgs) => Promise<RPCToolCallContent[]>) | undefined
   > {
     return {
       "risu-set-character-info": (args) =>
-        this.setCharacterInfo(
-          readStringField(args, "id") ?? "",
-          readObjectField(args, "data") ?? {},
-        ),
+        this.setCharacterInfo(args.id ?? "", args.data),
       "risu-set-character-lorebook": (args) =>
-        this.setCharacterLorebook(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-          {
-            content: readStringField(args, "content"),
-            keys: readStringArrayField(args.keys),
-            newName: readStringField(args, "newName"),
-            alwaysActive: readBooleanField(args, "alwaysActive"),
-          },
-        ),
+        this.setCharacterLorebook(args.id ?? "", args.name ?? "", {
+          content: args.content,
+          keys: args.keys,
+          newName: args.newName,
+          alwaysActive: args.alwaysActive,
+        }),
       "risu-delete-character-lorebook": (args) =>
-        this.deleteCharacterLorebook(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-        ),
+        this.deleteCharacterLorebook(args.id ?? "", args.name ?? ""),
       "risu-set-character-regex-scripts": (args) =>
-        this.setCharacterRegexScripts(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-          {
-            newName: readStringField(args, "newName"),
-            regexIn: readStringField(args, "in"),
-            regexOut: readStringField(args, "out"),
-            type: readStringField(args, "type"),
-            flag: readStringField(args, "flag"),
-            ableFlag: readBooleanField(args, "ableFlag"),
-          },
-        ),
+        this.setCharacterRegexScripts(args.id ?? "", args.name ?? "", {
+          newName: args.newName,
+          regexIn: args.in,
+          regexOut: args.out,
+          type: args.type,
+          flag: args.flag,
+          ableFlag: args.ableFlag,
+        }),
       "risu-delete-character-regex-scripts": (args) =>
-        this.deleteCharacterRegexScripts(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "name") ?? "",
-        ),
+        this.deleteCharacterRegexScripts(args.id ?? "", args.name ?? ""),
       "risu-set-character-lua-script": (args) =>
-        this.setCharacterLuaScript(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "code") ?? "",
-        ),
+        this.setCharacterLuaScript(args.id ?? "", args.code ?? ""),
       "risu-delete-character-additional-assets": (args) =>
-        this.deleteCharacterAdditionalAssets(
-          readStringField(args, "id") ?? "",
-          readStringField(args, "assetName") ?? "",
-        ),
+        this.deleteCharacterAdditionalAssets(args.id ?? "", args.assetName ?? ""),
     };
   }
 
   async handle(
     toolName: string,
-    args: unknown,
+    args: string | undefined,
   ): Promise<RPCToolCallContent[] | null> {
     const handler =
       this.getQueryToolHandlers()[toolName] ??
       this.getMutationToolHandlers()[toolName];
     if (!handler) return null;
-    return await handler(parseArgsObject(args));
+    return await handler(parseCharacterToolArgs(args));
   }
 
   async getCharacterInfo(
@@ -378,7 +269,7 @@ export class CharacterHandler extends MCPToolHandler {
     const result = await this.getCharacterOrError(id);
     if (!result.ok) return result.content;
     const char = result.char;
-    const response: { [key: string]: JsonValue | undefined } = {};
+    const response: Record<string, string | string[] | undefined> = {};
 
     for (const field of fields) {
       const realField = getReadCharacterFieldKey(field);
@@ -468,7 +359,7 @@ export class CharacterHandler extends MCPToolHandler {
 
   async setCharacterInfo(
     id: string,
-    data: JsonObject,
+    data: CharacterInfoData = {},
   ): Promise<RPCToolCallContent[]> {
     const result = await this.getCharacterOrError(id);
     if (!result.ok) return result.content;
@@ -509,7 +400,7 @@ export class CharacterHandler extends MCPToolHandler {
     name: string,
     ...args: SetCharacterLorebookArgs
   ): Promise<RPCToolCallContent[]> {
-    const options = normalizeCharacterLorebookArgs(args);
+    const options = normalizeLorebookArgs(args);
     const result = await this.getCharacterOrError(id);
     if (!result.ok) return result.content;
     const char = result.char;
@@ -614,7 +505,7 @@ export class CharacterHandler extends MCPToolHandler {
     name: string,
     ...args: SetCharacterRegexScriptArgs
   ): Promise<RPCToolCallContent[]> {
-    const options = normalizeCharacterRegexScriptArgs(args);
+    const options = normalizeRegexScriptArgs(args);
     const result = await this.getCharacterOrError(id);
     if (!result.ok) return result.content;
     const char = result.char;

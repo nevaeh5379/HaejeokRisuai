@@ -4,7 +4,7 @@ import {
   createTransferId,
   getCurrentChatWorkspaceWindowId,
 } from "./tauriChatWindowGeometry";
-import { parseChatTab } from "./tauriChatTabParsing";
+import { chatTabSchema } from "./tauriChatTabParsing";
 import {
   readStoredJson,
   removeStorage,
@@ -26,16 +26,16 @@ interface StoredTauriChatDragPayload {
 const ACTIVE_DRAG_STORAGE_KEY = "risu:chat-workspace-active-drag";
 const ACTIVE_DRAG_MAX_AGE_MS = 30_000;
 
-const RawDragPayloadSchema = z.object({
+export const dragPayloadSchema = z.strictObject({
   sourceWindowId: z.string().min(1),
   sourceWindowLabel: z.string().min(1),
   transferId: z.string().min(1),
-  tab: z.unknown(),
+  tab: chatTabSchema,
 });
 
-const RawStoredActiveDragSchema = z.object({
-  payload: z.unknown().optional(),
-  startedAt: z.unknown().optional(),
+const storedActiveDragSchema = z.strictObject({
+  payload: dragPayloadSchema,
+  startedAt: z.number().finite(),
 });
 
 /**
@@ -44,25 +44,6 @@ const RawStoredActiveDragSchema = z.object({
  */
 export function cloneTab(tab: ChatTab): ChatTab {
   return { ...tab, fileInput: [...tab.fileInput] };
-}
-
-/**
- * Parses an unknown value into a TauriChatDragPayload.
- * 알 수 없는 값을 TauriChatDragPayload로 파싱함.
- */
-export function parseDragPayload(
-  value: unknown,
-): TauriChatDragPayload | null {
-  const parsed = RawDragPayloadSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const tab = parseChatTab(parsed.data.tab);
-  if (!tab) return null;
-  return {
-    sourceWindowId: parsed.data.sourceWindowId,
-    sourceWindowLabel: parsed.data.sourceWindowLabel,
-    transferId: parsed.data.transferId,
-    tab,
-  };
 }
 
 export function createTauriChatDragPayload(
@@ -83,22 +64,32 @@ export function serializeTauriChatDragPayload(
   return JSON.stringify(payload);
 }
 
+/**
+ * Parses a serialized drag payload JSON string with `dragPayloadSchema`,
+ * returning null on invalid JSON or shape mismatch.
+ * 직렬화된 드래그 페이로드 JSON 문자열을 `dragPayloadSchema`로 파싱하고
+ * 잘못된 JSON이나 형태 불일치 시 null을 반환함.
+ */
 export function parseTauriChatDragPayload(
   value: string,
 ): TauriChatDragPayload | null {
   try {
-    const parsed: unknown = JSON.parse(value);
-    return parseDragPayload(parsed);
+    const parsed = dragPayloadSchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
+/**
+ * Persists a validated active drag payload with its start timestamp.
+ * 검증된 활성 드래그 페이로드와 시작 시각을 저장함.
+ */
 export function publishActiveTauriChatDragPayload(
   payload: TauriChatDragPayload,
   startedAt = Date.now(),
 ): void {
-  if (!parseDragPayload(payload)) return;
+  if (!dragPayloadSchema.safeParse(payload).success) return;
   writeStorage(ACTIVE_DRAG_STORAGE_KEY, {
     payload,
     startedAt,
@@ -106,38 +97,21 @@ export function publishActiveTauriChatDragPayload(
 }
 
 /**
- * Reads the stored active-drag payload and its started timestamp.
- * 저장된 활성 드래그 페이로드와 시작 시각을 읽음.
+ * Returns the active drag payload if it is valid and has not expired.
+ * 유효하고 만료되지 않은 활성 드래그 페이로드를 반환함.
  */
-function readStoredActiveDrag(): {
-  payload: TauriChatDragPayload | null;
-  startedAt: unknown;
-} {
-  const stored = readStoredJson(ACTIVE_DRAG_STORAGE_KEY);
-  const parsed = RawStoredActiveDragSchema.safeParse(stored);
-  if (!parsed.success) {
-    return { payload: null, startedAt: undefined };
-  }
-  return {
-    payload: parseDragPayload(parsed.data.payload),
-    startedAt: parsed.data.startedAt,
-  };
-}
-
 export function getActiveTauriChatDragPayload(
   now = Date.now(),
 ): TauriChatDragPayload | null {
-  const stored = readStoredActiveDrag();
-  const startedAt = stored.startedAt;
-  if (
-    !stored.payload ||
-    typeof startedAt !== "number" ||
-    !Number.isFinite(startedAt)
-  ) {
+  const stored = readStoredJson(ACTIVE_DRAG_STORAGE_KEY, storedActiveDragSchema);
+  if (!stored) {
     removeStorage(ACTIVE_DRAG_STORAGE_KEY);
     return null;
   }
-  if (now - startedAt > ACTIVE_DRAG_MAX_AGE_MS || now < startedAt) {
+  if (
+    now - stored.startedAt > ACTIVE_DRAG_MAX_AGE_MS ||
+    now < stored.startedAt
+  ) {
     removeStorage(ACTIVE_DRAG_STORAGE_KEY);
     return null;
   }

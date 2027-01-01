@@ -8,6 +8,7 @@ import {
   trackSettingKeys,
 } from "../storage/sql/storageEvents.svelte";
 import { mobileSettingsReturnChar } from "../character/stores.svelte";
+import type { BodyIntercepter } from "../boundaries/network";
 import { writable } from "svelte/store";
 
 type AlertData = {
@@ -63,9 +64,9 @@ type PluginSafetyError = {
 };
 
 export function isMobileGUIActive(betaEnabled = false): boolean {
-  return Boolean(
+  return (
     import.meta.env.HAEJEOK_VITE_LITE === "TRUE" ||
-    (betaEnabled && window.innerWidth <= 800),
+    (betaEnabled && window.innerWidth <= 800)
   );
 }
 
@@ -203,10 +204,7 @@ export const additionalFloatingActionButtons = $state<MenuDef[]>([]);
 export const additionalHamburgerMenu = $state<MenuDef[]>([]);
 export const additionalChatMenu = $state<MenuDef[]>([]);
 export const chatPanelStore = $state<ChatPanelDef[]>([]);
-export type BodyIntercepter = {
-  id: string;
-  callback: (body: unknown, type: string) => Promise<unknown>;
-};
+export type { BodyIntercepter };
 export const bodyIntercepterStore = $state<BodyIntercepter[]>([]);
 export const easyPanelStore = $state({
   open: false,

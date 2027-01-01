@@ -7,12 +7,12 @@ import type {
 import type { StreamResponseChunk } from "../../../request/requestContracts";
 import { z } from "zod";
 
-const luaOptionsSchema = z.object({
+const luaOptionsSchema = z.strictObject({
   streaming: z.boolean().optional(),
   mode: z.string().optional(),
 });
 
-const luaPromptMessageSchema = z.object({
+const luaPromptMessageSchema = z.strictObject({
   role: z.string(),
   content: z.string().nullish(),
 });
@@ -34,8 +34,7 @@ export const parseLuaOptions = (
   if (!optionsStr) return {};
 
   try {
-    const parsed: unknown = JSON.parse(optionsStr);
-    const result = luaOptionsSchema.safeParse(parsed);
+    const result = luaOptionsSchema.safeParse(JSON.parse(optionsStr));
     return result.success ? result.data : {};
   } catch {
     return {};
@@ -72,8 +71,7 @@ function normalizePromptRole(role: string): OpenAIChat["role"] {
  * @returns Normalized OpenAI chat messages. 정규화된 OpenAI 채팅 메시지.
  */
 export function parseLuaPrompt(promptStr: string): OpenAIChat[] {
-  const raw: unknown = JSON.parse(promptStr);
-  return luaPromptSchema.parse(raw).map((dict) => ({
+  return luaPromptSchema.parse(JSON.parse(promptStr)).map((dict) => ({
     content: dict.content ?? "",
     role: normalizePromptRole(dict.role),
   }));

@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { storageSyncDirectionSchema } from "../../../../../shared/protocol/domain/storageSyncSchemas.ts";
 import {
   StorageSyncRevisionConflictError,
   StorageSyncValidationError,
@@ -10,12 +11,14 @@ import {
 } from "../../sync/storageSync.ts";
 import {
   StorageSyncAssetError,
+  type ManifestAssetInput,
   type SerializedAssetPlan,
   type StagedAsset,
 } from "../../sync/storageSyncStaging.ts";
 import {
   StorageSyncSqlError,
   type SerializedSqlPlan,
+  type SqlStreamPlanInput,
 } from "../../sync/storageSyncSqlStaging.ts";
 import type { StorageSyncSqlValidationResult } from "../../sync/storageSyncSqlRecords.ts";
 import {
@@ -24,20 +27,21 @@ import {
 } from "../../sync/storageSyncFinalize.ts";
 import type { StorageSyncFinalizeResponse } from "../../sync/storageSyncService.ts";
 import { StorageSyncRecoveryError } from "../../sync/storageSyncRecovery.ts";
+import { readErrorCode } from "../../boundaries/error.ts";
+import { safeReadHonoJson } from "../../boundaries/httpJson.ts";
 import { toServerError } from "../../http/serverError.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import type { ServerError } from "../../serverTypes.ts";
 
-const createSessionBodySchema = z.object({
-  direction: z.enum(["local-to-remote", "remote-to-local"]),
+const createSessionBodySchema = z.strictObject({
+  direction: storageSyncDirectionSchema,
   expectedRevision: z.number().int().nonnegative(),
   peerRevision: z.number().int().nonnegative().nullable().optional(),
 });
 
-const assetPlanBodySchema = z.object({
+const assetPlanBodySchema = z.strictObject({
   assets: z.array(
-    z.object({
-      id: z.string(),
+    z.strictObject({
       key: z.string().min(1),
       size: z.number().int().nonnegative(),
       sha256: z.string(),
@@ -45,7 +49,7 @@ const assetPlanBodySchema = z.object({
   ),
 });
 
-const sqlPlanBodySchema = z.object({
+const sqlPlanBodySchema = z.strictObject({
   formatVersion: z.number().int(),
   size: z.number().int().nonnegative(),
   recordCount: z.number().int().nonnegative(),
@@ -63,7 +67,7 @@ export interface StorageSyncRouteDependencies {
   cancelSession: (sessionId: string) => void;
   planAssets: (
     session: StorageSyncSession,
-    assets: unknown,
+    assets: readonly ManifestAssetInput[],
   ) => Promise<SerializedAssetPlan>;
   getAssetPlan: (session: StorageSyncSession) => SerializedAssetPlan;
   writeAssetChunk: (
@@ -74,7 +78,7 @@ export interface StorageSyncRouteDependencies {
   ) => Promise<StagedAsset>;
   planSql: (
     session: StorageSyncSession,
-    body: unknown,
+    body: SqlStreamPlanInput,
   ) => Promise<SerializedSqlPlan>;
   getSqlPlan: (session: StorageSyncSession) => SerializedSqlPlan;
   writeSqlChunk: (
@@ -209,19 +213,6 @@ async function readSession(
   return (await deps.getSyncSession(c.req.param("sessionId") ?? "")) ?? null;
 }
 
-function readErrorCode(error: unknown): string {
-  return typeof error === "object" && error !== null && "code" in error &&
-    typeof error.code === "string"
-    ? error.code
-    : "storage_sync_error";
-}
-
-function readNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value)
-    ? value
-    : undefined;
-}
-
 function sessionNotFound(c: Context): Response {
   return c.json(
     { error: "Storage sync session not found or expired" },
@@ -235,9 +226,13 @@ async function handleCreateSession(
 ): Promise<Response> {
   try {
     const summary = await deps.getSummary();
-    const parsed = createSessionBodySchema.safeParse(
-      await c.req.json<unknown>().catch(() => undefined),
-    );
+    const parsed = await safeReadHonoJson(c, createSessionBodySchema);
+    if (parsed === null) {
+      return c.json(
+        { error: "Invalid JSON body", code: "invalid_sync_session" },
+        400,
+      );
+    }
     if (!parsed.success) {
       return c.json(
         { error: z.prettifyError(parsed.error), code: "invalid_sync_session" },
@@ -257,7 +252,9 @@ async function handleCreateSession(
         {
           error: toServerError(error).message,
           code: "revision_conflict",
-          currentRevision: readNumber(error.currentRevision),
+          currentRevision: Number.isSafeInteger(error.currentRevision)
+            ? error.currentRevision
+            : undefined,
         },
         409,
       );
@@ -303,9 +300,16 @@ function registerAssetPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies):
       const session = await readSession(deps, c);
       if (!session) return sessionNotFound(c);
       try {
-        const parsed = assetPlanBodySchema.safeParse(
-          await c.req.json<unknown>().catch(() => undefined),
-        );
+        const parsed = await safeReadHonoJson(c, assetPlanBodySchema);
+        if (parsed === null) {
+          return c.json(
+            {
+              error: "Invalid JSON body",
+              code: "invalid_asset_manifest",
+            },
+            400,
+          );
+        }
         if (!parsed.success) {
           return c.json(
             {
@@ -413,9 +417,16 @@ function registerSqlPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies): v
       const session = await readSession(deps, c);
       if (!session) return sessionNotFound(c);
       try {
-        const parsed = sqlPlanBodySchema.safeParse(
-          await c.req.json<unknown>().catch(() => undefined),
-        );
+        const parsed = await safeReadHonoJson(c, sqlPlanBodySchema);
+        if (parsed === null) {
+          return c.json(
+            {
+              error: "Invalid JSON body",
+              code: "invalid_sql_stream",
+            },
+            400,
+          );
+        }
         if (!parsed.success) {
           return c.json(
             {

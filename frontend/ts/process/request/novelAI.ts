@@ -21,7 +21,7 @@ import { tryExecuteNodeProviderTransport } from "./nodeProviderExecutor";
 import { applyAdditionalParameters, getAdditionalParameters } from "./shared";
 import { readPresetFields } from "./openAI/shared";
 
-const novelAIResponseSchema = z.object({
+const novelAIResponseSchema = z.strictObject({
   output: z.string().optional(),
 });
 
