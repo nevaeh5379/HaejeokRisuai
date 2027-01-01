@@ -111,7 +111,7 @@ export const moduleRequestRuleSchema = z.strictObject({
 }) satisfies z.ZodType<ModuleRequestRule>;
 
 /** Concrete schema for a module folder entry. 모듈 폴더 항목의 구체 스키마. */
-export const moduleFolderSchema: z.ZodType<ModuleFolder> = z.strictObject({
+export const moduleFolderSchema: z.ZodType<ModuleFolder> = z.object({
   id: z.string(),
   name: z.string(),
   color: z.string(),

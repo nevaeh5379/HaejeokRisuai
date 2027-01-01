@@ -11,7 +11,7 @@ import {
   storedModulePayloadSchema,
 } from "./moduleSchema.ts";
 import { pluginSchema } from "./databaseValueSchemas.ts";
-import { presetSchema } from "./presetSchema.ts";
+import { presetPatchSchema } from "./presetSchema.ts";
 import { scalarValueSchema } from "./primitives.ts";
 import { triggerscriptSchema } from "./triggerSchema.ts";
 import { settingKeySchema, settingValueSchema } from "./settingSchema.ts";
@@ -23,7 +23,7 @@ export const moduleDataSchema = storedModulePayloadSchema;
 
 /** Persisted preset record payload reused across restore, backup, and sync schemas. 복원·백업·동기화 스키마에서 공용으로 사용하는 저장 프리셋 레코드 페이로드. */
 export const presetDataSchema = z.object({
-  ...presetSchema.partial().shape,
+  ...presetPatchSchema.shape,
   id: z.string().optional(),
   position: z.number().optional(),
   name: z.string().optional(),

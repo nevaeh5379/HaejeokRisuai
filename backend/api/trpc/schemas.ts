@@ -39,12 +39,12 @@ import type {
 } from "../../../shared/protocol/domain/preset.ts";
 import {
   PRESET_SETTING_KEYS,
+  presetPatchSchema,
   presetSchema,
 } from "../../../shared/protocol/domain/presetSchema.ts";
 import type { PromptUpdate } from "../../../shared/protocol/domain/prompt.ts";
 import { pluginSchema } from "../../../shared/protocol/domain/databaseValueSchemas.ts";
 import {
-  settingFieldsSchema,
   settingKeySchema,
   settingPatchSchema,
 } from "../../../shared/protocol/domain/settingSchema.ts";
@@ -203,7 +203,7 @@ export const personaUpdateSchema: z.ZodType<PersonaUpdate> = z.strictObject({
 export const presetUpdateSchema = z.strictObject({
   id: z.string().min(1).optional(),
   position: z.number().int().nonnegative().optional(),
-  ...presetSchema.partial().shape,
+  ...presetPatchSchema.shape,
   name: z.string().optional(),
   image: z.string().optional(),
 }) satisfies z.ZodType<PresetUpdate>;
@@ -213,10 +213,10 @@ export const promptUpdateSchema: z.ZodType<PromptUpdate> = z.strictObject({
   mainPrompt: z.string().optional(),
   jailbreak: z.string().optional(),
   globalNote: z.string().optional(),
-  formatingOrder: presetSchema.shape.formatingOrder.optional(),
-  promptTemplate: presetSchema.shape.promptTemplate.optional(),
+  formatingOrder: presetPatchSchema.shape.formatingOrder,
+  promptTemplate: presetPatchSchema.shape.promptTemplate,
   promptPreprocess: z.boolean().optional(),
-  promptSettings: presetSchema.shape.promptSettings.optional(),
+  promptSettings: presetPatchSchema.shape.promptSettings,
   autoSuggestPrompt: z.string().optional(),
   autoSuggestPrefix: z.string().optional(),
   autoSuggestClean: z.boolean().optional(),
@@ -401,7 +401,7 @@ const replacePresetSchema = presetDataSchema.transform((preset) => ({
  */
 export const replaceDatabaseInputSchema: z.ZodType<Database> = z
   .strictObject({
-    ...settingFieldsSchema.partial().shape,
+    ...settingPatchSchema.shape,
     plugins: z.array(pluginSchema).optional(),
     characters: z
       .array(z.union([replaceCharacterSchema, replaceGroupSchema]))

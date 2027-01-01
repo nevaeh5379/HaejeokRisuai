@@ -17,6 +17,7 @@ import {
   hotkeySchema,
   hypaCustomSettingsSchema,
   llmFormatSchema,
+  llmFormatValueSchema,
   loadoutApplyOptionsSchema,
   loadoutSchema,
   loreBookContainerSchema,
@@ -38,7 +39,11 @@ import {
   moduleSandboxGroupSchema,
   risuModuleSchema,
 } from "./moduleSchema.ts";
-import { presetSchema } from "./presetSchema.ts";
+import {
+  dynamicOutputSchema,
+  presetFieldShape,
+  presetSchema,
+} from "./presetSchema.ts";
 import { stringPairSchema, upstreamSaveKvSchema } from "./primitives.ts";
 import type { SettingFields } from "./setting.ts";
 
@@ -157,10 +162,18 @@ export const settingFieldsSchema = z.strictObject({
   hypaMemoryKey: z.string(),
   voyageApiKey: z.string(),
   supaModelType: z.string(),
-  textScreenColor: z.string().optional(),
+  textScreenColor: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   textBorder: z.boolean().optional(),
   textScreenRounded: z.boolean().optional(),
-  textScreenBorder: z.string().optional(),
+  textScreenBorder: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   characterOrder: z.array(characterOrderItemSchema),
   moduleOrder: z.array(z.string()).optional(),
   hordeConfig: hordeConfigSchema,
@@ -468,8 +481,18 @@ export const settingFieldsSchema = z.strictObject({
   activePersonaId: z.string(),
 });
 
-/** Partial `SettingFields` patch schema used by RPC and commit boundaries. */
-export const settingPatchSchema = settingFieldsSchema.partial();
+/**
+ * Partial `SettingFields` patch schema used by RPC and restore boundaries
+ * without synthesizing omitted top-level defaults.
+ * 생략된 최상위 기본값을 합성하지 않는 RPC·복원 경계용 부분 `SettingFields` 패치 스키마.
+ */
+export const settingPatchSchema = z
+  .strictObject({
+    ...settingFieldsSchema.shape,
+    ...presetFieldShape,
+    ollamaRequestFormat: llmFormatValueSchema,
+  })
+  .partial();
 
 /** Persisted root setting key schema derived directly from `settingFieldsSchema`. */
 export const settingKeySchema = settingFieldsSchema.keyof();
@@ -552,7 +575,7 @@ export const settingValueSchema = z.union([
   presetSchema.shape.fallbackModels,
   presetSchema.shape.openrouterProvider.unwrap(),
   presetSchema.shape.customFlags,
-  presetSchema.shape.dynamicOutput.unwrap(),
+  dynamicOutputSchema,
   presetSchema.shape.googleSafetySettings.unwrap(),
   presetSchema.shape.providerModelOverrides,
 ]);

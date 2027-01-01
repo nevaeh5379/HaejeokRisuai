@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { planRestoreBatch } from "../../drivers/common/restoreRecordPlan.ts";
 import { StreamRestore } from "../../shared/backup/src/boundaries/streamRestore.ts";
 import { PortableDatabaseStreamCollector } from "../../shared/backup/src/stream/collector.ts";
 import {
@@ -9,7 +10,10 @@ import {
   fragmentEnvelopeSchema,
 } from "../../shared/backup/src/stream/databaseBackup.ts";
 import { restoreRecordSchema } from "../../shared/protocol/domain/restoreRecord.ts";
-import { settingValueSchema } from "../../shared/protocol/domain/settingSchema.ts";
+import {
+  settingPatchSchema,
+  settingValueSchema,
+} from "../../shared/protocol/domain/settingSchema.ts";
 
 const legacyModuleRecordFixture = {
   type: "module",
@@ -216,6 +220,31 @@ describe("backup setting & plugin-storage compatibility", () => {
       { type: "plugin-storage", key: "k2", value: '{"nested":[1,true]}' },
       { type: "plugin-storage", key: "k3", value: "123" },
     ]);
+  });
+});
+
+describe("setting patch restore compatibility", () => {
+  it("normalizes nullable legacy setting values, strips extra moduleFolder keys, and never synthesizes omitted defaults", () => {
+    expect(settingPatchSchema.parse({})).toEqual({});
+    const parsed = settingPatchSchema.parse({
+      dynamicOutput: null,
+      textScreenColor: null,
+      textScreenBorder: null,
+      moduleFolders: [
+        { id: "f1", name: "Folder 1", color: "#fff", data: ["mod-1"] },
+      ],
+    });
+    expect(parsed).toEqual({
+      dynamicOutput: undefined,
+      textScreenColor: undefined,
+      textScreenBorder: undefined,
+      moduleFolders: [{ id: "f1", name: "Folder 1", color: "#fff" }],
+    });
+    const batchWithoutSettings = planRestoreBatch(
+      [{ type: "meta", formatVersion: 1, revision: 1 }],
+      1,
+    );
+    expect(batchWithoutSettings.settings).toEqual({});
   });
 });
 

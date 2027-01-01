@@ -4,7 +4,7 @@ import type { botPreset } from "../../shared/protocol/domain/legacy/preset.ts";
 import type { RisuModule } from "../../shared/protocol/domain/modules.ts";
 import { storedModulePayloadSchema } from "../../shared/protocol/domain/moduleSchema.ts";
 import { presetSchema } from "../../shared/protocol/domain/presetSchema.ts";
-import { settingFieldsSchema } from "../../shared/protocol/domain/settingSchema.ts";
+import { settingPatchSchema } from "../../shared/protocol/domain/settingSchema.ts";
 import {
   botPresetPayloadSchema,
   pluginMetadataSchema,
@@ -25,7 +25,7 @@ const snapshotPluginSchema = pluginMetadataSchema.extend({
 });
 
 const legacyDatabaseSnapshotSchema = z.object({
-  ...settingFieldsSchema.partial().shape,
+  ...settingPatchSchema.shape,
   pluginCustomStorage: z.record(z.string(), z.string()).optional(),
   botPresets: z.array(snapshotPresetSchema).optional(),
   modules: z.array(snapshotModuleSchema).optional(),
