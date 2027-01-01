@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import type { ProviderRoute } from "../chat/providerRouting.ts";
-import { hydrateRequestToolArgsFromEnvelope } from "./boundaries/providerExecution.ts";
+import {
+  hydrateRequestToolArgsFromEnvelope,
+  serializeProviderRequestBody,
+} from "./boundaries/providerExecution.ts";
 import { jsonSchemaNodeSchema } from "./domain/jsonSchema.ts";
 
 const providerRouteValues = [
@@ -426,6 +429,14 @@ export const providerRequestBodySchema = z.object({
     .optional(),
   systemInstruction: googleSystemInstructionSchema.optional(),
   generation_config: googleGenerationConfigSchema.optional(),
+  generationConfig: googleGenerationConfigSchema.optional(),
+  toolConfig: z.object({
+    functionCallingConfig: z.object({
+      mode: z.string().optional(),
+      allowedFunctionNames: z.array(z.string()).optional(),
+    }).optional(),
+  }).optional(),
+  cachedContent: z.string().optional(),
   safetySettings: z.array(googleSafetySettingSchema).optional(),
   text: z.union([z.string(), providerResponsesTextSchema]).optional(),
   parameters: novelAIParametersSchema.optional(),
@@ -463,34 +474,36 @@ export const providerRequestBodySchema = z.object({
   seed: z.number().optional(),
   store: z.boolean().optional(),
   stream: z.boolean().optional(),
+  stream_options: z.object({ include_usage: z.boolean().optional() }).optional(),
+  parallel_tool_calls: z.boolean().optional(),
+  reasoning_effort: z.string().optional(),
+  verbosity: z.string().optional(),
+  user: z.string().optional(),
+  modalities: z.array(z.string()).optional(),
+  instructions: z.string().optional(),
+  previous_response_id: z.string().optional(),
+  truncation: z.string().optional(),
+  include: z.array(z.string()).optional(),
+  background: z.boolean().optional(),
+  prompt_cache_key: z.string().optional(),
+  safety_identifier: z.string().optional(),
+  metadata: z.record(z.string(), z.string()).optional(),
   think: z.union([z.boolean(), z.string()]).optional(),
   stop: z.union([z.string(), z.array(z.string())]).optional(),
+  stop_sequences: z.array(z.string()).optional(),
   safe_prompt: z.boolean().optional(),
   anthropic_version: z.string().optional(),
-  output_config: z
-    .object({
-      effort: z.string().optional(),
-    })
-    .optional(),
-  reasoning: z
-    .object({
-      effort: z.string().optional(),
-      summary: z.string().optional(),
-    })
-    .optional(),
-  tools: z
-    .union([z.array(providerToolSchema), googleToolsSchema])
-    .optional(),
+  output_config: z.object({ effort: z.string().optional() }).optional(),
+  reasoning: z.object({ effort: z.string().optional(), summary: z.string().optional() }).optional(),
+  tools: z.union([z.array(providerToolSchema), googleToolsSchema]).optional(),
   tool_choice: providerToolChoiceSchema.optional(),
   response_format: providerResponseFormatSchema.optional(),
-  thinking: z
-    .object({
-      type: z.string().optional(),
-      reasoning_effort: z.string().optional(),
-      budget_tokens: z.number().nullable().optional(),
-      display: z.string().optional(),
-    })
-    .optional(),
+  thinking: z.object({
+    type: z.string().optional(),
+    reasoning_effort: z.string().optional(),
+    budget_tokens: z.number().nullable().optional(),
+    display: z.string().optional(),
+  }).optional(),
   length: z.number().optional(),
   rep_pen: z.number().optional(),
   rep_pen_slope: z.number().optional(),
@@ -903,4 +916,5 @@ function normalizeNodeProviderTransportRequest(
 export {
   normalizeNodeProviderExecutionRequest,
   normalizeNodeProviderTransportRequest,
+  serializeProviderRequestBody,
 };

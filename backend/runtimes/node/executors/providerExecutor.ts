@@ -39,6 +39,7 @@ import { LLM_FORMATS } from "../../../../shared/protocol/modelFormat.ts";
 import {
   normalizeNodeProviderExecutionRequest,
   normalizeNodeProviderTransportRequest,
+  serializeProviderRequestBody,
   providerTransportDataSchema,
   type NodeProviderExecutionPayload,
   type NodeProviderExecutionRequestInput,
@@ -200,7 +201,7 @@ function serializeRequestBody(
   if (!body) {
     throw new TypeError(`${providerName} body must be an object`);
   }
-  const serialized = JSON.stringify(body);
+  const serialized = serializeProviderRequestBody(body);
   if (Buffer.byteLength(serialized) > MAX_BODY_BYTES) {
     throw new RangeError(`${providerName} body exceeds 16 MiB`);
   }
@@ -441,11 +442,11 @@ function readHordeWarning(job: HordeJob): string {
   return message ? `with ${message}` : "";
 }
 
-const hordeGenerationSchema = z.strictObject({
+const hordeGenerationSchema = z.object({
   text: z.string().nullable().optional(),
 });
 
-const hordeJobSchema = z.strictObject({
+const hordeJobSchema = z.object({
   id: z.string().optional(),
   message: z.string().optional(),
   is_possible: z.boolean().optional(),

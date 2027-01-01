@@ -506,54 +506,54 @@ const wavespeedTaskDataSchema = z.strictObject({
 });
 export type WavespeedTaskData = z.infer<typeof wavespeedTaskDataSchema>;
 
-export const wavespeedResponseSchema = z.strictObject({
+export const wavespeedResponseSchema = z.object({
   data: wavespeedTaskDataSchema,
 });
 export type WavespeedResponse = z.infer<typeof wavespeedResponseSchema>;
 
-export const comfyPromptResponseSchema = z.strictObject({
+export const comfyPromptResponseSchema = z.object({
   prompt_id: z.string(),
 });
 export type ComfyPromptResponse = z.infer<typeof comfyPromptResponseSchema>;
 
-export const comfyErrorDetailSchema = z.strictObject({
+export const comfyErrorDetailSchema = z.object({
   type: z.string().optional(),
-  extra_info: z.strictObject({ input_name: z.string().optional() }).optional(),
+  extra_info: z.object({ input_name: z.string().optional() }).optional(),
 });
 export type ComfyErrorDetail = z.infer<typeof comfyErrorDetailSchema>;
 
-export const comfyNodeErrorSchema = z.strictObject({
+export const comfyNodeErrorSchema = z.object({
   errors: z.array(comfyErrorDetailSchema).optional(),
 });
 export type ComfyNodeError = z.infer<typeof comfyNodeErrorSchema>;
 
 export const comfyErrorResponseSchema = z.union([
-  z.strictObject({
+  z.object({
     error: comfyErrorDetailSchema,
     node_errors: z.record(z.string(), comfyNodeErrorSchema).optional(),
   }),
-  z.strictObject({
+  z.object({
     node_errors: z.record(z.string(), comfyNodeErrorSchema),
   }),
 ]);
 export type ComfyErrorResponse = z.infer<typeof comfyErrorResponseSchema>;
 
-export const falImageResponseSchema = z.strictObject({
-  images: z.array(z.strictObject({ url: z.string().optional() })),
+export const falImageResponseSchema = z.object({
+  images: z.array(z.object({ url: z.string().optional() })),
 });
 export type FalImageResponse = z.infer<typeof falImageResponseSchema>;
 
-const comfyOutputImageSchema = z.strictObject({
+const comfyOutputImageSchema = z.object({
   filename: z.string(),
   subfolder: z.string(),
   type: z.string(),
 });
 
-const comfyHistoryOutputSchema = z.strictObject({
+const comfyHistoryOutputSchema = z.object({
   images: z.array(comfyOutputImageSchema).optional(),
 });
 
-const comfyHistoryItemSchema = z.strictObject({
+const comfyHistoryItemSchema = z.object({
   outputs: z.record(z.string(), comfyHistoryOutputSchema),
 });
 export type ComfyHistoryItem = z.infer<typeof comfyHistoryItemSchema>;

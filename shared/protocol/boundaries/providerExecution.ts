@@ -123,9 +123,69 @@ function hydrateGoogleContents(
   }
 }
 
+interface RawBodyExtension {
+  readonly key: string;
+  readonly json: string;
+}
+
+const FORBIDDEN_EXTENSION_KEYS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const requestBodyExtensions = new WeakMap<
+  ProviderRequestBody,
+  readonly RawBodyExtension[]
+>();
+
+/** Captures vendor-specific extension fields from `rawBody` that were stripped by the known-field schema. 알려진 필드 스키마가 제거한 `rawBody`의 벤더 확장 필드를 보존한다. */
+function captureRequestBodyExtensions(
+  rawBody: object,
+  parsedBody: ProviderRequestBody,
+): void {
+  const extensions: RawBodyExtension[] = [];
+  for (const [key, value] of Object.entries(rawBody)) {
+    if (
+      FORBIDDEN_EXTENSION_KEYS.has(key) ||
+      Object.hasOwn(parsedBody, key) ||
+      value === undefined
+    ) {
+      continue;
+    }
+    const json = JSON.stringify(value);
+    if (typeof json === "string") {
+      extensions.push({ key, json });
+    }
+  }
+  if (extensions.length > 0) {
+    requestBodyExtensions.set(parsedBody, extensions);
+  }
+}
+
 /**
- * Hydrates opaque tool-call argument objects onto a parsed {@link ProviderRequestBody} from untrusted request input.
- * 신뢰할 수 없는 요청 입력에서 파싱된 {@link ProviderRequestBody}로 불투명 도구 호출 인자 객체를 복원함.
+ * Serializes a validated {@link ProviderRequestBody} while preserving any boundary-captured extension fields.
+ * 경계에서 보존된 확장 필드를 유지한 채 검증된 {@link ProviderRequestBody}를 JSON 문자열로 직렬화한다.
+ *
+ * @param body - Validated provider request body. 검증된 제공자 요청 본문.
+ * @returns Serialized JSON body string. 직렬화된 JSON 본문 문자열.
+ */
+export function serializeProviderRequestBody(
+  body: ProviderRequestBody,
+): string {
+  const baseJson = JSON.stringify(body);
+  const extensions = requestBodyExtensions.get(body);
+  if (!extensions || extensions.length === 0) return baseJson;
+  const serializedExtras = extensions
+    .map((entry) => `${JSON.stringify(entry.key)}:${entry.json}`)
+    .join(",");
+  if (baseJson === "{}") return `{${serializedExtras}}`;
+  return `${baseJson.slice(0, -1)},${serializedExtras}}`;
+}
+
+/**
+ * Hydrates opaque tool-call argument objects and preserves extension fields onto a parsed {@link ProviderRequestBody}.
+ * 파싱된 {@link ProviderRequestBody}에 불투명 도구 호출 인자 객체를 복원하고 확장 필드를 보존함.
  *
  * @param rawRequest - Raw request envelope containing `payload.body`. `payload.body`를 담은 원시 요청 봉투.
  * @param parsedBody - Validated provider request body to hydrate. 복원할 검증된 제공자 요청 본문.
@@ -140,6 +200,7 @@ export function hydrateRequestToolArgsFromEnvelope(
   const rawBody = rawPayload ? toPlainObject(readOwnProp(rawPayload, "body")) : null;
   if (!rawBody) return;
 
+  captureRequestBodyExtensions(rawBody, parsedBody);
   hydrateMessageList(readOwnProp(rawBody, "messages"), parsedBody.messages);
   hydrateMessageList(readOwnProp(rawBody, "chat_history"), parsedBody.chat_history);
   if (Array.isArray(parsedBody.input)) {

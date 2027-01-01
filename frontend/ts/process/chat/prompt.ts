@@ -157,7 +157,7 @@ const oobaParamSchemas = {
   grammar_string: z.string(),
 };
 
-const oobaParamsSchema = z.strictObject(oobaParamSchemas).partial();
+const oobaParamsSchema = z.object(oobaParamSchemas).partial();
 
 const parametersFileSchema = oobaParamsSchema.extend({
   samplers: z.array(z.string()).default([]),
@@ -170,7 +170,7 @@ const parametersFileSchema = oobaParamsSchema.extend({
 });
 type ParametersFileData = z.infer<typeof parametersFileSchema>;
 
-const stPromptEntrySchema = z.strictObject({
+const stPromptEntrySchema = z.object({
   identifier: z.string().optional(),
   content: z.string().optional(),
   role: z.string().optional(),
@@ -178,7 +178,7 @@ const stPromptEntrySchema = z.strictObject({
 type StPromptEntry = z.infer<typeof stPromptEntrySchema>;
 
 const stOrderEntrySchema = z
-  .strictObject({
+  .object({
     identifier: z.string().optional(),
     enabled: z.boolean().optional(),
   })
@@ -188,11 +188,11 @@ const stOrderEntrySchema = z
   }));
 type StOrderEntry = z.infer<typeof stOrderEntrySchema>;
 
-const stPromptOrderGroupSchema = z.strictObject({
+const stPromptOrderGroupSchema = z.object({
   order: z.array(stOrderEntrySchema).optional(),
 });
 
-const stChatPresetSchema = z.strictObject({
+const stChatPresetSchema = z.object({
   chat_completion_source: z.string(),
   prompts: z.array(stPromptEntrySchema),
   prompt_order: z.array(stPromptOrderGroupSchema),
@@ -208,12 +208,12 @@ const stChatPresetSchema = z.strictObject({
 });
 type StChatPresetData = z.infer<typeof stChatPresetSchema>;
 
-const stContextSchema = z.strictObject({
+const stContextSchema = z.object({
   story_string: z.string(),
   chat_start: z.string(),
 });
 
-const instDataSchema = z.strictObject({
+const instDataSchema = z.object({
   system_prompt: z.string().default(""),
   input_sequence: z.string().default(""),
   output_sequence: z.string().default(""),
@@ -235,7 +235,7 @@ const instDataSchema = z.strictObject({
 });
 type InstData = z.infer<typeof instDataSchema>;
 
-const stInstDetectionSchema = z.strictObject({
+const stInstDetectionSchema = z.object({
   input_sequence: z.string(),
   output_sequence: z.string(),
 });
