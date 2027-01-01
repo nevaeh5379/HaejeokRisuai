@@ -1,51 +1,10 @@
-import { z } from "zod";
-import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
-
-/**
- * Recursive metadata value allowed in trailing slots of Google Translate guest
- * endpoint array responses.
- * Google Translate 게스트 엔드포인트 배열 응답의 후속 슬롯에 허용되는
- * 재귀 메타데이터 값.
- */
-type GoogleTranslateMeta =
-  | string
-  | number
-  | boolean
-  | null
-  | GoogleTranslateMeta[];
-
-const googleTranslateMetaSchema: z.ZodType<GoogleTranslateMeta> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(googleTranslateMetaSchema),
-  ]),
-);
-
-/**
- * Zod schema validating the Google Translate guest endpoint JSON response.
- * Google Translate 게스트 엔드포인트 JSON 응답을 검증하는 Zod 스키마.
- */
-const googleTranslateGuestResponseSchema = z.union([
-  z.string(),
-  z
-    .tuple([
-      z
-        .array(z.tuple([z.string().nullable()]).rest(googleTranslateMetaSchema))
-        .min(1),
-    ])
-    .rest(googleTranslateMetaSchema),
-]);
+import { parseGoogleTranslateGuestResponse } from "./boundaries/googleTranslatePayload";
 
 /**
  * Validated Google Translate guest endpoint response payload.
  * 검증된 Google Translate 게스트 엔드포인트 응답 페이로드.
  */
-export type GoogleTranslateGuestResponse = z.infer<
-  typeof googleTranslateGuestResponseSchema
->;
+export type GoogleTranslateGuestResponse = string | string[];
 
 /**
  * Fetches and validates JSON from the Google Translate guest endpoint,
@@ -79,7 +38,7 @@ export async function fetchGoogleTranslatePayload(
     console.warn("[Translator] Google Translate body read failed:", error);
     return null;
   }
-  return parseJsonWithSchema(bodyText, googleTranslateGuestResponseSchema);
+  return parseGoogleTranslateGuestResponse(bodyText);
 }
 
 /**
@@ -93,14 +52,7 @@ export function formatGoogleTranslatePayload(
   parsed: GoogleTranslateGuestResponse,
 ): string {
   if (typeof parsed === "string") return parsed;
-
-  const segments: string[] = [];
-  for (const entry of parsed[0]) {
-    const value = entry[0];
-    if (typeof value === "string" && value.length > 0) segments.push(value);
-  }
-
-  return segments
+  return parsed
     .join("")
     .replace(/\* ([^*]+)\*/g, "*$1*")
     .replace(/\*([^*]+) \*/g, "*$1*");

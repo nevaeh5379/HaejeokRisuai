@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SafeLocalPluginStorage } from "../pluginSafeClass";
 import {
   foundHostResult,
+  parseRpcArg,
   type HostCallOutcome,
   type RemoteInstance,
 } from "../boundaries/rpc";
@@ -144,7 +145,9 @@ function dispatchElementMetrics(
     case "getBoundingClientRect":
       return foundHostResult(el.getBoundingClientRect());
     case "cloneNode":
-      return foundHostResult(el.cloneNode(optionalBooleanSchema.parse(args[0])));
+      return foundHostResult(
+        el.cloneNode(parseRpcArg(args[0], optionalBooleanSchema)),
+      );
     default:
       return { found: false };
   }
@@ -161,21 +164,37 @@ function dispatchElementSetters(
 ): RemoteMethodResult {
   switch (method) {
     case "setTextContent":
-      return foundHostResult(el.setTextContent(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.setTextContent(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "setInnerText":
-      return foundHostResult(el.setInnerText(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.setInnerText(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "setStyleAttribute":
-      return foundHostResult(el.setStyleAttribute(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.setStyleAttribute(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "addClass":
-      return foundHostResult(el.addClass(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.addClass(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "removeClass":
-      return foundHostResult(el.removeClass(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.removeClass(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "setClassName":
-      return foundHostResult(el.setClassName(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.setClassName(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "setInnerHTML":
-      return foundHostResult(el.setInnerHTML(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.setInnerHTML(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "setOuterHTML":
-      return foundHostResult(el.setOuterHTML(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.setOuterHTML(parseRpcArg(args[0], stringArgSchema)),
+      );
     default:
       return { found: false };
   }
@@ -192,21 +211,35 @@ function dispatchElementQueries(
 ): RemoteMethodResult {
   switch (method) {
     case "hasClass":
-      return foundHostResult(el.hasClass(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.hasClass(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "querySelectorAll":
-      return foundHostResult(el.querySelectorAll(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.querySelectorAll(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "querySelector":
-      return foundHostResult(el.querySelector(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.querySelector(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "getElementById":
-      return foundHostResult(el.getElementById(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.getElementById(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "getElementsByClassName":
-      return foundHostResult(el.getElementsByClassName(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.getElementsByClassName(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "matches":
-      return foundHostResult(el.matches(stringArgSchema.parse(args[0])));
+      return foundHostResult(el.matches(parseRpcArg(args[0], stringArgSchema)));
     case "getAttribute":
-      return foundHostResult(el.getAttribute(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.getAttribute(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "getStyle":
-      return foundHostResult(el.getStyle(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        el.getStyle(parseRpcArg(args[0], stringArgSchema)),
+      );
     default:
       return { found: false };
   }
@@ -271,36 +304,46 @@ function dispatchElementComplex(
   if (mutation.found) return mutation;
   switch (method) {
     case "setAttribute":
-      return foundHostResult(el.setAttribute(
-          stringArgSchema.parse(args[0]),
-          stringArgSchema.parse(args[1]),
-        ));
+      return foundHostResult(
+        el.setAttribute(
+          parseRpcArg(args[0], stringArgSchema),
+          parseRpcArg(args[1], stringArgSchema),
+        ),
+      );
     case "setStyle":
-      return foundHostResult(el.setStyle(
-          stringArgSchema.parse(args[0]),
-          stringArgSchema.parse(args[1]),
-        ));
+      return foundHostResult(
+        el.setStyle(
+          parseRpcArg(args[0], stringArgSchema),
+          parseRpcArg(args[1], stringArgSchema),
+        ),
+      );
     case "scrollIntoView":
-      return foundHostResult(el.scrollIntoView(scrollIntoViewOptionsSchema.parse(args[0])));
+      return foundHostResult(
+        el.scrollIntoView(parseRpcArg(args[0], scrollIntoViewOptionsSchema)),
+      );
     case "addEventListener": {
       const listener = args[1];
       if (typeof listener !== "function") {
         throw new TypeError("Expected event listener function");
       }
-      return foundHostResult(el.addEventListener(
-          stringArgSchema.parse(args[0]),
+      return foundHostResult(
+        el.addEventListener(
+          parseRpcArg(args[0], stringArgSchema),
           (event: PluginEventData) => {
             void listener(event);
           },
-          eventListenerOptionsSchema.parse(args[2]),
-        ));
+          parseRpcArg(args[2], eventListenerOptionsSchema),
+        ),
+      );
     }
     case "removeEventListener":
-      return foundHostResult(el.removeEventListener(
-          stringArgSchema.parse(args[0]),
-          stringArgSchema.parse(args[1]),
-          eventListenerOptionsSchema.parse(args[2]),
-        ));
+      return foundHostResult(
+        el.removeEventListener(
+          parseRpcArg(args[0], stringArgSchema),
+          parseRpcArg(args[1], stringArgSchema),
+          parseRpcArg(args[2], eventListenerOptionsSchema),
+        ),
+      );
     default:
       return { found: false };
   }
@@ -316,10 +359,14 @@ function dispatchSafeDocument(
   args: readonly DeserializedRpcValue[],
 ): RemoteMethodResult {
   if (method === "createElement") {
-    return foundHostResult(doc.createElement(stringArgSchema.parse(args[0])));
+    return foundHostResult(
+      doc.createElement(parseRpcArg(args[0], stringArgSchema)),
+    );
   }
   if (method === "createAnchorElement") {
-    return foundHostResult(doc.createAnchorElement(stringArgSchema.parse(args[0])));
+    return foundHostResult(
+      doc.createAnchorElement(parseRpcArg(args[0], stringArgSchema)),
+    );
   }
   const basic = dispatchElementBasic(doc, method, args);
   return basic.found ? basic : dispatchElementComplex(doc, method, args);
@@ -336,7 +383,7 @@ function dispatchSafeClassArray(
 ): RemoteMethodResult {
   if (method === "length") return foundHostResult(arr.length());
   if (method === "at") {
-    return foundHostResult(arr.at(numberArgSchema.parse(args[0])));
+    return foundHostResult(arr.at(parseRpcArg(args[0], numberArgSchema)));
   }
   if (method === "push") {
     if (arr instanceof SafeElementArray) {
@@ -374,7 +421,7 @@ function dispatchMutation(
   if (method === "observe") {
     target.observe(
       requireSafeElement(args[0], "element"),
-      mutationObserverInitSchema.parse(args[1]),
+      parseRpcArg(args[1], mutationObserverInitSchema),
     );
     return foundHostResult(undefined);
   }
@@ -396,11 +443,17 @@ function dispatchLocalPluginStorage(
 ): RemoteMethodResult {
   switch (method) {
     case "getItem":
-      return foundHostResult(storage.getItem(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        storage.getItem(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "setItem":
-      return foundHostResult(storage.setItem(stringArgSchema.parse(args[0]), args[1]));
+      return foundHostResult(
+        storage.setItem(parseRpcArg(args[0], stringArgSchema), args[1]),
+      );
     case "removeItem":
-      return foundHostResult(storage.removeItem(stringArgSchema.parse(args[0])));
+      return foundHostResult(
+        storage.removeItem(parseRpcArg(args[0], stringArgSchema)),
+      );
     case "keys":
       return foundHostResult(storage.keys());
     case "clear":

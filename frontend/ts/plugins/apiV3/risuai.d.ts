@@ -100,13 +100,7 @@
 // ============================================================================
 
 /** JSON-compatible value exchanged with plugins through the sandbox. */
-type PluginJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | PluginJsonValue[]
-  | { [key: string]: PluginJsonValue };
+type PluginJsonValue = string | number | boolean | null | object;
 
 /** JSON-compatible object exchanged with plugins through the sandbox. */
 type PluginJsonObject = { [key: string]: PluginJsonValue };

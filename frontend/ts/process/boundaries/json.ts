@@ -111,3 +111,50 @@ export function parseJsonIncludesCollection(
     return null;
   }
 }
+
+/** Reads one path segment from an opaque decoded JSON value. 불투명 디코딩 JSON 값에서 경로 세그먼트 하나를 읽는다. */
+function readOpaqueJsonSegment(value: unknown, segment: string): unknown {
+  if (Array.isArray(value)) {
+    const index = Number(segment);
+    if (!Number.isInteger(index) || index < 0 || index >= value.length) {
+      return undefined;
+    }
+    return value[index];
+  }
+  if (typeof value === "object" && value !== null) {
+    for (const [key, entry] of Object.entries(value)) {
+      if (key === segment) return entry;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Parses a JSON text and extracts the dot-separated path value formatted as a string.
+ * JSON 텍스트를 파싱해 점(`.`)으로 구분된 경로의 값을 문자열로 추출함.
+ *
+ * @param jsonText - Raw JSON text. 원시 JSON 텍스트.
+ * @param dotPath - Dot-separated property/index path. 점으로 구분된 속성·인덱스 경로.
+ * @returns Formatted value at the path, or `null` when JSON parsing fails. 경로의 포맷된 값 또는 JSON 파싱 실패 시 `null`.
+ */
+export function extractJsonPathFromText(
+  jsonText: string,
+  dotPath: string,
+): string | null {
+  let current: unknown;
+  try {
+    current = JSON.parse(jsonText);
+  } catch {
+    return null;
+  }
+  for (const segment of dotPath.split(".")) {
+    if (current === undefined || current === null) return "";
+    current = readOpaqueJsonSegment(current, segment);
+  }
+  if (current === undefined || current === null) return "";
+  if (typeof current === "string") return current;
+  if (typeof current === "number" || typeof current === "boolean") {
+    return String(current);
+  }
+  return JSON.stringify(current);
+}

@@ -1,8 +1,11 @@
-import { safeParseBoundaryValue } from "@risuai/protocol/boundaries/json.ts";
 import {
-  postgresRowValueSchema,
-  type PostgresRowValue,
-} from "src/api/remote/src/storageAdminSchemas";
+  readDbRowCell,
+  readDbRowNestedString,
+  type DbCellValue,
+} from "src/api/boundaries/storageAdminRows";
+
+export type { DbCellValue };
+export { readDbRowNestedString };
 
 /**
  * Reads a cell value from a row while preserving the runtime possibility that
@@ -16,15 +19,8 @@ import {
 export function readRowValue(
   row: object | null | undefined,
   key: string,
-): PostgresRowValue | undefined {
-  if (!row || !Object.hasOwn(row, key)) return undefined;
-  for (const [entryKey, entryValue] of Object.entries(row)) {
-    if (entryKey === key) {
-      const parsed = safeParseBoundaryValue(entryValue, postgresRowValueSchema);
-      return parsed.success ? parsed.data : undefined;
-    }
-  }
-  return undefined;
+): DbCellValue | undefined {
+  return readDbRowCell(row, key);
 }
 
 /**
@@ -34,9 +30,9 @@ export function readRowValue(
  * @param value - Cell value to format. 포맷할 셀 값.
  * @returns A human-readable value string. 사람이 읽을 수 있는 값 문자열.
  */
-export function formatRawValue(value: PostgresRowValue | undefined): string {
+export function formatRawValue(value: DbCellValue | undefined): string {
   if (value === null || value === undefined) return "NULL";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") return value.json;
   return String(value);
 }
 
@@ -49,12 +45,12 @@ export function formatRawValue(value: PostgresRowValue | undefined): string {
  * @returns Clipboard text for the value. 값의 클립보드 텍스트.
  */
 export function formatClipboardValue(
-  value: PostgresRowValue | undefined,
+  value: DbCellValue | undefined,
   pretty: boolean,
 ): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "object") {
-    return pretty ? JSON.stringify(value, null, 2) : JSON.stringify(value);
+    return pretty ? value.prettyJson : value.json;
   }
   return String(value);
 }
@@ -66,9 +62,11 @@ export function formatClipboardValue(
  * @param value - Value to count keys on. 키를 셀 값.
  * @returns Number of own enumerable keys, or zero for non-objects. 자체 열거 가능 키 수, 비객체 시 0.
  */
-export function getObjectKeyCount(value: PostgresRowValue | undefined): number {
-  if (value === null || typeof value !== "object") return 0;
-  return Object.keys(value).length;
+export function getObjectKeyCount(value: DbCellValue | undefined): number {
+  if (value === null || typeof value !== "object" || value.kind !== "object") {
+    return 0;
+  }
+  return value.keyCount;
 }
 
 /**

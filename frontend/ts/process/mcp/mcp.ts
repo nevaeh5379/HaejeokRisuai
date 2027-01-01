@@ -13,7 +13,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { alertError, alertInput, alertNormal } from "src/ts/gui/alert";
-import type { JsonRpcPayload } from "./mcpParsing.ts";
+import { normalizeStoredToolCallArg } from "./mcpParsing.ts";
 import { v4 } from "uuid";
 import type { MCPClientLike } from "./internalmcp";
 import localforage from "localforage";
@@ -268,7 +268,7 @@ export async function getMCPMeta(additionalMCPs?: string[]) {
 
 export async function callMCPTool(
   methodName: string,
-  args: JsonRpcPayload | undefined,
+  args: string | undefined,
   mcpURL?: string,
   context?: MCPToolCallContext,
 ): Promise<RPCToolCallContent[]> {
@@ -304,7 +304,7 @@ export async function getTools(character?: character | groupChat) {
 //Currently just a wrapper for callMCPTool, but can be extended later for more than MCPs
 export async function callTool(
   methodName: string,
-  args: JsonRpcPayload | undefined,
+  args: string | undefined,
   mcpURL?: string,
   context?: MCPToolCallContext,
 ) {
@@ -410,7 +410,7 @@ export type toolCallData = {
   call: {
     id: string;
     name: string;
-    arg: JsonRpcPayload | undefined;
+    arg: string | undefined;
   };
   response: RPCToolCallContent[];
 };
@@ -444,5 +444,11 @@ export async function decodeToolCall(
   const call = await inst.getItem<toolCallData>(callId);
   if (!call) return undefined;
 
-  return call;
+  return {
+    ...call,
+    call: {
+      ...call.call,
+      arg: normalizeStoredToolCallArg(call.call.arg),
+    },
+  };
 }

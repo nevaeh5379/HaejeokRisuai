@@ -1,5 +1,7 @@
-import { z } from "zod";
-import type { RpcPayload } from "../rpcTypes";
+import {
+  createBodyInterceptorBridge,
+  type OpaqueRpcValue,
+} from "../../boundaries/rpc";
 import { type PluginPermission } from "../pluginPermissionCache";
 import DOMPurify from "dompurify";
 import {
@@ -218,52 +220,24 @@ function registerButtonEntry(
  * @returns Interceptor ID, or `null` when permission is denied. 인터셉터 ID이거나,
  * 권한이 거부되면 `null`.
  */
-type InterceptorBodyValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | Uint8Array
-  | InterceptorBody
-  | InterceptorBodyValue[];
-export type InterceptorBody = { [key: string]: InterceptorBodyValue };
-
-const interceptorBodyValueSchema: z.ZodType<InterceptorBodyValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.undefined(),
-    z.instanceof(Uint8Array),
-    z.array(interceptorBodyValueSchema),
-    interceptorBodySchema,
-  ]),
-);
-
-const interceptorBodySchema: z.ZodType<InterceptorBody> = z.lazy(() =>
-  z.record(z.string(), interceptorBodyValueSchema),
-);
-
 async function registerBodyIntercepterEntry(
   getPermission: UiPermissionChecker,
   onUnload: UiUnloadHandler,
   callback: (
-    body: InterceptorBody,
+    body: OpaqueRpcValue,
     type: string,
-  ) => RpcPayload | undefined | void | Promise<RpcPayload | undefined | void>,
+  ) =>
+    | OpaqueRpcValue
+    | undefined
+    | void
+    | Promise<OpaqueRpcValue | undefined | void>,
 ): Promise<{ id: string } | null> {
   logger.debug("registering body intercepter");
   if (!(await getPermission("replacer"))) return null;
   const id = v4();
   bodyIntercepterStore.push({
     id,
-    callback: async (body, type) => {
-      const parsed = interceptorBodySchema.safeParse(body);
-      if (!parsed.success) return undefined;
-      return await callback(parsed.data, type);
-    },
+    callback: createBodyInterceptorBridge(callback),
   });
   onUnload(() => {
     const index = bodyIntercepterStore.findIndex((item) => item.id === id);
@@ -374,13 +348,13 @@ export function createPluginUi(
     },
     registerBodyIntercepter: (
       callback: (
-        body: InterceptorBody,
+        body: OpaqueRpcValue,
         type: string,
       ) =>
-        | RpcPayload
+        | OpaqueRpcValue
         | undefined
         | void
-        | Promise<RpcPayload | undefined | void>,
+        | Promise<OpaqueRpcValue | undefined | void>,
     ) => registerBodyIntercepterEntry(getPermission, onUnload, callback),
     unregisterBodyIntercepter: (id: string) => {
       unregisterBodyIntercepterEntry(id);

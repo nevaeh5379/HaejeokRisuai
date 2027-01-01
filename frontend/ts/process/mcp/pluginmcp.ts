@@ -1,4 +1,3 @@
-import type { JsonRpcPayload } from "./mcpParsing.ts";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 
@@ -9,7 +8,7 @@ export class CustomPluginMCPClient extends MCPClientLike {
   #getToolList: () => Promise<MCPTool[]>;
   #callTool: (
     toolName: string,
-    content: JsonRpcPayload | undefined,
+    content: string | undefined,
   ) => Promise<RPCToolCallContent[]>;
   constructor(arg: {
     identifier: string;
@@ -19,7 +18,7 @@ export class CustomPluginMCPClient extends MCPClientLike {
     getToolList: () => Promise<MCPTool[]>;
     callTool: (
       toolName: string,
-      content: JsonRpcPayload | undefined,
+      content: string | undefined,
     ) => Promise<RPCToolCallContent[]>;
   }) {
     super(arg.identifier);
@@ -34,7 +33,7 @@ export class CustomPluginMCPClient extends MCPClientLike {
     return await this.#getToolList();
   }
 
-  async callTool(toolName: string, args: JsonRpcPayload | undefined) {
+  async callTool(toolName: string, args: string | undefined) {
     return await this.#callTool(toolName, args);
   }
 }
@@ -49,7 +48,7 @@ export function registerMCPModule(
   getToolList: () => Promise<MCPTool[]>,
   callTool: (
     toolName: string,
-    content: JsonRpcPayload | undefined,
+    content: string | undefined,
   ) => Promise<RPCToolCallContent[]>,
 ): Promise<void> {
   if (!arg.identifier.startsWith("plugin:")) {

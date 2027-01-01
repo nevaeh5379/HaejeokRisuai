@@ -1,6 +1,6 @@
 import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
-import type { JsonRpcPayload } from "./mcpParsing.ts";
+import { safeParseToolArgsWithSchema } from "./mcpParsing.ts";
 import { getChatVar, setChatVar } from "src/ts/parser/chatVar.svelte";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
@@ -99,13 +99,16 @@ export class GraphMemClient extends MCPClientLike {
 
   async callTool(
     toolName: string,
-    args: JsonRpcPayload | undefined,
+    args: string | undefined,
   ): Promise<RPCToolCallContent[]> {
     try {
       switch (toolName) {
         case "writeMemory": {
-          const parsed = writeMemoryArgsSchema.safeParse(args);
-          if (!parsed.success) {
+          const parsed = safeParseToolArgsWithSchema(
+            args,
+            writeMemoryArgsSchema,
+          );
+          if (!parsed?.success) {
             return [
               { type: "text", text: "Invalid arguments for writeMemory." },
             ];
@@ -113,8 +116,11 @@ export class GraphMemClient extends MCPClientLike {
           return await this.handleWriteMemory(parsed.data);
         }
         case "readMemory": {
-          const parsed = readMemoryArgsSchema.safeParse(args);
-          if (!parsed.success || parsed.data.query.length === 0) {
+          const parsed = safeParseToolArgsWithSchema(
+            args,
+            readMemoryArgsSchema,
+          );
+          if (!parsed?.success || parsed.data.query.length === 0) {
             return [
               {
                 type: "text",

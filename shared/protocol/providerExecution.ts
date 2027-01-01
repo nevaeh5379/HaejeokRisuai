@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { ProviderRoute } from "../chat/providerRouting.ts";
+import { hydrateRequestToolArgsFromEnvelope } from "./boundaries/providerExecution.ts";
 import { jsonSchemaNodeSchema } from "./domain/jsonSchema.ts";
 
 const providerRouteValues = [
@@ -24,45 +25,6 @@ const providerRouteValues = [
 
 const providerRouteSchema = z.enum(providerRouteValues);
 const providerHeadersSchema = z.record(z.string(), z.string());
-
-/**
- * Recursive JSON-like value carried inside LLM tool call arguments and responses.
- * LLM 도구 호출 인자 및 응답 내부에 전달되는 재귀적 JSON 호환 값 타입.
- */
-export type ToolArgumentValue =
-  | string
-  | number
-  | boolean
-  | null
-  | ToolArgumentValue[]
-  | { [key: string]: ToolArgumentValue };
-
-/**
- * Recursive schema for one LLM tool argument value.
- * 단일 LLM 도구 인자 값에 대한 재귀 스키마.
- */
-export const toolArgumentValueSchema: z.ZodType<ToolArgumentValue> = z.lazy(
-  () =>
-    z.union([
-      z.string(),
-      z.number(),
-      z.boolean(),
-      z.null(),
-      z.array(toolArgumentValueSchema),
-      z.record(z.string(), toolArgumentValueSchema),
-    ]),
-);
-
-/**
- * Schema for a map of named LLM tool arguments.
- * 이름 기반 LLM 도구 인자 맵 스키마.
- */
-export const toolArgumentsSchema = z.record(
-  z.string(),
-  toolArgumentValueSchema,
-);
-
-const providerToolArgsSchema = toolArgumentsSchema;
 
 const providerJsonSchemaSchema = jsonSchemaNodeSchema;
 
@@ -132,14 +94,22 @@ export const providerInlineDataSchema = z.object({
 const providerFunctionCallSchema = z.object({
   id: z.string().optional(),
   name: z.string().optional(),
-  args: providerToolArgsSchema.nullable().optional(),
 });
+export type ProviderFunctionCall = z.infer<
+  typeof providerFunctionCallSchema
+> & {
+  args?: object | null;
+};
 
 const providerFunctionResponseSchema = z.object({
   id: z.string().optional(),
   name: z.string().optional(),
-  response: providerToolArgsSchema.nullable().optional(),
 });
+export type ProviderFunctionResponse = z.infer<
+  typeof providerFunctionResponseSchema
+> & {
+  response?: string | object | null;
+};
 
 const providerContentPartSchema = z.object({
   type: z.string().optional(),
@@ -155,7 +125,6 @@ const providerContentPartSchema = z.object({
   source: providerImageSourceSchema.optional(),
   id: z.string().optional(),
   name: z.string().optional(),
-  input: providerToolArgsSchema.optional(),
   tool_use_id: z.string().optional(),
   get content() {
     return z.array(providerContentPartSchema).optional();
@@ -166,6 +135,15 @@ const providerContentPartSchema = z.object({
   functionCall: providerFunctionCallSchema.optional(),
   functionResponse: providerFunctionResponseSchema.optional(),
 });
+export type ProviderContentPart = Omit<
+  z.infer<typeof providerContentPartSchema>,
+  "content" | "functionCall" | "functionResponse"
+> & {
+  input?: object | null;
+  content?: ProviderContentPart[];
+  functionCall?: ProviderFunctionCall;
+  functionResponse?: ProviderFunctionResponse;
+};
 
 /**
  * Function call descriptor embedded inside an OpenAI-compatible tool call.
@@ -226,6 +204,17 @@ const providerMessageSchema = z.object({
   reasoning_text: z.string().optional(),
   reasoning: z.string().optional(),
 });
+
+export type ProviderMessage = Omit<
+  z.infer<typeof providerMessageSchema>,
+  "content"
+> & {
+  content?:
+    | string
+    | ProviderContentPart[]
+    | z.infer<typeof providerReasoningValueSchema>
+    | null;
+};
 
 const novelAILogitBiasEntrySchema = z.object({
   sequence: z.array(z.number()).optional(),
@@ -565,7 +554,16 @@ export const providerRequestBodySchema = z.object({
   skip_special_tokens: z.boolean().optional(),
   grammar_string: z.string().optional(),
 });
-export type ProviderRequestBody = z.infer<typeof providerRequestBodySchema>;
+export type ProviderRequestBody = Omit<
+  z.infer<typeof providerRequestBodySchema>,
+  "chat_history" | "input" | "messages" | "contents" | "system"
+> & {
+  chat_history?: ProviderMessage[];
+  input?: string | ProviderMessage[];
+  messages?: ProviderMessage[];
+  contents?: { role?: string; parts?: ProviderContentPart[] }[];
+  system?: string | ProviderContentPart[];
+};
 
 export const nodeProviderExecutionPayloadSchema = z.strictObject({
   message: z.string().optional(),
@@ -575,9 +573,12 @@ export const nodeProviderExecutionPayloadSchema = z.strictObject({
   apiKey: z.string().optional(),
   httpErrorPrefix: z.string().optional(),
 });
-export type NodeProviderExecutionPayload = z.infer<
-  typeof nodeProviderExecutionPayloadSchema
->;
+export type NodeProviderExecutionPayload = Omit<
+  z.infer<typeof nodeProviderExecutionPayloadSchema>,
+  "body"
+> & {
+  body?: ProviderRequestBody;
+};
 
 export const nodeProviderTransportPayloadSchema = z.strictObject({
   body: providerRequestBodySchema.optional(),
@@ -598,9 +599,12 @@ export const nodeProviderTransportPayloadSchema = z.strictObject({
     .optional(),
   subscription: z.boolean().optional(),
 });
-export type NodeProviderTransportPayload = z.infer<
-  typeof nodeProviderTransportPayloadSchema
->;
+export type NodeProviderTransportPayload = Omit<
+  z.infer<typeof nodeProviderTransportPayloadSchema>,
+  "body"
+> & {
+  body?: ProviderRequestBody;
+};
 
 const providerFormatSchema = z
   .number()
@@ -612,12 +616,11 @@ export const nodeProviderExecutionRequestSchema = z.strictObject({
   format: providerFormatSchema,
   payload: nodeProviderExecutionPayloadSchema,
 });
-export type NodeProviderExecutionRequest = z.infer<
-  typeof nodeProviderExecutionRequestSchema
->;
-export type NodeProviderExecutionRequestInput = z.input<
-  typeof nodeProviderExecutionRequestSchema
->;
+export type NodeProviderExecutionRequest = {
+  format: number;
+  payload: NodeProviderExecutionPayload;
+};
+export type NodeProviderExecutionRequestInput = NodeProviderExecutionRequest;
 
 const chatResponseExtrasShape = {
   noRetry: z.boolean().optional(),
@@ -666,12 +669,11 @@ export const nodeProviderTransportRequestSchema = z.strictObject({
   format: providerFormatSchema,
   payload: nodeProviderTransportPayloadSchema,
 });
-export type NodeProviderTransportRequest = z.infer<
-  typeof nodeProviderTransportRequestSchema
->;
-export type NodeProviderTransportRequestInput = z.input<
-  typeof nodeProviderTransportRequestSchema
->;
+export type NodeProviderTransportRequest = {
+  format: number;
+  payload: NodeProviderTransportPayload;
+};
+export type NodeProviderTransportRequestInput = NodeProviderTransportRequest;
 
 const providerTransportTextSchema = z.union([
   z.string(),
@@ -711,7 +713,6 @@ const providerTransportPartSchema = z.object({
   thinking: z.string().optional(),
   id: z.string().optional(),
   name: z.string().optional(),
-  input: providerToolArgsSchema.optional(),
   refusal: z.string().optional(),
   annotations: z.array(providerAnnotationSchema).optional(),
   summary_text: providerReasoningValueSchema.nullable().optional(),
@@ -721,6 +722,13 @@ const providerTransportPartSchema = z.object({
   inlineData: providerInlineDataSchema.optional(),
   functionCall: providerFunctionCallSchema.optional(),
 });
+export type ProviderTransportPart = Omit<
+  z.infer<typeof providerTransportPartSchema>,
+  "functionCall"
+> & {
+  input?: object | null;
+  functionCall?: ProviderFunctionCall;
+};
 
 const providerTransportOutputItemSchema = z.object({
   type: z.string().optional(),
@@ -737,6 +745,12 @@ const providerTransportOutputItemSchema = z.object({
   reasoning_text: z.string().optional(),
   reasoning: z.string().optional(),
 });
+export type ProviderTransportOutputItem = Omit<
+  z.infer<typeof providerTransportOutputItemSchema>,
+  "content"
+> & {
+  content?: ProviderTransportPart[];
+};
 
 const providerTransportErrorSchema = z.object({
   message: z.string().optional(),
@@ -789,6 +803,16 @@ const providerTransportResponseObjectSchema = z.object({
     .optional(),
 });
 
+export type ProviderTransportResponseObject = Omit<
+  z.infer<typeof providerTransportResponseObjectSchema>,
+  "output" | "content" | "candidates" | "response"
+> & {
+  output?: string | ProviderTransportOutputItem[];
+  content?: string | ProviderTransportPart[];
+  candidates?: { content?: { parts?: ProviderTransportPart[] } }[];
+  response?: { output?: ProviderTransportOutputItem[] };
+};
+
 /**
  * Concrete provider transport response document payload.
  * 구체적인 제공자 전송 응답 문서 페이로드.
@@ -801,9 +825,13 @@ export const providerTransportDataSchema = z.union([
   z.array(providerTransportResponseObjectSchema),
   providerTransportResponseObjectSchema,
 ]);
-export type ProviderTransportData = z.infer<
-  typeof providerTransportDataSchema
->;
+export type ProviderTransportData =
+  | string
+  | number
+  | boolean
+  | null
+  | ProviderTransportResponseObject[]
+  | ProviderTransportResponseObject;
 
 export const nodeProviderTransportResultSchema = z.union([
   z.strictObject({ handled: z.literal(false) }),
@@ -816,9 +844,16 @@ export const nodeProviderTransportResultSchema = z.union([
     }),
   }),
 ]);
-export type NodeProviderTransportResult = z.infer<
-  typeof nodeProviderTransportResultSchema
->;
+export type NodeProviderTransportResult =
+  | { handled: false }
+  | {
+      handled: true;
+      response: {
+        ok: boolean;
+        status: number;
+        data: ProviderTransportData;
+      };
+    };
 
 type NormalizedNodeProviderRequest<TPayload> =
   | { value: { format: number; payload: TPayload }; error?: never }
@@ -845,7 +880,9 @@ function normalizeNodeProviderExecutionRequest(
 ): NormalizedNodeProviderRequest<NodeProviderExecutionPayload> {
   const parsed = nodeProviderExecutionRequestSchema.safeParse(input);
   if (!parsed.success) return { error: providerRequestError(parsed.error) };
-  return { value: parsed.data };
+  const payload: NodeProviderExecutionPayload = parsed.data.payload;
+  hydrateRequestToolArgsFromEnvelope(input, payload.body);
+  return { value: { format: parsed.data.format, payload } };
 }
 
 /**
@@ -860,7 +897,9 @@ function normalizeNodeProviderTransportRequest(
 ): NormalizedNodeProviderRequest<NodeProviderTransportPayload> {
   const parsed = nodeProviderTransportRequestSchema.safeParse(input);
   if (!parsed.success) return { error: providerRequestError(parsed.error) };
-  return { value: parsed.data };
+  const payload: NodeProviderTransportPayload = parsed.data.payload;
+  hydrateRequestToolArgsFromEnvelope(input, payload.body);
+  return { value: { format: parsed.data.format, payload } };
 }
 
 export {

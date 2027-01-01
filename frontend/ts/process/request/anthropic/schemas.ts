@@ -1,18 +1,16 @@
 import { z } from "zod";
-import { toolArgumentsSchema } from "@risuai/protocol/providerExecution.ts";
 
 const anthropicErrorDetailsSchema = z.strictObject({
   type: z.string().optional(),
   message: z.string().optional(),
 });
 
-const anthropicResponseContentSchema = z.strictObject({
+const anthropicResponseContentSchema = z.object({
   type: z.string(),
   text: z.string().optional(),
   thinking: z.string().optional(),
   id: z.string().optional(),
   name: z.string().optional(),
-  input: toolArgumentsSchema.optional(),
 });
 
 export const anthropicMessageResponseSchema = z.strictObject({
@@ -22,10 +20,15 @@ export const anthropicMessageResponseSchema = z.strictObject({
 
 export type AnthropicResponseContent = z.infer<
   typeof anthropicResponseContentSchema
->;
-export type AnthropicMessageResponse = z.infer<
-  typeof anthropicMessageResponseSchema
->;
+> & {
+  input?: object;
+};
+export type AnthropicMessageResponse = Omit<
+  z.infer<typeof anthropicMessageResponseSchema>,
+  "content"
+> & {
+  content?: AnthropicResponseContent[];
+};
 
 export const anthropicStreamEventSchema = z.strictObject({
   type: z.string().optional(),

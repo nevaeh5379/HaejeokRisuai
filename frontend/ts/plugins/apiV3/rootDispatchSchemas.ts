@@ -38,7 +38,6 @@ import {
   mcpToolSchema,
   rpcToolCallContentSchema,
 } from "src/ts/process/mcp/mcpSchemas";
-import { rpcPayloadSchema } from "./rpcTypes";
 
 export const stringSchema = z.string();
 export const numberSchema = z.number();
@@ -151,11 +150,10 @@ export const providerOptionsSchema = z
   })
   .optional();
 
-export const globalFetchArgsSchema = z
+export const globalFetchArgsMetaSchema = z
   .object({
     plainFetchForce: z.boolean().optional(),
     plainFetchDeforce: z.boolean().optional(),
-    body: rpcPayloadSchema.optional(),
     headers: z.record(z.string(), z.string()).optional(),
     rawResponse: z.boolean().optional(),
     method: z.enum(["POST", "GET"]).optional(),
@@ -369,7 +367,6 @@ const pluginDatabaseShape = {
   characterOrder: z.array(z.union([z.string(), folderSchema])).optional(),
   personas: z.array(personaSchema).optional(),
   selectedPersona: z.number().optional(),
-  pluginCustomStorage: z.record(z.string(), rpcPayloadSchema).optional(),
 };
 
 export const pluginDatabaseSchema: z.ZodType<PluginDatabase> = z.object({

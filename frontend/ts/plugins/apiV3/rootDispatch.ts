@@ -5,11 +5,7 @@ import type {
   EditFunction,
   ReplacerFunction,
 } from "./hooks";
-import {
-  rpcPayloadSchema,
-  type CallbackFunction,
-  type DeserializedRpcValue,
-} from "./rpcTypes";
+import type { CallbackFunction, DeserializedRpcValue } from "./rpcTypes";
 import {
   afterTtsResultSchema,
   beforeTtsResultSchema,
@@ -19,7 +15,7 @@ import {
   colorSchemeSchema,
   customTextThemeSchema,
   fetchNativeArgsSchema,
-  globalFetchArgsSchema,
+  globalFetchArgsMetaSchema,
   iconTypeSchema,
   includeOnlySchema,
   installablePluginListSchema,
@@ -48,6 +44,12 @@ import {
 } from "./rootDispatchSchemas";
 import {
   foundHostResult,
+  parseGlobalFetchArgs,
+  parseJsonToRpcPayload,
+  parsePluginDatabaseArg,
+  parseRpcArg,
+  readTokenizerCallback,
+  toOpaqueRpcValue,
   type HostCallOutcome,
 } from "../boundaries/rpc";
 import type { PluginV3Api } from "./v3.svelte";
@@ -72,12 +74,15 @@ const chatListenerWrappers = new WeakMap<
   ChatOutputListener
 >();
 
+const nullishStringSchema = z.string().nullish();
+const numberArraySchema = z.array(z.number());
+
 /**
  * Validates and returns a guest callback function from deserialized RPC args.
  * 역직렬화된 RPC 인자에서 게스트 콜백 함수를 검증해 반환함.
  */
 function requireCallback(
-  arg: DeserializedRpcValue,
+  arg: DeserializedRpcValue | undefined,
   label: string,
 ): CallbackFunction {
   if (typeof arg !== "function") {
@@ -95,7 +100,7 @@ function getScriptHandlerWrapper(cb: CallbackFunction): EditFunction {
   if (existing) return existing;
   const wrapped: EditFunction = async (content) => {
     const result = await cb(content);
-    return z.string().nullish().parse(result);
+    return parseRpcArg(result, nullishStringSchema);
   };
   scriptHandlerWrappers.set(cb, wrapped);
   return wrapped;
@@ -110,7 +115,7 @@ function getBeforeReplacerWrapper(cb: CallbackFunction): ReplacerFunction {
   if (existing) return existing;
   const wrapped: ReplacerFunction = async (content, type) => {
     const result = await cb(content, type);
-    return openAIChatListSchema.parse(result);
+    return parseRpcArg(result, openAIChatListSchema);
   };
   beforeReplacerWrappers.set(cb, wrapped);
   return wrapped;
@@ -125,7 +130,7 @@ function getAfterReplacerWrapper(cb: CallbackFunction): AfterRequestReplacer {
   if (existing) return existing;
   const wrapped: AfterRequestReplacer = async (content, type) => {
     const result = await cb(content, type);
-    return stringSchema.parse(result);
+    return parseRpcArg(result, stringSchema);
   };
   afterReplacerWrappers.set(cb, wrapped);
   return wrapped;
@@ -154,7 +159,7 @@ function callReplacerMethod(
   args: readonly DeserializedRpcValue[],
   add: boolean,
 ): void {
-  const mode = replacerModeSchema.parse(args[0]);
+  const mode = parseRpcArg(args[0], replacerModeSchema);
   const cb = requireCallback(args[1], "callback");
   if (mode === "beforeRequest") {
     const wrapper = getBeforeReplacerWrapper(cb);
@@ -175,16 +180,10 @@ function dispatchAddProvider(
   api: PluginV3Api,
   args: readonly DeserializedRpcValue[],
 ): void {
-  const name = stringSchema.parse(args[0]);
+  const name = parseRpcArg(args[0], stringSchema);
   const cb = requireCallback(args[1], "provider");
-  const rawOptions = providerOptionsSchema.parse(args[2]);
-  const tokenizerFunc =
-    typeof args[2] === "object" &&
-    args[2] !== null &&
-    "tokenizerFunc" in args[2] &&
-    typeof args[2].tokenizerFunc === "function"
-      ? args[2].tokenizerFunc
-      : undefined;
+  const rawOptions = parseRpcArg(args[2], providerOptionsSchema);
+  const tokenizerFunc = readTokenizerCallback(args[2]);
   const options =
     rawOptions || tokenizerFunc
       ? {
@@ -192,7 +191,7 @@ function dispatchAddProvider(
           ...(tokenizerFunc
             ? {
                 tokenizerFunc: async (content: string) =>
-                  z.array(z.number()).parse(await tokenizerFunc(content)),
+                  parseRpcArg(await tokenizerFunc(content), numberArraySchema),
               }
             : {}),
         }
@@ -200,7 +199,7 @@ function dispatchAddProvider(
   api.addProvider(
     name,
     async (arg, abortSignal) =>
-      providerResultSchema.parse(await cb(arg, abortSignal)),
+      parseRpcArg(await cb(arg, abortSignal), providerResultSchema),
     options,
   );
 }
@@ -213,14 +212,17 @@ function dispatchRegisterMcp(
   api: PluginV3Api,
   args: readonly DeserializedRpcValue[],
 ): Promise<void> {
-  const info = mcpModuleArgSchema.parse(args[0]);
+  const info = parseRpcArg(args[0], mcpModuleArgSchema);
   const getToolList = requireCallback(args[1], "getToolList");
   const callTool = requireCallback(args[2], "callTool");
   return api.registerMCP(
     info,
-    async () => mcpToolListSchema.parse(await getToolList()),
+    async () => parseRpcArg(await getToolList(), mcpToolListSchema),
     async (toolName, content) =>
-      mcpToolCallResultSchema.parse(await callTool(toolName, content)),
+      parseRpcArg(
+        await callTool(toolName, parseJsonToRpcPayload(content)),
+        mcpToolCallResultSchema,
+      ),
   );
 }
 
@@ -232,121 +234,125 @@ const ROOT_DISPATCH_TABLE = {
   // Fetch & legacy char accessors
   risuFetch: (api, args) =>
     api.risuFetch(
-      stringSchema.parse(args[0]),
-      globalFetchArgsSchema.parse(args[1]),
+      parseRpcArg(args[0], stringSchema),
+      parseGlobalFetchArgs(args[1], globalFetchArgsMetaSchema),
     ),
   nativeFetch: (api, args) =>
     api.nativeFetch(
-      stringSchema.parse(args[0]),
-      fetchNativeArgsSchema.parse(args[1]),
+      parseRpcArg(args[0], stringSchema),
+      parseRpcArg(args[1], fetchNativeArgsSchema),
     ),
   getChar: (api) => api.getChar(),
-  setChar: (api, args) => api.setChar(rpcLegacyCharacterSchema.parse(args[0])),
+  setChar: (api, args) =>
+    api.setChar(parseRpcArg(args[0], rpcLegacyCharacterSchema)),
 
-  // Provider registration
+  // Provider, TTS & hook registration
   addProvider: dispatchAddProvider,
-
-  // Hook accessors
   addTTSPreprocessor: (api, args) => {
     const cb = requireCallback(args[0], "callback");
     api.addTTSPreprocessor(async (ctx) =>
-      beforeTtsResultSchema.parse(await cb(ctx)),
+      parseRpcArg(await cb(ctx), beforeTtsResultSchema),
     );
   },
   addTTSPostprocessor: (api, args) => {
     const cb = requireCallback(args[0], "callback");
     api.addTTSPostprocessor(async (ctx) =>
-      afterTtsResultSchema.parse(await cb(ctx)),
+      parseRpcArg(await cb(ctx), afterTtsResultSchema),
     );
   },
   addRisuScriptHandler: (api, args) =>
     api.addRisuScriptHandler(
-      scriptModeSchema.parse(args[0]),
+      parseRpcArg(args[0], scriptModeSchema),
       getScriptHandlerWrapper(requireCallback(args[1], "callback")),
     ),
   removeRisuScriptHandler: (api, args) =>
     api.removeRisuScriptHandler(
-      scriptModeSchema.parse(args[0]),
+      parseRpcArg(args[0], scriptModeSchema),
       getScriptHandlerWrapper(requireCallback(args[1], "callback")),
     ),
   addRisuReplacer: (api, args) => callReplacerMethod(api, args, true),
   removeRisuReplacer: (api, args) => callReplacerMethod(api, args, false),
   addRisuChatListener: (api, args) =>
     api.addRisuChatListener(
-      chatListenerModeSchema.parse(args[0]),
+      parseRpcArg(args[0], chatListenerModeSchema),
       getChatListenerWrapper(requireCallback(args[1], "callback")),
     ),
   removeRisuChatListener: (api, args) =>
     api.removeRisuChatListener(
-      chatListenerModeSchema.parse(args[0]),
+      parseRpcArg(args[0], chatListenerModeSchema),
       getChatListenerWrapper(requireCallback(args[1], "callback")),
     ),
 
   // Database, asset & appearance accessors
   setDatabaseLite: (api, args) =>
-    api.setDatabaseLite(pluginDatabaseLiteSchema.parse(args[0])),
+    api.setDatabaseLite(parsePluginDatabaseArg(args[0], pluginDatabaseLiteSchema)),
   setDatabase: (api, args) =>
-    api.setDatabase(pluginDatabaseSchema.parse(args[0])),
+    api.setDatabase(parsePluginDatabaseArg(args[0], pluginDatabaseSchema)),
   loadPlugins: (api) => api.loadPlugins(),
-  readImage: (api, args) => api.readImage(stringSchema.parse(args[0])),
-  readInlay: (api, args) => api.readInlay(stringSchema.parse(args[0])),
-  saveAsset: (api, args) => api.saveAsset(uint8ArraySchema.parse(args[0])),
+  readImage: (api, args) => api.readImage(parseRpcArg(args[0], stringSchema)),
+  readInlay: (api, args) => api.readInlay(parseRpcArg(args[0], stringSchema)),
+  saveAsset: (api, args) =>
+    api.saveAsset(parseRpcArg(args[0], uint8ArraySchema)),
   getDatabase: (api, args) =>
-    api.getDatabase(includeOnlySchema.parse(args[0])),
+    api.getDatabase(parseRpcArg(args[0], includeOnlySchema)),
   installPlugin: (api, args) =>
-    api.installPlugin(installablePluginListSchema.parse(args[0])),
+    api.installPlugin(parseRpcArg(args[0], installablePluginListSchema)),
   changeColorScheme: (api, args) =>
-    api.changeColorScheme(stringSchema.parse(args[0])),
+    api.changeColorScheme(parseRpcArg(args[0], stringSchema)),
   setColorScheme: (api, args) =>
-    api.setColorScheme(colorSchemeSchema.parse(args[0])),
+    api.setColorScheme(parseRpcArg(args[0], colorSchemeSchema)),
   getColorScheme: (api) => api.getColorScheme(),
   changeTextTheme: (api, args) =>
-    api.changeTextTheme(stringSchema.parse(args[0])),
+    api.changeTextTheme(parseRpcArg(args[0], stringSchema)),
   setCustomTextTheme: (api, args) =>
-    api.setCustomTextTheme(customTextThemeSchema.parse(args[0])),
+    api.setCustomTextTheme(parseRpcArg(args[0], customTextThemeSchema)),
   getTextTheme: (api) => api.getTextTheme(),
-  getArg: (api, args) => api.getArg(stringSchema.parse(args[0])),
+  getArg: (api, args) => api.getArg(parseRpcArg(args[0], stringSchema)),
   setArg: (api, args) =>
     api.setArg(
-      stringSchema.parse(args[0]),
-      stringOrNumberSchema.parse(args[1]),
+      parseRpcArg(args[0], stringSchema),
+      parseRpcArg(args[1], stringOrNumberSchema),
     ),
 
   // Character & chat accessors
-  getArgument: (api, args) => api.getArgument(stringSchema.parse(args[0])),
+  getArgument: (api, args) =>
+    api.getArgument(parseRpcArg(args[0], stringSchema)),
   setArgument: (api, args) =>
-    api.setArgument(stringSchema.parse(args[0]), stringSchema.parse(args[1])),
+    api.setArgument(
+      parseRpcArg(args[0], stringSchema),
+      parseRpcArg(args[1], stringSchema),
+    ),
   parseRisuChat: (api, args) =>
     api.parseRisuChat(
-      stringSchema.parse(args[0]),
-      parseRisuChatOptionsSchema.parse(args[1]),
+      parseRpcArg(args[0], stringSchema),
+      parseRpcArg(args[1], parseRisuChatOptionsSchema),
     ),
   getCurrentLorebookEntries: (api) => api.getCurrentLorebookEntries(),
-  sendChat: (api, args) => api.sendChat(stringSchema.parse(args[0])),
+  sendChat: (api, args) => api.sendChat(parseRpcArg(args[0], stringSchema)),
   getCharacterFromIndex: (api, args) =>
-    api.getCharacterFromIndex(numberSchema.parse(args[0])),
+    api.getCharacterFromIndex(parseRpcArg(args[0], numberSchema)),
   setCharacterToIndex: (api, args) =>
     api.setCharacterToIndex(
-      snapshotTargetSchema.parse(args[0]),
-      rpcLegacyCharacterSchema.parse(args[1]),
+      parseRpcArg(args[0], snapshotTargetSchema),
+      parseRpcArg(args[1], rpcLegacyCharacterSchema),
     ),
   getChatFromIndex: (api, args) =>
-    api.getChatFromIndex(numberSchema.parse(args[0])),
+    api.getChatFromIndex(parseRpcArg(args[0], numberSchema)),
   setChatToIndex: (api, args) =>
     api.setChatToIndex(
-      snapshotTargetSchema.parse(args[0]),
-      snapshotTargetSchema.parse(args[1]),
-      rpcLegacyChatSchema.parse(args[2]),
+      parseRpcArg(args[0], snapshotTargetSchema),
+      parseRpcArg(args[1], snapshotTargetSchema),
+      parseRpcArg(args[2], rpcLegacyChatSchema),
     ),
   getCurrentCharacterIndex: (api) => api.getCurrentCharacterIndex(),
   getCurrentChatIndex: (api) => api.getCurrentChatIndex(),
   getCharacter: (api) => api.getCharacter(),
   setCharacter: (api, args) =>
-    api.setCharacter(rpcLegacyCharacterSchema.parse(args[0])),
+    api.setCharacter(parseRpcArg(args[0], rpcLegacyCharacterSchema)),
 
   // Container accessors
   showContainer: (api, args) =>
-    api.showContainer(optionalStringSchema.parse(args[0])),
+    api.showContainer(parseRpcArg(args[0], optionalStringSchema)),
   hideContainer: (api) => api.hideContainer(),
   getRootDocument: (api) => api.getRootDocument(),
 
@@ -354,11 +360,11 @@ const ROOT_DISPATCH_TABLE = {
   registerSetting: (api, args) => {
     const cb = requireCallback(args[1], "callback");
     return api.registerSetting(
-      stringSchema.parse(args[0]),
-      () => cb(),
-      optionalStringSchema.parse(args[2]),
-      iconTypeSchema.parse(args[3]),
-      optionalStringSchema.parse(args[4]),
+      parseRpcArg(args[0], stringSchema),
+      () => cb().then(() => undefined),
+      parseRpcArg(args[2], optionalStringSchema),
+      parseRpcArg(args[3], iconTypeSchema),
+      parseRpcArg(args[4], optionalStringSchema),
     );
   },
   registerBodyIntercepter: (api, args) => {
@@ -366,23 +372,24 @@ const ROOT_DISPATCH_TABLE = {
     return api.registerBodyIntercepter((body, type) => cb(body, type));
   },
   unregisterBodyIntercepter: (api, args) =>
-    api.unregisterBodyIntercepter(stringSchema.parse(args[0])),
+    api.unregisterBodyIntercepter(parseRpcArg(args[0], stringSchema)),
   registerButton: (api, args) => {
     const cb = requireCallback(args[1], "callback");
-    return api.registerButton(buttonRequestSchema.parse(args[0]), () => {
+    return api.registerButton(parseRpcArg(args[0], buttonRequestSchema), () => {
       void cb();
     });
   },
   setChatPanel: (api, args) =>
     api.setChatPanel(
-      stringOrNullSchema.parse(args[0]),
-      chatPanelOptionsSchema.parse(args[1]),
+      parseRpcArg(args[0], stringOrNullSchema),
+      parseRpcArg(args[1], chatPanelOptionsSchema),
     ),
   unregisterUIPart: (api, args) =>
-    api.unregisterUIPart(stringSchema.parse(args[0])),
+    api.unregisterUIPart(parseRpcArg(args[0], stringSchema)),
   registerMCP: dispatchRegisterMcp,
-  unregisterMCP: (api, args) => api.unregisterMCP(stringSchema.parse(args[0])),
-  log: (api, args) => api.log(stringSchema.parse(args[0])),
+  unregisterMCP: (api, args) =>
+    api.unregisterMCP(parseRpcArg(args[0], stringSchema)),
+  log: (api, args) => api.log(parseRpcArg(args[0], stringSchema)),
   createMutationObserver: (api, args) => {
     const cb = requireCallback(args[0], "callback");
     return api.createMutationObserver((mutations) => {
@@ -398,74 +405,79 @@ const ROOT_DISPATCH_TABLE = {
 
   // Fetch log & alert accessors
   getFetchLogs: (api) => api.getFetchLogs(),
-  alert: (api, args) => api.alert(stringSchema.parse(args[0])),
-  alertConfirm: (api, args) => api.alertConfirm(stringSchema.parse(args[0])),
-  alertError: (api, args) => api.alertError(stringSchema.parse(args[0])),
+  alert: (api, args) => api.alert(parseRpcArg(args[0], stringSchema)),
+  alertConfirm: (api, args) =>
+    api.alertConfirm(parseRpcArg(args[0], stringSchema)),
+  alertError: (api, args) =>
+    api.alertError(parseRpcArg(args[0], stringSchema)),
 
   // Info & internal storage accessors
   getRuntimeInfo: (api) => api.getRuntimeInfo(),
   getLocalPluginStorage: (api) => api.getLocalPluginStorage(),
   checkCharOrder: (api) => api.checkCharOrder(),
   requestPluginPermission: (api, args) =>
-    api.requestPluginPermission(stringSchema.parse(args[0])),
+    api.requestPluginPermission(parseRpcArg(args[0], stringSchema)),
   _getOldKeys: (api) => api._getOldKeys(),
   _getPropertiesForInitialization: (api) =>
     api._getPropertiesForInitialization(),
   _getPluginStorage: (api, args) =>
-    api._getPluginStorage(stringSchema.parse(args[0])),
+    api._getPluginStorage(parseRpcArg(args[0], stringSchema)),
   _setPluginStorage: (api, args) =>
-    api._setPluginStorage(stringSchema.parse(args[0]), args[1]),
+    api._setPluginStorage(
+      parseRpcArg(args[0], stringSchema),
+      toOpaqueRpcValue(args[1]),
+    ),
   _removePluginStorage: (api, args) =>
-    api._removePluginStorage(stringSchema.parse(args[0])),
+    api._removePluginStorage(parseRpcArg(args[0], stringSchema)),
   _clearPluginStorage: (api) => api._clearPluginStorage(),
   _keyPluginStorage: (api, args) =>
-    api._keyPluginStorage(numberSchema.parse(args[0])),
+    api._keyPluginStorage(parseRpcArg(args[0], numberSchema)),
   _keysPluginStorage: (api) => api._keysPluginStorage(),
   _lengthPluginStorage: (api) => api._lengthPluginStorage(),
   _getSafeLocalStorage: (api, args) =>
-    api._getSafeLocalStorage(stringSchema.parse(args[0])),
+    api._getSafeLocalStorage(parseRpcArg(args[0], stringSchema)),
   _setSafeLocalStorage: (api, args) =>
     api._setSafeLocalStorage(
-      stringSchema.parse(args[0]),
-      stringSchema.parse(args[1]),
+      parseRpcArg(args[0], stringSchema),
+      parseRpcArg(args[1], stringSchema),
     ),
   _removeSafeLocalStorage: (api, args) =>
-    api._removeSafeLocalStorage(stringSchema.parse(args[0])),
+    api._removeSafeLocalStorage(parseRpcArg(args[0], stringSchema)),
   _clearSafeLocalStorage: (api) => api._clearSafeLocalStorage(),
   _keySafeLocalStorage: (api, args) =>
-    api._keySafeLocalStorage(numberSchema.parse(args[0])),
+    api._keySafeLocalStorage(parseRpcArg(args[0], numberSchema)),
   _keysSafeLocalStorage: (api) => api._keysSafeLocalStorage(),
   _lengthSafeLocalStorage: (api) => api._lengthSafeLocalStorage(),
 
   // Translation cache & alias accessors
   searchTranslationCache: (api, args) =>
-    api.searchTranslationCache(stringSchema.parse(args[0])),
+    api.searchTranslationCache(parseRpcArg(args[0], stringSchema)),
   getTranslationCache: (api, args) =>
-    api.getTranslationCache(stringSchema.parse(args[0])),
+    api.getTranslationCache(parseRpcArg(args[0], stringSchema)),
   _getAliases: (api) => api._getAliases(),
 
   // LLM & channel IPC accessors
   runLLMModel: (api, args) =>
-    api.runLLMModel(runLlmOptionsSchema.parse(args[0])),
+    api.runLLMModel(parseRpcArg(args[0], runLlmOptionsSchema)),
   addPluginChannelListener: (api, args) =>
     api.addPluginChannelListener(
-      stringSchema.parse(args[0]),
+      parseRpcArg(args[0], stringSchema),
       (message, context) => {
         const cb = requireCallback(args[1], "callback");
-        const result = cb(rpcPayloadSchema.parse(message), context);
+        const result = cb(message, context);
         return result.then(() => undefined);
       },
     ),
   postPluginChannelMessage: (api, args) =>
     api.postPluginChannelMessage(
-      stringSchema.parse(args[0]),
-      stringSchema.parse(args[1]),
-      args[2],
+      parseRpcArg(args[0], stringSchema),
+      parseRpcArg(args[1], stringSchema),
+      toOpaqueRpcValue(args[2]),
     ),
   saveSecretHeader: (api, args) =>
     api.saveSecretHeader(
-      stringSchema.parse(args[0]),
-      stringOrStringArraySchema.parse(args[1]),
+      parseRpcArg(args[0], stringSchema),
+      parseRpcArg(args[1], stringOrStringArraySchema),
     ),
 } satisfies Record<keyof PluginV3Api, RootMethodHandler>;
 

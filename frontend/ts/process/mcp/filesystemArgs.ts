@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { JsonRpcPayload } from "./mcpParsing.ts";
+import { parseToolArgsWithSchema } from "./mcpParsing.ts";
 import type { RPCToolCallContent } from "./mcplib";
 
 const fileSystemArgsSchema = z.strictObject({
@@ -25,12 +25,9 @@ export type SearchFilesArgs = {
 };
 
 export function parseFileSystemArgs(
-  args: JsonRpcPayload | undefined,
+  args: string | undefined,
 ): FileSystemArgs {
-  if (args === undefined || args === null) {
-    return fileSystemArgsSchema.parse({});
-  }
-  return fileSystemArgsSchema.parse(args);
+  return parseToolArgsWithSchema(args, fileSystemArgsSchema);
 }
 
 export function toSearchFilesArgs(args: FileSystemArgs): SearchFilesArgs {

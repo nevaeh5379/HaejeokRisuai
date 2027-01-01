@@ -2,8 +2,7 @@
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import { type MCPToolWithURL, callMCPTool, getMCPMeta, getMCPTools, initializeMCPs } from "src/ts/process/mcp/mcp";
-    import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
-    import { jsonRpcPayloadSchema } from "src/ts/process/mcp/mcpParsing";
+    import { normalizeToolArgumentsJson } from "src/ts/process/boundaries/request";
     import { alertMd } from "src/ts/gui/alert";
 
     let metadatas = $state('')
@@ -34,7 +33,7 @@
       </div>
       <TextAreaInput bind:value={toolInputs[tool.name]} placeholder="Input for this tool" />
       <Button onclick={async () => {
-        const args = parseJsonWithSchema(toolInputs[tool.name], jsonRpcPayloadSchema);
+        const args = normalizeToolArgumentsJson(toolInputs[tool.name]);
         const x = await callMCPTool(tool.name, args);
         alertMd(`Tool ${tool.name} executed\n\nResponse:\n\`\`\`json\n${JSON.stringify(x, null, 2)}\n\`\`\``);
       }}>Execute {tool.name}</Button>

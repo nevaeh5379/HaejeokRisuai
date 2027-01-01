@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { Template } from '@huggingface/jinja';
-    import { z } from "zod";
-    import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+    import { renderJinjaPlayground } from "src/ts/process/boundaries/jinjaPlayground";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     let input = $state("");
     let json = $state(JSON.stringify({
@@ -16,35 +14,10 @@
         "bos_token": ""
     }, null, 4))
     let output = $state("");
-    type JinjaTemplateValue =
-        | string
-        | number
-        | boolean
-        | null
-        | JinjaTemplateValue[]
-        | { [key: string]: JinjaTemplateValue };
-
-    const jinjaTemplateValueSchema: z.ZodType<JinjaTemplateValue> = z.lazy(() =>
-        z.union([
-            z.string(),
-            z.number(),
-            z.boolean(),
-            z.null(),
-            z.array(jinjaTemplateValueSchema),
-            z.record(z.string(), jinjaTemplateValueSchema),
-        ]),
-    );
-
-    const jinjaTemplateContextSchema = z.record(
-        z.string(),
-        jinjaTemplateValueSchema,
-    );
 
     const onInput = () => {
         try {
-            const template = new Template(input);
-            const values = parseJsonWithSchema(json, jinjaTemplateContextSchema);
-            output = template.render(values);
+            output = renderJinjaPlayground(input, json);
         } catch (e) {
             // Log the stack when available, otherwise log the thrown value.
             console.error(e instanceof Error ? (e.stack ?? e.message) : e);

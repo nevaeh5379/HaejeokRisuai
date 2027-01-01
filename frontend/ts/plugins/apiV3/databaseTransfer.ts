@@ -1,14 +1,5 @@
 export type SnapshotPrimitive = string | number | boolean | null | undefined;
-export type SnapshotNativeValue =
-  | Uint8Array
-  | ArrayBuffer
-  | Date
-  | RegExp
-  | ReadableStream<string | Uint8Array>
-  | Map<SnapshotStoredValue, SnapshotStoredValue>
-  | Set<SnapshotStoredValue>
-  | SnapshotRecord
-  | SnapshotStoredValue[];
+export type SnapshotNativeValue = object;
 export type SnapshotStoredValue = SnapshotPrimitive | SnapshotNativeValue;
 type SnapshotRecord = { [key: string]: SnapshotStoredValue };
 type SnapshotTarget = SnapshotRecord | SnapshotStoredValue[];

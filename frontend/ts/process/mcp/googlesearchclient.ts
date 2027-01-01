@@ -1,6 +1,6 @@
 import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
-import type { JsonRpcPayload } from "./mcpParsing.ts";
+import { parseToolArgsWithSchema } from "./mcpParsing.ts";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { fetchNative } from "../../core/globalApi.svelte";
@@ -89,20 +89,12 @@ interface GoogleSearchCredentials {
   searchEngineId: string;
 }
 
-function parseWebSearchArgs(args: JsonRpcPayload | undefined): WebSearchArgs {
-  if (args === undefined || args === null) {
-    return webSearchArgsSchema.parse({});
-  }
-  return webSearchArgsSchema.parse(args);
+function parseWebSearchArgs(args: string | undefined): WebSearchArgs {
+  return parseToolArgsWithSchema(args, webSearchArgsSchema);
 }
 
-function parseImageSearchArgs(
-  args: JsonRpcPayload | undefined,
-): ImageSearchArgs {
-  if (args === undefined || args === null) {
-    return imageSearchArgsSchema.parse({});
-  }
-  return imageSearchArgsSchema.parse(args);
+function parseImageSearchArgs(args: string | undefined): ImageSearchArgs {
+  return parseToolArgsWithSchema(args, imageSearchArgsSchema);
 }
 
 function buildBaseResultItem(
@@ -231,7 +223,7 @@ export class GoogleSearchClient extends MCPClientLike {
 
   async callTool(
     toolName: string,
-    args: JsonRpcPayload | undefined,
+    args: string | undefined,
   ): Promise<RPCToolCallContent[]> {
     try {
       switch (toolName) {

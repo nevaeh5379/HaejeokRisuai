@@ -48,10 +48,8 @@ import { LLMFormat } from "../../model/modellist";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
-import {
-  illustrationJobResponseSchema,
-  preparedSubmodelRequestSchema,
-} from "./illustrationSchemas";
+import { illustrationJobResponseSchema } from "./illustrationSchemas";
+import { parsePreparedSubmodelRequestText } from "./boundaries/submodelRequest";
 import {
   illustrationReader,
   readTargetMessage,
@@ -406,16 +404,6 @@ async function serverRequest(
   return parsed.data;
 }
 
-function parsePreparedSubmodelRequest(text: string) {
-  const parsed = preparedSubmodelRequestSchema.safeParse(JSON.parse(text));
-  if (!parsed.success) {
-    throw new Error(
-      "This submodel cannot prepare a server illustration request",
-    );
-  }
-  return parsed.data;
-}
-
 async function prepareTagRequest(
   target: IllustrationTarget,
   record: IllustrationRecord,
@@ -437,12 +425,7 @@ async function prepareTagRequest(
         : "Unable to prepare the submodel request",
     );
   }
-  const prepared = parsePreparedSubmodelRequest(response.result);
-  return {
-    url: prepared.url,
-    headers: prepared.headers ?? {},
-    body: prepared.body,
-  };
+  return parsePreparedSubmodelRequestText(response.result);
 }
 
 async function locateValidSubmissionSlot(

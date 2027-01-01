@@ -509,21 +509,11 @@ export interface BuiltIllustrationPrompt {
  * Headers may contain credentials; never persist this object in message metadata or logs.
  * 한국어: 인증 정보가 포함될 수 있으므로 메시지 메타데이터·로그에 저장 금지.
  */
-type IllustrationTagBodyValue = string | number | boolean | null | IllustrationTagBodyValue[] | { [key: string]: IllustrationTagBodyValue };
-
-const illustrationTagBodyValueSchema: z.ZodType<IllustrationTagBodyValue> = z.lazy(() =>
-  z.union([
-    z.string(), z.number(), z.boolean(), z.null(),
-    z.array(illustrationTagBodyValueSchema),
-    z.record(z.string(), illustrationTagBodyValueSchema),
-  ]),
-);
-
 export const illustrationTagRequestSchema = z.strictObject({
   url: z.string(),
   headers: z.record(z.string(), z.string()),
-  /** Submodel HTTP body, serialized as JSON on the wire. */
-  body: z.record(z.string(), illustrationTagBodyValueSchema.optional()),
+  /** Submodel HTTP request body serialized as a JSON object string. */
+  body: z.string(),
 });
 export type IllustrationTagRequest = z.infer<
   typeof illustrationTagRequestSchema

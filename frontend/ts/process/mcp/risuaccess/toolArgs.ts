@@ -1,4 +1,4 @@
-import type { JsonRpcPayload } from "../mcpParsing.ts";
+import { parseToolArgsWithSchema } from "../mcpParsing.ts";
 import { z } from "zod";
 
 const stringValueSchema = z
@@ -66,21 +66,15 @@ export const moduleToolArgsSchema = z.strictObject({
 export type ModuleToolArgs = z.infer<typeof moduleToolArgsSchema>;
 
 export function parseCharacterToolArgs(
-  args: JsonRpcPayload | undefined,
+  args: string | undefined,
 ): CharacterToolArgs {
-  if (args === undefined || args === null) {
-    return characterToolArgsSchema.parse({});
-  }
-  return characterToolArgsSchema.parse(args);
+  return parseToolArgsWithSchema(args, characterToolArgsSchema);
 }
 
 export function parseModuleToolArgs(
-  args: JsonRpcPayload | undefined,
+  args: string | undefined,
 ): ModuleToolArgs {
-  if (args === undefined || args === null) {
-    return moduleToolArgsSchema.parse({});
-  }
-  return moduleToolArgsSchema.parse(args);
+  return parseToolArgsWithSchema(args, moduleToolArgsSchema);
 }
 
 const lorebookOptionsSchema = z.strictObject({

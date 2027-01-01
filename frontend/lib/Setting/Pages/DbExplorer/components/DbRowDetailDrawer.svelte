@@ -8,7 +8,7 @@
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresColumnInfo } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
+    import type { DbCellValue } from '../dbExplorerHelpers'
     import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
@@ -19,8 +19,8 @@
         isMobile: boolean
         onClose: () => void
         onCopyJson: () => void
-        onCopyValue: (val: PostgresRowValue | undefined) => void
-        onSearchThisValue: (val: PostgresRowValue | undefined) => void
+        onCopyValue: (val: DbCellValue | undefined) => void
+        onSearchThisValue: (val: DbCellValue | undefined) => void
         copiedJson?: boolean
     }
 
@@ -48,16 +48,12 @@
         })
     )
 
-    function formatDetailValue(value: PostgresRowValue | undefined): string {
+    function formatDetailValue(value: DbCellValue | undefined): string {
         if (value === null || value === undefined) {
             return m.postgresDbExplorerNull()
         }
         if (typeof value === 'object') {
-            try {
-                return JSON.stringify(value, null, 2)
-            } catch {
-                return '[unserializable object]'
-            }
+            return value.prettyJson
         }
         return String(value)
     }

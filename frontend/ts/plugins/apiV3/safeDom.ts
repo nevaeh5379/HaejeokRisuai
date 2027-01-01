@@ -2,7 +2,7 @@ import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import DOMPurify from "dompurify";
 import { v4 } from "uuid";
 import { tagWhitelist } from "../pluginSafeClass";
-import type { RpcPayload } from "./rpcTypes";
+import type { OpaqueRpcValue } from "../boundaries/rpc";
 
 type TrackedEventListener = {
   eventTarget: EventTarget;
@@ -120,7 +120,9 @@ function normalizeStyleProperty(property: string): string {
  * @param context - Diagnostic label describing the callback source. 콜백 출처를 설명하는 진단 라벨.
  */
 function invokePluginDomCallback<T>(
-  callback: (arg: T) => void | Promise<void> | Promise<RpcPayload | undefined>,
+  callback: (
+    arg: T,
+  ) => void | Promise<void> | Promise<OpaqueRpcValue | undefined>,
   arg: T,
   context: string,
 ): void {

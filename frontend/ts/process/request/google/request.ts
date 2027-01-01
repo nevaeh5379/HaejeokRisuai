@@ -1,10 +1,8 @@
-import type { z } from "zod";
-import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { stringifyBoundaryResponse } from "../../boundaries/request";
 import {
-  parseOptionalResponse,
-  requestJsonValueSchema,
-  stringifyBoundaryResponse,
-} from "../../boundaries/request";
+  parseGoogleResponsePayload,
+  readGoogleResponseWithRaw,
+} from "../../boundaries/providerResponses";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { formatGoogleTextResponse } from "@risuai/chat-core/googleProvider.ts";
 import {
@@ -28,11 +26,10 @@ import { resolveRequestParserContext } from "../requestContext";
 import { tryExecuteNodeProviderTransport } from "../nodeProviderExecutor";
 import { bodyIntercepterStore } from "src/ts/core/stores.svelte";
 import { readPresetFields } from "../openAI/shared";
-import {
-  googleResponsePayloadSchema,
-  type GoogleFunctionCallPayload,
-  type GoogleResponse,
-  type GoogleResponsePart,
+import type {
+  GoogleFunctionCallPayload,
+  GoogleResponse,
+  GoogleResponsePart,
 } from "./schemas";
 import { executeGoogleToolCalls } from "./conversation";
 import {
@@ -185,7 +182,7 @@ async function processGoogleResponseItem(
 }
 
 function parseGoogleResponseItems(
-  parsed: z.infer<typeof googleResponsePayloadSchema> | null,
+  parsed: GoogleResponse | GoogleResponse[] | null,
 ): GoogleResponse[] {
   if (!parsed) return [];
   return Array.isArray(parsed) ? parsed : [parsed];
@@ -336,7 +333,7 @@ async function handleGoogleToolResponse(
 type GoogleFetchResult =
   | {
       ok: true;
-      parsed: z.infer<typeof googleResponsePayloadSchema> | null;
+      parsed: GoogleResponse | GoogleResponse[] | null;
       rawText: string;
     }
   | { ok: false; response: requestDataResponse };
@@ -408,11 +405,11 @@ async function fetchGoogleHttpData(
       response: { type: "fail", result: `${text} (status: ${res.status})` },
     };
   }
-  const rawJson = await readJsonResponseWithSchema(res, requestJsonValueSchema);
+  const { parsed, rawText } = await readGoogleResponseWithRaw(res);
   return {
     ok: true,
-    parsed: parseOptionalResponse(rawJson, googleResponsePayloadSchema),
-    rawText: stringifyBoundaryResponse(rawJson),
+    parsed,
+    rawText,
   };
 }
 
@@ -424,7 +421,7 @@ async function fetchGoogleStandardData(
   if (!remote.ok) return resultFromFailedNodeTransport(remote);
   return {
     ok: true,
-    parsed: parseOptionalResponse(remote.data, googleResponsePayloadSchema),
+    parsed: parseGoogleResponsePayload(remote.data),
     rawText: stringifyBoundaryResponse(remote.data),
   };
 }

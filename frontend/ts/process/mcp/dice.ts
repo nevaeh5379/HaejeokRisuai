@@ -1,5 +1,5 @@
 import { MCPClientLike } from "./internalmcp";
-import type { JsonRpcPayload } from "./mcpParsing.ts";
+import { safeParseToolArgsWithSchema } from "./mcpParsing.ts";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
@@ -37,11 +37,11 @@ export class DiceClient extends MCPClientLike {
 
   callTool(
     toolName: string,
-    args: JsonRpcPayload | undefined,
+    args: string | undefined,
   ): Promise<RPCToolCallContent[]> {
     if (toolName === "rollDice") {
-      const parsed = rollDiceArgsSchema.safeParse(args);
-      if (!parsed.success) {
+      const parsed = safeParseToolArgsWithSchema(args, rollDiceArgsSchema);
+      if (!parsed?.success) {
         return Promise.reject(new Error("Invalid dice notation"));
       }
       const notationValue = parsed.data.notation;

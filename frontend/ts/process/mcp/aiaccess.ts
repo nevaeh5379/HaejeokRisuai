@@ -2,7 +2,7 @@ import { chatRoleSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPToolCallContext } from "./mcp";
-import type { JsonRpcPayload } from "./mcpParsing.ts";
+import { safeParseToolArgsWithSchema } from "./mcpParsing.ts";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
@@ -69,12 +69,12 @@ export class AIAccessClient extends MCPClientLike {
 
   async callTool(
     methodName: string,
-    args: JsonRpcPayload | undefined,
+    args: string | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     if (methodName === "runLLM") {
-      const parsed = runLLMArgsSchema.safeParse(args);
-      if (!parsed.success) {
+      const parsed = safeParseToolArgsWithSchema(args, runLLMArgsSchema);
+      if (!parsed?.success) {
         return [
           {
             type: "text",

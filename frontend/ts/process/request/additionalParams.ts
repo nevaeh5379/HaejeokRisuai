@@ -1,7 +1,4 @@
-import {
-  parseRequestJsonOrUndefined,
-  type RequestJsonValue,
-} from "../boundaries/request";
+import { isValidJsonText } from "../boundaries/request";
 
 const relaxedJsonKeywords = [
   ["True", "true"],
@@ -79,16 +76,17 @@ function normalizeRelaxedJsonKeywords(value: string) {
 }
 
 /**
- * Parses a relaxed `json::` additional parameter string into an opaque JSON value.
- * 완화된 `json::` 추가 매개변수 문자열을 불투명 JSON 값으로 파싱함.
+ * Normalizes and validates a relaxed `json::` additional parameter string.
+ * 완화된 `json::` 추가 매개변수 문자열을 정규화하고 검증함.
  *
  * @param rawValue - Raw parameter string after `json::`. `json::` 뒤의 원본 매개변수 문자열.
- * @returns Parsed value, or `undefined` when invalid. 파싱된 값, 유효하지 않으면 `undefined`.
+ * @returns Validated JSON text, or `null` when invalid. 검증된 JSON 텍스트, 유효하지 않으면 `null`.
  */
-export function parseAdditionalParamJson(
+export function normalizeAdditionalParamJsonText(
   rawValue: string,
-): RequestJsonValue | undefined {
-  return parseRequestJsonOrUndefined(normalizeRelaxedJsonKeywords(rawValue));
+): string | null {
+  const normalized = normalizeRelaxedJsonKeywords(rawValue);
+  return isValidJsonText(normalized) ? normalized : null;
 }
 
 

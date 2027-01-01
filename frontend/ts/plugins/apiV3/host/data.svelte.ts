@@ -1,9 +1,9 @@
 import { z } from "zod";
+import { serializeRecordEntry } from "../../boundaries/value";
 import {
-  serializeRecordEntry,
-  serializeStorageValue,
-} from "../../boundaries/value";
-import type { RpcPayload } from "../rpcTypes";
+  serializeOpaqueStorageValue,
+  type OpaqueRpcValue,
+} from "../../boundaries/rpc";
 import {
   allowedDbKeys,
   type PluginDatabase,
@@ -654,10 +654,10 @@ export const pluginStorage = {
     const value = await sql.pluginCustomStorage.get(key);
     return value === undefined ? null : value;
   },
-  setItem: async (key: string, value: RpcPayload | undefined) => {
+  setItem: async (key: string, value: OpaqueRpcValue | undefined) => {
     logger.debug("pluginStorage.setItem: {key}", { key });
     const sql = await getSqlStorage();
-    const serialized = serializeStorageValue(value);
+    const serialized = serializeOpaqueStorageValue(value);
     if (serialized === undefined) {
       return sql.pluginCustomStorage.delete(key);
     }

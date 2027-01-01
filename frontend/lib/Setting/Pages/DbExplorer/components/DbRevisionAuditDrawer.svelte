@@ -21,7 +21,7 @@
         NodePostgresRevision,
         NodePostgresRevisionDetails
     } from '../types'
-    import { readRowValue } from '../dbExplorerHelpers'
+    import { readDbRowNestedString, readRowValue } from '../dbExplorerHelpers'
     import DbRevisionRowDiff from './DbRevisionRowDiff.svelte'
 
     interface Props {
@@ -103,12 +103,7 @@
     function getMessageText(row: NodePostgresTableRow): string {
         const contentText = readRowValue(row, 'content_text')
         if (typeof contentText === 'string') return contentText
-        const data = readRowValue(row, 'data')
-        if (data && typeof data === 'object' && !Array.isArray(data)) {
-            const nested = readRowValue(data, 'data')
-            return typeof nested === 'string' ? nested : ''
-        }
-        return ''
+        return readDbRowNestedString(row, 'data', 'data') ?? ''
     }
 
     /**

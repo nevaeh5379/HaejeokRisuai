@@ -1,71 +1,98 @@
 import { z } from "zod";
 
-export type RequestJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | RequestJsonValue[]
-  | { [key: string]: RequestJsonValue };
-
-export const requestJsonValueSchema: z.ZodType<RequestJsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(requestJsonValueSchema),
-    z.record(z.string(), requestJsonValueSchema),
-  ]),
-);
-
 const streamChunkSchema = z.record(z.string(), z.string());
 
+const BLOCKED_NESTED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
 /**
- * Parses a normalized JSON string into a {@link RequestJsonValue}, returning `undefined` on failure.
- * 정규화된 JSON 문자열을 {@link RequestJsonValue}로 파싱하며 실패 시 `undefined`를 반환함.
+ * Reports whether `normalizedText` is syntactically valid JSON.
+ * `normalizedText`가 구문상 유효한 JSON인지 여부를 반환함.
  *
- * @param normalizedText - JSON text to parse. 파싱할 JSON 텍스트.
- * @returns Parsed JSON value, or `undefined`. 파싱된 JSON 값 또는 `undefined`.
+ * @param normalizedText - JSON text to validate. 검증할 JSON 텍스트.
+ * @returns `true` when valid JSON, otherwise `false`. 유효한 JSON이면 `true`, 아니면 `false`.
  */
-export function parseRequestJsonOrUndefined(
-  normalizedText: string,
-): RequestJsonValue | undefined {
+export function isValidJsonText(normalizedText: string): boolean {
   try {
-    const raw: unknown = JSON.parse(normalizedText);
-    const parsed = requestJsonValueSchema.safeParse(raw);
-    return parsed.success ? parsed.data : undefined;
+    JSON.parse(normalizedText);
+    return true;
   } catch {
-    return undefined;
+    return false;
   }
 }
 
 /**
- * Parses tool-call JSON arguments into a {@link RequestJsonValue}.
- * 도구 호출 JSON 인자를 {@link RequestJsonValue}로 파싱함.
+ * Parses a JSON string and writes the decoded value into a cloned nested object path.
+ * JSON 문자열을 파싱하고 복제된 중첩 객체 경로에 디코딩된 값을 기록함.
  *
- * @param argumentsText - Raw JSON arguments text. 원시 JSON 인자 텍스트.
- * @returns Parsed JSON arguments value. 파싱된 JSON 인자 값.
+ * @param obj - Source request body object. 원본 요청 본문 객체.
+ * @param parts - Dot-split property path segments. 점으로 분리된 속성 경로 조각.
+ * @param jsonText - Validated JSON text to decode. 디코딩할 검증된 JSON 텍스트.
+ * @returns New object with the decoded JSON value written at `parts`. `parts`에 디코딩된 JSON 값이 기록된 새 객체.
  */
-export function parseToolArgumentsValue(argumentsText: string): RequestJsonValue {
-  const raw: unknown = JSON.parse(argumentsText);
-  return requestJsonValueSchema.parse(raw);
+export function setNestedJsonTextValue<T extends object>(
+  obj: T,
+  parts: string[],
+  jsonText: string,
+): T {
+  const decoded: unknown = JSON.parse(jsonText);
+  return assignNestedUnknown(obj, parts, decoded);
+}
+
+/** Writes an opaque decoded value at `parts` while blocking prototype-pollution keys. 프로토타입 오염 키를 차단하며 `parts` 위치에 불투명 디코딩 값을 기록함. */
+function assignNestedUnknown<T extends object>(
+  obj: T,
+  parts: string[],
+  value: unknown,
+): T {
+  const [head, ...rest] = parts;
+  if (!head || BLOCKED_NESTED_KEYS.has(head)) return obj;
+  if (rest.length === 0) return { ...obj, [head]: value };
+
+  let child: object = {};
+  for (const [existingKey, existingValue] of Object.entries(obj)) {
+    if (existingKey !== head) continue;
+    const candidate: unknown = existingValue;
+    if (
+      typeof candidate === "object" &&
+      candidate !== null &&
+      !Array.isArray(candidate)
+    ) {
+      child = candidate;
+    }
+    break;
+  }
+  return { ...obj, [head]: assignNestedUnknown(child, rest, value) };
 }
 
 /**
- * Parses a Google tool response string as JSON, falling back to the raw string.
- * Google 도구 응답 문자열을 JSON으로 파싱하며 실패 시 원시 문자열을 반환함.
+ * Validates model-generated JSON tool arguments and returns the validated JSON text.
+ * 모델이 생성한 JSON 도구 인자를 검증하고 유효한 JSON 텍스트를 반환함.
+ *
+ * @param argumentsText - Raw JSON arguments text. 원시 JSON 인자 텍스트.
+ * @returns Validated JSON arguments string. 검증된 JSON 인자 문자열.
+ */
+export function normalizeToolArgumentsJson(argumentsText: string): string {
+  JSON.parse(argumentsText);
+  return argumentsText;
+}
+
+/**
+ * Wraps a Google tool response string as `{ data }` after parsing JSON when possible.
+ * 가능하면 JSON으로 파싱한 뒤 Google 도구 응답 문자열을 `{ data }` 객체로 감쌈.
  *
  * @param text - Tool response text. 도구 응답 텍스트.
- * @returns Parsed JSON value or the original string. 파싱된 JSON 값 또는 원본 문자열.
+ * @returns Plain response object `{ data }`. 일반 응답 객체 `{ data }`.
  */
-export function parseGoogleToolResponseValue(text: string): RequestJsonValue {
+export function buildGoogleToolResponseObject(text: string): object {
   try {
     const raw: unknown = JSON.parse(text);
-    const parsed = requestJsonValueSchema.safeParse(raw);
-    return parsed.success ? parsed.data : text;
+    return { data: raw };
   } catch {
-    return text;
+    return { data: text };
   }
 }
 
@@ -96,6 +123,26 @@ export function parseOptionalResponse<T>(
 ): T | null {
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Reads a Fetch JSON response and validates it with a concrete schema alongside its serialized raw text.
+ * Fetch JSON 응답을 읽어 구체 스키마로 검증하고 직렬화된 원본 텍스트와 함께 반환함.
+ *
+ * @param response - Fetch response object. Fetch 응답 객체.
+ * @param schema - Concrete Zod schema. 구체 Zod 스키마.
+ * @returns Parsed payload (or `null`) and raw serialized JSON text. 파싱된 페이로드(또는 `null`)와 직렬화된 원본 JSON 텍스트.
+ */
+export async function readResponseWithSchemaAndRaw<T>(
+  response: Pick<Response, "json">,
+  schema: z.ZodType<T>,
+): Promise<{ parsed: T | null; rawText: string }> {
+  const rawJson: unknown = await response.json();
+  const parsed = schema.safeParse(rawJson);
+  return {
+    parsed: parsed.success ? parsed.data : null,
+    rawText: JSON.stringify(rawJson),
+  };
 }
 
 /**

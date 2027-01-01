@@ -24,6 +24,11 @@ import {
   readRequiredJsonBody,
 } from "./jsonBody";
 import {
+  parseRevisionDetailsResponse,
+  parseRevisionDiffResponse,
+  parseTableDataResponse,
+} from "../../boundaries/storageAdminRows.ts";
+import {
   botChatStatsResponseSchema,
   characterSearchResponseSchema,
   dbConnectionTestResultSchema,
@@ -34,9 +39,6 @@ import {
   restorePreviewResponseSchema,
   restoreRevisionResultSchema,
   revisionsResponseSchema,
-  revisionDetailsResponseSchema,
-  revisionDiffResponseSchema,
-  tableDataResponseSchema,
   tablesResponseSchema,
   tokenUsageResponseSchema,
 } from "./storageAdminSchemas";
@@ -324,12 +326,10 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    const body = parseSchema(
-      revisionDetailsResponseSchema,
+    return parseRevisionDetailsResponse(
       await readRequiredJsonBody(response),
       "The server returned an invalid revision details payload.",
     );
-    return body.details;
   }
 
   async getRevisionDiff(
@@ -347,12 +347,10 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    const body = parseSchema(
-      revisionDiffResponseSchema,
+    return parseRevisionDiffResponse(
       await readRequiredJsonBody(response),
       "The server returned an invalid revision diff payload.",
     );
-    return body.diff;
   }
 
   async previewRestoreRevision(
@@ -546,11 +544,9 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "PostgreSQL table data load failed");
     }
 
-    const body = parseSchema(
-      tableDataResponseSchema,
+    return parseTableDataResponse(
       await readRequiredJsonBody(response),
       "The server returned an invalid table data payload.",
     );
-    return body.data;
   }
 }

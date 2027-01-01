@@ -1,9 +1,9 @@
-import type { RequestJsonValue } from "../boundaries/request";
+import { setNestedJsonTextValue } from "../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
-import { parseAdditionalParamJson } from "./additionalParams";
+import { normalizeAdditionalParamJsonText } from "./additionalParams";
 
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
@@ -44,10 +44,12 @@ const BLOCKED_NESTED_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
+type AdditionalParamLiteral = string | boolean | number | null;
+
 function setNestedObjectValue<T extends object>(
   obj: T,
   parts: string[],
-  value: RequestJsonValue | undefined,
+  value: AdditionalParamLiteral | undefined,
 ): T {
   const [head, ...rest] = parts;
   if (!head || BLOCKED_NESTED_KEYS.has(head)) return obj;
@@ -72,7 +74,7 @@ function setNestedObjectValue<T extends object>(
 export function setObjectValue<T extends object>(
   obj: T,
   key: string,
-  value: RequestJsonValue | undefined,
+  value: AdditionalParamLiteral | undefined,
 ): T {
   return setNestedObjectValue(obj, key.split("."), value);
 }
@@ -144,8 +146,6 @@ export async function getAdditionalParameters(
   return await readApplyAllAdditionalParameters(sql);
 }
 
-type AdditionalParamLiteral = string | boolean | number | null;
-
 function parseAdditionalParamLiteral(
   rawValue: string,
 ): AdditionalParamLiteral {
@@ -167,7 +167,8 @@ type AdditionalParamAction =
   | { kind: "header-set"; key: string; value: string }
   | { kind: "header-delete"; key: string }
   | { kind: "body-delete"; key: string }
-  | { kind: "body-set"; key: string; value: RequestJsonValue };
+  | { kind: "body-set"; key: string; value: AdditionalParamLiteral }
+  | { kind: "body-set-json"; key: string; jsonText: string };
 
 function resolveAdditionalParamAction(
   rawKey: string,
@@ -191,11 +192,11 @@ function resolveAdditionalParamAction(
   }
 
   if (rawValue.startsWith("json::")) {
-    const parsed = parseAdditionalParamJson(
+    const jsonText = normalizeAdditionalParamJsonText(
       rawValue.slice("json::".length),
     );
-    if (parsed === undefined) return null;
-    return { kind: "body-set", key: rawKey, value: parsed };
+    if (jsonText === null) return null;
+    return { kind: "body-set-json", key: rawKey, jsonText };
   }
 
   return {
@@ -221,6 +222,12 @@ export function applyAdditionalParameters<T extends object>(
       delete headers[action.key];
     } else if (action.kind === "body-delete") {
       result = deleteObjectValue(result, action.key);
+    } else if (action.kind === "body-set-json") {
+      result = setNestedJsonTextValue(
+        result,
+        action.key.split("."),
+        action.jsonText,
+      );
     } else {
       result = setObjectValue(result, action.key, action.value);
     }

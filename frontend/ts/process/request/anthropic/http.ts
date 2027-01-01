@@ -10,6 +10,7 @@ import { DEFAULT_ANTHROPIC_MESSAGES_URL } from "@risuai/chat-core/anthropicProvi
 import { sleep } from "src/ts/util/util";
 
 import { extractJSON } from "../../templates/jsonSchema";
+import { serializeToolArgs } from "../../mcp/mcpParsing";
 import { callTool, encodeToolCall } from "../../mcp/mcp";
 import type {
   RequestDataArgumentExtended,
@@ -20,8 +21,8 @@ import { resolveRequestToolContext } from "../requestContext";
 import { resolveRequestParserContext } from "../requestContext";
 import { tryExecuteNodeProviderTransport } from "../nodeProviderExecutor";
 import { matchesNodeOllamaCloudEndpoint } from "../ollamaTransport";
+import { parseAnthropicMessageResponse } from "../../boundaries/providerResponses";
 import {
-  anthropicMessageResponseSchema,
   anthropicStreamEventSchema,
   type AnthropicResponseContent,
   type AnthropicStreamEvent,
@@ -386,9 +387,10 @@ async function processClaudeToolUseContent(
 ): Promise<void> {
   const toolName = content.name ?? "";
   const tool = arg.tools?.find((candidate) => candidate.name === toolName);
+  const serializedInput = serializeToolArgs(content.input);
   const used = await callTool(
     toolName,
-    content.input,
+    serializedInput,
     tool?.mcpURL,
     resolveRequestToolContext(arg),
   );
@@ -404,7 +406,7 @@ async function processClaudeToolUseContent(
       call: {
         id: content.id ?? "",
         name: toolName,
-        arg: content.input ?? null,
+        arg: serializedInput ?? "null",
       },
       response: used,
     });
@@ -505,11 +507,10 @@ async function handleClaudeStandardResponse(
   if (!res.ok) {
     return createClaudeHttpFailure(stringifyBoundaryResponse(res.data));
   }
-  const parsed = anthropicMessageResponseSchema.safeParse(res.data);
-  if (!parsed.success) {
+  const response = parseAnthropicMessageResponse(res.data);
+  if (!response) {
     return { type: "fail", result: stringifyBoundaryResponse(res.data) };
   }
-  const response = parsed.data;
   if (response.error) {
     return createClaudeHttpFailure(JSON.stringify(response.error));
   }

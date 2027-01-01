@@ -1,7 +1,7 @@
 <script lang="ts">
     import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon } from '@lucide/svelte'
     import { SvelteSet } from 'svelte/reactivity'
-    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
+    import type { DbCellValue } from '../dbExplorerHelpers'
     import type { NodePostgresTableRow } from '../types'
     import { readRowValue } from '../dbExplorerHelpers'
 
@@ -28,29 +28,25 @@
     interface FieldDiff {
         key: string
         status: 'added' | 'removed' | 'modified' | 'unchanged'
-        beforeVal: PostgresRowValue | undefined
-        afterVal: PostgresRowValue | undefined
+        beforeVal: DbCellValue | undefined
+        afterVal: DbCellValue | undefined
         beforeStr: string
         afterStr: string
         isComplex: boolean
     }
 
     interface FieldValues {
-        beforeVal: PostgresRowValue | undefined
-        afterVal: PostgresRowValue | undefined
+        beforeVal: DbCellValue | undefined
+        afterVal: DbCellValue | undefined
         beforeStr: string
         afterStr: string
     }
 
-    function formatVal(val: PostgresRowValue | undefined): string {
+    function formatVal(val: DbCellValue | undefined): string {
         if (val === null) return 'null'
         if (val === undefined) return 'undefined'
         if (typeof val === 'object') {
-            try {
-                return JSON.stringify(val, null, 2)
-            } catch {
-                return '[unserializable object]'
-            }
+            return val.prettyJson
         }
         return String(val)
     }

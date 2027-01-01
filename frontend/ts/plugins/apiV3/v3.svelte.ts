@@ -1,5 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
-import type { RpcPayload } from "./rpcTypes";
+import type { OpaqueRpcValue } from "../boundaries/rpc";
 import { createPluginServices } from "./host/services";
 import {
   getPluginDatabase,
@@ -90,7 +90,7 @@ const logger = getLogger(["haejeok", "plugin", "api"]);
 */
 
 type PluginChannelCallback = (
-  message: RpcPayload | undefined,
+  message: OpaqueRpcValue | undefined,
   context: { sender: string; channel: string },
 ) => void | Promise<void>;
 const pluginChannel = new SvelteMap<string, PluginChannelCallback>();
@@ -818,7 +818,7 @@ function postPluginChannelMessage(
   plugin: PluginMetadata,
   targetPluginName: string,
   channelName: string,
-  message: RpcPayload | undefined,
+  message: OpaqueRpcValue | undefined,
 ): void {
   logger.debug("posting plugin channel message: {target}", {
     target: `${targetPluginName}/${channelName}`,
@@ -875,7 +875,7 @@ function buildChannelApis(context: ApiBuilderContext) {
     postPluginChannelMessage: (
       pluginName: string,
       channelName: string,
-      message: RpcPayload | undefined,
+      message: OpaqueRpcValue | undefined,
     ) => {
       postPluginChannelMessage(plugin, pluginName, channelName, message);
     },
@@ -1045,16 +1045,16 @@ export function getV3PluginInstance(name: string) {
 
 declare global {
   var __debugV3Plugin: (
-    code: string | ((...args: never[]) => RpcPayload | void),
+    code: string | ((...args: never[]) => OpaqueRpcValue | void),
     pluginName?: string,
-  ) => Promise<RpcPayload | undefined>;
+  ) => Promise<OpaqueRpcValue | undefined>;
 }
 
 globalThis.__debugV3Plugin = (
-  code: string | ((...args: never[]) => RpcPayload | void),
+  code: string | ((...args: never[]) => OpaqueRpcValue | void),
   pluginName: string = "",
 ) => {
-  let debugCode: string | ((...args: never[]) => RpcPayload | void) = code;
+  let debugCode: string | ((...args: never[]) => OpaqueRpcValue | void) = code;
   if (debugCode instanceof Function) {
     debugCode = `(${debugCode.toString()})()`;
   }

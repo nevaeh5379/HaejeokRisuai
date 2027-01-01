@@ -9,26 +9,6 @@ import {
 
 export { sqlVendorConnectionParamsSchema };
 
-export type PostgresRowValue =
-  | string
-  | number
-  | boolean
-  | null
-  | PostgresRowValue[]
-  | { [key: string]: PostgresRowValue };
-
-export const postgresRowValueSchema: z.ZodType<PostgresRowValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(postgresRowValueSchema),
-    z.record(z.string(), postgresRowValueSchema),
-  ]),
-);
-const postgresTableRowSchema = z.record(z.string(), postgresRowValueSchema);
-
 const storageType = assetStorageTypeSchema;
 const dbVendor = dbVendorSchema;
 const nullable = <T extends z.ZodTypeAny>(schema: T) =>
@@ -185,7 +165,7 @@ export const restoreRevisionResultSchema = z.strictObject({
   revisionId: z.number(),
 });
 
-const postgresRevisionSchema = z.strictObject({
+export const postgresRevisionSchema = z.object({
   id: z.number(),
   storage_revision: nullable(z.number()),
   database_initialized: nullable(z.boolean()),
@@ -196,7 +176,7 @@ const postgresRevisionSchema = z.strictObject({
   change_count: z.number(),
 });
 
-const postgresTableSummarySchema = z.strictObject({
+export const postgresTableSummarySchema = z.object({
   tableName: z.string(),
   insertCount: z.number(),
   updateCount: z.number(),
@@ -204,38 +184,16 @@ const postgresTableSummarySchema = z.strictObject({
   totalCount: z.number(),
 });
 
-const postgresAuditLogItemSchema = z.strictObject({
+export const postgresAuditLogMetaSchema = z.object({
   sequence: z.number(),
   revisionId: z.number().optional(),
   tableName: z.string(),
   operation: z.enum(["INSERT", "UPDATE", "DELETE"]),
-  beforeRow: nullable(postgresTableRowSchema),
-  afterRow: nullable(postgresTableRowSchema),
   recordedAt: z.string(),
 });
 
 export const revisionsResponseSchema = z.strictObject({
   revisions: z.array(postgresRevisionSchema),
-});
-
-export const revisionDetailsResponseSchema = z.strictObject({
-  details: postgresRevisionSchema.extend({
-    tableSummaries: z.array(postgresTableSummarySchema),
-    auditLogs: z.array(postgresAuditLogItemSchema),
-  }),
-});
-
-export const revisionDiffResponseSchema = z.strictObject({
-  diff: z.strictObject({
-    baseRevisionId: z.number(),
-    targetRevisionId: z.number(),
-    totalChanges: z.number(),
-    tables: z.array(
-      postgresTableSummarySchema.extend({
-        entries: z.array(postgresAuditLogItemSchema),
-      }),
-    ),
-  }),
 });
 
 export const restorePreviewResponseSchema = z.strictObject({
@@ -325,32 +283,20 @@ export const tablesResponseSchema = z.strictObject({
   tables: z.array(z.strictObject({ name: z.string(), rowCount: z.number() })),
 });
 
-export const tableDataResponseSchema = z.strictObject({
-  data: z.strictObject({
-    table: z.string(),
-    columns: z.array(
-      z.strictObject({
-        name: z.string(),
-        dataType: z.string(),
-        nullable: z.boolean(),
-        primaryKey: z.boolean(),
-      }),
-    ),
-    allColumns: z
-      .array(
-        z.strictObject({
-          name: z.string(),
-          dataType: z.string(),
-          nullable: z.boolean(),
-          primaryKey: z.boolean(),
-        }),
-      )
-      .optional(),
-    rows: z.array(postgresTableRowSchema),
-    offset: z.number(),
-    limit: z.number(),
-    total: z.number(),
-  }),
+const tableColumnInfoSchema = z.strictObject({
+  name: z.string(),
+  dataType: z.string(),
+  nullable: z.boolean(),
+  primaryKey: z.boolean(),
+});
+
+export const tableDataMetaSchema = z.object({
+  table: z.string(),
+  columns: z.array(tableColumnInfoSchema),
+  allColumns: z.array(tableColumnInfoSchema).optional(),
+  offset: z.number(),
+  limit: z.number(),
+  total: z.number(),
 });
 
 export const nodeBackupFullSyncResultSchema = z.strictObject({

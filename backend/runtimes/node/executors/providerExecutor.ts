@@ -49,6 +49,7 @@ import {
   type NodeProviderTransportResult,
   type ProviderTransportData,
 } from "../../../../shared/protocol/providerExecution.ts";
+import { parseProviderTransportDataText } from "../../../../shared/protocol/boundaries/providerExecution.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
 import { providerRouteFailure } from "../boundaries/error.ts";
 import { readUntrustedResponseJson } from "../boundaries/httpJson.ts";
@@ -811,8 +812,7 @@ function buildTransportRequest(
  * @returns Parsed JSON or the raw text. 파싱된 JSON 또는 원문 텍스트.
  */
 function parseTransportData(text: string): ProviderTransportData {
-  const validated = safeParseJsonWithSchema(text, providerTransportDataSchema);
-  return validated?.success ? validated.data : text;
+  return parseProviderTransportDataText(text, providerTransportDataSchema);
 }
 
 /**

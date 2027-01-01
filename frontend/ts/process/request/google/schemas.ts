@@ -4,13 +4,11 @@ import {
   googlePromptFeedbackSchema,
   googleUsageMetadataSchema,
   providerInlineDataSchema,
-  toolArgumentsSchema,
 } from "@risuai/protocol/providerExecution.ts";
 
-export const googleFunctionCallSchema = z.strictObject({
+export const googleFunctionCallSchema = z.object({
   id: z.string().optional(),
   name: z.string(),
-  args: toolArgumentsSchema.nullable().default(null),
 });
 
 export const googlePartSchema = z.strictObject({
@@ -43,9 +41,23 @@ export const googleResponsePayloadSchema = z.union([
   z.array(googleResponseSchema),
 ]);
 
-export type GoogleResponse = z.infer<typeof googleResponseSchema>;
-export type GoogleResponsePart = z.infer<typeof googlePartSchema>;
-export type GoogleFunctionCallPayload = z.infer<typeof googleFunctionCallSchema>;
+export type GoogleFunctionCallPayload = z.infer<
+  typeof googleFunctionCallSchema
+> & {
+  args: object | null;
+};
+export type GoogleResponsePart = Omit<
+  z.infer<typeof googlePartSchema>,
+  "functionCall"
+> & {
+  functionCall?: GoogleFunctionCallPayload;
+};
+export type GoogleResponse = Omit<
+  z.infer<typeof googleResponseSchema>,
+  "candidates"
+> & {
+  candidates?: { content?: { parts?: GoogleResponsePart[] } }[];
+};
 
 export const storedInlaySignatureSchema = z.strictObject({
   source: z.string(),

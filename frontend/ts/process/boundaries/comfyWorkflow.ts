@@ -1,32 +1,12 @@
 import { z } from "zod";
 import type { ObjectInfo } from "../../../../shared/comfyui-workflow";
-import type { ComfyApiWorkflow } from "../../../../shared/comfyui-workflow/src/types";
+import {
+  comfyWidgetEntrySchema,
+  type ComfyApiWorkflow,
+} from "../../../../shared/comfyui-workflow/src/types";
 import type { GlobalFetchArgs, globalFetch } from "../../core/globalApi.svelte";
 
 const SKIPPED_NODE_TYPES = ["PrimitiveNode", "Reroute", "Note", "MarkdownNote"];
-
-const workflowInputPrimitiveSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
-
-type WorkflowInputValue =
-  | string
-  | number
-  | boolean
-  | null
-  | WorkflowInputValue[]
-  | { [key: string]: WorkflowInputValue };
-
-const workflowInputValueSchema: z.ZodType<WorkflowInputValue> = z.lazy(() =>
-  z.union([
-    workflowInputPrimitiveSchema,
-    z.array(workflowInputValueSchema),
-    z.record(z.string(), workflowInputValueSchema),
-  ]),
-);
 
 const uiWorkflowEnvelopeSchema = z.object({
   nodes: z.array(
@@ -42,7 +22,7 @@ const workflowTitleMetaSchema = z.object({
 
 const workflowNodeSchema = z.object({
   class_type: z.string(),
-  inputs: z.record(z.string(), workflowInputValueSchema),
+  inputs: z.record(z.string(), comfyWidgetEntrySchema),
   _meta: workflowTitleMetaSchema.optional(),
 });
 
@@ -81,31 +61,12 @@ const workflowGraphSchema: z.ZodType<WorkflowGraphObject> = z.object({
     .optional(),
 });
 
-type ComfyInputDefaultValue =
-  | string
-  | number
-  | boolean
-  | null
-  | ComfyInputDefaultValue[]
-  | { [key: string]: ComfyInputDefaultValue };
-
-const comfyInputDefaultSchema: z.ZodType<ComfyInputDefaultValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(comfyInputDefaultSchema),
-    z.record(z.string(), comfyInputDefaultSchema),
-  ]),
-);
-
 const inputSpecSchema = z.tuple([
   z.union([z.string(), z.array(z.string())]),
   z
     .object({
       forceInput: z.boolean().optional(),
-      default: comfyInputDefaultSchema.optional(),
+      default: comfyWidgetEntrySchema.optional(),
       control_after_generate: z.union([z.boolean(), z.string()]).optional(),
     })
     .optional(),

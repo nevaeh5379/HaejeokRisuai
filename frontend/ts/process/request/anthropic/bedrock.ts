@@ -9,9 +9,9 @@ import type {
 import { resolveRequestParserContext } from "../requestContext";
 import { applyAdditionalParameters } from "../shared";
 import { extractJSON } from "../../templates/jsonSchema";
-import { parseResponseWithRaw, stringifyBoundaryResponse } from "../../boundaries/request";
+import { stringifyBoundaryResponse } from "../../boundaries/request";
+import { parseAnthropicResponseWithRaw } from "../../boundaries/providerResponses";
 import type { AnthropicMessageResponse } from "./schemas";
-import { anthropicMessageResponseSchema } from "./schemas";
 import { formatAnthropicContentText } from "./format";
 import type { AnthropicRequestBody } from "./types";
 
@@ -181,7 +181,7 @@ export async function executeAnthropicBedrock(
   if (!res.ok) {
     return { type: "fail", result: stringifyBoundaryResponse(res.data) };
   }
-  const decoded = parseResponseWithRaw(res.data, anthropicMessageResponseSchema);
+  const decoded = parseAnthropicResponseWithRaw(res.data);
   return await formatBedrockResponse(
     {
       parsed: decoded.parsed,

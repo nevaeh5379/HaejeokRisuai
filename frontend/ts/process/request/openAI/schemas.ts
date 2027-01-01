@@ -1,4 +1,3 @@
-import type { RequestJsonValue } from "../../boundaries/request";
 import { z } from "zod";
 import { multiModalSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import {
@@ -453,20 +452,6 @@ export const responseItemSchema: z.ZodType<ResponseItem> = z.union([
     ),
   }),
 ]) satisfies z.ZodType<ResponseItem>;
-
-const responseInputItemArraySchema = z.array(responseItemSchema);
-
-/**
- * Validates and normalizes response input items before they are sent to the provider.
- * 제공자에게 전송하기 전에 응답 입력 항목을 검증하고 정규화함.
- */
-export function parseResponseInputItems(
-  value: RequestJsonValue | undefined,
-): ResponseItem[] {
-  const parsed = responseInputItemArraySchema.safeParse(value);
-  return parsed.success ? parsed.data : [];
-}
-
 
 const responsesStoredCallSchema = z.strictObject({
   id: z.string().optional(),

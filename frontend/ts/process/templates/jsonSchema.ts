@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { extractJsonPathFromText } from "../boundaries/json";
 import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { risuChatParser } from "src/ts/parser/parser.svelte";
@@ -266,56 +267,6 @@ export async function getGeneralJSONSchema(
   return stripExcludedSchemaKeys(parsed, new Set(excludes));
 }
 
-type ExtractJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | ExtractJsonValue[]
-  | { [key: string]: ExtractJsonValue };
-
-const extractJsonValueSchema: z.ZodType<ExtractJsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(extractJsonValueSchema),
-    z.record(z.string(), extractJsonValueSchema),
-  ]),
-);
-
-function readJsonSegment(
-  value: ExtractJsonValue,
-  segment: string,
-): ExtractJsonValue | undefined {
-  if (Array.isArray(value)) {
-    const index = Number(segment);
-    if (!Number.isInteger(index) || index < 0 || index >= value.length) {
-      return undefined;
-    }
-    return value[index];
-  }
-  if (typeof value === "object" && value !== null && Object.hasOwn(value, segment)) {
-    return value[segment];
-  }
-  return undefined;
-}
-
-function traverseJsonSegments(
-  parsed: ExtractJsonValue,
-  format: string,
-): string {
-  const segments = format.split(".");
-  let current: ExtractJsonValue | undefined = parsed;
-  for (const segment of segments) {
-    if (current === undefined || current === null) return "";
-    current = readJsonSegment(current, segment);
-  }
-  if (current === undefined || current === null) return "";
-  return typeof current === "object" ? JSON.stringify(current) : String(current);
-}
-
 export function extractJSON(
   data: string,
   format: string,
@@ -328,11 +279,11 @@ export function extractJSON(
     });
     const trimmed = data.trim();
     if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return data;
-    const parsed = extractJsonValueSchema.safeParse(
-      JSON.parse(jsonOutputTrimmer(trimmed)),
+    const extracted = extractJsonPathFromText(
+      jsonOutputTrimmer(trimmed),
+      parsedFormat,
     );
-    if (!parsed.success) return data;
-    return traverseJsonSegments(parsed.data, parsedFormat);
+    return extracted ?? data;
   } catch {
     return data;
   }

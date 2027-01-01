@@ -121,7 +121,7 @@ export async function runTagRequest(
   const response = await fetchImpl(request.url, {
     method: "POST",
     headers: request.headers,
-    body: JSON.stringify(request.body),
+    body: request.body,
     redirect: "error",
     signal: AbortSignal.timeout(TAG_REQUEST_TIMEOUT_MS),
   });

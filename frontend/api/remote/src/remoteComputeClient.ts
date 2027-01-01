@@ -12,6 +12,7 @@ import type {
   NodeProviderTransportRequest,
   NodeProviderTransportResult,
 } from "@risuai/protocol/providerExecution.ts";
+import { parseNodeProviderTransportResultBody } from "@risuai/protocol/boundaries/providerExecution.ts";
 import type {
   LoreMatchBatchRequest,
   LoreMatchBatchResponse,
@@ -214,8 +215,8 @@ export class RemoteComputeClient {
       );
     }
 
-    return await readSchemaBody(
-      response,
+    return parseNodeProviderTransportResultBody(
+      await readRequiredJsonBody(response),
       providerTransportResultSchema,
       "Server provider transport returned an invalid response",
     );

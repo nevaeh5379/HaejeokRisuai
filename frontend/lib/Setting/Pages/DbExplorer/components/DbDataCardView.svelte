@@ -9,7 +9,7 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
+    import type { DbCellValue } from '../dbExplorerHelpers'
     import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
@@ -21,7 +21,7 @@
             e: MouseEvent,
             column: NodePostgresColumnInfo,
             row: NodePostgresTableRow,
-            value: PostgresRowValue | undefined
+            value: DbCellValue | undefined
         ) => void
     }
 
@@ -85,7 +85,7 @@
                                 <span class="inline-flex px-1 rounded text-[9px] font-semibold {val ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}">
                                     {val ? 'true' : 'false'}
                                 </span>
-                            {:else if Array.isArray(val)}
+                            {:else if typeof val === 'object' && val.kind === 'array'}
                                 <span class="inline-flex items-center gap-0.5 text-[10px] font-mono text-violet-300">
                                     <BracesIcon size={9} />
                                     <span>[{val.length}]</span>

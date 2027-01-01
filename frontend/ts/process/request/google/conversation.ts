@@ -1,11 +1,8 @@
 import {
-  jsonRpcPayloadSchema,
-  type JsonRpcPayload,
+  parseToolArgsObjectOrNull,
+  serializeToolArgs,
 } from "../../mcp/mcpParsing";
-import {
-  parseGoogleToolResponseValue,
-  type RequestJsonValue,
-} from "../../boundaries/request";
+import { buildGoogleToolResponseObject } from "../../boundaries/request";
 import type { MultiModal } from "@risuai/chat-core/types.ts";
 import type { GeminiChat, GeminiPart } from "@risuai/chat-core/googleProvider.ts";
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp";
@@ -86,7 +83,7 @@ async function decodeSegments(
         segments.push({
           type: "functionCall",
           name: call.call.name,
-          args: toToolArgsObject(call.call.arg),
+          args: parseToolArgsObjectOrNull(call.call.arg),
           responseTexts: extractToolResponseTexts(call),
         });
       }
@@ -155,16 +152,6 @@ type ExpandToolPartContext = {
   arg: RequestDataArgumentExtended;
 };
 
-function toToolArgsObject(arg: JsonRpcPayload | undefined): object | null {
-  return typeof arg === "object" ? arg : null;
-}
-
-function toJsonRpcArg(args: object | null): JsonRpcPayload | undefined {
-  if (args === null) return null;
-  const parsed = jsonRpcPayloadSchema.safeParse(args);
-  return parsed.success ? parsed.data : undefined;
-}
-
 async function expandSingleToolCallPart(
   context: ExpandToolPartContext,
 ): Promise<number | null> {
@@ -218,10 +205,6 @@ export async function expandGoogleToolCallParts(
   }
 }
 
-function parseGoogleToolResponse(text: string): RequestJsonValue {
-  return parseGoogleToolResponseValue(text);
-}
-
 async function executeSingleGoogleCall(
   call: GoogleFunctionCallPayload,
   arg: RequestDataArgumentExtended,
@@ -239,10 +222,11 @@ async function executeSingleGoogleCall(
     return parts;
   }
 
+  const serializedArgs = serializeToolArgs(call.args);
   const results = (
     await callTool(
       tool.name,
-      toJsonRpcArg(call.args),
+      serializedArgs,
       tool.mcpURL,
       resolveRequestToolContext(arg),
     )
@@ -261,18 +245,17 @@ async function executeSingleGoogleCall(
         call: {
           id: call.id ?? "",
           name: call.name,
-          arg: toJsonRpcArg(call.args),
+          arg: serializedArgs,
         },
         response: results,
       }),
     );
   }
   for (const result of results) {
-    const data = parseGoogleToolResponse(result.text);
     parts.push({
       functionResponse: {
         name: call.name,
-        response: { data },
+        response: buildGoogleToolResponseObject(result.text),
       },
     });
   }

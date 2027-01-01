@@ -14,18 +14,18 @@ export const comfyWidgetValueSchema = z.union([
 ]);
 export type ComfyWidgetValue = z.infer<typeof comfyWidgetValueSchema>;
 
-export type ComfyWidgetEntry =
-  | ComfyWidgetValue
-  | ComfyWidgetEntry[]
-  | { [key: string]: ComfyWidgetEntry };
+export const comfyWidgetLeafSchema = z.union([
+  comfyWidgetValueSchema,
+  z.array(comfyWidgetValueSchema),
+  z.array(z.array(comfyWidgetValueSchema)),
+]);
+export type ComfyWidgetLeaf = z.infer<typeof comfyWidgetLeafSchema>;
 
-export const comfyWidgetEntrySchema: z.ZodType<ComfyWidgetEntry> = z.lazy(() =>
-  z.union([
-    comfyWidgetValueSchema,
-    z.array(comfyWidgetEntrySchema),
-    z.record(z.string(), comfyWidgetEntrySchema),
-  ]),
-);
+export const comfyWidgetEntrySchema = z.union([
+  comfyWidgetLeafSchema,
+  z.record(z.string(), comfyWidgetLeafSchema),
+]);
+export type ComfyWidgetEntry = z.infer<typeof comfyWidgetEntrySchema>;
 
 export const namedWidgetValuesSchema = z.record(
   z.string(),

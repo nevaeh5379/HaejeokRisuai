@@ -1,13 +1,14 @@
-import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import { fetchNative } from "../../core/globalApi.svelte";
 import { z } from "zod";
 import { performOAuthLogin } from "./mcpOAuth.ts";
 import {
-  buildRpcMessage,
+  buildToolsCallParams,
+  parseMcpRpcResult,
   parseRpcFromText,
-  rpcMessageSchema,
-  type JsonRpcPayload,
+  readRpcResponse,
+  type JsonRPC,
+  type McpRpcParams,
 } from "./mcpParsing.ts";
 import type { MCPToolCallContext } from "./mcp.ts";
 import {
@@ -26,6 +27,7 @@ import {
 } from "./mcpSchemas.ts";
 
 export type {
+  JsonRPC,
   MCPPrompt,
   MCPServerCapabilities,
   MCPServerInfo,
@@ -34,19 +36,6 @@ export type {
   RPCToolCallContentResource,
   RPCToolCallImageAudioContent,
   RPCToolCallTextContent,
-};
-
-export type JsonRPC = {
-  jsonrpc: "2.0";
-  id?: number | string;
-  method?: string;
-  params?: JsonRpcPayload;
-  result?: JsonRpcPayload;
-  error?: {
-    code: number;
-    message: string;
-    data?: JsonRpcPayload;
-  };
 };
 
 export type JsonPing = {
@@ -72,7 +61,7 @@ export abstract class MCPToolHandler {
   abstract getTools(): MCPTool[];
   abstract handle(
     toolName: string,
-    args: JsonRpcPayload | undefined,
+    args: string | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[] | null>;
 }
@@ -92,7 +81,7 @@ type RequestOptions = {
 type HttpResponseContext = {
   body: JsonRPC;
   method: string;
-  params?: JsonRpcPayload;
+  params?: McpRpcParams;
   options: RequestOptions;
   responsePromise: Promise<RPCRequestResult> | null;
   abortController: AbortController;
@@ -232,7 +221,7 @@ export class MCPClient {
         data: {
           jsonrpc: "2.0",
           id: "connected",
-          result: { endpoint: data },
+          resultJson: JSON.stringify({ endpoint: data }),
         },
       };
       document.dispatchEvent(
@@ -273,7 +262,7 @@ export class MCPClient {
 
   private buildRequestBody(
     method: string,
-    params: JsonRpcPayload | undefined,
+    params: McpRpcParams | undefined,
     options: RequestOptions,
   ): JsonRPC {
     const body: JsonRPC =
@@ -281,7 +270,7 @@ export class MCPClient {
         ? {
             jsonrpc: "2.0",
             id: options.id ?? v4(),
-            result: params,
+            resultJson: params === undefined ? undefined : JSON.stringify(params),
           }
         : {
             jsonrpc: "2.0",
@@ -368,7 +357,7 @@ export class MCPClient {
 
   async request(
     method: string,
-    params?: JsonRpcPayload,
+    params?: McpRpcParams,
     options: RequestOptions = {},
   ): Promise<RPCRequestResult> {
     const initMethod = options.initMethod || "none";
@@ -441,7 +430,7 @@ export class MCPClient {
         rpc: {
           jsonrpc: "2.0",
           id: body.id,
-          result: null,
+          resultJson: "null",
         },
         http: { status: response.status, headers: headers },
       };
@@ -476,10 +465,10 @@ export class MCPClient {
   private dispatchSseError(
     response: Response,
     method: string,
-    params: JsonRpcPayload | undefined,
+    params: McpRpcParams | undefined,
     bodyId: string | number | undefined,
   ): void {
-    const data: { method: string; params?: JsonRpcPayload } = { method };
+    const data: { method: string; params?: McpRpcParams } = { method };
     if (params !== undefined) data.params = params;
     const details: SseEventDetail = {
       mcpClientObjectId: this.mcpClientObjectId,
@@ -489,7 +478,7 @@ export class MCPClient {
         error: {
           code: response.status,
           message: response.statusText,
-          data: data,
+          dataJson: JSON.stringify(data),
         },
       },
     };
@@ -529,7 +518,7 @@ export class MCPClient {
         error: {
           code: -32603,
           message: "Invalid Content-Type",
-          data: { contentType: contentType },
+          dataJson: JSON.stringify({ contentType: contentType }),
         },
       },
       http: {
@@ -550,16 +539,11 @@ export class MCPClient {
     ) {
       this.sessionId = response.headers.get("Mcp-Session-Id");
     }
-    const parsed = await safeReadJsonResponseWithSchema(
-      response,
-      rpcMessageSchema,
-    );
-    const rpc = parsed?.success
-      ? buildRpcMessage(parsed.data)
-      : {
-          jsonrpc: "2.0" as const,
-          error: { code: -32603, message: "Invalid JSON-RPC response" },
-        };
+    const parsed = await readRpcResponse(response);
+    const rpc: JsonRPC = parsed ?? {
+      jsonrpc: "2.0",
+      error: { code: -32603, message: "Invalid JSON-RPC response" },
+    };
     return {
       rpc: rpc,
       http: {
@@ -637,8 +621,11 @@ export class MCPClient {
       connection.status,
       headersToRecord(connection.headers),
     );
-    const parsed = sseEndpointResultSchema.safeParse(connectionResult.rpc.result);
-    if (!parsed.success) {
+    const parsed = parseMcpRpcResult(
+      connectionResult.rpc.resultJson,
+      sseEndpointResultSchema,
+    );
+    if (!parsed?.success) {
       throw new Error("Failed to get endpoint from MCP server");
     }
 
@@ -648,10 +635,10 @@ export class MCPClient {
   }
 
   private applyHandshakeResult(
-    value: JsonRpcPayload | undefined,
+    resultJson: string | undefined,
   ): MCPServerInfo | null {
-    const parsed = mcpServerInfoSchema.safeParse(value);
-    if (!parsed.success) return null;
+    const parsed = parseMcpRpcResult(resultJson, mcpServerInfoSchema);
+    if (!parsed?.success) return null;
     this.serverInfo = parsed.data;
     return parsed.data;
   }
@@ -669,7 +656,7 @@ export class MCPClient {
       return this.handshake();
     }
 
-    const info = this.applyHandshakeResult(result.rpc.result);
+    const info = this.applyHandshakeResult(result.rpc.resultJson);
     if (!info) throw new Error("MCP Handshake Failed");
 
     await this.request("notifications/initialized", null, {
@@ -706,8 +693,11 @@ export class MCPClient {
       const args: { cursor?: string } = {};
       if (cursor) args.cursor = cursor;
       const response = await this.request("prompts/list", args);
-      const parsed = promptsListResultSchema.safeParse(response.rpc.result);
-      if (!parsed.success) break;
+      const parsed = parseMcpRpcResult(
+        response.rpc.resultJson,
+        promptsListResultSchema,
+      );
+      if (!parsed?.success) break;
       prompts.push(...parsed.data.prompts);
       if (parsed.data.nextCursor) {
         cursor = parsed.data.nextCursor;
@@ -735,8 +725,11 @@ export class MCPClient {
       if (cursor) args.cursor = cursor;
       const response = await this.request("tools/list", args);
       console.log("MCP Tools List Response", response);
-      const parsed = toolsListResultSchema.safeParse(response.rpc.result);
-      if (!parsed.success) break;
+      const parsed = parseMcpRpcResult(
+        response.rpc.resultJson,
+        toolsListResultSchema,
+      );
+      if (!parsed?.success) break;
       tools.push(...parsed.data.tools);
       if (parsed.data.nextCursor) {
         cursor = parsed.data.nextCursor;
@@ -758,7 +751,7 @@ export class MCPClient {
 
   async callTool(
     toolName: string,
-    args: JsonRpcPayload | undefined,
+    args: string | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     void context;
@@ -767,10 +760,10 @@ export class MCPClient {
       throw new Error("MCP Server does not support tools");
     }
 
-    const response = await this.request("tools/call", {
-      name: toolName,
-      arguments: args === undefined ? null : args,
-    });
+    const response = await this.request(
+      "tools/call",
+      buildToolsCallParams(toolName, args),
+    );
 
     if (response.rpc.error) {
       return [
@@ -781,8 +774,14 @@ export class MCPClient {
       ];
     }
 
-    const parsed = rpcToolCallResultSchema.parse(response.rpc.result);
-    return parsed.content;
+    const parsed = parseMcpRpcResult(
+      response.rpc.resultJson,
+      rpcToolCallResultSchema,
+    );
+    if (!parsed?.success) {
+      throw new Error(`Invalid tool result for ${toolName}`);
+    }
+    return parsed.data.content;
   }
 
   destroy() {

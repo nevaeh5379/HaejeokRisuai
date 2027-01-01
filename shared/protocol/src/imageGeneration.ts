@@ -1,5 +1,6 @@
 import { Buffer } from "buffer";
 import { z } from "zod";
+import type { PreparedComfyWorkflowGraph } from "../boundaries/comfyWorkflow.ts";
 import { toBoundaryError } from "../boundaries/error.ts";
 import {
   createNullableBoundaryParser,
@@ -466,59 +467,21 @@ export const falRequestBodySchema = z.strictObject({
 });
 export type FalRequestBody = z.infer<typeof falRequestBodySchema>;
 
-type ComfyWorkflowInputValue =
-  | string
-  | number
-  | boolean
-  | null
-  | ComfyWorkflowInputValue[]
-  | { [key: string]: ComfyWorkflowInputValue };
+export type ComfyWorkflowGraph = PreparedComfyWorkflowGraph;
 
-const comfyWorkflowInputValueSchema: z.ZodType<ComfyWorkflowInputValue> =
-  z.lazy(() =>
-    z.union([
-      z.string(),
-      z.number(),
-      z.boolean(),
-      z.null(),
-      z.array(comfyWorkflowInputValueSchema),
-      z.record(z.string(), comfyWorkflowInputValueSchema),
-    ]),
-  );
+export type ComfyPromptRequestBody = {
+  prompt: ComfyWorkflowGraph;
+};
 
-export const comfyWorkflowNodeSchema = z.object({
-  inputs: z.record(z.string(), comfyWorkflowInputValueSchema),
-  class_type: z.string().optional(),
-  _meta: z.record(z.string(), comfyWorkflowInputValueSchema).optional(),
-});
-export type ComfyWorkflowNode = z.infer<typeof comfyWorkflowNodeSchema>;
-
-export const comfyWorkflowGraphSchema = z.record(
-  z.string(),
-  comfyWorkflowNodeSchema,
-);
-export type ComfyWorkflowGraph = z.infer<typeof comfyWorkflowGraphSchema>;
-
-export const comfyPromptRequestBodySchema = z.strictObject({
-  prompt: comfyWorkflowGraphSchema,
-});
-export type ComfyPromptRequestBody = z.infer<
-  typeof comfyPromptRequestBodySchema
->;
-
-export const imageGenerationRequestBodySchema = z.union([
-  webUiTxt2ImgRequestBodySchema,
-  novelAIImageRequestBodySchema,
-  dallEImageRequestBodySchema,
-  openAICompatibleImageRequestBodySchema,
-  comfyPromptRequestBodySchema,
-  falRequestBodySchema,
-  imagenRequestBodySchema,
-  wavespeedRequestBodySchema,
-]);
-export type ImageGenerationRequestBody = z.infer<
-  typeof imageGenerationRequestBodySchema
->;
+export type ImageGenerationRequestBody =
+  | WebUiTxt2ImgRequestBody
+  | NovelAIImageRequestBody
+  | DallEImageRequestBody
+  | OpenAICompatibleImageRequestBody
+  | ComfyPromptRequestBody
+  | FalRequestBody
+  | ImagenRequestBody
+  | WavespeedRequestBody;
 
 export const webUiImageResponseSchema = z.strictObject({
   images: z.array(z.string()),
@@ -627,15 +590,12 @@ export type ImageGenerationResponseData =
   | object
   | undefined;
 
-export const imageGenerationRequestOptionsSchema = z.strictObject({
-  body: imageGenerationRequestBodySchema.optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-  method: z.string().optional(),
-  rawResponse: z.boolean().optional(),
-});
-export type ImageGenerationRequestOptions = z.infer<
-  typeof imageGenerationRequestOptionsSchema
->;
+export interface ImageGenerationRequestOptions {
+  body?: ImageGenerationRequestBody;
+  headers?: Record<string, string>;
+  method?: string;
+  rawResponse?: boolean;
+}
 
 export interface ImageGenerationFetchResponse {
   ok: boolean;

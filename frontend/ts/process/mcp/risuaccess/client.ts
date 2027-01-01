@@ -1,15 +1,10 @@
-import type { JsonRpcPayload } from "../mcpParsing.ts";
+import { injectDefaultIdInArgsJson } from "../mcpParsing.ts";
 import { MCPClientLike } from "../internalmcp";
 import type { MCPToolCallContext } from "../mcp";
 import type { MCPTool, MCPToolHandler, RPCToolCallContent } from "../mcplib";
 import { CharacterHandler } from "./characters";
 import { ChatHandler } from "./chats";
 import { ModuleHandler } from "./modules";
-import { z } from "zod";
-
-const argsWithIdSchema = z.strictObject({
-  id: z.string().optional(),
-});
 
 const ADDITIONAL_SERVER_INFO = `
 <About Risuai Features>
@@ -68,16 +63,10 @@ backgroundEmbedding is an HTML string mainly for custom styling. It can, and mos
 `;
 
 function injectDefaultCharacterId(
-  args: JsonRpcPayload | undefined,
+  args: string | undefined,
   context?: MCPToolCallContext,
-): JsonRpcPayload | undefined {
-  const parsedArgs = argsWithIdSchema.safeParse(args);
-  if (!parsedArgs.success) return args;
-  const hasId = Boolean(parsedArgs.data.id);
-  if (!hasId && context?.currentChar?.chaId) {
-    return { ...parsedArgs.data, id: context.currentChar.chaId };
-  }
-  return args;
+): string | undefined {
+  return injectDefaultIdInArgsJson(args, context?.currentChar?.chaId);
 }
 
 export class RisuAccessClient extends MCPClientLike {
@@ -109,7 +98,7 @@ export class RisuAccessClient extends MCPClientLike {
 
   async callTool(
     toolName: string,
-    args: JsonRpcPayload | undefined,
+    args: string | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     try {

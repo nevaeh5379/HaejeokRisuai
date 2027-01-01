@@ -1,9 +1,9 @@
 import { Buffer } from "buffer";
+import { parseAndInjectComfyWorkflow } from "../boundaries/comfyWorkflow.ts";
 import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   comfyHistoryResponseSchema,
   comfyPromptResponseSchema,
-  comfyWorkflowGraphSchema,
   falImageResponseSchema,
   getComfyGenerationConfig,
   openAIImageResponseSchema,
@@ -14,10 +14,8 @@ import {
   throwProviderError,
   toPngDataUrl,
   webUiImageResponseSchema,
-  type ComfyConfig,
   type ComfyHistoryItem,
   type ComfyPromptRequestBody,
-  type ComfyWorkflowGraph,
   type DallEImageRequestBody,
   type FalRequestBody,
   type ImageGenerationContext,
@@ -614,38 +612,6 @@ export function createComfyUrlBuilder(
  * 한국어: 기존 방식은 설정한 노드 입력에 기록. 현재 방식은 모든 문자열 입력의
  * `{{risu_prompt}}`·`{{risu_neg}}` 자리 표시자를 치환하고 숫자형 `seed` 입력을 새로 뽑음.
  */
-interface InjectComfyPromptsOptions {
-  workflow: ComfyWorkflowGraph;
-  legacy: boolean;
-  config: ComfyConfig;
-  prompt: string;
-  negativePrompt: string;
-}
-
-function injectComfyPrompts(options: InjectComfyPromptsOptions): void {
-  const { workflow, legacy, config, prompt, negativePrompt } = options;
-  if (legacy) {
-    workflow[config.posNodeID].inputs[config.posInputName] = prompt;
-    workflow[config.negNodeID].inputs[config.negInputName] = negativePrompt;
-    return;
-  }
-  for (const node of Object.values(workflow)) {
-    for (const inputName of Object.keys(node.inputs)) {
-      let input = node.inputs[inputName];
-      if (typeof input === "string") {
-        input = input
-          .replaceAll("{{risu_prompt}}", prompt)
-          .replaceAll("{{risu_neg}}", negativePrompt);
-      }
-      if (inputName === "seed" && typeof input === "number") {
-        input = randomInt(0, 999_999_999);
-      }
-
-      node.inputs[inputName] = input;
-    }
-  }
-}
-
 /**
  * Polls ComfyUI history until the queued prompt appears or the timeout elapses.
  *
@@ -727,21 +693,19 @@ export async function generateWithComfyUi(
   const createUrl = createComfyUrlBuilder(db.comfyUiUrl);
   return rethrowAsError(async () => {
     const config = getComfyGenerationConfig(db.comfyConfig);
-    const parsedWorkflow = safeParseJsonWithSchema(
-      config.workflow,
-      comfyWorkflowGraphSchema,
-    );
-    const workflow = parsedWorkflow?.success ? parsedWorkflow.data : null;
+    const workflow = parseAndInjectComfyWorkflow(config.workflow, {
+      legacy,
+      posNodeID: db.comfyConfig.posNodeID,
+      posInputName: db.comfyConfig.posInputName,
+      negNodeID: db.comfyConfig.negNodeID,
+      negInputName: db.comfyConfig.negInputName,
+      prompt,
+      negativePrompt,
+      nextSeed: () => randomInt(0, 999_999_999),
+    });
     if (!workflow) {
       throwProviderError("ComfyUI workflow is invalid");
     }
-    injectComfyPrompts({
-      workflow,
-      legacy,
-      config: db.comfyConfig,
-      prompt,
-      negativePrompt,
-    });
     const queued = await fetchJson(createUrl("/prompt"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },

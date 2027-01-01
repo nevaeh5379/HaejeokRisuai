@@ -14,10 +14,6 @@ const FORBIDDEN_SUBMODEL_HEADERS_REGEX =
 const HEADER_NEWLINE_REGEX = /[\r\n]/;
 const MAX_TAG_REQUEST_BYTES = 16 * 1024 * 1024;
 
-const tagRequestBodySchema = z.strictObject({
-  stream: z.boolean().optional(),
-});
-
 const tagRequestHeadersSchema = z
   .record(z.string(), z.string())
   .nullable()
@@ -26,7 +22,7 @@ const tagRequestHeadersSchema = z
 const tagRequestEnvelopeSchema = z.strictObject({
   url: z.string(),
   headers: tagRequestHeadersSchema,
-  body: tagRequestBodySchema,
+  body: z.string(),
 });
 
 /** Parsed tag request envelope before header sanitization. 헤더 정제 전 파싱된 태그 요청 봉투. */
@@ -151,6 +147,26 @@ export function prepareIllustrationAcceptance(
   };
 }
 
+/** Parses and normalizes a tag-request JSON body string, forcing `stream: false` when present. 태그 요청 JSON 본문 문자열을 파싱·정규화하며 `stream`이 있으면 `false`로 강제한다. */
+function normalizeTagRequestBodyJson(rawBody: string): string {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(rawBody);
+  } catch {
+    throw new TypeError("Invalid submodel request");
+  }
+  if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+    throw new TypeError("Invalid submodel request");
+  }
+  if (!Object.hasOwn(decoded, "stream")) return rawBody;
+  const parts: string[] = [];
+  for (const [key, val] of Object.entries(decoded)) {
+    const encoded = key === "stream" ? "false" : JSON.stringify(val);
+    parts.push(`${JSON.stringify(key)}:${encoded}`);
+  }
+  return `{${parts.join(",")}}`;
+}
+
 /**
  * Parses the optional prepared submodel request from untrusted input.
  * 외부 입력에서 선택적 보조 모델 요청을 파싱한다.
@@ -166,14 +182,13 @@ export function parseTagRequest(
   if (!parsed.success) {
     throw new TypeError("Invalid submodel request");
   }
-  const body = parsed.data.body;
+  const body = normalizeTagRequestBodyJson(parsed.data.body);
   const headers = parseTagRequestHeaders(parsed.data.headers);
   const request: IllustrationTagRequest = {
     url: parsed.data.url,
     headers,
     body,
   };
-  if ("stream" in body) body.stream = false;
   if (Buffer.byteLength(JSON.stringify(request)) > MAX_TAG_REQUEST_BYTES) {
     throw new TypeError("Submodel request exceeds 16 MiB");
   }
@@ -189,14 +204,22 @@ const echoBodySchema = z.strictObject({
  * Extracts delay and message from an Echo tag-request body.
  * Echo 태그 요청 본문에서 지연 시간과 메시지를 추출한다.
  *
- * @param body - Untrusted Echo body. 신뢰할 수 없는 Echo 본문.
+ * @param body - Untrusted Echo body (serialized JSON string or decoded object). 신뢰할 수 없는 Echo 본문(직렬화된 JSON 문자열 또는 디코딩 객체).
  * @returns Normalized delay (ms) and message text. 정규화된 지연(ms)과 메시지 문자열.
  */
 export function parseEchoBody(body: unknown): {
   delayMs: number;
   message: string;
 } {
-  const parsed = echoBodySchema.safeParse(body);
+  let candidate: unknown = body;
+  if (typeof body === "string") {
+    try {
+      candidate = JSON.parse(body);
+    } catch {
+      candidate = undefined;
+    }
+  }
+  const parsed = echoBodySchema.safeParse(candidate);
   const delayMs = Number(parsed.success ? parsed.data.delayMs : undefined) || 0;
   const message = parsed.success ? parsed.data.message : undefined;
   return { delayMs, message: message ?? "Echo Message" };

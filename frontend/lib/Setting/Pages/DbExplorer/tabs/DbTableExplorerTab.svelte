@@ -10,7 +10,7 @@
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
-    import type { PostgresRowValue } from 'src/api/remote/src/storageAdminSchemas'
+    import type { DbCellValue } from '../dbExplorerHelpers'
     import type { NodePostgresTableRow } from '../types'
     import { formatClipboardValue } from '../dbExplorerHelpers'
     import type {
@@ -360,11 +360,11 @@
         void loadRows()
     }
 
-    function searchThisValue(value: PostgresRowValue | undefined) {
+    function searchThisValue(value: DbCellValue | undefined) {
         if (value === null || value === undefined) {
             searchInput = ''
         } else if (typeof value === 'object') {
-            searchInput = JSON.stringify(value)
+            searchInput = value.json
         } else {
             searchInput = String(value)
         }
@@ -411,7 +411,7 @@
         e: MouseEvent,
         column: NodePostgresColumnInfo,
         row: NodePostgresTableRow,
-        value: PostgresRowValue | undefined
+        value: DbCellValue | undefined
     ) {
         e.preventDefault()
         e.stopPropagation()
@@ -641,7 +641,7 @@
                         {isMobile}
                         onClose={() => detailRow = null}
                         onCopyJson={copyDetailJson}
-                        onCopyValue={(v: PostgresRowValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
+                        onCopyValue={(v: DbCellValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
                         onSearchThisValue={searchThisValue}
                         copiedJson={copiedJson}
                     />
@@ -662,7 +662,7 @@
     {visibleNames}
     hasHiddenColumns={visibleColumns !== null}
     onClose={closeContextMenu}
-    onCopyValue={(v: PostgresRowValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
+    onCopyValue={(v: DbCellValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
     onCopyRowJson={(row: NodePostgresTableRow) => { void copyToClipboard(JSON.stringify(row, null, 2)) }}
     onViewDetail={(row: NodePostgresTableRow) => {
         toggleDetail(row)
