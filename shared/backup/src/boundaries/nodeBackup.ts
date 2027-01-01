@@ -17,7 +17,14 @@ import {
   isColdStorageBackupData,
   type LegacyBackupSqlRecord,
 } from "./formatValues.ts";
-import type { Fragment, Manifest } from "../stream/databaseBackup.ts";
+import {
+  fragmentEnvelopeSchema,
+  manifestSchema,
+  normalizeStreamManifest,
+  toParsedFragment,
+  type Manifest,
+  type ParsedFragment,
+} from "../stream/databaseBackup.ts";
 
 const RAW_HEADER = Buffer.from(LEGACY_RAW_DATABASE_HEADER_BYTES);
 const COMPRESSED_HEADER = Buffer.from(LEGACY_COMPRESSED_DATABASE_HEADER_BYTES);
@@ -153,67 +160,52 @@ export function decodeLegacyBackupDatabase(
 }
 
 /**
- * Reads and decodes a legacy backup database file as a manifest or fragment without exposing `unknown`.
- * `unknown`을 노출하지 않고 레거시 백업 데이터베이스 파일을 매니페스트 또는 프래그먼트로 디코딩한다.
+ * Reads, decodes, and validates a staged portable database stream manifest file.
+ * 스테이징된 포터블 데이터베이스 스트림 매니페스트 파일을 읽어 디코딩·검증한다.
  *
- * @param filePath - Path to the staged entry file. 스테이징된 엔트리 파일 경로.
- * @param reader - Boundary reader callback. 경계 리더 콜백.
+ * @param filePath - Path to the staged manifest file. 스테이징된 매니페스트 파일 경로.
  * @param options - Optional decompression ceiling. 선택적 압축 해제 상한.
- * @returns Parsed value returned by `reader`. `reader`가 반환한 파싱 결과.
+ * @returns Validated stream manifest. 검증된 스트림 매니페스트.
  */
-export async function readLegacyDatabaseEntryFile<TResult>(
+export async function readStreamManifestFile(
   filePath: string,
-  reader: (decoded: unknown) => TResult,
   options: { maxOutputBytes?: number } = {},
-): Promise<TResult> {
+): Promise<Manifest> {
   const decoded: unknown = decodeLegacyBackupDatabase(
     new Uint8Array(await fs.readFile(filePath)),
     options,
   );
-  return reader(decoded);
-}
-
-/**
- * Decodes and validates a stream manifest payload or throws.
- * 스트림 매니페스트 페이로드를 디코딩·검증하고 실패 시 예외를 던진다.
- *
- * @param data - Raw decoded manifest value. 원시 디코딩 매니페스트 값.
- * @param readManifest - Manifest boundary reader. 매니페스트 경계 리더.
- * @returns Validated manifest. 검증된 매니페스트.
- */
-export function decodeManifestOrThrow(
-  data: unknown,
-  readManifest: (value: unknown) => Manifest | null,
-): Manifest {
-  const parsed = readManifest(data);
-  if (!parsed) {
+  const parsed = manifestSchema.safeParse(decoded);
+  if (!parsed.success) {
     throw new Error("Portable database stream manifest is invalid");
   }
-  return parsed;
+  return normalizeStreamManifest(parsed.data);
 }
 
 /**
- * Decodes and validates a stream fragment payload or throws.
- * 스트림 프래그먼트 페이로드를 디코딩·검증하고 실패 시 예외를 던진다.
+ * Reads, decodes, and validates a staged portable database stream fragment file.
+ * 스테이징된 포터블 데이터베이스 스트림 프래그먼트 파일을 읽어 디코딩·검증한다.
  *
- * @param data - Raw decoded fragment value. 원시 디코딩 프래그먼트 값.
- * @param readFragment - Fragment boundary reader. 프래그먼트 경계 리더.
- * @param options - Expected index and entry name for errors. 기대 인덱스 및 오류용 엔트리 이름.
- * @returns Validated fragment. 검증된 프래그먼트.
+ * @param filePath - Path to the staged fragment file. 스테이징된 프래그먼트 파일 경로.
+ * @param options - Expected index, entry name, and optional decompression ceiling. 기대 인덱스, 엔트리 이름 및 선택적 압축 해제 상한.
+ * @returns Validated stream fragment. 검증된 스트림 프래그먼트.
  */
-export function decodeFragmentOrThrow(
-  data: unknown,
-  readFragment: (
-    value: unknown,
-    opts: { expectedIndex: number },
-  ) => Fragment | null,
-  options: { expectedIndex: number; name: string },
-): Fragment {
-  const parsed = readFragment(data, { expectedIndex: options.expectedIndex });
-  if (!parsed) {
+export async function readStreamFragmentFile(
+  filePath: string,
+  options: { expectedIndex: number; name: string; maxOutputBytes?: number },
+): Promise<ParsedFragment> {
+  const decoded: unknown = decodeLegacyBackupDatabase(
+    new Uint8Array(await fs.readFile(filePath)),
+    { maxOutputBytes: options.maxOutputBytes },
+  );
+  const parsed = fragmentEnvelopeSchema.safeParse(decoded);
+  const fragment = parsed.success
+    ? toParsedFragment(parsed.data, { expectedIndex: options.expectedIndex })
+    : null;
+  if (!fragment) {
     throw new Error(`Invalid portable database fragment: ${options.name}`);
   }
-  return parsed;
+  return fragment;
 }
 
 /**

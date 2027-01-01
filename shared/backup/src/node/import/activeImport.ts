@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { LocalBackupImportProgress } from "../../protocol/api.ts";
 import {
-  readLegacyDatabaseEntryFile,
+  readStreamFragmentFile,
+  readStreamManifestFile,
   retainAndStageColdStorageFile,
 } from "../../boundaries/nodeBackup.ts";
 import {
@@ -16,7 +17,7 @@ import {
   iterateLegacyBackupSqlRecords,
   type LegacyBackupSqlRecord,
 } from "../../format/legacyRecords.ts";
-import { Fragment, Manifest, MANIFEST_NAME } from "../../stream/databaseBackup.ts";
+import { Fragment, MANIFEST_NAME } from "../../stream/databaseBackup.ts";
 import {
   hasUpstreamColdPluginPointers,
   restoreUpstreamPluginStorage,
@@ -441,55 +442,40 @@ export class ActiveImport implements StreamConsumer {
     }
 
     this.database.mode = "stream";
-    await readLegacyDatabaseEntryFile(
-      entry.filePath,
-      async (decoded) => {
-        if (entry.name === MANIFEST_NAME) {
-          this.acceptStreamManifest(decoded);
-          return;
-        }
-        await this.acceptStreamFragment(entry.name, decoded);
-      },
-      { maxOutputBytes: BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES * 2 },
-    );
-  }
-
-  private acceptStreamManifest(
-    decoded: Parameters<typeof Manifest.read>[0],
-  ): void {
-    if (this.database.manifest) {
-      throw new Error("Backup contains more than one streaming manifest");
+    const maxOutputBytes = BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES * 2;
+    if (entry.name === MANIFEST_NAME) {
+      if (this.database.manifest) {
+        throw new Error("Backup contains more than one streaming manifest");
+      }
+      this.database.manifest = await readStreamManifestFile(entry.filePath, {
+        maxOutputBytes,
+      });
+      return;
     }
-    const manifest = Manifest.read(decoded);
-    if (!manifest) {
-      throw new Error("Portable database stream manifest is invalid");
-    }
-    this.database.manifest = manifest;
-  }
 
-  private async acceptStreamFragment(
-    entryName: string,
-    decoded: Parameters<typeof Fragment.read>[0],
-  ): Promise<void> {
     if (this.database.manifest) {
       throw new Error("Database stream fragment appears after the manifest");
     }
 
-    const nameIndex = Fragment.parseName(entryName);
+    const nameIndex = Fragment.parseName(entry.name);
     if (nameIndex !== this.database.expectedFragmentIndex) {
       throw new Error(
         `Streaming backup fragment order is incomplete; expected ${this.database.expectedFragmentIndex}, got ${String(nameIndex)}`,
       );
     }
 
-    const fragment = Fragment.read(decoded, {
+    const fragment = await readStreamFragmentFile(entry.filePath, {
       expectedIndex: this.database.expectedFragmentIndex,
+      name: entry.name,
+      maxOutputBytes,
     });
-    if (!fragment) {
-      throw new Error(`Invalid portable database fragment: ${entryName}`);
-    }
+    await this.acceptStreamFragment(entry.name, fragment.records);
+  }
 
-    const records = fragment.records;
+  private async acceptStreamFragment(
+    entryName: string,
+    records: LegacyBackupSqlRecord[],
+  ): Promise<void> {
     const before = this.database.recordCount;
     acceptDatabaseRecords(this.database, records);
     try {

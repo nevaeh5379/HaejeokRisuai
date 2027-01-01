@@ -1,8 +1,7 @@
 import {
-  decodeFragmentOrThrow,
-  decodeManifestOrThrow,
   readColdPluginFieldFile,
-  readLegacyDatabaseEntryFile,
+  readStreamFragmentFile,
+  readStreamManifestFile,
   writeEncodedRecordLine,
   type BackupRecordEncoder,
 } from "../../boundaries/nodeBackup.ts";
@@ -30,7 +29,7 @@ import {
   iterateLegacyBackupSqlRecords,
 } from "../../format/legacyRecords.ts";
 import { LEGACY_DATABASE_ENTRY_NAME } from "../../container/entryPolicy.ts";
-import { Fragment, Manifest } from "../../stream/databaseBackup.ts";
+import type { Fragment, Manifest } from "../../stream/databaseBackup.ts";
 import type { BackupImportPlan } from "./plan.ts";
 import type { StagedBackupEntry } from "./stagingStore.ts";
 
@@ -288,14 +287,10 @@ async function writeStreamFragment(
   fragmentPosition: number,
 ): Promise<void> {
   const entry = context.plan.streamFragments[fragmentPosition];
-  const fragment = await readLegacyDatabaseEntryFile(
-    entry.filePath,
-    (decoded) =>
-      decodeFragmentOrThrow(decoded, Fragment.read, {
-        expectedIndex: fragmentPosition + 1,
-        name: entry.name,
-      }),
-  );
+  const fragment = await readStreamFragmentFile(entry.filePath, {
+    expectedIndex: fragmentPosition + 1,
+    name: entry.name,
+  });
 
   await writeFragmentRecords(context, fragment, entry.name);
 
@@ -314,10 +309,7 @@ async function prepareStreamDatabase(
     throw new Error("Portable database stream manifest is missing");
   }
 
-  const manifest = await readLegacyDatabaseEntryFile(
-    plan.streamManifest.filePath,
-    (decoded) => decodeManifestOrThrow(decoded, Manifest.read),
-  );
+  const manifest = await readStreamManifestFile(plan.streamManifest.filePath);
   if (manifest.totalFragments !== plan.streamFragments.length) {
     throw new Error(
       `Portable database stream fragment count mismatch; expected ${manifest.totalFragments}, got ${plan.streamFragments.length}`,

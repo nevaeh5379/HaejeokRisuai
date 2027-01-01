@@ -1,9 +1,5 @@
 import { z } from "zod";
 import {
-  createManifestReader,
-  createParsedFragmentReader,
-} from "../boundaries/streamBoundary.ts";
-import {
   authorNoteRecordSchema,
   branchRecordSchema,
 } from "../../../protocol/domain/restoreRecord.ts";
@@ -211,7 +207,11 @@ const recordBatchSchema = z
   .min(1)
   .max(MAX_FRAGMENT_RECORDS);
 
-const fragmentEnvelopeSchema = z.union([
+/**
+ * Validates either the current or legacy portable-database stream fragment envelope.
+ * 현재 또는 레거시 포터블 데이터베이스 스트림 프래그먼트 엔벨로프를 검증한다.
+ */
+export const fragmentEnvelopeSchema = z.union([
   z.strictObject({
     format: z.literal("haejeok-stream-fragment"),
     index: positiveSafeIntSchema,
@@ -224,6 +224,8 @@ const fragmentEnvelopeSchema = z.union([
     records: recordBatchSchema,
   }),
 ]);
+
+export type FragmentEnvelopeInput = z.infer<typeof fragmentEnvelopeSchema>;
 
 const manifestFieldsShape = {
   revision: nonNegativeSafeIntSchema,
@@ -264,21 +266,72 @@ function toManifestCounts(rawCounts: Record<string, number>): Manifest["counts"]
 }
 
 /**
- * Validates a fragment envelope and returns records with concrete Zod-inferred payload types.
- * 프래그먼트 엔벨로프를 검증하고 Zod로 추론된 구체 페이로드 타입의 레코드를 반환한다.
+ * Converts a validated fragment envelope into a normalized {@link ParsedFragment},
+ * returning `null` if `options.expectedIndex` does not match.
+ * 검증된 프래그먼트 엔벨로프를 정규화된 {@link ParsedFragment}로 변환하며,
+ * `options.expectedIndex`가 불일치하면 `null`을 반환한다.
+ *
+ * @param parsed - Schema-validated fragment envelope. 스키마 검증을 통과한 프래그먼트 엔벨로프.
+ * @param options - Optional expected fragment index check. 선택적 기대 프래그먼트 인덱스 검사.
+ * @returns Normalized parsed fragment, or `null` on index mismatch. 정규화된 파싱 프래그먼트 또는 인덱스 불일치 시 `null`.
  */
-export const readParsedFragment = createParsedFragmentReader(
-  fragmentEnvelopeSchema,
-);
+export function toParsedFragment(
+  parsed: FragmentEnvelopeInput,
+  options: ReadFragmentOptions = {},
+): ParsedFragment | null {
+  if (
+    options.expectedIndex !== undefined &&
+    parsed.index !== options.expectedIndex
+  ) {
+    return null;
+  }
+  return {
+    format: "haejeok-stream-fragment",
+    index: parsed.index,
+    records: parsed.records,
+  };
+}
 
-const readManifest = createManifestReader(manifestSchema, (parsed) =>
-  Manifest.create({
+/**
+ * Converts a validated stream manifest envelope into a normalized {@link Manifest}.
+ * 검증된 스트림 매니페스트 엔벨로프를 정규화된 {@link Manifest}로 변환한다.
+ *
+ * @param parsed - Schema-validated manifest envelope. 스키마 검증을 통과한 매니페스트 엔벨로프.
+ * @returns Normalized manifest. 정규화된 매니페스트.
+ */
+export function normalizeStreamManifest(parsed: StreamManifestInput): Manifest {
+  return Manifest.create({
     revision: parsed.revision,
     totalFragments: parsed.totalFragments,
     totalRecords: parsed.totalRecords,
     counts: toManifestCounts(parsed.counts),
-  }),
-);
+  });
+}
+
+/**
+ * Validates a fragment envelope and returns records with concrete Zod-inferred payload types.
+ * 프래그먼트 엔벨로프를 검증하고 Zod로 추론된 구체 페이로드 타입의 레코드를 반환한다.
+ *
+ * @param value - Candidate fragment payload. 후보 프래그먼트 페이로드.
+ * @param options - Optional expected fragment index check. 선택적 기대 프래그먼트 인덱스 검사.
+ * @returns Validated parsed fragment, or `null` when invalid. 검증된 파싱 프래그먼트 또는 유효하지 않으면 `null`.
+ */
+export function readParsedFragment(
+  value: Fragment | LegacyFragment,
+  options: ReadFragmentOptions = {},
+): ParsedFragment | null {
+  const parsed = fragmentEnvelopeSchema.safeParse(value);
+  if (!parsed.success) return null;
+  return toParsedFragment(parsed.data, options);
+}
+
+function readManifest(
+  value: StreamManifestInput | Manifest | undefined,
+): Manifest | null {
+  const parsed = manifestSchema.safeParse(value);
+  if (!parsed.success) return null;
+  return normalizeStreamManifest(parsed.data);
+}
 
 export const Fragment = {
   name(index: number): string {

@@ -2,7 +2,15 @@ import {
   PortableDatabaseStreamCollector,
   type CollectedPortableDatabase,
 } from "../stream/collector.ts";
-import { MANIFEST_NAME, Fragment, Manifest } from "../stream/databaseBackup.ts";
+import {
+  MANIFEST_NAME,
+  Fragment,
+  fragmentEnvelopeSchema,
+  manifestSchema,
+  normalizeStreamManifest,
+  toParsedFragment,
+  type Manifest,
+} from "../stream/databaseBackup.ts";
 
 /**
  * Target sink receiving validated streaming database fragments.
@@ -94,7 +102,10 @@ export class StreamRestore<TSink extends FragmentSink> {
       throw new Error(`Invalid streaming database entry name: ${name}`);
     }
 
-    const fragment: Fragment | null = Fragment.read(value, { expectedIndex });
+    const parsedFragment = fragmentEnvelopeSchema.safeParse(value);
+    const fragment: Fragment | null = parsedFragment.success
+      ? toParsedFragment(parsedFragment.data, { expectedIndex })
+      : null;
     if (!fragment) {
       throw new Error(`Invalid streaming database fragment: ${name}`);
     }
@@ -115,7 +126,10 @@ export class StreamRestore<TSink extends FragmentSink> {
    * @param value - Decoded manifest payload. 디코딩된 매니페스트 페이로드.
    */
   async #acceptManifest(value: unknown): Promise<void> {
-    const manifest: Manifest | null = Manifest.read(value);
+    const parsedManifest = manifestSchema.safeParse(value);
+    const manifest: Manifest | null = parsedManifest.success
+      ? normalizeStreamManifest(parsedManifest.data)
+      : null;
     if (!manifest) throw new Error("Unsupported streaming database manifest");
 
     await this.#ensureTarget();
