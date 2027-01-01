@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { StreamRestore } from "../../shared/backup/src/boundaries/streamRestore.ts";
+import { PortableDatabaseStreamCollector } from "../../shared/backup/src/stream/collector.ts";
 import {
   DB_STREAM_VERSION,
   Fragment,
+  Manifest,
   fragmentEnvelopeSchema,
 } from "../../shared/backup/src/stream/databaseBackup.ts";
 import { restoreRecordSchema } from "../../shared/protocol/domain/restoreRecord.ts";
@@ -252,5 +254,44 @@ describe("StreamRestore fragment error diagnostics", () => {
         counts: { meta: 1 },
       }),
     ).resolves.toBeNull();
+  });
+});
+
+describe("PortableDatabaseStreamCollector branch restoration", () => {
+  it("restores branch data with undefined optional fields via PortableDatabaseStreamCollector", () => {
+    const collector = new PortableDatabaseStreamCollector();
+    collector.addFragment(
+      Fragment.create(1, [
+        { type: "meta", formatVersion: 1, revision: 1 },
+        { type: "character", position: 0, id: "character-1", data: {} },
+        { type: "chat", position: 0, characterId: "character-1", id: "chat-1", data: {} },
+        {
+          type: "branch",
+          chatId: "chat-1",
+          data: {
+            id: "root",
+            chatId: "chat-1",
+            reason: "root",
+            createdAt: 0,
+            parentBranchId: undefined,
+            forkMessageId: undefined,
+            headMessageId: undefined,
+          },
+        },
+      ]),
+    );
+    collector.setManifest(
+      Manifest.create({
+        revision: 1,
+        totalFragments: 1,
+        totalRecords: 4,
+        counts: { meta: 1, character: 1, chat: 1, branch: 1 },
+      }),
+    );
+    expect(collector.finish()).toMatchObject({
+      haejeokBranchGraphs: {
+        "chat-1": { branches: [{ id: "root", chatId: "chat-1", reason: "root", createdAt: 0 }] },
+      },
+    });
   });
 });

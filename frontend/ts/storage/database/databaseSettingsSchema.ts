@@ -278,11 +278,21 @@ export const databaseSettingsSchema = z.strictObject({
   falLoraScale: z.number().default(1),
   customCSS: z.string().default(""),
   betaMobileGUI: z.boolean().default(false),
-  statics: sharedSettingsShape.statics.prefault({}),
+  statics: sharedSettingsShape.statics
+    .extend({
+      messages: z.number().default(0),
+      imports: z.number().default(0),
+    })
+    .prefault({}),
   customQuotes: z.boolean().default(false),
   customQuotesData: sharedSettingsShape.customQuotesData
     .unwrap()
-    .default(() => [...defaultQuotesTuple]),
+    .default(() => [
+      defaultQuotesTuple[0],
+      defaultQuotesTuple[1],
+      defaultQuotesTuple[2],
+      defaultQuotesTuple[3],
+    ]),
   customGUI: z.string().default(""),
   guiHTML: z.string().default(""),
   OAIPrediction: z.string().default(""),
