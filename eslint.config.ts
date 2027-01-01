@@ -9,16 +9,11 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import svelteConfig from "./svelte.config.js";
 import { noDisguisedJsonValueRule } from "./tooling/eslint/noDisguisedJsonValue.ts";
 
-const TYPE_CHECKED_PROJECTS = [
-  "./tsconfig.json",
-  "./tsconfig.node.json",
-  "./shared/protocol/tsconfig.json",
-  "./shared/storage/tsconfig.json",
-  "./shared/backup/tsconfig.json",
-  "./shared/cbs/tsconfig.json",
-  "./shared/chat/tsconfig.json",
-  "./shared/comfyui-workflow/tsconfig.json",
-  "./frontend/api/remote/tsconfig.json",
+const PROJECT_SERVICE_OPTIONS = {
+  allowDefaultProject: ["drivers/sqlite/adapters/sqliteWasm.d.ts"],
+};
+
+const SERVER_TYPE_CHECKED_PROJECTS = [
   "./backend/runtimes/node/tsconfig.server.json",
 ];
 
@@ -191,9 +186,27 @@ export default defineConfig([
     ],
     languageOptions: {
       parserOptions: {
-        project: TYPE_CHECKED_PROJECTS,
+        projectService: PROJECT_SERVICE_OPTIONS,
         tsconfigRootDir: import.meta.dirname,
         extraFileExtensions: [".svelte"],
+      },
+    },
+    rules: STRICT_TYPE_AWARE_RULES,
+  },
+  {
+    files: [
+      "backend/api/**/*.{ts,mts,cts}",
+      "backend/runtimes/node/**/*.{ts,mts,cts}",
+      "drivers/postgres/**/*.{ts,mts,cts}",
+      "drivers/common/boundaries/auditRow.ts",
+      "drivers/common/vendorModules.d.ts",
+    ],
+    ignores: ["backend/runtimes/node/scripts/**"],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: SERVER_TYPE_CHECKED_PROJECTS,
+        tsconfigRootDir: import.meta.dirname,
       },
     },
     rules: STRICT_TYPE_AWARE_RULES,
@@ -203,7 +216,7 @@ export default defineConfig([
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
       parserOptions: {
-        project: TYPE_CHECKED_PROJECTS,
+        projectService: PROJECT_SERVICE_OPTIONS,
         tsconfigRootDir: import.meta.dirname,
         extraFileExtensions: [".svelte"],
         parser: tseslint.parser,

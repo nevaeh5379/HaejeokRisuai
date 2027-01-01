@@ -8,8 +8,8 @@
     "node": ">=24.12.0"
   },
   "scripts": {
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "node tooling/run-eslint.ts",
+    "lint:fix": "node tooling/run-eslint.ts --fix",
     "dev": "vite",
     "dev:node": "./risuai.sh dev node",
     "dev:server": "./risuai.sh dev server",
