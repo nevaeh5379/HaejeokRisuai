@@ -2,47 +2,19 @@ import type { StorageEntry } from "../../../shared/protocol/domain/storageWrites
 //TODO Files requiring code review
 
 import { sql, type Kysely, type Transaction } from "kysely";
-import { z } from "zod";
-import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import {
+  buildColdMessageRows,
+  normalizeColdKey,
+  normalizeColdKeyList,
+  normalizeColdPagination,
+  parseColdChatMirror,
+  type ColdMessagePayload,
+} from "../../common/utils/coldStorage.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
-import { splitMessage } from "../relationalCodec.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginAuditRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function normalizeColdKey(key: string, label = "coldStorage key"): string {
-  const trimmed = key.trim().toLowerCase();
-  if (!UUID_REGEX.test(trimmed)) {
-    throw new PostgresPayloadError(`${label} must be a valid UUID: ${key}`);
-  }
-  return trimmed;
-}
-
-function normalizeColdKeyList(
-  keys: readonly string[],
-  label = "keys",
-): string[] {
-  return [...new Set(keys.map((k) => normalizeColdKey(k, label)))];
-}
-
-function normalizePagination(options: { offset: number; limit: number }): {
-  offset: number;
-  limit: number;
-} {
-  const offset = Math.floor(options.offset);
-  const limit = Math.floor(options.limit);
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new PostgresPayloadError("offset must be a non-negative integer");
-  }
-  if (!Number.isSafeInteger(limit) || limit < 0) {
-    throw new PostgresPayloadError("limit must be a non-negative integer");
-  }
-  return { offset, limit };
-}
 
 /**
  * Counts stored cold storage archives.
@@ -69,7 +41,7 @@ export async function listColdStorageKeys(
   db: DbOrTrx,
   options: { offset: number; limit: number },
 ): Promise<string[]> {
-  const { offset, limit } = normalizePagination(options);
+  const { offset, limit } = normalizeColdPagination(options);
   if (limit === 0) return [];
 
   const result = await sql<{ id: string }>`
@@ -117,43 +89,6 @@ export async function getColdStorageItem(
   return null;
 }
 
-const coldMessageIdSchema = z.strictObject({
-  chatId: z.string().nullish(),
-});
-
-type ColdMessagePayload = z.infer<typeof coldMessageIdSchema>;
-
-const coldChatMirrorSchema = z.strictObject({
-  id: z.string().nullish(),
-  name: z.string().nullish(),
-  note: z.string().nullish(),
-  message: z.array(coldMessageIdSchema),
-});
-
-/** Chat mirror fields read from one cold archive payload. */
-type ColdChatMirror = {
-  chatId: string | null;
-  name: string;
-  note: string;
-  messages: ColdMessagePayload[];
-};
-
-/** Reads the optional embedded chat mirror of a cold archive string. */
-function coldChatMirror(value: string): ColdChatMirror | null {
-  try {
-    const parsed = coldChatMirrorSchema.safeParse(JSON.parse(value));
-    if (!parsed.success) return null;
-    return {
-      chatId: parsed.data.id ?? null,
-      name: parsed.data.name ?? "",
-      note: parsed.data.note ?? "",
-      messages: parsed.data.message,
-    };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Upserts a cold storage archive string payload by UUID key with audit revision tracking.
  * 감사 리비전 추적과 함께 UUID 키로 콜드 스토리지 아카이브 문자열 페이로드를 업서트한다.
@@ -165,7 +100,6 @@ export async function setColdStorageItems(
   db: Kysely<PostgresDatabase>,
   entries: readonly StorageEntry[],
 ): Promise<void> {
-
   await db.transaction().execute(async (trx) => {
     await beginAuditRevision(trx, {
       storageRevision: null,
@@ -210,7 +144,7 @@ async function mirrorColdChats(
   archiveId: string,
   value: string,
 ): Promise<void> {
-  const mirror = coldChatMirror(value);
+  const mirror = parseColdChatMirror(value);
   if (mirror === null) return;
 
   await sql`
@@ -236,31 +170,25 @@ async function mirrorColdMessage(
   position: number,
   message: ColdMessagePayload,
 ): Promise<void> {
-  const chatId = message.chatId ?? undefined;
-  const msgId =
-    chatId !== undefined && chatId.length > 0 ? chatId : `cold-msg-${position}`;
-  const split = splitMessage({
-    id: msgId,
-    chatId: archiveId,
+  const { message: msg, generation: gen } = buildColdMessageRows(
+    archiveId,
     position,
-    data: { chatId: message.chatId ?? undefined },
-  });
-  const core = split.core;
+    message,
+  );
   await sql`
     INSERT INTO cold.messages (
       archive_id, chat_position, position, original_message_id,
       role, content_text, content_binary, saying_character_id,
       sent_time, sender_name, other_user, disabled_scope, is_comment
     ) VALUES (
-      ${archiveId}::uuid, 0, ${position}, ${core.id},
-      ${core.role}, ${core.content_text}, ${core.content_binary},
-      ${core.saying_character_id}, ${core.sent_time}, ${core.sender_name},
-      ${core.other_user}, ${core.disabled_scope}, ${core.is_comment}
+      ${archiveId}::uuid, 0, ${position}, ${msg.original_message_id},
+      ${msg.role}, ${msg.content_text}, ${msg.content_binary},
+      ${msg.saying_character_id}, ${msg.sent_time}, ${msg.sender_name},
+      ${msg.other_user}, ${msg.disabled_scope}, ${msg.is_comment}
     )
   `.execute(trx);
 
-  if (split.generation) {
-    const gen = split.generation;
+  if (gen) {
     await sql`
       INSERT INTO cold.message_generation (
         archive_id, chat_position, message_position,

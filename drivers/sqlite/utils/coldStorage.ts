@@ -2,49 +2,20 @@ import type { StorageEntry } from "../../../shared/protocol/domain/storageWrites
 //TODO Files requiring code review
 
 import { type Kysely, type Transaction } from "kysely";
-import { z } from "zod";
-import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import {
+  buildColdMessageRows,
+  normalizeColdKey,
+  normalizeColdKeyList,
+  normalizeColdPagination,
+  parseColdChatMirror,
+} from "../../common/utils/coldStorage.ts";
 import { decodeJsonValue, encodeJsonValue } from "../../postgres/jsonCodec.ts";
-import { splitMessage } from "../codecs/relationalCodec.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { chunkIds, safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import { beginAuditRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function normalizeColdKey(key: string, label = "coldStorage key"): string {
-  const trimmed = key.trim().toLowerCase();
-  if (!UUID_REGEX.test(trimmed)) {
-    throw new PostgresPayloadError(`${label} must be a valid UUID: ${key}`);
-  }
-  return trimmed;
-}
-
-function normalizeColdKeyList(
-  keys: readonly string[],
-  label = "keys",
-): string[] {
-  return [...new Set(keys.map((k) => normalizeColdKey(k, label)))];
-}
-
-function normalizePagination(options: { offset: number; limit: number }): {
-  offset: number;
-  limit: number;
-} {
-  const offset = Math.floor(options.offset);
-  const limit = Math.floor(options.limit);
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new PostgresPayloadError("offset must be a non-negative integer");
-  }
-  if (!Number.isSafeInteger(limit) || limit < 0) {
-    throw new PostgresPayloadError("limit must be a non-negative integer");
-  }
-  return { offset, limit };
-}
 
 /**
  * Counts stored cold storage archives.
@@ -71,7 +42,7 @@ export async function listColdStorageKeys(
   db: DbOrTrx,
   options: { offset: number; limit: number },
 ): Promise<string[]> {
-  const { offset, limit } = normalizePagination(options);
+  const { offset, limit } = normalizeColdPagination(options);
   if (limit === 0) return [];
 
   const rows = await db
@@ -121,43 +92,6 @@ export async function getColdStorageItem(
   return null;
 }
 
-const coldMessageIdSchema = z.strictObject({
-  chatId: z.string().nullish(),
-});
-
-type ColdMessagePayload = z.infer<typeof coldMessageIdSchema>;
-
-const coldChatMirrorSchema = z.strictObject({
-  id: z.string().nullish(),
-  name: z.string().nullish(),
-  note: z.string().nullish(),
-  message: z.array(coldMessageIdSchema),
-});
-
-/** Chat mirror fields read from one cold archive payload. */
-type ColdChatMirror = {
-  chatId: string | null;
-  name: string;
-  note: string;
-  messages: ColdMessagePayload[];
-};
-
-/** Reads the optional embedded chat mirror of a cold archive string. */
-function coldChatMirror(value: string): ColdChatMirror | null {
-  try {
-    const parsed = coldChatMirrorSchema.safeParse(JSON.parse(value));
-    if (!parsed.success) return null;
-    return {
-      chatId: parsed.data.id ?? null,
-      name: parsed.data.name ?? "",
-      note: parsed.data.note ?? "",
-      messages: parsed.data.message,
-    };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Upserts a cold storage archive string payload by UUID key with audit revision tracking.
  * 감사 리비전 추적과 함께 UUID 키로 콜드 스토리지 아카이브 문자열 페이로드를 업서트한다.
@@ -169,7 +103,6 @@ export async function setColdStorageItems(
   db: Kysely<PostgresDatabase>,
   entries: readonly StorageEntry[],
 ): Promise<void> {
-
   await db.transaction().execute(async (trx) => {
     await beginAuditRevision(trx, {
       storageRevision: null,
@@ -229,7 +162,7 @@ async function mirrorColdChats(
   archiveId: string,
   value: string,
 ): Promise<void> {
-  const mirror = coldChatMirror(value);
+  const mirror = parseColdChatMirror(value);
   if (mirror === null) return;
 
   await trx
@@ -266,66 +199,6 @@ async function mirrorColdChats(
       .values(generationRows.slice(i, i + genBatch))
       .execute();
   }
-}
-
-/**
- * Splits a single cold archive message into `cold.messages` and optional
- * `cold.message_generation` insert rows.
- * 콜드 아카이브 메시지 하나를 `cold.messages` 및 선택적 `cold.message_generation`
- * 삽입 행으로 분리한다.
- *
- * @param archiveId - Parent cold archive UUID. 상위 콜드 아카이브 UUID.
- * @param position - Zero-based message position. 0부터 시작하는 메시지 위치.
- * @param message - Raw JSON message payload. 원시 JSON 메시지 페이로드.
- * @returns Split insert rows, or `null` when the entry is not an object. 분리된 삽입 행(객체가 아니면 `null`).
- */
-function buildColdMessageRows(
-  archiveId: string,
-  position: number,
-  message: ColdMessagePayload,
-) {
-  const chatId = message.chatId ?? undefined;
-  const msgId =
-    chatId !== undefined && chatId.length > 0 ? chatId : `cold-msg-${position}`;
-  const split = splitMessage({
-    id: msgId,
-    chatId: archiveId,
-    position,
-    data: { chatId: message.chatId ?? undefined },
-  });
-  const core = split.core;
-  const messageRow = {
-    archive_id: archiveId,
-    chat_position: 0,
-    position,
-    original_message_id: core.id,
-    role: core.role,
-    content_text: core.content_text,
-    content_binary: core.content_binary,
-    saying_character_id: core.saying_character_id,
-    sent_time: core.sent_time,
-    sender_name: core.sender_name,
-    other_user: core.other_user,
-    disabled_scope: core.disabled_scope,
-    is_comment: core.is_comment,
-  };
-  const generationRow = split.generation
-    ? {
-        archive_id: archiveId,
-        chat_position: 0,
-        message_position: position,
-        model: split.generation.model,
-        generation_id: split.generation.generation_id,
-        input_tokens: split.generation.input_tokens,
-        output_tokens: split.generation.output_tokens,
-        max_context: split.generation.max_context,
-        stage1_time: split.generation.stage1_time,
-        stage2_time: split.generation.stage2_time,
-        stage3_time: split.generation.stage3_time,
-        stage4_time: split.generation.stage4_time,
-      }
-    : null;
-  return { message: messageRow, generation: generationRow };
 }
 
 /**
