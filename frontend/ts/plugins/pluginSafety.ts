@@ -4,12 +4,25 @@ import { hasher } from "../util/hash";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 
-export interface CheckResult {
-  isSafe: boolean;
-  errors: PluginSafetyErrors[];
-  checkerVersion: number;
-  modifiedCode: string;
-}
+const userFriendlyRuleAlertKeySchema = z.enum([
+  "eval",
+  "globalAccess",
+  "thisOutsideClass",
+  "errorInVerification",
+  "storageAccess",
+]);
+
+const safetyErrorSchema = z.strictObject({
+  message: z.string(),
+  userAlertKey: userFriendlyRuleAlertKeySchema,
+});
+
+const checkResultSchema = z.strictObject({
+  isSafe: z.boolean(),
+  errors: z.array(safetyErrorSchema),
+  checkerVersion: z.number(),
+  modifiedCode: z.string(),
+});
 
 type DangerousNodeType =
   | "CallExpression"
@@ -17,12 +30,11 @@ type DangerousNodeType =
   | "Identifier"
   | "ThisExpression"
   | "DefaultWarning";
-type UserFriendlyRuleAlertKey =
-  | "eval"
-  | "globalAccess"
-  | "thisOutsideClass"
-  | "errorInVerification"
-  | "storageAccess";
+type UserFriendlyRuleAlertKey = z.infer<typeof userFriendlyRuleAlertKeySchema>;
+
+export type PluginSafetyErrors = z.infer<typeof safetyErrorSchema>;
+
+export type CheckResult = z.infer<typeof checkResultSchema>;
 
 interface BlacklistRule {
   nodeType: DangerousNodeType;
@@ -58,11 +70,6 @@ const SAFETY_BLACKLIST: BlacklistRule[] = [
   },
 ];
 
-export type PluginSafetyErrors = {
-  message: string; //message for developers
-  userAlertKey: UserFriendlyRuleAlertKey; //key for user-friendly alert messages
-};
-
 // Increment this version if the safety rules change to invalidate the cache
 const checkerVersion = 3;
 
@@ -82,24 +89,6 @@ const IDENTIFIER_RENAMES: Record<string, string> = {
   ownerDocument: "safeOwnerDocument",
   constructor: "safeConstructor",
 };
-
-const safetyErrorSchema = z.strictObject({
-  message: z.string(),
-  userAlertKey: z.enum([
-    "eval",
-    "globalAccess",
-    "thisOutsideClass",
-    "errorInVerification",
-    "storageAccess",
-  ]),
-});
-
-const checkResultSchema = z.strictObject({
-  isSafe: z.boolean(),
-  errors: z.array(safetyErrorSchema),
-  checkerVersion: z.number(),
-  modifiedCode: z.string(),
-});
 
 /**
  * Removes a safety cache entry, ignoring storage failures.

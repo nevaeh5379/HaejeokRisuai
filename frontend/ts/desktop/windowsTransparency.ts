@@ -1,7 +1,17 @@
 import { z } from "zod";
 import { isTauriWindows } from "../core/platform";
 
-export type WindowsBackdropEffect = "acrylic" | "mica" | "tabbed";
+/**
+ * Valid Windows native backdrop material effects.
+ * 유효한 Windows 네이티브 백드롭 재질 효과 스키마.
+ */
+export const windowsBackdropEffectSchema = z.enum(["acrylic", "mica", "tabbed"]);
+
+/**
+ * Windows native backdrop material effect type.
+ * Windows 네이티브 백드롭 재질 효과 타입.
+ */
+export type WindowsBackdropEffect = z.infer<typeof windowsBackdropEffectSchema>;
 
 export interface WindowsTransparencyPreferences {
   enabled: boolean;
@@ -21,7 +31,7 @@ let eventListenerReady = false;
 
 const storedPreferencesSchema = z.strictObject({
   enabled: z.boolean().optional(),
-  effect: z.enum(["acrylic", "mica", "tabbed"]).optional(),
+  effect: windowsBackdropEffectSchema.optional(),
   opacity: z.union([z.number(), z.string()]).optional(),
 });
 

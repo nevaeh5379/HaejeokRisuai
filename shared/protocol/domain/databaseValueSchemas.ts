@@ -19,6 +19,7 @@ import {
   separateParametersSchema,
   seperateModelsSchema,
 } from "./presetSchema.ts";
+import { translatorPresetValueSchema } from "./translatorPresets.ts";
 
 const llmFormatValues = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
@@ -28,8 +29,20 @@ const llmTokenizerValues = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
 ] as const;
 
-export const llmFormatSchema = z.literal(llmFormatValues).default(0);
-export const llmTokenizerSchema = z.literal(llmTokenizerValues).default(0);
+/**
+ * Valid LLM provider format enum values without a default fallback.
+ * 기본 폴백이 없는 유효한 LLM 제공자 포맷 열거 값 스키마.
+ */
+export const llmFormatValueSchema = z.literal(llmFormatValues);
+
+/**
+ * Valid LLM tokenizer enum values without a default fallback.
+ * 기본 폴백이 없는 유효한 LLM 토크나이저 열거 값 스키마.
+ */
+export const llmTokenizerValueSchema = z.literal(llmTokenizerValues);
+
+export const llmFormatSchema = llmFormatValueSchema.default(0);
+export const llmTokenizerSchema = llmTokenizerValueSchema.default(0);
 
 export const folderSchema = z.strictObject({
   name: z.string().default(""),
@@ -196,9 +209,9 @@ export const moduleSchema = z.strictObject({
 });
 
 export const translatorPresetSchema = z.strictObject({
-  name: z.string().default("New Preset"),
-  prompt: z.string().default(""),
-  maxResponse: z.number().default(1000),
+  name: translatorPresetValueSchema.shape.name.default("New Preset"),
+  prompt: translatorPresetValueSchema.shape.prompt.default(""),
+  maxResponse: translatorPresetValueSchema.shape.maxResponse.default(1000),
 });
 
 export const oobaRequestArgsSchema = z.strictObject({

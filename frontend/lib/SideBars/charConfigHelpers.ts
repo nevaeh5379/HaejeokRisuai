@@ -139,26 +139,29 @@ export type RawCharacterConfig = Omit<
   orderByOrder?: boolean;
 };
 
-/** Fish Speech model metadata returned by its list endpoint. Fish Speech 목록 엔드포인트가 반환하는 모델 메타데이터. */
-export interface FishSpeechModel {
-  _id: string;
-  title: string;
-  description: string;
-}
-
 const [FIRST_CHARACTER_KEY, ...REST_CHARACTER_KEYS] = CHARACTER_KEYS;
 const [FIRST_GROUP_KEY, ...REST_GROUP_KEYS] = GROUP_CHAT_KEYS;
 
+const fishSpeechModelSchema = z.strictObject({
+  _id: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ""),
+  title: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ""),
+  description: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ""),
+});
+
+/** Fish Speech model metadata returned by its list endpoint. Fish Speech 목록 엔드포인트가 반환하는 모델 메타데이터. */
+export type FishSpeechModel = z.infer<typeof fishSpeechModelSchema>;
+
 const fishSpeechResponseSchema = z.strictObject({
-  items: z
-    .array(
-      z.strictObject({
-        _id: z.string().nullable().optional(),
-        title: z.string().nullable().optional(),
-        description: z.string().nullable().optional(),
-      }),
-    )
-    .optional(),
+  items: z.array(fishSpeechModelSchema).optional(),
 });
 
 /**
@@ -1058,12 +1061,7 @@ export async function loadFishSpeechModels(
       response,
       fishSpeechResponseSchema,
     );
-    if (!data.items) return [];
-    return data.items.map((item) => ({
-      _id: item._id ?? "",
-      title: item.title ?? "",
-      description: item.description ?? "",
-    }));
+    return data.items ?? [];
   } catch (error) {
     console.error("Error fetching fish speech models:", error);
     return [];

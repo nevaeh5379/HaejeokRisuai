@@ -8,7 +8,10 @@ import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js";
 import { safeParseBoundaryValue } from "@risuai/protocol/boundaries/json.ts";
 import { safeDecodeMsgpackWithSchema } from "../boundaries/misc";
 
-import type { TranslatorPreset } from "../../../shared/protocol/domain/translatorPresets.ts";
+import {
+  translatorPresetValueSchema as translatorPresetSchema,
+  type TranslatorPreset,
+} from "../../../shared/protocol/domain/translatorPresets.ts";
 
 export interface TranslatorPresetStateLike {
   translatorPrompt?: string;
@@ -17,29 +20,21 @@ export interface TranslatorPresetStateLike {
   translatorPresetId?: number;
 }
 
-interface EncryptedTranslatorPresetFile {
-  translatorPresetVersion: 1;
-  type: "translator-preset";
-  preset: Uint8Array | ArrayBuffer;
-}
-
 export const defaultTranslatorPrompt =
   "You are a translator. translate the following html or text into {{slot}}. do not output anything other than the translation.";
 export const translatorPresetFileExtension = "risutl";
 export const translatorPresetImportExtensions = [translatorPresetFileExtension];
 const translatorPresetEncryptionKey = "risutl";
 
-const translatorPresetSchema = z.strictObject({
-  name: z.string(),
-  prompt: z.string(),
-  maxResponse: z.number().finite(),
-});
-
 const encryptedTranslatorPresetFileSchema = z.strictObject({
   translatorPresetVersion: z.literal(1),
   type: z.literal("translator-preset"),
   preset: z.union([z.instanceof(Uint8Array), z.instanceof(ArrayBuffer)]),
 });
+
+type EncryptedTranslatorPresetFile = z.infer<
+  typeof encryptedTranslatorPresetFileSchema
+>;
 
 /**
  * Converts a validated preset byte container into a `Uint8Array`.

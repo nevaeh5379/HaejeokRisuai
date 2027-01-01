@@ -1,5 +1,5 @@
 import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
-import { z } from "zod";
+import { stringMapSchema } from "@risuai/protocol/domain/primitives.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getHelpMessage } from "src/lang";
@@ -516,8 +516,8 @@ function collectVisible(
   }
 }
 
-const localeMessagesSchema = z.record(z.string(), z.string());
-type LocaleMessages = z.infer<typeof localeMessagesSchema>;
+const localeMessagesSchema = stringMapSchema;
+type LocaleMessages = Record<string, string>;
 
 let englishMessagesPromise: Promise<LocaleMessages> | null = null;
 

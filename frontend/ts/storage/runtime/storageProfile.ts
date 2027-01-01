@@ -6,17 +6,21 @@
 import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
+const localStorageProfileSchema = z.strictObject({
+  version: z.literal(1),
+  mode: z.literal("local"),
+});
+
+const remoteStorageProfileSchema = z.strictObject({
+  version: z.literal(1),
+  mode: z.literal("remote"),
+  baseUrl: z.string(),
+  allowInsecureHttp: z.boolean(),
+});
+
 const storageProfileRawSchema = z.discriminatedUnion("mode", [
-  z.strictObject({
-    version: z.literal(1),
-    mode: z.literal("local"),
-  }),
-  z.strictObject({
-    version: z.literal(1),
-    mode: z.literal("remote"),
-    baseUrl: z.string(),
-    allowInsecureHttp: z.boolean(),
-  }),
+  localStorageProfileSchema,
+  remoteStorageProfileSchema,
 ]);
 
 /**
@@ -38,33 +42,17 @@ export type StorageProfilePlatform = "web" | "tauri" | "capacitor" | "node";
  * A storage profile that saves data locally on the current device.
  * 현재 기기에 데이터를 로컬로 저장하는 설정.
  */
-export interface LocalStorageProfile {
-  /** Profile schema version. Always `1`. / 설정 스키마 버전. 항상 `1`. */
-  readonly version: 1;
-  /** Storage mode. / 저장 모드. */
-  readonly mode: "local";
-}
+export type LocalStorageProfile = Readonly<
+  z.infer<typeof localStorageProfileSchema>
+>;
 
 /**
  * A storage profile that saves data to a remote server.
  * 원격 서버에 데이터를 저장하는 설정.
  */
-export interface RemoteStorageProfile {
-  /** Profile schema version. Always `1`. / 설정 스키마 버전. 항상 `1`. */
-  readonly version: 1;
-  /** Storage mode. / 저장 모드. */
-  readonly mode: "remote";
-  /**
-   * The base URL of the remote storage server. Must be an origin only (no path, query, or fragment).
-   * 원격 저장 서버 기본 URL. Origin 형태여야 함 (경로, 쿼리, 프래그먼트 제외).
-   */
-  readonly baseUrl: string;
-  /**
-   * Whether to allow insecure HTTP connections. HTTPS is always allowed.
-   * 보안되지 않은 HTTP 연결 허용 여부. HTTPS는 항상 허용.
-   */
-  readonly allowInsecureHttp: boolean;
-}
+export type RemoteStorageProfile = Readonly<
+  z.infer<typeof remoteStorageProfileSchema>
+>;
 
 /**
  * A union type representing either a local or remote storage profile.

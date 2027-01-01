@@ -1,17 +1,5 @@
 import { z } from "zod";
 
-export type ProxyJobWsEvent =
-  | { type: "job_accepted"; jobId: string }
-  | {
-      type: "upstream_headers";
-      status: number;
-      headers: Record<string, string>;
-    }
-  | { type: "chunk"; dataBase64: string }
-  | { type: "error"; status?: number; message: string }
-  | { type: "done" }
-  | { type: "ping"; ts: number };
-
 const proxyJobWsEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("job_accepted"), jobId: z.string() }),
   z.strictObject({
@@ -28,6 +16,12 @@ const proxyJobWsEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("done") }),
   z.strictObject({ type: z.literal("ping"), ts: z.number() }),
 ]);
+
+/**
+ * WebSocket event emitted by the proxy streaming job endpoint.
+ * 프록시 스트리밍 작업 엔드포인트가 발행하는 WebSocket 이벤트 타입.
+ */
+export type ProxyJobWsEvent = z.infer<typeof proxyJobWsEventSchema>;
 
 export function parseProxyJobWsEvent(raw: string): ProxyJobWsEvent | null {
   try {

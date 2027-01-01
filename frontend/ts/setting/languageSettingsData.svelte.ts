@@ -5,9 +5,9 @@
  * Uses `.svelte.ts` extension to support reactive `langState` via Svelte 5 runes.
  */
 
-import { z } from "zod";
 import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { stringMapSchema } from "@risuai/protocol/domain/primitives.ts";
 import type { SettingItem, SettingContext, SettingsState, SettingKey } from "./types";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
@@ -30,8 +30,8 @@ import {
 
 export const langState = $state({ changed: false });
 
-const localeMessagesSchema = z.record(z.string(), z.string());
-type LocaleMessages = z.infer<typeof localeMessagesSchema>;
+const localeMessagesSchema = stringMapSchema;
+type LocaleMessages = Record<string, string>;
 
 /**
  * Lazy JSON loaders for the raw message file of every supported locale.

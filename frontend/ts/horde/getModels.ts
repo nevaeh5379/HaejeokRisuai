@@ -3,26 +3,18 @@ import { sleep } from "../util/util";
 import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 const hordeModelItemSchema = z.strictObject({
-  performance: z.number().optional(),
-  queued: z.number().optional(),
-  jobs: z.number().optional(),
-  eta: z.number().optional(),
-  type: z.string().optional(),
-  name: z.string().optional(),
-  count: z.number().optional(),
+  performance: z.number().default(0),
+  queued: z.number().default(0),
+  jobs: z.number().default(0),
+  eta: z.number().default(0),
+  type: z.string().default(""),
+  name: z.string().default(""),
+  count: z.number().default(0),
 });
 
 const hordeModelListSchema = z.array(hordeModelItemSchema);
 
-interface HordeModel {
-  performance: number;
-  queued: number;
-  jobs: number;
-  eta: number;
-  type: string;
-  name: string;
-  count: number;
-}
+type HordeModel = z.infer<typeof hordeModelItemSchema>;
 
 let modelList: HordeModel[] | "loading" | null = null;
 
@@ -64,17 +56,7 @@ export async function getHordeModels(): Promise<HordeModel[]> {
       models,
       hordeModelListSchema,
     );
-    const parsed: HordeModel[] = validated?.success
-      ? validated.data.map((item) => ({
-          performance: item.performance ?? 0,
-          queued: item.queued ?? 0,
-          jobs: item.jobs ?? 0,
-          eta: item.eta ?? 0,
-          type: item.type ?? "",
-          name: item.name ?? "",
-          count: item.count ?? 0,
-        }))
-      : [];
+    const parsed: HordeModel[] = validated?.success ? validated.data : [];
     modelList = parsed;
     return parsed;
   } catch {

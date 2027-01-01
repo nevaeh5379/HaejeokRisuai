@@ -2,6 +2,11 @@ import { messageSchema } from "../../../drivers/common/domainSchemas.ts";
 import { z } from "zod";
 import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { describeBoundaryError } from "src/ts/boundaries/error";
+import {
+  colorKeySchema,
+  logExporterSettingsPatchSchema,
+  themeKeySchema,
+} from "src/ts/logexporter/settingsSchema";
 import type {
   ColorKey,
   LogExporterSettings,
@@ -9,30 +14,6 @@ import type {
   OptionDescriptor,
   ThemeKey,
 } from "src/ts/logexporter/types";
-
-const themeKeySchema = z.enum([
-  "basic",
-  "custom",
-  "modern",
-  "smart",
-  "simple",
-  "log",
-  "raw",
-]);
-
-const colorKeySchema = z.enum([
-  "dark",
-  "classic",
-  "light",
-  "sepia",
-  "ocean",
-  "forest",
-  "sunset",
-  "cyberpunk",
-  "monochrome",
-  "highcontrast",
-  "darkcontrast",
-]);
 
 /**
  * All valid color palette keys in display order.
@@ -50,71 +31,6 @@ const logMessageBackupSchema = z.strictObject({
   isUser: z.boolean(),
   avatarUrl: z.string(),
   rawMessage: messageSchema.optional(),
-});
-
-const logExporterSettingsPatchSchema = z.object({
-  format: z.enum(["basic", "html", "markdown", "text"]).optional(),
-  theme: themeKeySchema.optional(),
-  color: colorKeySchema.optional(),
-  customCss: z.string().optional(),
-  showHeader: z.boolean().optional(),
-  showHeaderIcon: z.boolean().optional(),
-  headerTags: z.string().optional(),
-  headerLayout: z
-    .enum(["default", "compact", "banner", "smart", "cover"])
-    .optional(),
-  headerBannerUrl: z.string().optional(),
-  headerBannerBlur: z.boolean().optional(),
-  headerBannerAlign: z.number().optional(),
-  showFooter: z.boolean().optional(),
-  footerLeft: z.string().optional(),
-  footerCenter: z.string().optional(),
-  footerRight: z.string().optional(),
-  showAvatar: z.boolean().optional(),
-  avatarPosition: z
-    .enum(["left", "right", "opposite", "top-left", "top-right", "opposite-top"])
-    .optional(),
-  avatarShape: z
-    .enum(["theme", "circle", "square", "rounded", "squircle"])
-    .optional(),
-  showBubble: z.boolean().optional(),
-  expandHover: z.boolean().optional(),
-  embedImages: z.boolean().optional(),
-  replacementRules: z
-    .array(
-      z.strictObject({
-        id: z.string(),
-        pattern: z.string(),
-        replacement: z.string(),
-        flags: z.string().optional(),
-        isRegex: z.boolean().optional(),
-        isEnabled: z.boolean().optional(),
-      }),
-    )
-    .optional(),
-  disableAnimations: z.boolean().optional(),
-  rawHtmlView: z.boolean().optional(),
-  isEditable: z.boolean().optional(),
-  allowHtmlRendering: z.boolean().optional(),
-  customFilters: z.record(z.string(), z.boolean()).optional(),
-  htmlScaleMode: z.enum(["font", "full"]).optional(),
-  htmlScaleFactor: z.number().optional(),
-  previewFontSize: z.number().optional(),
-  previewWidth: z.number().optional(),
-  imageResolution: z.union([z.number(), z.literal("auto")]).optional(),
-  imageLibrary: z.literal("html-to-image").optional(),
-  imageFormat: z.enum(["png", "jpeg", "webp"]).optional(),
-  splitImage: z.enum(["none", "chunk", "message"]).optional(),
-  maxImageHeight: z.number().optional(),
-  convertWebM: z.boolean().optional(),
-  imageScale: z.number().optional(),
-  imageAlign: z.enum(["left", "center", "right"]).optional(),
-  imageStyle: z.enum(["none", "gallery", "modern", "tape"]).optional(),
-  imageCropActive: z.boolean().optional(),
-  imageCropAspectRatio: z.string().optional(),
-  imageCropVAlign: z.number().optional(),
-  imageCropHAlign: z.number().optional(),
-  imageCropHeight: z.number().optional(),
 });
 
 const backupMessagesSchema = z.array(logMessageBackupSchema);
