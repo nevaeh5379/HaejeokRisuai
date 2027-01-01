@@ -107,7 +107,7 @@ describe("storage sync staging hydration and finalize preflight", () => {
     );
 
     const summary = {
-      protocolVersion: 1,
+      protocolVersion: 1 as const,
       supportsPluginRecords: true,
       revision: 3,
       initialized: true,

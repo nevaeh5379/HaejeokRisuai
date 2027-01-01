@@ -9,7 +9,7 @@ import {
   loreCacheSchema,
   moduleRequestRuleSchema,
 } from "@risuai/protocol/domain/moduleSchema.ts";
-import { triggerscriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
+import { rawTriggerScriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
 import type {
@@ -43,13 +43,7 @@ export const rawCustomScriptSchema = z
   .object(customScriptSchema.shape)
   .partial();
 
-/** Zod schema for an imported trigger script entry. 가져온 트리거 스크립트 항목의 Zod 스키마. */
-export const rawTriggerScriptSchema = z
-  .object({
-    ...triggerscriptSchema.shape,
-    type: z.string(),
-  })
-  .partial();
+export { rawTriggerScriptSchema };
 
 const rawModuleRequestRuleSchema = z.object(moduleRequestRuleSchema.shape);
 

@@ -1,7 +1,14 @@
 import { z } from "zod";
 import {
+  comfyConfigSchema as baseComfyConfigSchema,
+  comfyWorkflowSchema as baseComfyWorkflowSchema,
   imageLoraSchema,
-  naiVibeDataSchema,
+  naiImgConfigSchema as baseNaiImgConfigSchema,
+  naiImgConfigV4CaptionSchema as baseNaiCaptionSchema,
+  naiImgConfigV4CharCaptionSchema as baseNaiCharCaptionSchema,
+  naiImgConfigV4NegativePromptSchema as baseNaiV4NegativePromptSchema,
+  naiImgConfigV4PromptSchema as baseNaiV4PromptSchema,
+  sdConfigSchema as baseSdConfigSchema,
 } from "../src/imageGeneration.ts";
 import {
   customScriptWithDefaultsSchema,
@@ -70,18 +77,20 @@ export const blockedRealmCreatorSchema = z.strictObject({
 });
 
 export const sdConfigSchema = z.strictObject({
-  width: z.number().default(512),
-  height: z.number().default(512),
-  sampler_name: z.string().default("Euler a"),
-  script_name: z.string().default(""),
-  denoising_strength: z.number().default(0.7),
-  enable_hr: z.boolean().default(false),
-  hr_scale: z.number().default(1.25),
-  hr_upscaler: z.string().default("Latent"),
+  ...baseSdConfigSchema.shape,
+  width: baseSdConfigSchema.shape.width.default(512),
+  height: baseSdConfigSchema.shape.height.default(512),
+  sampler_name: baseSdConfigSchema.shape.sampler_name.default("Euler a"),
+  script_name: baseSdConfigSchema.shape.script_name.default(""),
+  denoising_strength: baseSdConfigSchema.shape.denoising_strength.default(0.7),
+  enable_hr: baseSdConfigSchema.shape.enable_hr.default(false),
+  hr_scale: baseSdConfigSchema.shape.hr_scale.default(1.25),
+  hr_upscaler: baseSdConfigSchema.shape.hr_upscaler.default("Latent"),
 });
 
 const naiCharCaptionSchema = z.strictObject({
-  char_caption: z.string().default(""),
+  ...baseNaiCharCaptionSchema.shape,
+  char_caption: baseNaiCharCaptionSchema.shape.char_caption.default(""),
   centers: z
     .array(
       z.strictObject({
@@ -93,51 +102,52 @@ const naiCharCaptionSchema = z.strictObject({
 });
 
 const naiCaptionSchema = z.strictObject({
-  base_caption: z.string().default(""),
+  ...baseNaiCaptionSchema.shape,
+  base_caption: baseNaiCaptionSchema.shape.base_caption.default(""),
   char_captions: z.array(naiCharCaptionSchema).default(() => []),
 });
 
 const naiV4PromptSchema = z.strictObject({
+  ...baseNaiV4PromptSchema.shape,
   caption: naiCaptionSchema.prefault({}),
-  use_coords: z.boolean().default(false),
-  use_order: z.boolean().default(true),
+  use_coords: baseNaiV4PromptSchema.shape.use_coords.default(false),
+  use_order: baseNaiV4PromptSchema.shape.use_order.default(true),
 });
 
 const naiV4NegativePromptSchema = z.strictObject({
+  ...baseNaiV4NegativePromptSchema.shape,
   caption: naiCaptionSchema.prefault({}),
-  legacy_uc: z.boolean().default(false),
+  legacy_uc: baseNaiV4NegativePromptSchema.shape.legacy_uc.default(false),
 });
 
 export const naiImgConfigSchema = z.strictObject({
-  width: z.number().default(1024),
-  height: z.number().default(1024),
-  sampler: z.string().default("k_euler_ancestral"),
-  noise_schedule: z.string().default("karras"),
-  steps: z.number().default(28),
-  scale: z.number().default(5),
-  cfg_rescale: z.number().default(0),
-  sm: z.boolean().default(true),
-  sm_dyn: z.boolean().default(false),
-  noise: z.number().default(0),
-  strength: z.number().default(0.6),
-  image: z.string().default(""),
-  base64image: z.string().default(""),
-  InfoExtracted: z.number().default(1),
-  autoSmea: z.boolean().default(false),
-  use_coords: z.boolean().default(false),
-  legacy_uc: z.boolean().default(false),
+  ...baseNaiImgConfigSchema.shape,
+  width: baseNaiImgConfigSchema.shape.width.default(1024),
+  height: baseNaiImgConfigSchema.shape.height.default(1024),
+  sampler: baseNaiImgConfigSchema.shape.sampler.default("k_euler_ancestral"),
+  noise_schedule: baseNaiImgConfigSchema.shape.noise_schedule.default("karras"),
+  steps: baseNaiImgConfigSchema.shape.steps.default(28),
+  scale: baseNaiImgConfigSchema.shape.scale.default(5),
+  cfg_rescale: baseNaiImgConfigSchema.shape.cfg_rescale.default(0),
+  sm: baseNaiImgConfigSchema.shape.sm.default(true),
+  sm_dyn: baseNaiImgConfigSchema.shape.sm_dyn.default(false),
+  noise: baseNaiImgConfigSchema.shape.noise.default(0),
+  strength: baseNaiImgConfigSchema.shape.strength.default(0.6),
+  image: baseNaiImgConfigSchema.shape.image.default(""),
+  base64image: baseNaiImgConfigSchema.shape.base64image.default(""),
+  InfoExtracted: baseNaiImgConfigSchema.shape.InfoExtracted.default(1),
+  autoSmea: baseNaiImgConfigSchema.shape.autoSmea.default(false),
+  use_coords: baseNaiImgConfigSchema.shape.use_coords.default(false),
+  legacy_uc: baseNaiImgConfigSchema.shape.legacy_uc.default(false),
   v4_prompt: naiV4PromptSchema.prefault({}),
   v4_negative_prompt: naiV4NegativePromptSchema.prefault({}),
-  reference_image_multiple: z.array(z.string()).optional(),
-  reference_strength_multiple: z.array(z.number()).optional(),
-  vibe_data: naiVibeDataSchema.optional(),
-  vibe_model_selection: z.string().optional(),
-  variety_plus: z.boolean().default(false),
-  decrisp: z.boolean().default(false),
-  reference_mode: z.string().default(""),
-  character_image: z.string().default(""),
-  character_base64image: z.string().default(""),
-  style_aware: z.boolean().default(false),
+  variety_plus: baseNaiImgConfigSchema.shape.variety_plus.default(false),
+  decrisp: baseNaiImgConfigSchema.shape.decrisp.default(false),
+  reference_mode: baseNaiImgConfigSchema.shape.reference_mode.default(""),
+  character_image: baseNaiImgConfigSchema.shape.character_image.default(""),
+  character_base64image:
+    baseNaiImgConfigSchema.shape.character_base64image.default(""),
+  style_aware: baseNaiImgConfigSchema.shape.style_aware.default(false),
 });
 
 export const customTextThemeSchema = z.strictObject({
@@ -219,20 +229,24 @@ export const oobaRequestArgsSchema = z.strictObject({
 });
 
 const comfyWorkflowSchema = z.strictObject({
-  id: z.string().default(""),
-  name: z.string().default("Workflow"),
-  workflow: z.string().default(""),
+  ...baseComfyWorkflowSchema.shape,
+  id: baseComfyWorkflowSchema.shape.id.default(""),
+  name: baseComfyWorkflowSchema.shape.name.default("Workflow"),
+  workflow: baseComfyWorkflowSchema.shape.workflow.default(""),
 });
 
 export const comfyConfigSchema = z.strictObject({
-  workflow: z.string().default(""),
+  ...baseComfyConfigSchema.shape,
+  workflow: baseComfyConfigSchema.shape.workflow.default(""),
   workflows: z.array(comfyWorkflowSchema).default(() => []),
-  selectedWorkflowId: z.string().default(""),
-  posNodeID: z.string().default(""),
-  posInputName: z.string().default("text"),
-  negNodeID: z.string().default(""),
-  negInputName: z.string().default("text"),
-  timeout: z.number().default(30),
+  selectedWorkflowId: baseComfyConfigSchema.shape.selectedWorkflowId
+    .unwrap()
+    .default(""),
+  posNodeID: baseComfyConfigSchema.shape.posNodeID.default(""),
+  posInputName: baseComfyConfigSchema.shape.posInputName.default("text"),
+  negNodeID: baseComfyConfigSchema.shape.negNodeID.default(""),
+  negInputName: baseComfyConfigSchema.shape.negInputName.default("text"),
+  timeout: baseComfyConfigSchema.shape.timeout.default(30),
 });
 
 export {

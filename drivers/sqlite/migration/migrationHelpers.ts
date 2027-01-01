@@ -91,7 +91,7 @@ export const authorNoteSettingsRowSchema = z.strictObject({
 });
 export const idRowSchema = z.strictObject({ id: z.string() });
 export const characterTagRowSchema = z.strictObject({ tag: z.string() });
-export const branchRowSchema = z.strictObject({
+export const legacyBranchRowSchema = z.strictObject({
   chat_id: z.string(),
   id: z.string(),
   parent_branch_id: z.string().nullable(),
@@ -136,7 +136,7 @@ export const sqliteNullableTimestampSchema = z
     return Number.isFinite(parsedDate) ? parsedDate : null;
   });
 
-export type BranchRow = z.infer<typeof branchRowSchema>;
+export type LegacyBranchRow = z.infer<typeof legacyBranchRowSchema>;
 
 export const PLUGIN_CORE_KEYS = new Set([
   "id",
@@ -693,9 +693,9 @@ export async function tableHasRows(
 async function loadChatBranches(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
-): Promise<{ branchRows: BranchRow[]; branchIds: Set<string> }> {
+): Promise<{ branchRows: LegacyBranchRow[]; branchIds: Set<string> }> {
   const branchIds = new Set<string>();
-  const branchRows: BranchRow[] = [];
+  const branchRows: LegacyBranchRow[] = [];
   let offset = 0;
   let hasMore = true;
 
@@ -708,7 +708,7 @@ async function loadChatBranches(
       LIMIT ${GENERIC_STREAM_BATCH} OFFSET ${offset}
     `.execute(trx);
     for (const raw of result.rows) {
-      const row = branchRowSchema.parse(raw);
+      const row = legacyBranchRowSchema.parse(raw);
       branchIds.add(row.id);
       branchRows.push(row);
     }

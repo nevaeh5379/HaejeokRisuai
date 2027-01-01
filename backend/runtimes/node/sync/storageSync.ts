@@ -5,28 +5,21 @@ import {
   syncSessionIdSchema,
 } from "../../../../shared/protocol/domain/primitives.ts";
 import {
-  storageSyncAssetsCountSchema,
   storageSyncDirectionSchema,
   storageSyncRecordsCountSchema,
   storageSyncRoleSchema,
+  storageSyncSummarySchema,
 } from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
 import type { SqlStorageSyncSummary } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { StagedAsset } from "./storageSyncStaging.ts";
 import type { SqlStreamState } from "./storageSyncSqlStaging.ts";
 
-export const STORAGE_SYNC_PROTOCOL_VERSION = 1;
+export const STORAGE_SYNC_PROTOCOL_VERSION = 1 as const;
 
 export type StorageSyncDirection = z.infer<typeof storageSyncDirectionSchema>;
 export type StorageSyncRole = z.infer<typeof storageSyncRoleSchema>;
 
-export const storageSyncSummarySchema = z.strictObject({
-  protocolVersion: z.number().int(),
-  supportsPluginRecords: z.boolean(),
-  revision: nonNegativeSafeIntegerSchema,
-  initialized: z.boolean(),
-  records: storageSyncRecordsCountSchema,
-  assets: storageSyncAssetsCountSchema,
-});
+export { storageSyncSummarySchema };
 export type StorageSyncSummary = z.infer<typeof storageSyncSummarySchema>;
 
 const storageSyncDatabaseSummarySchema: z.ZodType<SqlStorageSyncSummary> =

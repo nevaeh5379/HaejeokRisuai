@@ -135,34 +135,6 @@ export const triggerEffectSchema = z.union([
 ]);
 
 /**
- * Zod schema for a raw trigger effect entry used before full trigger normalization.
- * 전체 트리거 정규화 전에 사용하는 원시 트리거 이펙트 엔트리의 Zod 스키마.
- */
-export const rawTriggerEffectSchema = z.object({
-  type: z.string(),
-  code: z.string().optional(),
-});
-
-/**
- * Zod schema for a raw trigger script entry parsed from external JSON or persistence.
- * 외부 JSON 또는 저장소에서 파싱하는 원시 트리거 스크립트 엔트리의 Zod 스키마.
- */
-export const rawTriggerScriptSchema = z.object({
-  comment: z.string().optional(),
-  type: z.string().optional(),
-  conditions: z.array(triggerConditionSchema).optional(),
-  effect: z.array(rawTriggerEffectSchema).optional(),
-  lowLevelAccess: z.boolean().optional(),
-  subModel: z.string().optional(),
-  sourceModuleId: z.string().optional(),
-  sandboxGroupId: z.string().optional(),
-  sandboxGroupName: z.string().optional(),
-  sandboxInstanceId: z.string().optional(),
-  sandboxOwnerModuleIds: z.array(z.string()).optional(),
-  sandboxModuleIds: z.array(z.string()).optional(),
-});
-
-/**
  * Zod schema for one trigger script entry.
  * 트리거 스크립트 엔트리 하나의 Zod 스키마.
  */
@@ -180,3 +152,14 @@ export const triggerscriptSchema = z.object({
   sandboxOwnerModuleIds: z.array(z.string()).optional(),
   sandboxModuleIds: z.array(z.string()).optional(),
 });
+
+/**
+ * Zod schema for a raw trigger script entry parsed from external JSON, module imports, or persistence.
+ * 외부 JSON, 모듈 가져오기 또는 저장소에서 파싱하는 원시 트리거 스크립트 엔트리의 Zod 스키마.
+ */
+export const rawTriggerScriptSchema = z
+  .object({
+    ...triggerscriptSchema.shape,
+    type: z.string(),
+  })
+  .partial();
