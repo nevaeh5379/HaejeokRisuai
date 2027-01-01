@@ -1,6 +1,6 @@
-# `**/boundaries/**` — The LLM Dumping Ground (Boundary Quarantine Guide)
+# `**/boundaries/**` — The LLM Poop-Smear Zone (Boundary Quarantine Guide)
 
-**`**/boundaries/**` is not an aspirational architecture layer. It is the quarantine zone where LLMs dump `unknown`, ad-hoc coercions, and throwaway boundary glue ("LLM들의 똥칠 영역").**
+**`**/boundaries/**` is not an aspirational architecture layer. It is the quarantine zone where LLMs smeared poop—dumping `unknown`, ad-hoc coercions, and throwaway boundary glue ("LLM들의 똥칠 영역").**
 
 This guide explains why `**/boundaries/**` directories exist across the repository, why they must be treated as technical debt to audit and shrink rather than a pattern to imitate, and what does or does not belong inside them.
 
@@ -17,9 +17,9 @@ Consequently, `**/boundaries/**` is the **only** path exempt from the `TSUnknown
 
 ---
 
-## 2. Why It Is Treated as an "LLM Dumping Ground"
+## 2. Why It Is Called the "LLM Poop-Smear Zone"
 
-Because `**/boundaries/**` is the sole escape hatch where `unknown` is legal, LLMs naturally gravitate toward it whenever designing a proper domain schema takes effort:
+Because `**/boundaries/**` is the sole escape hatch where `unknown` is legal, LLMs naturally smear poop all over it whenever designing a proper domain schema takes effort:
 
 1. **Thin JSON/Zod wrapper bloat:** Creating `parseUntrustedJson`, `safeParseJsonWithSchema`, or `readJsonResponseWithSchema` helpers inside `boundaries/` when the caller can simply write `schema.parse(JSON.parse(text))` or `schema.safeParse(await res.json().catch(() => null))` directly.
 2. **Manual `typeof` / `Object.entries` plumbing:** Hand-rolling recursive property checks and object probes for external payloads that should just be a declarative Zod `z.object(...)` schema.
@@ -44,12 +44,12 @@ Outside `**/boundaries/**`, `TSUnknownKeyword` count is strictly **0**. Inside `
 
 ---
 
-## 4. Legitimate Boundary Code vs. LLM Slop to Delete
+## 4. Legitimate Boundary Code vs. LLM Poop to Clean Up
 
 | Category | Examples | Action |
 | :--- | :--- | :--- |
 | **Legitimate boundary code (keep minimal)** | `catch (error: unknown)` error normalization, Plugin V3 iframe/RPC opaque value transport, user-authored CBS/Lua/Jinja expressions, opaque provider tool-call `args`/`input` hydration, DB Explorer dynamic SQL cells, binary/encryption stream framing | Keep surface area minimal; always return concrete domain types to callers outside `boundaries/` |
-| **LLM slop (delete on sight)** | Thin wrappers around `JSON.parse` / `res.json()` / `schema.safeParse`, hand-written `typeof`/`Object.entries` guards replaceable by a concrete Zod schema, redundant re-validation of already-typed SQL rows or internal tRPC objects | Inline direct Zod parsing at the caller or promote a concrete schema to `shared/protocol/domain/`, then delete the helper/file |
+| **LLM poop (wipe on sight)** | Thin wrappers around `JSON.parse` / `res.json()` / `schema.safeParse`, hand-written `typeof`/`Object.entries` guards replaceable by a concrete Zod schema, redundant re-validation of already-typed SQL rows or internal tRPC objects | Inline direct Zod parsing at the caller or promote a concrete schema to `shared/protocol/domain/`, then delete the helper/file |
 
 ---
 
