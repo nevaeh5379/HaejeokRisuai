@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { positiveSafeIntegerSchema } from "../../../../../shared/protocol/domain/primitives.ts";
 import {
-  SQL_DATABASE_VENDORS,
-  SQL_RUNTIME_STATUSES,
-} from "../../../../../shared/protocol/storageConfig.ts";
+  dbVendorSchema,
+  sqlStorageRuntimeSchema,
+  sqlVendorConnectionParamsSchema,
+} from "../../../../../shared/protocol/domain/storageConfigSchemas.ts";
 
-export const dbVendorSchema = z.enum(SQL_DATABASE_VENDORS);
+export { dbVendorSchema };
 
 const poolMax = positiveSafeIntegerSchema;
 
@@ -64,17 +65,7 @@ export const dbConfigTestRequestSchema = dbVendorConfigSchema;
  * Masked view of stored vendor connection parameters returned by `/api/db-config`.
  * `/api/db-config`가 반환하는 저장 벤더 연결 파라미터의 마스킹 뷰 스키마.
  */
-export const maskedDbParamsSchema = z.strictObject({
-  connectionString: z.string().optional(),
-  server: z.string().optional(),
-  database: z.string().optional(),
-  user: z.string().optional(),
-  password: z.string().optional(),
-  tnsAlias: z.string().optional(),
-  walletPath: z.string().optional(),
-  walletPassword: z.string().optional(),
-  port: z.union([z.number(), z.string()]).optional(),
-  poolMax: z.union([z.number(), z.string()]).optional(),
+export const maskedDbParamsSchema = sqlVendorConnectionParamsSchema.extend({
   hasPassword: z.boolean().optional(),
   hasWalletPassword: z.boolean().optional(),
 });
@@ -89,21 +80,7 @@ export const dbConfigResponseSchema = z.strictObject({
   initialized: z.boolean(),
   storedVendor: dbVendorSchema.nullable(),
   params: maskedDbParamsSchema,
-  runtime: z.strictObject({
-    status: z.enum(SQL_RUNTIME_STATUSES),
-    vendor: dbVendorSchema,
-    error: z
-      .strictObject({
-        code: z.string(),
-        message: z.string(),
-        hint: z.string().nullable(),
-        operation: z.string(),
-        failedAt: z.string(),
-      })
-      .nullable(),
-    attemptStartedAt: z.string().nullable(),
-    readyAt: z.string().nullable(),
-  }),
+  runtime: sqlStorageRuntimeSchema,
 });
 
 export type MaskedDbParams = z.infer<typeof maskedDbParamsSchema>;

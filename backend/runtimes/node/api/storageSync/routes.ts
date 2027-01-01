@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { storageSyncDirectionSchema } from "../../../../../shared/protocol/domain/storageSyncSchemas.ts";
 import {
   StorageSyncRevisionConflictError,
   StorageSyncValidationError,
@@ -33,7 +34,7 @@ import { requestChunks } from "../../http/requestStream.ts";
 import type { ServerError } from "../../serverTypes.ts";
 
 const createSessionBodySchema = z.strictObject({
-  direction: z.enum(["local-to-remote", "remote-to-local"]),
+  direction: storageSyncDirectionSchema,
   expectedRevision: z.number().int().nonnegative(),
   peerRevision: z.number().int().nonnegative().nullable().optional(),
 });

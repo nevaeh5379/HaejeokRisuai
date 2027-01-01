@@ -2,7 +2,11 @@ import * as crypto from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { LoginPublicKey } from "../api/auth/schema.ts";
+import {
+  loginPublicKeySchema,
+  type JwkPublicKeyCore,
+  type LoginPublicKey,
+} from "../../../../shared/protocol/domain/auth.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
 import {
@@ -17,18 +21,11 @@ const jwtHeaderSchema = z.strictObject({
 });
 type JwtHeader = z.infer<typeof jwtHeaderSchema>;
 
-const rawPublicKeySchema = z.strictObject({
-  kty: z.string().min(1),
-  crv: z.string().min(1),
-  x: z.string().min(1),
-  y: z.string().min(1),
-});
-type RawPublicKey = z.infer<typeof rawPublicKeySchema>;
-type TrustedPublicKey = RawPublicKey;
+type TrustedPublicKey = JwkPublicKeyCore;
 
 const jwtPayloadSchema = z.strictObject({
   exp: z.number().nullable().optional(),
-  pub: rawPublicKeySchema,
+  pub: loginPublicKeySchema,
 });
 
 const knownPublicKeyHashesSchema = z.array(z.string());
@@ -45,7 +42,7 @@ interface DecodedJwt {
   readonly header: JwtHeader;
   readonly payload: {
     readonly exp: number | null;
-    readonly pub: RawPublicKey;
+    readonly pub: LoginPublicKey;
     readonly publicKey: TrustedPublicKey;
   };
   readonly signature: Buffer;
@@ -83,7 +80,7 @@ function splitJwt(token: string): JwtParts | null {
   };
 }
 
-function readPublicKey(value: RawPublicKey): TrustedPublicKey {
+function readPublicKey(value: LoginPublicKey): TrustedPublicKey {
   return {
     kty: value.kty,
     crv: value.crv,

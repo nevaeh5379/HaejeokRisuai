@@ -1,18 +1,10 @@
+import { storedJwkPublicKeySchema } from "@risuai/protocol/domain/auth.ts";
 import { z } from "zod";
 
 const KEYPAIR_DB_NAME = "DPoPDB";
 const KEYPAIR_DB_VERSION = 2;
 const KEYPAIR_STORE_NAME = "Keypairs";
 const LEGACY_KEYPAIR_STORE_NAME = "DPoPStore";
-
-const storedJwkPublicKeySchema = z.object({
-  kty: z.string().optional(),
-  crv: z.string().optional(),
-  x: z.string().optional(),
-  y: z.string().optional(),
-  ext: z.boolean().optional(),
-  key_ops: z.array(z.string()).optional(),
-});
 
 const storedKeyPairSchema = z.union([
   z.strictObject({

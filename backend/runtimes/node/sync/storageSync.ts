@@ -4,31 +4,28 @@ import {
   nonNegativeSafeIntegerSchema,
   syncSessionIdSchema,
 } from "../../../../shared/protocol/domain/primitives.ts";
+import {
+  storageSyncAssetsCountSchema,
+  storageSyncDirectionSchema,
+  storageSyncRecordsCountSchema,
+  storageSyncRoleSchema,
+} from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
 import type { SqlStorageSyncSummary } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { StagedAsset } from "./storageSyncStaging.ts";
 import type { SqlStreamState } from "./storageSyncSqlStaging.ts";
 
 export const STORAGE_SYNC_PROTOCOL_VERSION = 1;
 
-export type StorageSyncDirection = "local-to-remote" | "remote-to-local";
-export type StorageSyncRole = "target" | "source";
+export type StorageSyncDirection = z.infer<typeof storageSyncDirectionSchema>;
+export type StorageSyncRole = z.infer<typeof storageSyncRoleSchema>;
 
 export const storageSyncSummarySchema = z.strictObject({
   protocolVersion: z.number().int(),
   supportsPluginRecords: z.boolean(),
   revision: nonNegativeSafeIntegerSchema,
   initialized: z.boolean(),
-  records: z.strictObject({
-    settings: nonNegativeSafeIntegerSchema,
-    characters: nonNegativeSafeIntegerSchema,
-    chats: nonNegativeSafeIntegerSchema,
-    messages: nonNegativeSafeIntegerSchema,
-    total: nonNegativeSafeIntegerSchema,
-  }),
-  assets: z.strictObject({
-    count: nonNegativeSafeIntegerSchema,
-    sizeBytes: nonNegativeSafeIntegerSchema,
-  }),
+  records: storageSyncRecordsCountSchema,
+  assets: storageSyncAssetsCountSchema,
 });
 export type StorageSyncSummary = z.infer<typeof storageSyncSummarySchema>;
 
@@ -36,13 +33,7 @@ const storageSyncDatabaseSummarySchema: z.ZodType<SqlStorageSyncSummary> =
   z.strictObject({
     revision: nonNegativeSafeIntegerSchema,
     initialized: z.boolean(),
-    records: z.strictObject({
-      settings: nonNegativeSafeIntegerSchema,
-      characters: nonNegativeSafeIntegerSchema,
-      chats: nonNegativeSafeIntegerSchema,
-      messages: nonNegativeSafeIntegerSchema,
-      total: nonNegativeSafeIntegerSchema,
-    }),
+    records: storageSyncRecordsCountSchema,
   });
 
 const assetStorageStatsSchema = z.strictObject({
@@ -236,9 +227,7 @@ export class StorageSyncSessionManager {
   }
 
   private validateCreateInput(input: StorageSyncSessionInput): StorageSyncDirection {
-    const direction = z
-      .enum(["local-to-remote", "remote-to-local"])
-      .safeParse(input.direction);
+    const direction = storageSyncDirectionSchema.safeParse(input.direction);
     if (!direction.success) {
       throw new StorageSyncValidationError("Invalid storage sync direction");
     }

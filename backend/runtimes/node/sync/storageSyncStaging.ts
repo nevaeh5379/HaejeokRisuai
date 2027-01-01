@@ -5,6 +5,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { pipeline } from "stream/promises";
 import { z } from "zod";
+import { storageSyncAssetStateSchema } from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
 import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import { STORAGE_SYNC_MAX_CONCURRENCY } from "./storageSync.ts";
@@ -27,7 +28,7 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
-const assetStateSchema = z.enum(["pending", "receiving", "ready", "skipped"]);
+const assetStateSchema = storageSyncAssetStateSchema;
 type AssetState = z.infer<typeof assetStateSchema>;
 
 const manifestAssetInputSchema = z.strictObject({

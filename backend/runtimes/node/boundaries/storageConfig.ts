@@ -1,8 +1,19 @@
 import { z } from "zod";
 import { positiveSafeIntegerSchema } from "../../../../shared/protocol/domain/primitives.ts";
+import {
+  dbVendorSchema,
+  vendorConnectionParamsSchema,
+  type VendorConnectionParams,
+} from "../../../../shared/protocol/domain/storageConfigSchemas.ts";
 import { SQL_DATABASE_VENDORS } from "../../../../shared/protocol/storageConfig.ts";
 import { StoragePayloadError } from "../../../../drivers/common/storageErrors.ts";
 import type { SqlVendor } from "../serverTypes.ts";
+
+export {
+  dbVendorSchema,
+  vendorConnectionParamsSchema,
+  type VendorConnectionParams,
+};
 
 /** Supported vendor names used for membership checks. 멤버십 검사에 사용하는 지원 벤더 이름 목록. */
 export const SUPPORTED_VENDOR_NAMES: readonly string[] = [
@@ -21,24 +32,6 @@ const PARAM_STRING_KEYS = [
   "walletPath",
   "walletPassword",
 ] as const;
-
-const vendorConnectionParamsSchema = z.strictObject({
-  connectionString: z.string().optional(),
-  server: z.string().optional(),
-  database: z.string().optional(),
-  user: z.string().optional(),
-  password: z.string().optional(),
-  tnsAlias: z.string().optional(),
-  walletPath: z.string().optional(),
-  walletPassword: z.string().optional(),
-  port: positiveSafeIntegerSchema.optional(),
-  poolMax: positiveSafeIntegerSchema.optional(),
-});
-
-/** Normalized per-vendor connection parameters. 벤더별 정규화 연결 파라미터. */
-export type VendorConnectionParams = z.infer<
-  typeof vendorConnectionParamsSchema
->;
 
 const vendorParamsRawSchema = z.strictObject({
   connectionString: z.string().nullable().optional(),
@@ -66,7 +59,7 @@ const snapshotSectionRawSchema = z.strictObject({
 type SnapshotSectionRaw = z.infer<typeof snapshotSectionRawSchema>;
 
 const backupSectionSchema = z.strictObject({
-  vendor: z.enum(SQL_DATABASE_VENDORS),
+  vendor: dbVendorSchema,
   enabled: z.boolean(),
   poolMax: positiveSafeIntegerSchema,
   params: vendorConnectionParamsSchema,

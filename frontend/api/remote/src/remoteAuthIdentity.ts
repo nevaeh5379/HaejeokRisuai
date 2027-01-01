@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { jwkPublicKeyCoreSchema } from "@risuai/protocol/domain/auth.ts";
 import { errorBodyMessage, readErrorBody } from "./jsonBody";
 import { getKeypairStore, saveKeypairStore, type StoredKeyPair } from "./keypairStore";
 import type { NodeApiClient } from "./nodeApiClient";
@@ -8,10 +8,7 @@ export interface RemoteAuthKeyPair {
   publicKey: JsonWebKey;
 }
 
-const storedPublicKeySchema = z.strictObject({
-  x: z.string().min(1),
-  y: z.string().min(1),
-});
+const storedPublicKeySchema = jwkPublicKeyCoreSchema.pick({ x: true, y: true });
 
 export type RemoteKeyPairLoader = (
   name: string,

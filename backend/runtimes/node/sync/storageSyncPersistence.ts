@@ -7,6 +7,10 @@ import {
   nonNegativeSafeIntegerSchema,
   syncSessionIdSchema,
 } from "../../../../shared/protocol/domain/primitives.ts";
+import {
+  storageSyncDirectionSchema,
+  storageSyncRoleSchema,
+} from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
 import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   storageSyncFinalizedResultSchema,
@@ -24,8 +28,8 @@ export type { StorageSyncFinalizedResult } from "./storageSync.ts";
 export const STORAGE_SYNC_SESSION_FILE_VERSION = 1;
 
 const sessionIdSchema = syncSessionIdSchema;
-const directionSchema = z.enum(["local-to-remote", "remote-to-local"]);
-const roleSchema = z.enum(["target", "source"]);
+const directionSchema = storageSyncDirectionSchema;
+const roleSchema = storageSyncRoleSchema;
 
 const storedSessionFieldsSchema = z.strictObject({
   version: z.literal(STORAGE_SYNC_SESSION_FILE_VERSION),

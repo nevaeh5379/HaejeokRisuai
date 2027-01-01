@@ -7,6 +7,7 @@ import {
   toServerError,
 } from "../../../boundaries/error.ts";
 import { parseHonoJsonOrNull } from "../../../boundaries/httpJson.ts";
+import { sqlVendorConnectionParamsSchema } from "../../../../../../shared/protocol/domain/storageConfigSchemas.ts";
 import type { ISqlStorage } from "../../../../../../shared/storage/src/sqlStorage.ts";
 import type {
   BackupParams,
@@ -22,20 +23,7 @@ import type {
 
 export type { BackupParams, BackupVendor, MaskedBackupParams };
 
-/** Raw vendor connection parameters accepted at the backup route boundary. 백업 라우트 경계에서 허용하는 원시 벤더 연결 파라미터. */
-const rawBackupParamsSchema = z.strictObject({
-  connectionString: z.string().optional(),
-  server: z.string().optional(),
-  database: z.string().optional(),
-  user: z.string().optional(),
-  password: z.string().optional(),
-  tnsAlias: z.string().optional(),
-  walletPath: z.string().optional(),
-  walletPassword: z.string().optional(),
-  port: z.union([z.number(), z.string()]).optional(),
-  poolMax: z.union([z.number(), z.string()]).optional(),
-});
-type RawBackupParams = z.infer<typeof rawBackupParamsSchema>;
+type RawBackupParams = z.infer<typeof sqlVendorConnectionParamsSchema>;
 
 /** Raw backup mirroring section accepted at the route boundary. 라우트 경계에서 허용하는 원시 백업 미러링 섹션. */
 const rawBackupMirroringSchema = z.strictObject({
@@ -51,7 +39,7 @@ const rawBackupSnapshotSchema = z.strictObject({
 /** Raw backup configuration request accepted at the route boundary. 라우트 경계에서 허용하는 원시 백업 설정 요청. */
 const backupRequestBodySchema = z.strictObject({
   vendor: z.string().optional(),
-  params: rawBackupParamsSchema.default({}),
+  params: sqlVendorConnectionParamsSchema.default({}),
   mirroring: rawBackupMirroringSchema.default({ enabled: false }),
   snapshot: rawBackupSnapshotSchema.default({
     enabled: false,

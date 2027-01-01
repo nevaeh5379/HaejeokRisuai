@@ -5,6 +5,7 @@ import {
   decodeJsonValue,
 } from "../../../../drivers/postgres/jsonCodec.ts";
 import { restoreRecordSchema } from "../../../../drivers/common/domainSchemas.ts";
+import type { DbVendor } from "../../../../shared/protocol/storageConfig.ts";
 import type { SqlBindValue } from "../../../../drivers/common/sqlDialect.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 import { loadMssql, loadOracle } from "./../util/runtimeModules.ts";
@@ -26,7 +27,7 @@ const oracleRestoreRowSchema = z.tuple([
   z.string(),
 ]);
 
-type SqlVendor = "postgres" | "oracle" | "azure";
+type SqlVendor = DbVendor;
 
 type StoredRestoreDbRow = z.infer<typeof storedRestoreRowSchema>;
 type AzureSqlType = ISqlType | ISqlTypeFactoryWithNoParams;

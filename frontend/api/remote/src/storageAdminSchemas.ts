@@ -1,9 +1,13 @@
 import { z } from "zod";
 import {
-  ASSET_STORAGE_TYPES,
-  SQL_DATABASE_VENDORS,
-  SQL_RUNTIME_STATUSES,
-} from "@risuai/protocol/storageConfig.ts";
+  assetStorageTypeSchema,
+  dbVendorSchema,
+  sqlStorageRuntimeErrorSchema as sharedSqlStorageRuntimeErrorSchema,
+  sqlStorageRuntimeSchema,
+  sqlVendorConnectionParamsSchema,
+} from "@risuai/protocol/domain/storageConfigSchemas.ts";
+
+export { sqlVendorConnectionParamsSchema };
 
 export type PostgresRowValue =
   | string
@@ -25,8 +29,8 @@ export const postgresRowValueSchema: z.ZodType<PostgresRowValue> = z.lazy(() =>
 );
 const postgresTableRowSchema = z.record(z.string(), postgresRowValueSchema);
 
-const storageType = z.enum(ASSET_STORAGE_TYPES);
-const dbVendor = z.enum(SQL_DATABASE_VENDORS);
+const storageType = assetStorageTypeSchema;
+const dbVendor = dbVendorSchema;
 const nullable = <T extends z.ZodTypeAny>(schema: T) =>
   z.union([schema, z.null()]);
 
@@ -140,25 +144,8 @@ export const resyncAssetCatalogResultSchema = z.strictObject({
   source: z.string(),
 });
 
-export const sqlVendorConnectionParamsSchema = z.strictObject({
-  connectionString: z.string().optional(),
-  server: z.string().optional(),
-  database: z.string().optional(),
-  user: z.string().optional(),
-  password: z.string().optional(),
-  tnsAlias: z.string().optional(),
-  walletPath: z.string().optional(),
-  walletPassword: z.string().optional(),
-  port: z.union([z.number(), z.string()]).optional(),
-  poolMax: z.union([z.number(), z.string()]).optional(),
-});
-
-const sqlStorageRuntimeErrorSchema = z.strictObject({
-  code: z.string(),
-  message: z.string(),
+const sqlStorageRuntimeErrorSchema = sharedSqlStorageRuntimeErrorSchema.extend({
   hint: nullable(z.string()).transform((value) => value ?? ""),
-  operation: z.string(),
-  failedAt: z.string(),
 });
 
 export const nodePostgresServerConfigSchema = z.strictObject({
@@ -170,14 +157,8 @@ export const nodePostgresServerConfigSchema = z.strictObject({
   poolMax: z.number(),
   revision: nullable(z.number()),
   initialized: z.boolean(),
-  runtime: z
-    .strictObject({
-      status: z.enum(SQL_RUNTIME_STATUSES),
-      vendor: dbVendor,
-      error: nullable(sqlStorageRuntimeErrorSchema),
-      attemptStartedAt: nullable(z.string()),
-      readyAt: nullable(z.string()),
-    })
+  runtime: sqlStorageRuntimeSchema
+    .extend({ error: nullable(sqlStorageRuntimeErrorSchema) })
     .optional(),
 });
 

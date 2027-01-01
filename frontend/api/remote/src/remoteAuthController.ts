@@ -1,5 +1,8 @@
+import {
+  authStatusResponseSchema,
+  type AuthStatus,
+} from "@risuai/protocol/domain/auth.ts";
 import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
-import { z } from "zod";
 import {
   parseSchema,
   readErrorBody,
@@ -23,10 +26,6 @@ export type RemoteAuthPasswordReason = "set-password" | "password";
  * 모바일 네트워크)으로 간주한다.
  */
 const AUTH_CHECK_TIMEOUT_MS = 15_000;
-
-const authStatusResponseSchema = z.strictObject({
-  status: z.string(),
-});
 
 /**
  * Result of one `GET /api/test_auth` attempt, normalized so the retry loop
@@ -169,9 +168,6 @@ export class RemoteAuthController {
       this.authValidatedAt = Date.now();
       return;
     }
-    if (status !== "unset" && status !== "incorrect") {
-      throw new Error("The storage server returned an invalid auth status.");
-    }
 
     const digest = await digestRemotePassword(password, this.apiClient);
     if (status === "unset") {
@@ -219,7 +215,7 @@ export class RemoteAuthController {
     // credentials is worse than surfacing the error.
     if (!response.ok) return { kind: "http-error", status: response.status };
 
-    let status: string;
+    let status: AuthStatus;
     try {
       const data = parseSchema(
         authStatusResponseSchema,
