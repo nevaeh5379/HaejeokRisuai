@@ -6,31 +6,26 @@ import {
   loreBookSchema,
   loreCacheSchema,
 } from "../../shared/protocol/domain/moduleSchema.ts";
-import { presetSchema } from "../../shared/protocol/domain/presetSchema.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import type { PluginRecordRow } from "./relationalRows.ts";
 import { decodeJsonValue } from "../postgres/jsonCodec.ts";
-import { hypaV2DataSchema, hypaV3DataSchema } from "../../shared/protocol/domain/restoreRecord.ts";
+import {
+  hypaV2DataSchema,
+  hypaV3DataSchema,
+  presetDataSchema as botPresetPayloadSchema,
+} from "../../shared/protocol/domain/restoreRecord.ts";
 export {
   openAIChatSchema, hypaV2DataSchema, hypaV3DataSchema, characterUpdateObjectSchema,
   groupChatUpdateObjectSchema, chatUpdateObjectSchema, messageSchema, restoreRecordSchema,
 } from "../../shared/protocol/domain/restoreRecord.ts";
+export { botPresetPayloadSchema };
 
 export type { SqlRow as SqlResultRow } from "./sqlDialect.ts";
 export { customScriptSchema, loreBookSchema, loreCacheSchema };
 export type LoreCachePayload = z.infer<typeof loreCacheSchema>;
 
 /** Stored bot preset payload; legacy and extension fields stay intact. */
-export const botPresetPayloadSchema = z.strictObject({
-  ...presetSchema.partial().shape,
-  id: z.string().optional(),
-  position: z.number().optional(),
-  name: z.string().optional(),
-  image: z.string().optional(),
-  openAIKey: z.string().optional(),
-  forceReplaceUrl2: z.string().optional(),
-});
 export type BotPresetPayload = z.infer<typeof botPresetPayloadSchema>;
 
 /** Raw `system.bot_presets.data` value, including the legacy JSON text form. */

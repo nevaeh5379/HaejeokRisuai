@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { OpenAIChat } from "../../chat/types.ts";
+import type { CharacterOnboarding } from "./databaseRecords.ts";
 import { illustrationSchema, illustrationSettingsSchema } from "../src/illustration.ts";
 import { hypaV2DataSchema, hypaV3DataSchema } from "./hypaMemory.ts";
 import {
@@ -93,14 +94,22 @@ export const messageSchema = z.strictObject({
   isComment: z.boolean(),
 });
 
-const loreSettingsSchema = z.strictObject({
+/**
+ * Lorebook evaluation settings attached to a character or group chat.
+ * 캐릭터 또는 그룹 채팅에 연결된 로어북 평가 설정.
+ */
+export const loreSettingsSchema = z.strictObject({
   tokenBudget: z.number(),
   scanDepth: z.number(),
   recursiveScanning: z.boolean(),
   fullWordMatching: z.boolean().optional(),
 });
 
-const charBookExtensionsSchema = z.strictObject({
+/**
+ * Known extension fields on a character card `character_book.extensions` object.
+ * 캐릭터 카드 `character_book.extensions` 객체의 알려진 확장 필드.
+ */
+export const charBookExtensionsSchema = z.strictObject({
   risu_fullWordMatching: z.boolean().optional(),
   risu_case_sensitive: z.boolean().optional(),
   risu_activationPercent: z.number().optional(),
@@ -137,26 +146,43 @@ const gptSoVitsLangSchema = z.enum([
   "all_ko",
 ]);
 
-const onboardingSchema = z.strictObject({
+/**
+ * Single option inside a character onboarding question.
+ * 캐릭터 온보딩 질문 내부의 선택지 하나.
+ */
+export const onboardingOptionSchema = z.strictObject({
+  label: z.string(),
+  value: z.string(),
+});
+
+/**
+ * Single question displayed in a character onboarding form.
+ * 캐릭터 온보딩 폼에 표시되는 질문 하나.
+ */
+export const onboardingQuestionSchema = z.strictObject({
+  id: z.string(),
+  title: z.string(),
+  description: z.string().optional(),
+  type: z.enum(["single", "multiple", "text"]),
+  varName: z.string(),
+  required: z.boolean().optional(),
+  options: z.array(onboardingOptionSchema),
+  placeholder: z.string().optional(),
+});
+
+/**
+ * Creator-defined onboarding configuration shown before a chat starts.
+ * 채팅 시작 전에 표시되는 제작자 정의 온보딩 설정.
+ */
+export const onboardingSchema = z.strictObject({
   enabled: z.boolean(),
   mode: z.enum(["form", "html"]),
   title: z.string().optional(),
   description: z.string().optional(),
-  questions: z.array(
-    z.strictObject({
-      id: z.string(),
-      title: z.string(),
-      description: z.string().optional(),
-      type: z.enum(["single", "multiple", "text"]),
-      varName: z.string(),
-      required: z.boolean().optional(),
-      options: z.array(z.strictObject({ label: z.string(), value: z.string() })),
-      placeholder: z.string().optional(),
-    }),
-  ),
+  questions: z.array(onboardingQuestionSchema),
   html: z.string().optional(),
   floatingButton: z.boolean().optional(),
-});
+}) satisfies z.ZodType<CharacterOnboarding>;
 
 export const characterUpdateObjectSchema = z.strictObject({
   illustration: illustrationSettingsSchema.partial().optional(),

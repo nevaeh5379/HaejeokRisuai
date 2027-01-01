@@ -4,6 +4,12 @@ import {
   loreCacheSchema,
   moduleRequestRuleSchema as sharedModuleRequestRuleSchema,
 } from "@risuai/protocol/domain/moduleSchema.ts";
+import {
+  charBookExtensionsSchema as sharedCharBookExtensionsSchema,
+  onboardingOptionSchema as sharedOnboardingOptionSchema,
+  onboardingQuestionSchema as sharedOnboardingQuestionSchema,
+  onboardingSchema as sharedOnboardingSchema,
+} from "@risuai/protocol/domain/restoreRecord.ts";
 import { triggerscriptSchema } from "./importTriggerSchema";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 
@@ -12,18 +18,8 @@ const moduleRequestRuleSchema = z.object(sharedModuleRequestRuleSchema.shape);
 
 /** Zod schema for character book extension fields. 캐릭터북 확장 필드의 Zod 스키마. */
 export const charBookExtensionsSchema = z.object({
-  risu_fullWordMatching: z.boolean().optional(),
-  risu_case_sensitive: z.boolean().optional(),
-  risu_activationPercent: z.number().optional(),
+  ...sharedCharBookExtensionsSchema.shape,
   risu_loreCache: z.object(loreCacheSchema.shape).optional(),
-  selectiveLogic: z.number().optional(),
-  useProbability: z.boolean().optional(),
-  probability: z.number().optional(),
-  position: z.number().optional(),
-  depth: z.number().optional(),
-  role: z.number().optional(),
-  delay: z.number().optional(),
-  match_whole_words: z.boolean().optional(),
 });
 
 /** Zod schema for one custom script. 커스텀 스크립트 하나의 Zod 스키마. */
@@ -39,20 +35,24 @@ const newGenDataSchema = z.object({
 
 /** Zod schema for one onboarding option payload. 온보딩 선택지 페이로드 하나의 Zod 스키마. */
 const onboardingOptionSchema = z.object({
-  label: z.string().nullish(),
-  value: z.string().nullish(),
+  label: sharedOnboardingOptionSchema.shape.label.nullish(),
+  value: sharedOnboardingOptionSchema.shape.value.nullish(),
 });
 
 /** Zod schema for one onboarding question payload. 온보딩 질문 페이로드 하나의 Zod 스키마. */
 const onboardingQuestionSchema = z.object({
-  id: z.string().nullish(),
-  title: z.string().nullish(),
-  description: z.string().nullish(),
-  type: z.enum(["single", "multiple", "text"]).nullish(),
-  varName: z.string().nullish(),
-  required: z.boolean().nullish(),
+  id: sharedOnboardingQuestionSchema.shape.id.nullish(),
+  title: sharedOnboardingQuestionSchema.shape.title.nullish(),
+  description: sharedOnboardingQuestionSchema.shape.description
+    .unwrap()
+    .nullish(),
+  type: sharedOnboardingQuestionSchema.shape.type.nullish(),
+  varName: sharedOnboardingQuestionSchema.shape.varName.nullish(),
+  required: sharedOnboardingQuestionSchema.shape.required.unwrap().nullish(),
   options: z.array(onboardingOptionSchema).nullish(),
-  placeholder: z.string().nullish(),
+  placeholder: sharedOnboardingQuestionSchema.shape.placeholder
+    .unwrap()
+    .nullish(),
 });
 
 /** Typed onboarding question payload parsed at the card import boundary. 카드 가져오기 경계에서 파싱된 온보딩 질문 페이로드 타입. */
@@ -60,13 +60,15 @@ export type OnboardingQuestionPayload = z.infer<typeof onboardingQuestionSchema>
 
 /** Zod schema for an onboarding payload. 온보딩 페이로드의 Zod 스키마. */
 const onboardingPayloadSchema = z.object({
-  enabled: z.boolean().nullish(),
-  mode: z.enum(["form", "html"]).nullish(),
-  title: z.string().nullish(),
-  description: z.string().nullish(),
+  enabled: sharedOnboardingSchema.shape.enabled.nullish(),
+  mode: sharedOnboardingSchema.shape.mode.nullish(),
+  title: sharedOnboardingSchema.shape.title.unwrap().nullish(),
+  description: sharedOnboardingSchema.shape.description.unwrap().nullish(),
   questions: z.array(onboardingQuestionSchema).nullish(),
-  html: z.string().nullish(),
-  floatingButton: z.boolean().nullish(),
+  html: sharedOnboardingSchema.shape.html.unwrap().nullish(),
+  floatingButton: sharedOnboardingSchema.shape.floatingButton
+    .unwrap()
+    .nullish(),
 });
 
 /** Typed onboarding payload parsed at the card import boundary. 카드 가져오기 경계에서 파싱된 온보딩 페이로드 타입. */

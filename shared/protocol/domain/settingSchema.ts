@@ -16,7 +16,6 @@ import {
   hordeConfigSchema,
   hotkeySchema,
   hypaCustomSettingsSchema,
-  hypaV3SettingsSchema,
   llmFormatSchema,
   loadoutApplyOptionsSchema,
   loadoutSchema,
@@ -32,6 +31,7 @@ import {
   translatorPresetSchema,
   wavespeedImageSchema,
 } from "./databaseValueSchemas.ts";
+import { hypaV3RuntimeSettingsSchema } from "./hypaMemory.ts";
 import {
   customScriptSchema,
   moduleFolderSchema,
@@ -42,7 +42,11 @@ import { presetSchema } from "./presetSchema.ts";
 import { stringPairSchema, upstreamSaveKvSchema } from "./primitives.ts";
 import type { SettingFields } from "./setting.ts";
 
-const databaseAccountSchema = z.strictObject({
+/**
+ * Persisted account metadata for Risu sync and authentication tokens.
+ * Risu 동기화 및 인증 토큰에 대한 저장 계정 메타데이터.
+ */
+export const databaseAccountSchema = z.strictObject({
   token: z.string(),
   id: z.string(),
   data: z.strictObject({
@@ -52,10 +56,6 @@ const databaseAccountSchema = z.strictObject({
   }),
   useSync: z.boolean().optional(),
   kei: z.boolean().optional(),
-});
-
-const hypaV3RuntimeSettingsSchema = hypaV3SettingsSchema.omit({
-  summarizationModel: true,
 });
 
 const hypaV3RuntimePresetSchema = z.strictObject({

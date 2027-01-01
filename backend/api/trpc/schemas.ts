@@ -53,6 +53,10 @@ import type {
   SqlCreateChatBranchInput,
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
 import {
+  authorNoteRecordSchema,
+  presetDataSchema,
+} from "../../../shared/protocol/domain/restoreRecord.ts";
+import {
   characterUpdateObjectSchema,
   groupChatUpdateObjectSchema,
   chatUpdateObjectSchema,
@@ -382,30 +386,13 @@ const replaceGroupSchema = z
     chatPage: group.chatPage ?? 0,
   }));
 
-const replacePresetSchema = z
-  .strictObject({
-    ...presetSchema.partial().shape,
-    id: z.string().optional(),
-    name: z.string().optional(),
-    image: z.string().optional(),
-    openAIKey: z.string().optional(),
-    forceReplaceUrl2: z.string().optional(),
-  })
-  .transform((preset) => ({
-    ...presetSchema.parse({}),
-    ...preset,
-    name: preset.name ?? "",
-    promptTemplate: preset.promptTemplate ?? undefined,
-    thinkingTokens: preset.thinkingTokens ?? undefined,
-  }));
-
-const replaceAuthorNoteRowSchema = z.strictObject({
-  id: z.string(),
-  name: z.string(),
-  content: z.string(),
-  contentHash: z.string(),
-  updatedAt: z.number(),
-});
+const replacePresetSchema = presetDataSchema.transform((preset) => ({
+  ...presetSchema.parse({}),
+  ...preset,
+  name: preset.name ?? "",
+  promptTemplate: preset.promptTemplate ?? undefined,
+  thinkingTokens: preset.thinkingTokens ?? undefined,
+}));
 
 /**
  * Typed tRPC input schema for `root.replace`, overlaying validated fields onto
@@ -421,7 +408,7 @@ export const replaceDatabaseInputSchema: z.ZodType<Database> = z
       .optional(),
     botPresets: z.array(replacePresetSchema).optional(),
     botPresetsId: z.number().optional(),
-    globalAuthorNotes: z.array(replaceAuthorNoteRowSchema).optional(),
+    globalAuthorNotes: z.array(authorNoteRecordSchema).optional(),
     globalAuthorNoteSettings: z
       .strictObject({ allowScriptWrite: z.boolean() })
       .optional(),

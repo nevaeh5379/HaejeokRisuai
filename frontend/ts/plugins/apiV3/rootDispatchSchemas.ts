@@ -14,6 +14,7 @@ import { risuModuleSchema } from "@risuai/protocol/domain/moduleSchema.ts";
 import {
   hypaV2DataSchema,
   hypaV3DataSchema,
+  loreSettingsSchema as sharedLoreSettingsSchema,
   messageGenerationInfoSchema,
   messagePresetInfoSchema,
   openAIChatSchema,
@@ -240,12 +241,7 @@ export const rpcLegacyChatSchema: z.ZodType<Chat> = legacyChatSchema.extend({
   onboardingDone: z.boolean().optional(),
 });
 
-const loreSettingsSchema = z.object({
-  tokenBudget: z.number(),
-  scanDepth: z.number(),
-  recursiveScanning: z.boolean(),
-  fullWordMatching: z.boolean().optional(),
-});
+const loreSettingsSchema = z.object(sharedLoreSettingsSchema.shape);
 
 const onnxModelFilesSchema = z.object({
   files: z.record(z.string(), z.string()),

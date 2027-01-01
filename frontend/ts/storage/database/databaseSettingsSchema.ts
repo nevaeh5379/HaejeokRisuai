@@ -1,11 +1,8 @@
 import { z } from "zod";
-import { IMAGE_PROVIDER_IDS } from "@risuai/protocol/src/imageGeneration.ts";
-import {
-  colorSchemeSchema,
-  defaultColorScheme,
-} from "@risuai/protocol/domain/colorScheme.ts";
+import { defaultColorScheme } from "@risuai/protocol/domain/colorScheme.ts";
 import type { DatabaseSettings } from "@risuai/protocol/domain/database.ts";
-import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
+import { hypaV3RuntimePresetSchema } from "@risuai/protocol/domain/hypaMemory.ts";
+import { settingFieldsSchema } from "@risuai/protocol/domain/settingSchema.ts";
 import { LLMFormat } from "../../model/types";
 import { isCapacitor } from "../../core/platform";
 import { getImageCacheLimit } from "../../memory/imageCacheLimits";
@@ -19,46 +16,20 @@ import { safeStructuredClone } from "../../util/polyfill";
 import { createHypaV3Preset } from "../../process/memory/hypav3Preset";
 import { defaultTranslatorPrompt } from "../../translator/presets";
 import { legacyCustomScriptSchema } from "./legacyEntitySchemas";
-import {
-  authRefreshSchema,
-  blockedRealmCreatorSchema,
-  comfyConfigSchema,
-  customModelSchema,
-  customSidebarItemSchema,
-  customTextThemeSchema,
-  deeplOptionsSchema,
-  deeplXOptionsSchema,
-  folderSchema,
-  googleSchema,
-  hordeConfigSchema,
-  hotkeySchema,
-  hypaCustomSettingsSchema,
-  hypaV3SettingsSchema,
-  loadoutApplyOptionsSchema,
-  loadoutSchema,
-  loreBookContainerSchema,
-  naiImgConfigSchema,
-  novelaiSchema,
-  openaiCompatImageSchema,
-  pluginSchema,
-  promptDiffPrefsSchema,
-  sdConfigSchema,
-  staticsSchema,
-  translatorPresetSchema,
-  wavespeedImageSchema,
-} from "./legacyDatabaseValueSchemas";
+import { pluginSchema } from "./legacyDatabaseValueSchemas";
 
-const databaseAccountSchema = z.strictObject({
-  token: z.string(),
-  id: z.string(),
-  data: z.strictObject({
-    refresh_token: z.string().optional(),
-    access_token: z.string().optional(),
-    expires_in: z.number().optional(),
-  }),
-  useSync: z.boolean().optional(),
-  kei: z.boolean().optional(),
-});
+const sharedSettingsShape = settingFieldsSchema.omit({
+  activeBotPresetId: true,
+  activePersonaId: true,
+  enabledModules: true,
+  illustration: true,
+  moduleFolders: true,
+  moduleSandboxGroups: true,
+  modules: true,
+  personas: true,
+  selectedPersona: true,
+  upstreamSaveKV: true,
+}).shape;
 
 const defaultLoreBookContainers = () => [
   { name: "My First LoreBook", data: [] },
@@ -79,21 +50,12 @@ const defaultQuotesTuple: [string, string, string, string] = [
   "’",
 ];
 
-const hypaV3RuntimeSettingsSchema = hypaV3SettingsSchema.omit({
-  summarizationModel: true,
-});
-
-const hypaV3RuntimePresetSchema = z.strictObject({
-  name: z.string().default("Default"),
-  settings: hypaV3RuntimeSettingsSchema.prefault({}),
-});
-
 /**
  * Single authoritative Zod schema for `DatabaseSettings` defaults.
  * `DatabaseSettings` 기본값에 대한 단일 권위 Zod 스키마.
  */
 export const databaseSettingsSchema = z.strictObject({
-  ...presetSchema.shape,
+  ...sharedSettingsShape,
   maxResponse: z.number().default(500),
   textgenWebUIStreamURL: z.string().default("wss://localhost/api/"),
   textgenWebUIBlockingURL: z.string().default("https://localhost/api/"),
@@ -109,7 +71,7 @@ export const databaseSettingsSchema = z.strictObject({
   loreBookDepth: z.number().default(5),
   loreBookToken: z.number().default(800),
   cipherChat: z.boolean().default(false),
-  loreBook: z.array(loreBookContainerSchema).default(defaultLoreBookContainers),
+  loreBook: sharedSettingsShape.loreBook.default(defaultLoreBookContainers),
   loreBookPage: z.number().default(0),
   supaMemoryPrompt: z.string().default(""),
   additionalPrompt: z
@@ -126,10 +88,11 @@ export const databaseSettingsSchema = z.strictObject({
   playMessage: z.boolean().default(false),
   iconsize: z.number().default(100),
   theme: z.string().default(""),
-  uiTheme: z.enum(["default", "windows", "android"]).default("default"),
+  uiTheme: sharedSettingsShape.uiTheme.unwrap().default("default"),
   autoHideAndroidNavigationBar: z.boolean().default(false),
   autoHideAndroidNavigationBarInSidebar: z.boolean().default(false),
-  linuxWindowDecoration: z.enum(["ssd", "csd"]).default("ssd"),
+  linuxWindowDecoration:
+    sharedSettingsShape.linuxWindowDecoration.default("ssd"),
   linuxCsdSidebarOpacity: z.number().default(94),
   macosSidebarTransparency: z.boolean().default(true),
   macosNativeSidebarBlur: z.boolean().default(false),
@@ -139,11 +102,11 @@ export const databaseSettingsSchema = z.strictObject({
   formatversion: z.number().default(0),
   waifuWidth: z.number().default(100),
   waifuWidth2: z.number().default(100),
-  sdProvider: z.literal(["", ...IMAGE_PROVIDER_IDS]).default(""),
+  sdProvider: sharedSettingsShape.sdProvider.default(""),
   webUiUrl: z.string().default("http://127.0.0.1:7860/"),
   sdSteps: z.number().default(30),
   sdCFG: z.number().default(7),
-  sdConfig: sdConfigSchema.prefault({}),
+  sdConfig: sharedSettingsShape.sdConfig.prefault({}),
   NAIImgUrl: z
     .string()
     .default("https://image.novelai.net/ai/generate-image"),
@@ -151,15 +114,15 @@ export const databaseSettingsSchema = z.strictObject({
   NAIImgModel: z.string().default("nai-diffusion-4-5-full"),
   NAII2I: z.boolean().default(false),
   NAIREF: z.boolean().default(false),
-  NAIImgConfig: naiImgConfigSchema.prefault({}),
+  NAIImgConfig: sharedSettingsShape.NAIImgConfig.prefault({}),
   ttsAutoSpeech: z.boolean().default(false),
   swipe: z.boolean().default(true),
   instantRemove: z.boolean().default(false),
   textTheme: z.string().default("standard"),
-  customTextTheme: customTextThemeSchema.prefault({}),
+  customTextTheme: sharedSettingsShape.customTextTheme.prefault({}),
   autoColorAdapt: z.boolean().default(false),
-  colorAdaptEngine: z
-    .enum(["oklch", "colord", "leonardo", "darkreader"])
+  colorAdaptEngine: sharedSettingsShape.colorAdaptEngine
+    .unwrap()
     .default("oklch"),
   requestRetrys: z.number().default(2),
   emotionPrompt2: z.string().default(""),
@@ -176,16 +139,9 @@ export const databaseSettingsSchema = z.strictObject({
   hypaMemoryKey: z.string().default(""),
   voyageApiKey: z.string().default(""),
   supaModelType: z.string().default("none"),
-  textScreenColor: z.string().optional(),
-  textBorder: z.boolean().optional(),
-  textScreenRounded: z.boolean().optional(),
-  textScreenBorder: z.string().optional(),
-  characterOrder: z
-    .array(z.union([z.string(), folderSchema]))
-    .default(() => []),
-  moduleOrder: z.array(z.string()).optional(),
-  hordeConfig: hordeConfigSchema.prefault({}),
-  novelai: novelaiSchema.prefault({}),
+  characterOrder: sharedSettingsShape.characterOrder.default(() => []),
+  hordeConfig: sharedSettingsShape.hordeConfig.prefault({}),
+  novelai: sharedSettingsShape.novelai.prefault({}),
   globalscript: z.array(legacyCustomScriptSchema).default(() => []),
   sendWithEnter: z.boolean().default(true),
   fixedChatTextarea: z.boolean().default(false),
@@ -198,7 +154,6 @@ export const databaseSettingsSchema = z.strictObject({
   novellistAPI: z.string().default(""),
   useAutoTranslateInput: z.boolean().default(false),
   imageCompression: z.boolean().default(true),
-  account: databaseAccountSchema.optional(),
   classicMaxWidth: z.boolean().default(false),
   useChatSticker: z.boolean().default(false),
   useAdditionalAssetsPreview: z.boolean().default(false),
@@ -223,28 +178,23 @@ export const databaseSettingsSchema = z.strictObject({
   assetWidth: z.number().default(-1),
   chatLimitSize: z.number().default(-1),
   animationSpeed: z.number().default(0.4),
-  botSettingAtStart: z.literal(false).default(false),
+  botSettingAtStart: sharedSettingsShape.botSettingAtStart.default(false),
   hideRealm: z.boolean().default(false),
-  colorScheme: colorSchemeSchema.default(() => ({ ...defaultColorScheme })),
-  colorSchemeName: z.string().default("default"),
-  customColorScheme: colorSchemeSchema.default(() => ({
+  colorScheme: sharedSettingsShape.colorScheme.default(() => ({
     ...defaultColorScheme,
   })),
-  forceProxyAsOpenAI: z.boolean().optional(),
-  hypaModel: z
-    .enum(["custom", "ada", "openai3small", "openai3large", "voyageContext3"])
-    .default("openai3small"),
-  saveTime: z.number().optional(),
+  colorSchemeName: z.string().default("default"),
+  customColorScheme: sharedSettingsShape.customColorScheme.default(() => ({
+    ...defaultColorScheme,
+  })),
+  hypaModel: sharedSettingsShape.hypaModel.default("openai3small"),
   mancerHeader: z.string().default(""),
-  emotionProcesser: z.enum(["submodel", "embedding"]).default("submodel"),
-  showMenuChatList: z.boolean().optional(),
-  translatorType: z
-    .enum(["google", "deepl", "none", "llm", "deeplX", "bergamot"])
-    .default("google"),
+  emotionProcesser: sharedSettingsShape.emotionProcesser.default("submodel"),
+  translatorType: sharedSettingsShape.translatorType.default("google"),
   translatorInputLanguage: z.string().default("auto"),
   htmlTranslation: z.boolean().default(false),
-  deeplOptions: deeplOptionsSchema.prefault({}),
-  deeplXOptions: deeplXOptionsSchema.prefault({}),
+  deeplOptions: sharedSettingsShape.deeplOptions.prefault({}),
+  deeplXOptions: sharedSettingsShape.deeplXOptions.prefault({}),
   autofillRequestUrl: z.boolean().default(true),
   generationSeed: z.number().default(-1),
   newOAIHandle: z.boolean().default(true),
@@ -252,25 +202,19 @@ export const databaseSettingsSchema = z.strictObject({
   reverseProxyOobaMode: z.boolean().default(false),
   huggingfaceKey: z.string().default(""),
   fishSpeechKey: z.string().default(""),
-  allowAllExtentionFiles: z.boolean().optional(),
   translatorPrompt: z.string().default(defaultTranslatorPrompt),
   translatorMaxResponse: z.number().default(1000),
-  translatorPresets: z
-    .array(translatorPresetSchema)
-    .default(defaultTranslatorPresets),
+  translatorPresets: sharedSettingsShape.translatorPresets.default(
+    defaultTranslatorPresets,
+  ),
   translatorPresetId: z.number().default(0),
-  google: googleSchema.prefault({}),
-  mistralKey: z.string().optional(),
-  chainOfThought: z.boolean().optional(),
+  google: sharedSettingsShape.google.prefault({}),
   genTime: z.number().default(1),
   keiServerURL: z.string().default(""),
   claudeAws: z.boolean().default(false),
-  lastPatchNoteCheckVersion: z.string().optional(),
   removePunctuationHypa: z.boolean().default(true),
   memoryLimitThickness: z.number().default(1),
-  sideMenuRerollButton: z.boolean().optional(),
-  requestInfoInsideChat: z.boolean().optional(),
-  additionalParams: z.array(z.tuple([z.string(), z.string()])).default(() => []),
+  additionalParams: sharedSettingsShape.additionalParams.default(() => []),
   applyAdditionalParamsToAll: z.boolean().default(false),
   heightMode: z.string().default("normal"),
   noWaitForTranslate: z.boolean().default(false),
@@ -278,9 +222,11 @@ export const databaseSettingsSchema = z.strictObject({
   maxSupaChunkSize: z.number().default(1200),
   ollamaURL: z.string().default(""),
   ollamaModel: z.string().default(""),
-  ollamaModelSource: z.enum(["local", "cloud"]).default("local"),
-  ollamaInputMode: z.enum(["list", "manual"]).default("manual"),
-  ollamaRequestFormat: z.enum(LLMFormat).default(LLMFormat.Ollama),
+  ollamaModelSource: sharedSettingsShape.ollamaModelSource.default("local"),
+  ollamaInputMode: sharedSettingsShape.ollamaInputMode.default("manual"),
+  ollamaRequestFormat: sharedSettingsShape.ollamaRequestFormat
+    .unwrap()
+    .default(LLMFormat.Ollama),
   ollamaApiKey: z.string().default(""),
   ollamaModelName: z.string().default(""),
   ollamaSubModel: z.string().default(""),
@@ -289,9 +235,7 @@ export const databaseSettingsSchema = z.strictObject({
   ollamaCloudModelName: z.string().default(""),
   ollamaCloudSubModel: z.string().default(""),
   ollamaCloudSubModelName: z.string().default(""),
-  ollamaThinkingMode: z
-    .enum(["auto", "off", "on", "low", "medium", "high"])
-    .default("auto"),
+  ollamaThinkingMode: sharedSettingsShape.ollamaThinkingMode.default("auto"),
   autoContinueChat: z.boolean().default(false),
   autoContinueMinTokens: z.number().default(0),
   removeIncompleteResponse: z.boolean().default(false),
@@ -305,7 +249,9 @@ export const databaseSettingsSchema = z.strictObject({
   combineTranslation: z.boolean().default(false),
   dynamicAssets: z.boolean().default(false),
   dynamicAssetsEditDisplay: z.boolean().default(false),
-  globalChatVariables: z.record(z.string(), z.string()).default(() => ({})),
+  globalChatVariables: sharedSettingsShape.globalChatVariables.default(
+    () => ({}),
+  ),
   hypaAllocatedTokens: z.number().default(3000),
   hypaChunkSize: z.number().default(3000),
   cohereAPIKey: z.string().default(""),
@@ -318,7 +264,7 @@ export const databaseSettingsSchema = z.strictObject({
   stabilityKey: z.string().default(""),
   stabllityStyle: z.string().default(""),
   legacyTranslation: z.boolean().default(false),
-  comfyConfig: comfyConfigSchema.prefault({}),
+  comfyConfig: sharedSettingsShape.comfyConfig.prefault({}),
   comfyUiUrl: z.string().default("http://localhost:8188"),
   useLegacyGUI: z.boolean().default(false),
   claudeCachingExperimental: z.boolean().default(false),
@@ -332,10 +278,10 @@ export const databaseSettingsSchema = z.strictObject({
   falLoraScale: z.number().default(1),
   customCSS: z.string().default(""),
   betaMobileGUI: z.boolean().default(false),
-  statics: staticsSchema.prefault({}),
+  statics: sharedSettingsShape.statics.prefault({}),
   customQuotes: z.boolean().default(false),
-  customQuotesData: z
-    .tuple([z.string(), z.string(), z.string(), z.string()])
+  customQuotesData: sharedSettingsShape.customQuotesData
+    .unwrap()
     .default(() => [...defaultQuotesTuple]),
   customGUI: z.string().default(""),
   guiHTML: z.string().default(""),
@@ -351,32 +297,32 @@ export const databaseSettingsSchema = z.strictObject({
   notification: z.boolean().default(false),
   googleClaudeTokenizing: z.boolean().default(false),
   presetChain: z.string().default(""),
-  legacyMediaFindings: z.boolean().optional(),
-  geminiStream: z.boolean().optional(),
   assetMaxDifference: z.number().default(4),
   auxModelUnderModelSettings: z.boolean().default(false),
   menuSideBar: z.boolean().default(false),
-  pluginV2: z.array(pluginSchema).default(() => []),
+  pluginV2: sharedSettingsShape.pluginV2.default(() => []),
   showSavingIcon: z.boolean().default(false),
   showChatTabs: z.boolean().default(true),
   chatEdgeFade: z.boolean().default(false),
   chatEdgeFadeSize: z.number().default(48),
-  chatEdgeFadeCurve: z
-    .enum(["cosine", "linear", "ease-out", "buffered"])
+  chatEdgeFadeCurve: sharedSettingsShape.chatEdgeFadeCurve
+    .unwrap()
     .default("cosine"),
   chatEdgeFadeFromBottom: z.boolean().default(false),
   fixedChatTextareaBottomCover: z.boolean().default(false),
-  banCharacterset: z.array(z.string()).default(() => []),
+  banCharacterset: sharedSettingsShape.banCharacterset.default(() => []),
   showPromptComparison: z.boolean().default(false),
   hypaV3: z.boolean().default(false),
-  hypaV3Settings: hypaV3RuntimeSettingsSchema.prefault({}),
+  hypaV3Settings: sharedSettingsShape.hypaV3Settings.prefault({}),
   hypaV3Presets: z
     .array(hypaV3RuntimePresetSchema)
     .default(() => [createHypaV3Preset("Default")]),
   hypaV3PresetId: z.number().default(0),
   realmDirectOpen: z.boolean().default(false),
-  blockedRealmCreators: z.array(blockedRealmCreatorSchema).default(() => []),
-  OaiCompAPIKeys: z.record(z.string(), z.string()).default(() => ({})),
+  blockedRealmCreators: sharedSettingsShape.blockedRealmCreators.default(
+    () => [],
+  ),
+  OaiCompAPIKeys: sharedSettingsShape.OaiCompAPIKeys.default(() => ({})),
   inlayErrorResponse: z.boolean().default(false),
   bulkEnabling: z.boolean().default(false),
   showTranslationLoading: z.boolean().default(false),
@@ -387,7 +333,7 @@ export const databaseSettingsSchema = z.strictObject({
   toggleConfirmRecommendedPreset: z.boolean().default(false),
   useExperimentalGoogleTranslator: z.boolean().default(false),
   antiServerOverloads: z.boolean().default(false),
-  hypaCustomSettings: hypaCustomSettingsSchema.prefault({}),
+  hypaCustomSettings: sharedSettingsShape.hypaCustomSettings.prefault({}),
   localActivationInGlobalLorebook: z.boolean().default(false),
   showFolderName: z.boolean().default(false),
   automaticCachePoint: z.boolean().default(false),
@@ -395,15 +341,15 @@ export const databaseSettingsSchema = z.strictObject({
   claudeRetrivalCaching: z.boolean().default(false),
   playMessageOnTranslateEnd: z.boolean().default(false),
   doNotChangeSeperateModels: z.boolean().default(false),
-  hotkeys: z
-    .array(hotkeySchema)
-    .default(() => safeStructuredClone(defaultHotkeys)),
+  hotkeys: sharedSettingsShape.hotkeys.default(() =>
+    safeStructuredClone(defaultHotkeys),
+  ),
   doNotChangeFallbackModels: z.boolean().default(false),
-  customModels: z.array(customModelSchema).default(() => []),
+  customModels: sharedSettingsShape.customModels.default(() => []),
   igpPrompt: z.string().default(""),
   useTokenizerCaching: z.boolean().default(false),
   showMenuHypaMemoryModal: z.boolean().default(false),
-  authRefreshes: z.array(authRefreshSchema).default(() => []),
+  authRefreshes: sharedSettingsShape.authRefreshes.default(() => []),
   promptInfoInsideChat: z.boolean().default(false),
   promptTextInfoInsideChat: z.boolean().default(false),
   openAIFlexProcessing: z.boolean().default(false),
@@ -412,22 +358,19 @@ export const databaseSettingsSchema = z.strictObject({
   rememberToolUsage: z.boolean().default(true),
   simplifiedToolUse: z.boolean().default(false),
   requestLocation: z.string().default(""),
-  newImageHandlingBeta: z.boolean().optional(),
   enableModuleSubModel: z.boolean().default(false),
   showFirstMessagePages: z.boolean().default(false),
   streamGeminiThoughts: z.boolean().default(false),
-  hubServerType: z.string().optional(),
   pluginCustomStorage: z.strictObject({}).prefault({}),
   ImagenModel: z.string().default("imagen-4.0-generate-001"),
   ImagenImageSize: z.string().default("1K"),
   ImagenAspectRatio: z.string().default("1:1"),
   ImagenPersonGeneration: z.string().default("allow_all"),
   enableScrollToActiveChar: z.boolean().default(true),
-  openaiCompatImage: openaiCompatImageSchema.prefault({}),
-  wavespeedImage: wavespeedImageSchema.prefault({}),
+  openaiCompatImage: sharedSettingsShape.openaiCompatImage.prefault({}),
+  wavespeedImage: sharedSettingsShape.wavespeedImage.prefault({}),
   settingsCloseButtonSize: z.number().default(24),
-  promptDiffPrefs: promptDiffPrefsSchema.prefault({}),
-  enableBookmark: z.boolean().optional(),
+  promptDiffPrefs: sharedSettingsShape.promptDiffPrefs.prefault({}),
   hideAllImages: z.boolean().default(false),
   lowSpecMode: z.boolean().default(false),
   waitingMinigame: z.boolean().default(true),
@@ -447,7 +390,9 @@ export const databaseSettingsSchema = z.strictObject({
     .default(getImageCacheLimit({}, "thumbnailCacheSizeMB", isCapacitor)),
   characterImageCacheEntries: z
     .number()
-    .default(getImageCacheLimit({}, "characterImageCacheEntries", isCapacitor)),
+    .default(
+      getImageCacheLimit({}, "characterImageCacheEntries", isCapacitor),
+    ),
   fullResolutionImageCacheEntries: z
     .number()
     .default(
@@ -457,40 +402,38 @@ export const databaseSettingsSchema = z.strictObject({
     .number()
     .default(getImageCacheLimit({}, "chatParserCacheEntries", isCapacitor)),
   blurHiddenCharacters: z.boolean().default(true),
-  characterFavorites: z.array(z.string()).default(() => []),
-  characterHidden: z.array(z.string()).default(() => []),
+  characterFavorites: sharedSettingsShape.characterFavorites
+    .unwrap()
+    .default(() => []),
+  characterHidden: sharedSettingsShape.characterHidden
+    .unwrap()
+    .default(() => []),
   autoScrollToNewMessage: z.boolean().default(true),
   alwaysScrollToNewMessage: z.boolean().default(false),
   newMessageButtonStyle: z.string().default("bottom-center"),
-  generationStatsPosition: z
-    .enum(["bottom-right", "bottom-left", "top-right", "top-left", "off"])
+  generationStatsPosition: sharedSettingsShape.generationStatsPosition
+    .unwrap()
     .default("bottom-right"),
   chatLoadInitialPages: z.number().default(DEFAULT_CHAT_LOAD_INITIAL_PAGES),
   chatLoadAdditionalPages: z
     .number()
     .default(DEFAULT_CHAT_LOAD_ADDITIONAL_PAGES),
-  streamingDisplayOptimizationMode: z
-    .enum(["off", "balanced", "strong"])
-    .default("off"),
-  pluginDevelopMode: z.boolean().optional(),
+  streamingDisplayOptimizationMode:
+    sharedSettingsShape.streamingDisplayOptimizationMode
+      .unwrap()
+      .default("off"),
   echoMessage: z.string().default("Echo Message"),
   echoDelay: z.number().default(0),
   createFolderOnBranch: z.boolean().default(true),
   hamburgerButtonBottom: z.boolean().default(false),
-  enableRemoteSaving: z.boolean().optional(),
-  blockquoteStyling: z.boolean().optional(),
   dynamicModelRegistry: z.boolean().default(true),
   enableRisuaiProTools: z.boolean().default(false),
-  epEnabled: z.boolean().optional(),
-  seperateParametersByModel: z.boolean().optional(),
-  disableSeperateParameterChangeOnPresetChange: z.boolean().optional(),
   saveSignatures: z.boolean().default(false),
-  keepSessionAlive: z.enum(["off", "pip", "sound"]).default("off"),
+  keepSessionAlive: sharedSettingsShape.keepSessionAlive.default("off"),
   longPressToPopupEditor: z.boolean().default(false),
-  loadouts: z.array(loadoutSchema).default(() => []),
-  loadoutApplyOptions: loadoutApplyOptionsSchema.prefault({}),
-  disableAprilFools: z.boolean().optional(),
-  customSidebarItems: z.array(customSidebarItemSchema).default(() => []),
+  loadouts: sharedSettingsShape.loadouts.default(() => []),
+  loadoutApplyOptions: sharedSettingsShape.loadoutApplyOptions.prefault({}),
+  customSidebarItems: sharedSettingsShape.customSidebarItems.default(() => []),
   lastLoadedLoadoutName: z.string().default(""),
   moveInsteadOfCopyOnCMPConvert: z.boolean().default(false),
   skipSavingAssetsOnWebSync: z.boolean().default(true),
