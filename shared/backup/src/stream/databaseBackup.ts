@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  createFragmentReader,
   createManifestReader,
   createParsedFragmentReader,
 } from "../boundaries/streamBoundary.ts";
@@ -272,8 +271,6 @@ export const readParsedFragment = createParsedFragmentReader(
   fragmentEnvelopeSchema,
 );
 
-const readFragment = createFragmentReader(fragmentEnvelopeSchema);
-
 const readManifest = createManifestReader(manifestSchema, (parsed) =>
   Manifest.create({
     revision: parsed.revision,
@@ -313,7 +310,7 @@ export const Fragment = {
   },
 
   /** Restore consumers validate individual records and sequencing. */
-  read: readFragment,
+  read: readParsedFragment,
 };
 
 export const Manifest = {
