@@ -1,7 +1,6 @@
 "use strict";
 
 import * as fs from "node:fs";
-import { z } from "zod";
 import { hasErrorCode } from "../boundaries/error.ts";
 import {
   STORAGE_SYNC_CHUNK_SIZE_BYTES,
@@ -9,19 +8,6 @@ import {
   type StorageSyncRole,
   type StorageSyncSummary,
 } from "./storageSync.ts";
-
-const assetPlanEntrySchema = z.strictObject({
-  id: z.string(),
-  key: z.string(),
-  state: z.string(),
-  size: z.number(),
-  sha256: z.string(),
-});
-
-const assetPlanSchema = z.strictObject({
-  remainingBytes: z.number(),
-  assets: z.array(assetPlanEntrySchema),
-});
 
 /** Runtime view of a storage-sync session carried into finalize/recovery. */
 export interface FinalizeSessionView {
@@ -35,15 +21,18 @@ export interface FinalizeSessionView {
 }
 
 /** One staged asset entry as produced by the staging plan serializer. */
-export type AssetPlanEntry = z.infer<typeof assetPlanEntrySchema>;
+export interface AssetPlanEntry {
+  id: string;
+  key: string;
+  state: string;
+  size: number;
+  sha256: string;
+}
 
 /** Validated view of the staged asset plan. */
-export type AssetPlan = z.infer<typeof assetPlanSchema>;
-
-/** Validates a staging plan into an `AssetPlan`. 스테이징 플랜을 `AssetPlan`으로 검증한다. */
-export function parseAssetPlan(value: AssetPlan): AssetPlan | null {
-  const parsed = assetPlanSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+export interface AssetPlan {
+  remainingBytes: number;
+  assets: AssetPlanEntry[];
 }
 
 /** Factory building the sync-specific error thrown while validating a chunk. 청크 검증 중 발생시킬 동기화 오류 팩토리. */

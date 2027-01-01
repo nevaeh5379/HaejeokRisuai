@@ -11,7 +11,6 @@ import {
   storageSyncDirectionSchema,
   storageSyncRoleSchema,
 } from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
-import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   storageSyncFinalizedResultSchema,
   storageSyncFinalizeSummarySchema,
@@ -142,43 +141,47 @@ function buildCreatedSession(data: SerializedSessionCore): StorageSyncSession {
   };
 }
 
+const storedSessionSchema = z.union([
+  storedFinalizedSessionSchema,
+  storedFinalizedSummarySessionSchema,
+  storedCreatedSessionSchema,
+  storedSessionBaseSchema,
+]);
+
 /**
  * Parses a persisted storage-sync session JSON string into a typed session state.
  * 저장된 스토리지 동기화 세션 JSON 문자열을 타입화된 세션 상태로 파싱한다.
  */
 function parseStoredSessionJson(text: string): StorageSyncSession | null {
-  const finalized = safeParseJsonWithSchema(text, storedFinalizedSessionSchema);
-  if (finalized === null) return null;
-  if (finalized.success) {
-    const data = finalized.data;
-    return {
-      id: data.id,
-      direction: data.direction,
-      role: data.role,
-      status: "finalized",
-      serverRevision: data.serverRevision,
-      peerRevision: data.peerRevision,
-      summary: data.summary,
-      createdAt: data.createdAt,
-      expiresAt: data.expiresAt,
-      chunkSizeBytes: data.chunkSizeBytes,
-      maxConcurrency: data.maxConcurrency,
-      finalizedResult: data.finalizedResult,
-    };
+  try {
+    const parsed = storedSessionSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) return null;
+    const data = parsed.data;
+    if (
+      "status" in data &&
+      data.status === "finalized" &&
+      "finalizedResult" in data &&
+      "status" in data.finalizedResult
+    ) {
+      return {
+        id: data.id,
+        direction: data.direction,
+        role: data.role,
+        status: "finalized",
+        serverRevision: data.serverRevision,
+        peerRevision: data.peerRevision,
+        summary: data.summary,
+        createdAt: data.createdAt,
+        expiresAt: data.expiresAt,
+        chunkSizeBytes: data.chunkSizeBytes,
+        maxConcurrency: data.maxConcurrency,
+        finalizedResult: data.finalizedResult,
+      };
+    }
+    return buildCreatedSession(data);
+  } catch {
+    return null;
   }
-  const finalizedSummary = safeParseJsonWithSchema(
-    text,
-    storedFinalizedSummarySessionSchema,
-  );
-  if (finalizedSummary?.success) {
-    return buildCreatedSession(finalizedSummary.data);
-  }
-  const created = safeParseJsonWithSchema(text, storedCreatedSessionSchema);
-  if (created?.success) {
-    return buildCreatedSession(created.data);
-  }
-  const base = safeParseJsonWithSchema(text, storedSessionBaseSchema);
-  return base?.success ? buildCreatedSession(base.data) : null;
 }
 
 export function serializeSessionBase(

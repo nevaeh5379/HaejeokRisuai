@@ -7,7 +7,6 @@ import { pipeline } from "stream/promises";
 import { z } from "zod";
 import { storageSyncAssetStateSchema } from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
-import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import { STORAGE_SYNC_MAX_CONCURRENCY } from "./storageSync.ts";
 import type {
   OpenedAssetBody,
@@ -31,29 +30,20 @@ const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 const assetStateSchema = storageSyncAssetStateSchema;
 type AssetState = z.infer<typeof assetStateSchema>;
 
-const manifestAssetInputSchema = z.strictObject({
-  key: z.string().min(1),
-  size: z.coerce.number(),
-  sha256: z.string(),
-});
-type ManifestAssetInput = z.infer<typeof manifestAssetInputSchema>;
+/** Raw manifest asset entry supplied at HTTP or disk boundaries. HTTP 또는 디스크 경계에서 전달되는 원본 매니페스트 에셋 엔트리. */
+interface ManifestAssetInput {
+  key: string;
+  size: number;
+  sha256: string;
+}
 
-const manifestAssetSchema = manifestAssetInputSchema
-  .transform((data) => ({
-    id: assetIdForKey(data.key),
-    key: data.key,
-    size: data.size,
-    sha256: data.sha256.toLowerCase(),
-  }))
-  .refine(
-    (data) =>
-      Buffer.byteLength(data.key, "utf8") <= MAX_SYNC_ASSET_KEY_BYTES &&
-      Number.isSafeInteger(data.size) &&
-      data.size >= 0 &&
-      ASSET_ID_PATTERN.test(data.sha256),
-    "invalid asset manifest entry",
-  );
-type ManifestAsset = z.infer<typeof manifestAssetSchema>;
+/** Validated and normalized manifest asset entry with derived id. 파생 id가 포함된 검증·정규화 매니페스트 에셋 엔트리. */
+interface ManifestAsset {
+  id: string;
+  key: string;
+  size: number;
+  sha256: string;
+}
 
 export const stagedAssetSchema = z.strictObject({
   id: z.string(),
@@ -69,9 +59,9 @@ type StagedAsset = z.infer<typeof stagedAssetSchema>;
 const savedAssetEntrySchema = z.strictObject({
   id: z.string(),
   key: z.string().min(1),
-  size: z.coerce.number(),
+  size: z.number().int().nonnegative(),
   sha256: z.string(),
-  offset: z.coerce.number().refine((n) => Number.isSafeInteger(n) && n >= 0),
+  offset: z.number().int().nonnegative(),
   state: assetStateSchema,
 });
 type SavedAssetEntry = z.infer<typeof savedAssetEntrySchema>;
@@ -154,22 +144,31 @@ interface AssetStagingSession {
   activeUploads?: number;
 }
 
-/** Parses and validates a raw manifest entry. 원본 매니페스트 엔트리를 파싱하고 검증한다. */
-function parseManifestAsset(value: ManifestAssetInput): ManifestAsset | null {
-  const parsed = manifestAssetSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+/** Validates and normalizes one manifest entry into a `ManifestAsset`. 단일 매니페스트 엔트리를 검증하고 `ManifestAsset`으로 정규화한다. */
+function toManifestAsset(value: ManifestAssetInput): ManifestAsset | null {
+  const sha256 = value.sha256.toLowerCase();
+  if (
+    value.key.length === 0 ||
+    Buffer.byteLength(value.key, "utf8") > MAX_SYNC_ASSET_KEY_BYTES ||
+    !Number.isSafeInteger(value.size) ||
+    value.size < 0 ||
+    !ASSET_ID_PATTERN.test(sha256)
+  ) {
+    return null;
+  }
+  return {
+    id: assetIdForKey(value.key),
+    key: value.key,
+    size: value.size,
+    sha256,
+  };
 }
-
-const manifestAssetInputsSchema = z
-  .array(manifestAssetInputSchema)
-  .max(MAX_SYNC_ASSETS);
 
 /** Validates a raw asset manifest and computes asset ids and total size. 원본 에셋 매니페스트를 검증하고 에셋 id와 전체 크기를 계산한다. */
 function normalizeManifest(
   assets: readonly ManifestAssetInput[],
 ): ManifestAsset[] {
-  const rawList = manifestAssetInputsSchema.safeParse(assets);
-  if (!rawList.success) {
+  if (assets.length > MAX_SYNC_ASSETS) {
     throw new StorageSyncAssetError(
       "Storage sync asset manifest is invalid or too large",
     );
@@ -178,8 +177,8 @@ function normalizeManifest(
   const seenKeys = new Set<string>();
   const normalized: ManifestAsset[] = [];
   let totalSize = 0;
-  for (const entry of rawList.data) {
-    const asset = parseManifestAsset(entry);
+  for (const entry of assets) {
+    const asset = toManifestAsset(entry);
     if (!asset) {
       throw new StorageSyncAssetError(
         "Storage sync asset manifest contains an invalid entry",
@@ -573,19 +572,14 @@ class StorageSyncStagingStore {
       await this.cleanupAssets(sessionId);
       return null;
     }
-    const parsed = safeParseJsonWithSchema(text, persistedAssetPlanSchema);
-    if (!parsed?.success) {
-      await this.cleanupAssets(sessionId);
-      return null;
-    }
-    let manifest: ManifestAsset[];
     try {
-      manifest = normalizeManifest(parsed.data.assets);
+      const parsed = persistedAssetPlanSchema.parse(JSON.parse(text));
+      const manifest = normalizeManifest(parsed.assets);
+      return { manifest, saved: savedAssetsById(parsed.assets) };
     } catch {
       await this.cleanupAssets(sessionId);
       return null;
     }
-    return { manifest, saved: savedAssetsById(parsed.data.assets) };
   }
 
   /** Hydrates every manifest entry into a staged asset map. 모든 매니페스트 엔트리를 스테이징 에셋 맵으로 하이드레이션한다. */

@@ -5,7 +5,6 @@ import * as fs from "fs";
 import * as path from "path";
 import { z } from "zod";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
-import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   StorageSyncSqlRecordError,
   readStorageSyncSqlRecords,
@@ -32,9 +31,9 @@ const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
 const sqlPlanFieldsSchema = z.strictObject({
-  formatVersion: z.coerce.number(),
-  size: z.coerce.number(),
-  recordCount: z.coerce.number(),
+  formatVersion: z.number().int(),
+  size: z.number().int().nonnegative(),
+  recordCount: z.number().int().nonnegative(),
   sha256: z.string(),
 });
 type SqlStreamPlanInput = z.infer<typeof sqlPlanFieldsSchema>;
@@ -109,12 +108,10 @@ function isBoundedInteger(value: number, max: number): boolean {
 
 /** Validates SQL stream plan fields without throwing. 예외를 던지지 않고 SQL 스트림 플랜 필드를 검증한다. */
 function parsePlanFields(input: SqlStreamPlanInput): SqlStreamPlan | null {
-  const parsed = sqlPlanFieldsSchema.safeParse(input);
-  if (!parsed.success) return null;
-  const formatVersion = parsed.data.formatVersion;
-  const size = parsed.data.size;
-  const recordCount = parsed.data.recordCount;
-  const sha256 = parsed.data.sha256.toLowerCase();
+  const formatVersion = input.formatVersion;
+  const size = input.size;
+  const recordCount = input.recordCount;
+  const sha256 = input.sha256.toLowerCase();
   if (
     formatVersion !== STORAGE_SYNC_SQL_FORMAT_VERSION ||
     !isBoundedInteger(size, MAX_SYNC_SQL_STREAM_BYTES) ||
@@ -389,17 +386,15 @@ class StorageSyncSqlStagingStore {
       await this.cleanupSql(sessionId);
       return null;
     }
-    const parsed = safeParseJsonWithSchema(text, persistedSqlPlanSchema);
-    if (!parsed?.success) {
-      await this.cleanupSql(sessionId);
-      return null;
+    try {
+      const parsed = persistedSqlPlanSchema.parse(JSON.parse(text));
+      const plan = parsePlanFields(parsed);
+      if (plan) return plan;
+    } catch {
+      // Corrupt or incompatible plan file is cleaned up below.
     }
-    const plan = parsePlanFields(parsed.data);
-    if (!plan) {
-      await this.cleanupSql(sessionId);
-      return null;
-    }
-    return plan;
+    await this.cleanupSql(sessionId);
+    return null;
   }
 
   /** Hydrates the staged SQL file state for a validated plan. 검증된 플랜의 스테이징 SQL 파일 상태를 하이드레이션한다. */

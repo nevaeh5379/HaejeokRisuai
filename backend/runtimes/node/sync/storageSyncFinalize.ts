@@ -9,7 +9,6 @@ import type {
   RecoveryAssetStorage,
   StorageSyncRecoveryStore,
 } from "./storageSyncRecovery.ts";
-import { parseAssetPlan } from "./storageSyncShared.ts";
 import type {
   AssetPlan,
   FinalizeSessionView,
@@ -98,20 +97,6 @@ export interface FinalizePreflightResult {
   skippedAssetsVerified: number;
 }
 
-function requireAssetPlan(
-  assetStaging: AssetStagingView,
-  session: FinalizeSessionView,
-): AssetPlan {
-  const plan = parseAssetPlan(assetStaging.getPlan(session));
-  if (!plan) {
-    throw new StorageSyncFinalizeError(
-      "Storage sync asset plan is invalid",
-      "assets_not_ready",
-    );
-  }
-  return plan;
-}
-
 async function preflightStorageSyncFinalize(
   options: PreflightOptions,
 ): Promise<FinalizePreflightResult> {
@@ -119,7 +104,7 @@ async function preflightStorageSyncFinalize(
     options;
   assertReadySession(session);
 
-  const assetPlan = requireAssetPlan(assetStaging, session);
+  const assetPlan = assetStaging.getPlan(session);
   if (
     assetPlan.remainingBytes !== 0 ||
     assetPlan.assets.some(
@@ -410,7 +395,7 @@ async function finalizeStorageSyncReplacement(
   const release = gate ? await gate.acquire(session.id) : () => {};
   try {
     const preflight = await preflightStorageSyncFinalize(options);
-    const assetPlan = requireAssetPlan(options.assetStaging, session);
+    const assetPlan = options.assetStaging.getPlan(session);
     await options.recoveryStore.prepare(
       session,
       assetPlan,
