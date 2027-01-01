@@ -4,12 +4,12 @@ import {
   GOOGLE_SAFETY_THRESHOLDS,
 } from "../../chat/googleProvider.ts";
 import {
-  type customscript,
   type SeparateParameters,
   type ProviderModelOverride,
   type DynamicOutput,
   FormatingOrderItemKeys,
 } from "./database.ts";
+import { customScriptSchema } from "./moduleSchema.ts";
 import type { OobaChatCompletionRequestParams } from "./ooba.ts";
 import type { PromptItem } from "./promptTypes.ts";
 import { LLM_FORMATS as LLMFormat } from "../modelFormat.ts";
@@ -20,7 +20,11 @@ import {
 } from "./defaultPrompts.ts";
 import { defaultAIN, defaultOoba, defaultNAI } from "./providerDefaults.ts";
 
-const promptSettingsSchema = z.strictObject({
+/**
+ * Prompt assembly and thinking-tag behavior settings.
+ * 프롬프트 조합 및 사고 태그 동작 설정.
+ */
+export const promptSettingsSchema = z.strictObject({
   assistantPrefill: z.string().default(""),
   postEndInnerFormat: z.string().default(""),
   sendChatAsSystem: z.boolean().default(false),
@@ -31,7 +35,11 @@ const promptSettingsSchema = z.strictObject({
   trimStartNewChat: z.boolean().optional(),
 });
 
-const oobaFormattingSchema = z.strictObject({
+/**
+ * Formatting prefixes and options for text-generation-webui (Ooba).
+ * text-generation-webui (Ooba)용 포매팅 접두사 및 옵션.
+ */
+export const oobaFormattingSchema = z.strictObject({
   header: z.string().default(defaultOoba.formating.header),
   systemPrefix: z.string().default(defaultOoba.formating.systemPrefix),
   userPrefix: z.string().default(defaultOoba.formating.userPrefix),
@@ -40,7 +48,11 @@ const oobaFormattingSchema = z.strictObject({
   useName: z.boolean().default(defaultOoba.formating.useName),
 });
 
-const oobaSettingsSchema = z.strictObject({
+/**
+ * Generation parameter settings for text-generation-webui (Ooba).
+ * text-generation-webui (Ooba)용 생성 매개변수 설정.
+ */
+export const oobaSettingsSchema = z.strictObject({
   max_new_tokens: z.number().default(defaultOoba.max_new_tokens),
   do_sample: z.boolean().default(defaultOoba.do_sample),
   temperature: z.number().default(defaultOoba.temperature),
@@ -69,7 +81,11 @@ const oobaSettingsSchema = z.strictObject({
   formating: oobaFormattingSchema.prefault({}),
 });
 
-const ainSettingsSchema = z.strictObject({
+/**
+ * Generation parameter settings for AI Novel (AIN).
+ * AI Novel (AIN)용 생성 매개변수 설정.
+ */
+export const ainSettingsSchema = z.strictObject({
   top_p: z.number().default(defaultAIN.top_p),
   rep_pen: z.number().default(defaultAIN.rep_pen),
   top_a: z.number().default(defaultAIN.top_a),
@@ -81,7 +97,11 @@ const ainSettingsSchema = z.strictObject({
   top_k: z.number().default(defaultAIN.top_k),
 });
 
-const naiSettingsSchema = z.strictObject({
+/**
+ * Generation parameter settings for NovelAI (NAI).
+ * NovelAI (NAI)용 생성 매개변수 설정.
+ */
+export const naiSettingsSchema = z.strictObject({
   topK: z.number().default(defaultNAI.topK),
   topP: z.number().default(defaultNAI.topP),
   topA: z.number().default(defaultNAI.topA),
@@ -102,7 +122,11 @@ const naiSettingsSchema = z.strictObject({
   mirostat_lr: z.number().default(1),
 });
 
-const separateParametersSchema = z.strictObject({
+/**
+ * Per-task sampling and reasoning parameter overrides.
+ * 작업별 샘플링 및 추론 매개변수 재정의 설정.
+ */
+export const separateParametersSchema = z.strictObject({
   temperature: z.number().optional(),
   top_k: z.number().optional(),
   repetition_penalty: z.number().optional(),
@@ -136,7 +160,11 @@ const providerModelOverrideSchema = z.strictObject({
   nanogptUseSubscriptionEndpoint: z.boolean().optional(),
 }) satisfies z.ZodType<ProviderModelOverride>;
 
-const separateParameterSetSchema = z.strictObject({
+/**
+ * Collection of separate parameter sets for auxiliary models and named overrides.
+ * 보조 모델 및 명명된 재정의용 개별 매개변수 세트 모음.
+ */
+export const separateParameterSetSchema = z.strictObject({
   memory: separateParametersSchema.prefault({}),
   emotion: separateParametersSchema.prefault({}),
   translate: separateParametersSchema.prefault({}),
@@ -151,7 +179,11 @@ const providerOverridesSchema = z.strictObject({
   otherAx: providerModelOverrideSchema.prefault({}),
 });
 
-const seperateModelsSchema = z.strictObject({
+/**
+ * Auxiliary model identifier mapping per task.
+ * 작업별 보조 모델 식별자 매핑.
+ */
+export const seperateModelsSchema = z.strictObject({
   memory: z.string().default(""),
   emotion: z.string().default(""),
   translate: z.string().default(""),
@@ -205,15 +237,6 @@ const oobaRequestParamsSchema = z.strictObject({
   skip_special_tokens: z.boolean().optional(),
   grammar_string: z.string().optional(),
 }) satisfies z.ZodType<OobaChatCompletionRequestParams>;
-
-const customScriptSchema = z.strictObject({
-  comment: z.string(),
-  in: z.string(),
-  out: z.string(),
-  type: z.string(),
-  flag: z.string().optional(),
-  ableFlag: z.boolean().optional(),
-}) satisfies z.ZodType<customscript>;
 
 const promptRoleSchema = z.enum(["user", "bot", "system"]);
 const promptItemSchema = z.union([
@@ -273,13 +296,26 @@ const dynamicOutputSchema = z.strictObject({
   dynamicRequest: z.boolean().default(false),
 }) satisfies z.ZodType<DynamicOutput>;
 
-const formattingOrderItemSchema = z.enum(FormatingOrderItemKeys);
-const llmFlagSchema = z.literal([
+/**
+ * Valid prompt formatting order entry key.
+ * 유효한 프롬프트 포매팅 순서 항목 키.
+ */
+export const formattingOrderItemSchema = z.enum(FormatingOrderItemKeys);
+
+/**
+ * Numeric LLM capability flag literal schema.
+ * 숫자형 LLM 기능 플래그 리터럴 스키마.
+ */
+export const llmFlagSchema = z.literal([
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
   22, 23, 24, 25, 26, 27, 28,
 ]);
 
-const fallbackModelsSchema = z.strictObject({
+/**
+ * Fallback model identifier lists per task category.
+ * 작업 카테고리별 대체 모델 식별자 목록.
+ */
+export const fallbackModelsSchema = z.strictObject({
   memory: z.array(z.string()).default(() => []),
   emotion: z.array(z.string()).default(() => []),
   translate: z.array(z.string()).default(() => []),

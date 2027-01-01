@@ -41,15 +41,45 @@ export const customScriptSchema = z.strictObject({
   ableFlag: z.boolean().optional(),
 });
 
+/**
+ * Stored lorebook entry schema with standard defaults for missing fields.
+ * 누락된 필드에 표준 기본값을 적용하는 저장된 로어북 항목 스키마.
+ */
+export const loreBookWithDefaultsSchema = z.strictObject({
+  ...loreBookSchema.shape,
+  key: z.string().default(""),
+  secondkey: z.string().default(""),
+  insertorder: z.number().default(0),
+  comment: z.string().default(""),
+  content: z.string().default(""),
+  mode: z
+    .enum(["multiple", "constant", "normal", "child", "folder"])
+    .default("normal"),
+  alwaysActive: z.boolean().default(false),
+  selective: z.boolean().default(false),
+});
+
+/**
+ * Global or module regex script schema with standard defaults for missing fields.
+ * 누락된 필드에 표준 기본값을 적용하는 전역 또는 모듈 정규식 스크립트 스키마.
+ */
+export const customScriptWithDefaultsSchema = z.strictObject({
+  ...customScriptSchema.shape,
+  comment: z.string().default(""),
+  in: z.string().default(""),
+  out: z.string().default(""),
+  type: z.string().default("editdisplay"),
+});
+
 /** Concrete schema for one module sub-model request rule. 모듈 서브모델 요청 규칙 하나의 구체 스키마. */
-export const moduleRequestRuleSchema: z.ZodType<ModuleRequestRule> = z.strictObject({
+export const moduleRequestRuleSchema = z.strictObject({
   enabled: z.boolean(),
   phrases: z.array(z.string()),
   sourceModuleId: z.string().optional(),
   role: z.enum(["user", "assistant", "system"]).optional(),
   lastMessages: z.number().optional(),
   matchMode: z.enum(["any", "all", "all_request"]).optional(),
-});
+}) satisfies z.ZodType<ModuleRequestRule>;
 
 /** Concrete schema for a module folder entry. 모듈 폴더 항목의 구체 스키마. */
 export const moduleFolderSchema: z.ZodType<ModuleFolder> = z.strictObject({

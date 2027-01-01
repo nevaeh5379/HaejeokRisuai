@@ -3,58 +3,33 @@ import {
   imageLoraSchema,
   naiVibeDataSchema,
 } from "../src/imageGeneration.ts";
-import { customScriptSchema, loreBookSchema } from "./moduleSchema.ts";
-
-const legacyLoreBookWithDefaultsSchema = z.strictObject({
-  ...loreBookSchema.shape,
-  key: z.string().default(""),
-  secondkey: z.string().default(""),
-  insertorder: z.number().default(0),
-  comment: z.string().default(""),
-  content: z.string().default(""),
-  mode: z
-    .enum(["multiple", "constant", "normal", "child", "folder"])
-    .default("normal"),
-  alwaysActive: z.boolean().default(false),
-  selective: z.boolean().default(false),
-});
-
-const legacyCustomScriptWithDefaultsSchema = z.strictObject({
-  ...customScriptSchema.shape,
-  comment: z.string().default(""),
-  in: z.string().default(""),
-  out: z.string().default(""),
-  type: z.string().default("editdisplay"),
-});
+import {
+  customScriptWithDefaultsSchema,
+  loreBookWithDefaultsSchema,
+} from "./moduleSchema.ts";
+import {
+  ainSettingsSchema,
+  fallbackModelsSchema,
+  formattingOrderItemSchema,
+  llmFlagSchema,
+  naiSettingsSchema,
+  oobaSettingsSchema,
+  promptSettingsSchema,
+  separateParameterSetSchema,
+  separateParametersSchema,
+  seperateModelsSchema,
+} from "./presetSchema.ts";
 
 const llmFormatValues = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
   12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-] as const;
-const llmFlagValues = [
-  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
-  15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
 ] as const;
 const llmTokenizerValues = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
 ] as const;
 
 export const llmFormatSchema = z.literal(llmFormatValues).default(0);
-export const llmFlagSchema = z.literal(llmFlagValues);
 export const llmTokenizerSchema = z.literal(llmTokenizerValues).default(0);
-
-export const formatingOrderItemSchema = z.enum([
-  "main",
-  "jailbreak",
-  "chats",
-  "lorebook",
-  "globalNote",
-  "authorNote",
-  "lastChat",
-  "description",
-  "postEverything",
-  "personaPrompt",
-]);
 
 export const folderSchema = z.strictObject({
   name: z.string().default(""),
@@ -67,7 +42,7 @@ export const folderSchema = z.strictObject({
 
 export const loreBookContainerSchema = z.strictObject({
   name: z.string().default(""),
-  data: z.array(legacyLoreBookWithDefaultsSchema).default(() => []),
+  data: z.array(loreBookWithDefaultsSchema).default(() => []),
 });
 
 export const hordeConfigSchema = z.strictObject({
@@ -161,70 +136,6 @@ export const customTextThemeSchema = z.strictObject({
   FontColorQuote2: z.string().default("#FFB86C"),
 });
 
-const oobaFormatingSchema = z.strictObject({
-  header: z.string().default(""),
-  systemPrefix: z.string().default(""),
-  userPrefix: z.string().default(""),
-  assistantPrefix: z.string().default(""),
-  seperator: z.string().default(""),
-  useName: z.boolean().default(false),
-});
-
-export const oobaSettingsSchema = z.strictObject({
-  max_new_tokens: z.number().default(0),
-  do_sample: z.boolean().default(false),
-  temperature: z.number().default(0),
-  top_p: z.number().default(0),
-  typical_p: z.number().default(0),
-  repetition_penalty: z.number().default(0),
-  encoder_repetition_penalty: z.number().default(0),
-  top_k: z.number().default(0),
-  min_length: z.number().default(0),
-  no_repeat_ngram_size: z.number().default(0),
-  num_beams: z.number().default(0),
-  penalty_alpha: z.number().default(0),
-  length_penalty: z.number().default(0),
-  early_stopping: z.boolean().default(false),
-  seed: z.number().default(0),
-  add_bos_token: z.boolean().default(false),
-  truncation_length: z.number().default(0),
-  ban_eos_token: z.boolean().default(false),
-  skip_special_tokens: z.boolean().default(false),
-  top_a: z.number().default(0),
-  tfs: z.number().default(0),
-  epsilon_cutoff: z.number().default(0),
-  eta_cutoff: z.number().default(0),
-  formating: oobaFormatingSchema.prefault({}),
-});
-
-export const ainSettingsSchema = z.strictObject({
-  top_p: z.number().default(0),
-  rep_pen: z.number().default(0),
-  top_a: z.number().default(0),
-  rep_pen_slope: z.number().default(0),
-  rep_pen_range: z.number().default(0),
-  typical_p: z.number().default(0),
-  badwords: z.string().default(""),
-  stoptokens: z.string().default(""),
-  top_k: z.number().default(0),
-});
-
-export const naiSettingsSchema = z.strictObject({
-  topK: z.number().default(0),
-  topP: z.number().default(0),
-  topA: z.number().default(0),
-  tailFreeSampling: z.number().default(0),
-  repetitionPenalty: z.number().default(0),
-  repetitionPenaltyRange: z.number().default(0),
-  repetitionPenaltySlope: z.number().default(0),
-  repostitionPenaltyPresence: z.number().default(0),
-  seperator: z.string().default(""),
-  frequencyPenalty: z.number().default(0),
-  presencePenalty: z.number().default(0),
-  typicalp: z.number().default(0),
-  starter: z.string().default(""),
-});
-
 export const botPresetSchema = z.strictObject({
   mainPrompt: z.string().default(""),
   jailbreak: z.string().default(""),
@@ -234,7 +145,7 @@ export const botPresetSchema = z.strictObject({
   maxResponse: z.number().default(500),
   frequencyPenalty: z.number().default(70),
   PresensePenalty: z.number().default(70),
-  formatingOrder: z.array(formatingOrderItemSchema).default(() => []),
+  formatingOrder: z.array(formattingOrderItemSchema).default(() => []),
   promptPreprocess: z.boolean().default(false),
   bias: z.array(z.tuple([z.string(), z.number()])).default(() => []),
   ooba: oobaSettingsSchema.prefault({}),
@@ -290,14 +201,6 @@ export const translatorPresetSchema = z.strictObject({
   maxResponse: z.number().default(1000),
 });
 
-export const promptSettingsSchema = z.strictObject({
-  assistantPrefill: z.string().default(""),
-  postEndInnerFormat: z.string().default(""),
-  sendChatAsSystem: z.boolean().default(false),
-  sendName: z.boolean().default(false),
-  utilOverride: z.boolean().default(false),
-});
-
 export const oobaRequestArgsSchema = z.strictObject({
   mode: z.enum(["instruct", "chat", "chat-instruct"]).default("instruct"),
 });
@@ -317,35 +220,6 @@ export const comfyConfigSchema = z.strictObject({
   negNodeID: z.string().default(""),
   negInputName: z.string().default("text"),
   timeout: z.number().default(30),
-});
-
-export const separateParametersSchema = z.strictObject({
-  temperature: z.number().optional(),
-  top_k: z.number().optional(),
-  repetition_penalty: z.number().optional(),
-  min_p: z.number().optional(),
-  top_a: z.number().optional(),
-  top_p: z.number().optional(),
-  frequency_penalty: z.number().optional(),
-  presence_penalty: z.number().optional(),
-  reasoning_effort: z.number().optional(),
-  thinking_tokens: z.number().optional(),
-  thinking_type: z.enum(["off", "budget", "adaptive"]).optional(),
-  deepseek_thinking_type: z.enum(["off", "enabled"]).optional(),
-  adaptive_thinking_effort: z
-    .enum(["low", "medium", "high", "xhigh", "max"])
-    .optional(),
-  deepseek_reasoning_effort: z.enum(["high", "max"]).optional(),
-  outputImageModal: z.boolean().optional(),
-  verbosity: z.number().optional(),
-});
-
-export const seperateParametersSchema = z.strictObject({
-  memory: separateParametersSchema.prefault({}),
-  emotion: separateParametersSchema.prefault({}),
-  translate: separateParametersSchema.prefault({}),
-  otherAx: separateParametersSchema.prefault({}),
-  overrides: z.record(z.string(), separateParametersSchema).default(() => ({})),
 });
 
 export {
@@ -468,21 +342,6 @@ export const staticsSchema = z.strictObject({
   imports: z.number().default(0),
 });
 
-export const seperateModelsSchema = z.strictObject({
-  memory: z.string().default(""),
-  emotion: z.string().default(""),
-  translate: z.string().default(""),
-  otherAx: z.string().default(""),
-});
-
-export const fallbackModelsSchema = z.strictObject({
-  memory: z.array(z.string()).default(() => []),
-  emotion: z.array(z.string()).default(() => []),
-  translate: z.array(z.string()).default(() => []),
-  otherAx: z.array(z.string()).default(() => []),
-  model: z.array(z.string()).default(() => []),
-});
-
 export const loadoutApplyOptionsSchema = z.strictObject({
   modules: z.boolean().default(true),
   globalVariables: z.boolean().default(true),
@@ -495,6 +354,16 @@ export const pluginCustomStorageSchema = z
   .optional();
 
 export {
-  legacyCustomScriptWithDefaultsSchema as legacyCustomScriptSchema,
-  legacyLoreBookWithDefaultsSchema as legacyLoreBookSchema,
+  ainSettingsSchema,
+  customScriptWithDefaultsSchema as legacyCustomScriptSchema,
+  fallbackModelsSchema,
+  formattingOrderItemSchema as formatingOrderItemSchema,
+  llmFlagSchema,
+  loreBookWithDefaultsSchema as legacyLoreBookSchema,
+  naiSettingsSchema,
+  oobaSettingsSchema,
+  promptSettingsSchema,
+  separateParameterSetSchema as seperateParametersSchema,
+  separateParametersSchema,
+  seperateModelsSchema,
 };

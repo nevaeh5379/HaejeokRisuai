@@ -1,66 +1,10 @@
-import { z } from "zod";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
+import {
+    externalLorebookFileSchema,
+    type RawCcLorebookEntry,
+    risuLorebookFileSchema,
+} from "@risuai/protocol/domain/lorebookImportSchemas.ts";
 import { convertExternalLorebook, type CCLorebook } from "src/ts/process/lorebook/lorebook.svelte";
-
-const loreBookSchema = z.strictObject({
-    key: z.string().default(""),
-    secondkey: z.string().default(""),
-    insertorder: z.number().default(0),
-    comment: z.string().default(""),
-    content: z.string().default(""),
-    mode: z
-        .enum(["multiple", "constant", "normal", "child", "folder"])
-        .default("normal"),
-    alwaysActive: z.boolean().default(false),
-    selective: z.boolean().default(false),
-    extentions: z
-        .strictObject({ risu_case_sensitive: z.boolean() })
-        .optional(),
-    activationPercent: z.number().optional(),
-    loreCache: z
-        .strictObject({ key: z.string(), data: z.array(z.string()) })
-        .optional(),
-    useRegex: z.boolean().optional(),
-    bookVersion: z.number().optional(),
-    id: z.string().optional(),
-    folder: z.string().optional(),
-});
-
-const risuLorebookFileSchema = z.strictObject({
-    type: z.literal("risu"),
-    data: z.array(loreBookSchema),
-});
-
-const ccContextConfigSchema = z.strictObject({
-    budgetPriority: z.number().optional(),
-    prefix: z.string().optional(),
-    suffix: z.string().optional(),
-});
-
-const ccLorebookEntrySchema = z.strictObject({
-    key: z.array(z.string()).optional(),
-    comment: z.string().optional(),
-    content: z.string().optional(),
-    order: z.number().optional(),
-    constant: z.boolean().optional(),
-    name: z.string().optional(),
-    keywords: z.array(z.string()).optional(),
-    priority: z.number().optional(),
-    entry: z.string().optional(),
-    secondary_keys: z.array(z.string()).optional(),
-    selective: z.boolean().optional(),
-    forceActivation: z.boolean().optional(),
-    keys: z.array(z.string()).optional(),
-    displayName: z.string().optional(),
-    text: z.string().optional(),
-    contextConfig: ccContextConfigSchema.optional(),
-});
-
-const externalLorebookFileSchema = z.strictObject({
-    entries: z.record(z.string(), ccLorebookEntrySchema),
-});
-
-type RawCcLorebookEntry = z.infer<typeof ccLorebookEntrySchema>;
 
 /**
  * Picks the first truthy string among candidate values.

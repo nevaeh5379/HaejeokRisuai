@@ -1,5 +1,4 @@
 import { v4 } from "uuid";
-import { z } from "zod";
 import * as m from "src/paraglide/messages";
 import {
   alertConfirm,
@@ -17,8 +16,11 @@ import { batchStorageNotifications } from "../../storage/sql/storageEvents.svelt
 import { readModule } from "../../process/modules/modules";
 import { checkCharOrder } from "../order";
 import { importCharacterProcess } from "./import";
-import { triggerscriptSchema } from "./importTriggerSchema";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
+import {
+  storedModulePayloadSchema,
+  type StoredModulePayload,
+} from "@risuai/protocol/domain/moduleSchema.ts";
 import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 declare global {
@@ -34,70 +36,10 @@ declare global {
   }
 }
 
-/** Zod schema for a legacy lorebook entry. 레거시 loreBook 엔트리의 Zod 스키마. */
-const legacyLoreBookSchema = z.strictObject({
-  key: z.string(),
-  secondkey: z.string(),
-  insertorder: z.number(),
-  comment: z.string(),
-  content: z.string(),
-  mode: z.enum(["multiple", "constant", "normal", "child", "folder"]),
-  alwaysActive: z.boolean(),
-  selective: z.boolean(),
-  extentions: z.optional(
-    z.strictObject({ risu_case_sensitive: z.boolean() }),
-  ),
-  activationPercent: z.optional(z.number()),
-  loreCache: z.optional(
-    z.strictObject({ key: z.string(), data: z.array(z.string()) }),
-  ),
-  useRegex: z.optional(z.boolean()),
-  bookVersion: z.optional(z.number()),
-  id: z.optional(z.string()),
-  folder: z.optional(z.string()),
-});
-
-/** Zod schema for a regex custom script. 정규식 커스텀 스크립트의 Zod 스키마. */
-const customScriptSchema = z.strictObject({
-  comment: z.string(),
-  in: z.string(),
-  out: z.string(),
-  type: z.string(),
-  flag: z.optional(z.string()),
-  ableFlag: z.optional(z.boolean()),
-});
-
-/** Zod schema for a module request rule. 모듈 요청 규칙의 Zod 스키마. */
-const moduleRequestRuleSchema = z.strictObject({
-  enabled: z.boolean(),
-  phrases: z.array(z.string()),
-  sourceModuleId: z.optional(z.string()),
-  role: z.optional(z.enum(["user", "assistant", "system"])),
-  lastMessages: z.optional(z.number()),
-  matchMode: z.optional(z.enum(["any", "all", "all_request"])),
-});
-
 /** Zod schema for a shared module payload. 공유 모듈 페이로드의 Zod 스키마. */
-const risuModuleImportSchema = z.strictObject({
-  name: z.optional(z.string()),
-  description: z.optional(z.string()),
-  lorebook: z.optional(z.array(legacyLoreBookSchema)),
-  regex: z.optional(z.array(customScriptSchema)),
-  cjs: z.optional(z.string()),
-  trigger: z.optional(z.array(triggerscriptSchema)),
-  lowLevelAccess: z.optional(z.boolean()),
-  hideIcon: z.optional(z.boolean()),
-  backgroundEmbedding: z.optional(z.string()),
-  assets: z.optional(
-    z.array(z.tuple([z.string(), z.string(), z.string()])),
-  ),
-  namespace: z.optional(z.string()),
-  customModuleToggle: z.optional(z.string()),
-  mcp: z.optional(z.strictObject({ url: z.string() })),
-  icon: z.optional(z.string()),
-  folderId: z.optional(z.string()),
-  subModel: z.optional(z.string()),
-  subModelRequestRules: z.optional(z.array(moduleRequestRuleSchema)),
+const risuModuleImportSchema = storedModulePayloadSchema.omit({
+  id: true,
+  position: true,
 });
 
 /**
@@ -108,7 +50,7 @@ const risuModuleImportSchema = z.strictObject({
  * @returns Module with a fresh id. 새 id가 있는 모듈.
  */
 function toImportModule(
-  data: z.infer<typeof risuModuleImportSchema>,
+  data: Omit<StoredModulePayload, "id" | "position">,
 ): RisuModule {
   return {
     name: data.name ?? "",

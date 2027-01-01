@@ -1,25 +1,21 @@
 import { z } from "zod";
+import {
+  customScriptSchema as sharedCustomScriptSchema,
+  loreCacheSchema,
+  moduleRequestRuleSchema as sharedModuleRequestRuleSchema,
+} from "@risuai/protocol/domain/moduleSchema.ts";
 import { triggerscriptSchema } from "./importTriggerSchema";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 
 /** Zod schema for one module request rule. 모듈 요청 규칙 하나의 Zod 스키마. */
-const moduleRequestRuleSchema = z.object({
-  enabled: z.boolean(),
-  phrases: z.array(z.string()),
-  sourceModuleId: z.string().optional(),
-  role: z.enum(["user", "assistant", "system"]).optional(),
-  lastMessages: z.number().optional(),
-  matchMode: z.enum(["any", "all", "all_request"]).optional(),
-});
+const moduleRequestRuleSchema = z.object(sharedModuleRequestRuleSchema.shape);
 
 /** Zod schema for character book extension fields. 캐릭터북 확장 필드의 Zod 스키마. */
 export const charBookExtensionsSchema = z.object({
   risu_fullWordMatching: z.boolean().optional(),
   risu_case_sensitive: z.boolean().optional(),
   risu_activationPercent: z.number().optional(),
-  risu_loreCache: z
-    .object({ key: z.string(), data: z.array(z.string()) })
-    .optional(),
+  risu_loreCache: z.object(loreCacheSchema.shape).optional(),
   selectiveLogic: z.number().optional(),
   useProbability: z.boolean().optional(),
   probability: z.number().optional(),
@@ -31,14 +27,7 @@ export const charBookExtensionsSchema = z.object({
 });
 
 /** Zod schema for one custom script. 커스텀 스크립트 하나의 Zod 스키마. */
-const customScriptSchema = z.object({
-  comment: z.string(),
-  in: z.string(),
-  out: z.string(),
-  type: z.string(),
-  flag: z.string().optional(),
-  ableFlag: z.boolean().optional(),
-});
+const customScriptSchema = z.object(sharedCustomScriptSchema.shape);
 
 /** Zod schema for the new generation settings. 새로운 생성 설정의 Zod 스키마. */
 const newGenDataSchema = z.object({

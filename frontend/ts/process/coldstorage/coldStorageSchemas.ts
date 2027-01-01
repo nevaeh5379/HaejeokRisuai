@@ -3,30 +3,9 @@ import {
   hypaV2DataSchema,
   hypaV3DataSchema,
 } from "@risuai/protocol/domain/hypaMemory.ts";
+import { loreBookSchema } from "@risuai/protocol/domain/moduleSchema.ts";
 import { scalarValueSchema } from "@risuai/protocol/domain/primitives.ts";
 import { messageSchema } from "../../../../drivers/common/domainSchemas.ts";
-
-const loreBookSchema = z.strictObject({
-  key: z.string(),
-  secondkey: z.string(),
-  insertorder: z.number(),
-  comment: z.string(),
-  content: z.string(),
-  mode: z.enum(["multiple", "constant", "normal", "child", "folder"]),
-  alwaysActive: z.boolean(),
-  selective: z.boolean(),
-  extentions: z
-    .strictObject({ risu_case_sensitive: z.boolean() })
-    .optional(),
-  activationPercent: z.number().optional(),
-  loreCache: z
-    .strictObject({ key: z.string(), data: z.array(z.string()) })
-    .optional(),
-  useRegex: z.boolean().optional(),
-  bookVersion: z.number().optional(),
-  id: z.string().optional(),
-  folder: z.string().optional(),
-});
 
 export const coldStorageMessageSchema = messageSchema;
 

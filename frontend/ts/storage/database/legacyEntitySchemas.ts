@@ -3,40 +3,13 @@ import {
   scalarValueSchema,
   stringPairSchema,
 } from "@risuai/protocol/domain/primitives.ts";
+import {
+  customScriptWithDefaultsSchema as legacyCustomScriptSchema,
+  loreBookWithDefaultsSchema as legacyLoreBookSchema,
+} from "@risuai/protocol/domain/moduleSchema.ts";
 import { triggerscriptSchema } from "../../character/cards/importTriggerSchema";
 
-export const legacyLoreBookSchema = z.strictObject({
-  key: z.string().default(""),
-  secondkey: z.string().default(""),
-  insertorder: z.number().default(0),
-  comment: z.string().default(""),
-  content: z.string().default(""),
-  mode: z
-    .enum(["multiple", "constant", "normal", "child", "folder"])
-    .default("normal"),
-  alwaysActive: z.boolean().default(false),
-  selective: z.boolean().default(false),
-  extentions: z
-    .strictObject({ risu_case_sensitive: z.boolean() })
-    .optional(),
-  activationPercent: z.number().optional(),
-  loreCache: z
-    .strictObject({ key: z.string(), data: z.array(z.string()) })
-    .optional(),
-  useRegex: z.boolean().optional(),
-  bookVersion: z.number().optional(),
-  id: z.string().optional(),
-  folder: z.string().optional(),
-});
-
-export const legacyCustomScriptSchema = z.strictObject({
-  comment: z.string().default(""),
-  in: z.string().default(""),
-  out: z.string().default(""),
-  type: z.string().default("editdisplay"),
-  flag: z.string().optional(),
-  ableFlag: z.boolean().optional(),
-});
+export { legacyCustomScriptSchema, legacyLoreBookSchema };
 
 export const legacyMessageSchema = z.strictObject({
   role: z.enum(["user", "char"]).default("user"),

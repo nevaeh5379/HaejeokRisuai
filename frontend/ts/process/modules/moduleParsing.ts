@@ -1,4 +1,14 @@
 import { z } from "zod";
+import {
+  ccContextConfigSchema,
+  ccLorebookEntrySchema,
+} from "@risuai/protocol/domain/lorebookImportSchemas.ts";
+import {
+  customScriptSchema,
+  loreBookSchema,
+  loreCacheSchema,
+  moduleRequestRuleSchema,
+} from "@risuai/protocol/domain/moduleSchema.ts";
 import { triggerscriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
@@ -14,45 +24,24 @@ const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
-const stringArraySchema = z.array(z.string());
-
 /** Zod schema for an imported lorebook entry. 가져온 로어북 항목의 Zod 스키마. */
-export const rawLoreBookSchema = z.object({
-  key: z.string().optional(),
-  secondkey: z.string().optional(),
-  insertorder: z.number().optional(),
-  comment: z.string().optional(),
-  content: z.string().optional(),
-  mode: z.string().optional(),
-  alwaysActive: z.boolean().optional(),
-  selective: z.boolean().optional(),
-  extentions: z
-    .object({
-      risu_case_sensitive: z.boolean().optional(),
-    })
-    .optional(),
-  loreCache: z
-    .object({
-      key: z.string().optional(),
-      data: stringArraySchema.optional(),
-    })
-    .optional(),
-  activationPercent: z.number().optional(),
-  useRegex: z.boolean().optional(),
-  bookVersion: z.number().optional(),
-  id: z.string().optional(),
-  folder: z.string().optional(),
-});
+export const rawLoreBookSchema = z
+  .object({
+    ...loreBookSchema.shape,
+    mode: z.string(),
+    extentions: z
+      .object({
+        risu_case_sensitive: z.boolean(),
+      })
+      .partial(),
+    loreCache: z.object(loreCacheSchema.shape).partial(),
+  })
+  .partial();
 
 /** Zod schema for an imported custom regex script. 가져온 커스텀 정규식 스크립트의 Zod 스키마. */
-export const rawCustomScriptSchema = z.object({
-  comment: z.string().optional(),
-  in: z.string().optional(),
-  out: z.string().optional(),
-  type: z.string().optional(),
-  flag: z.string().optional(),
-  ableFlag: z.boolean().optional(),
-});
+export const rawCustomScriptSchema = z
+  .object(customScriptSchema.shape)
+  .partial();
 
 /** Zod schema for an imported trigger script entry. 가져온 트리거 스크립트 항목의 Zod 스키마. */
 export const rawTriggerScriptSchema = z
@@ -62,14 +51,7 @@ export const rawTriggerScriptSchema = z
   })
   .partial();
 
-const rawModuleRequestRuleSchema = z.object({
-  enabled: z.boolean(),
-  phrases: stringArraySchema,
-  sourceModuleId: z.string().optional(),
-  role: z.enum(["user", "assistant", "system"]).optional(),
-  lastMessages: z.number().optional(),
-  matchMode: z.enum(["any", "all", "all_request"]).optional(),
-});
+const rawModuleRequestRuleSchema = z.object(moduleRequestRuleSchema.shape);
 
 const rawMcpModuleSchema = z.object({
   url: z.string(),
@@ -101,26 +83,12 @@ export const rawRisuModuleSchema = z.object({
 
 /** Zod schema for one external lorebook entry (e.g. SillyTavern/NovelAI). 외부 로어북 항목 하나의 Zod 스키마. */
 export const rawExternalLorebookEntrySchema = z.object({
-  key: stringArraySchema.optional(),
-  keys: stringArraySchema.optional(),
-  keywords: stringArraySchema.optional(),
-  secondary_keys: stringArraySchema.optional(),
+  ...ccLorebookEntrySchema.shape,
   contextConfig: z
     .object({
-      budgetPriority: z.number().optional(),
+      budgetPriority: ccContextConfigSchema.shape.budgetPriority,
     })
     .optional(),
-  order: z.number().optional(),
-  priority: z.number().optional(),
-  comment: z.string().optional(),
-  name: z.string().optional(),
-  displayName: z.string().optional(),
-  content: z.string().optional(),
-  entry: z.string().optional(),
-  text: z.string().optional(),
-  constant: z.boolean().optional(),
-  forceActivation: z.boolean().optional(),
-  selective: z.boolean().optional(),
 });
 
 /** Parsed raw lorebook entry. 파싱된 원시 로어북 항목. */
