@@ -201,7 +201,7 @@ export class SandboxHost {
 
   private resolveCallbackRef(refId: string): CallbackFunction {
     const cached = this.callbackWrapperCache.get(refId);
-    if (cached) return cached;
+    if (typeof cached === "function") return cached;
     const wrapper: CallbackFunction = registerCallbackWrapper((...innerArgs) => {
       return new Promise((resolve, reject) => {
         const reqId = createRandomId("cb_req_");

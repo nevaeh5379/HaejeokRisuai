@@ -322,15 +322,17 @@ function dispatchElementComplex(
         el.scrollIntoView(parseRpcArg(args[0], scrollIntoViewOptionsSchema)),
       );
     case "addEventListener": {
-      const listener = args[1];
-      if (typeof listener !== "function") {
+      if (typeof args[1] !== "function") {
         throw new TypeError("Expected event listener function");
       }
       return foundHostResult(
         el.addEventListener(
           parseRpcArg(args[0], stringArgSchema),
           (event: PluginEventData) => {
-            void listener(event);
+            const cb = args[1];
+            if (typeof cb === "function") {
+              void cb(event);
+            }
           },
           parseRpcArg(args[2], eventListenerOptionsSchema),
         ),

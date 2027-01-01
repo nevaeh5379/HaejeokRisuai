@@ -436,20 +436,23 @@ export class SafeDocument extends SafeElement {
     super(document.documentElement, document);
   }
   createElement(tagName: string): SafeElement {
-    let normalizedTagName = tagName.toLowerCase();
-    if (!tagWhitelist.includes(normalizedTagName)) {
+    const normalizedTagName = tagName.toLowerCase();
+    const allowedTagName = tagWhitelist.find(
+      (allowed) => allowed === normalizedTagName,
+    );
+    if (allowedTagName === undefined) {
       console.warn(
         `Creation of <${tagName}> elements is restricted. Creating a <div> instead.`,
       );
-      normalizedTagName = "div";
     }
-    if (normalizedTagName === "a") {
+    const safeTagName = allowedTagName ?? "div";
+    if (safeTagName === "a") {
       console.warn(
         `<a> can be created but href attribute cannot be set directly for security reasons. Use .createAnchorElement(href: string) to create safe anchor elements.`,
       );
     }
 
-    const element = document.createElement(normalizedTagName);
+    const element = document.createElement(safeTagName);
     return new SafeElement(element);
   }
   createAnchorElement(href: string): SafeElement {

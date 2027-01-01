@@ -502,7 +502,8 @@ export function invokeRootMethod(
   method: string,
   args: readonly DeserializedRpcValue[],
 ): RootMethodResult {
+  if (!ROOT_DISPATCH_MAP.has(method)) return { found: false };
   const handler = ROOT_DISPATCH_MAP.get(method);
-  if (!handler) return { found: false };
+  if (typeof handler !== "function") return { found: false };
   return foundHostResult(handler(api, args));
 }

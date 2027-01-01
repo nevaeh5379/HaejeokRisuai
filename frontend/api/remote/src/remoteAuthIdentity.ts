@@ -30,7 +30,7 @@ export type RemoteKeyPairSaver = (
  * 저장된 키 쌍 레코드를 {@link RemoteAuthKeyPair}로 변환하며, 저장된
  * 구조가 사용 가능한 P-256 키가 아니면 `null`을 반환함.
  */
-function toRemoteAuthKeyPair(
+function parseStoredSigningPair(
   value: StoredKeyPair | null,
 ): RemoteAuthKeyPair | null {
   if (value === null || !(value.privateKey instanceof Uint8Array)) return null;
@@ -56,10 +56,10 @@ function toRemoteAuthKeyPair(
  *
  * 저장된 키 쌍을 불러와 {@link RemoteAuthKeyPair}로 좁혀 변환함.
  */
-async function loadRemoteAuthKeyPair(
+async function loadStoredSigningPair(
   name: string,
 ): Promise<RemoteAuthKeyPair | null> {
-  return toRemoteAuthKeyPair(await getKeypairStore(name));
+  return parseStoredSigningPair(await getKeypairStore(name));
 }
 
 export function base64UrlEncode(source: Uint8Array | ArrayBuffer): string {
@@ -87,7 +87,7 @@ export class RemoteAuthIdentity {
 
   constructor(
     private readonly apiClient: NodeApiClient,
-    private readonly loadKeyPair: RemoteKeyPairLoader = loadRemoteAuthKeyPair,
+    private readonly loadKeyPair: RemoteKeyPairLoader = loadStoredSigningPair,
     private readonly saveKeyPair: RemoteKeyPairSaver = saveKeypairStore,
   ) {}
 
