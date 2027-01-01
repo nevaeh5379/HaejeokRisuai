@@ -6,8 +6,8 @@ import { hypaV2DataSchema, hypaV3DataSchema } from "./hypaMemory.ts";
 import {
   customScriptSchema,
   loreBookSchema,
-  loreCacheSchema,
   moduleRequestRuleSchema,
+  optionalLoreCacheSchema,
   storedModulePayloadSchema,
 } from "./moduleSchema.ts";
 import { pluginSchema } from "./databaseValueSchemas.ts";
@@ -102,7 +102,7 @@ export const charBookExtensionsSchema = z.object({
   risu_fullWordMatching: z.boolean().optional(),
   risu_case_sensitive: z.boolean().optional(),
   risu_activationPercent: z.number().optional(),
-  risu_loreCache: loreCacheSchema.optional(),
+  risu_loreCache: optionalLoreCacheSchema,
   selectiveLogic: z.number().optional(),
   useProbability: z.boolean().optional(),
   probability: z.number().optional(),

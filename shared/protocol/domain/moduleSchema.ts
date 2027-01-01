@@ -27,6 +27,15 @@ export const loreCacheSchema = z.object({
   data: z.array(z.string()),
 });
 
+/**
+ * Optional lorebook cache payload that normalizes legacy `null` values to `undefined`.
+ * 레거시 `null` 값을 `undefined`로 정규화하는 선택적 로어북 캐시 페이로드.
+ */
+export const optionalLoreCacheSchema = loreCacheSchema
+  .nullable()
+  .transform((value) => value ?? undefined)
+  .optional();
+
 /** One stored lorebook entry. 저장된 로어북 항목 하나. */
 export const loreBookSchema = z.object({
   key: loreKeySchema,
@@ -40,14 +49,11 @@ export const loreBookSchema = z.object({
   extentions: z
     .object({
       risu_case_sensitive: z.boolean().default(false),
-      risu_loreCache: loreCacheSchema.optional(),
+      risu_loreCache: optionalLoreCacheSchema,
     })
     .optional(),
   activationPercent: z.number().optional(),
-  loreCache: loreCacheSchema
-    .nullable()
-    .transform((value) => value ?? undefined)
-    .optional(),
+  loreCache: optionalLoreCacheSchema,
   useRegex: z.boolean().optional(),
   bookVersion: loreBookVersionSchema,
   id: z.string().optional(),

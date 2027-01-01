@@ -30,7 +30,7 @@ const legacyModuleRecordFixture = {
         mode: "normal",
         alwaysActive: false,
         loreCache: null,
-        extentions: { risu_loreCache: { key: "k", data: ["v"] } },
+        extentions: { risu_loreCache: null },
         bookVersion: "3",
         _id: "third-party-id",
         source: "external",
@@ -161,7 +161,7 @@ describe("backup character & module compatibility", () => {
         loreCache: undefined,
         extentions: {
           risu_case_sensitive: false,
-          risu_loreCache: { key: "k", data: ["v"] },
+          risu_loreCache: undefined,
         },
         bookVersion: 3,
       });
