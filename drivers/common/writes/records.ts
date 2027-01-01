@@ -95,23 +95,30 @@ export async function insertChats(
   if (ids.length) await ensureGraphs(ids);
 }
 
+function buildMessageFlags(fields: Omit<MessageCreate, "id" | "position">) {
+  return {
+    name: fields.name ?? "",
+    otherUser: fields.otherUser ?? false,
+    disabled: fields.disabled ?? false,
+    isComment: fields.isComment ?? false,
+  };
+}
+
 /** Fills omitted message fields without storing ordering metadata in the message. 메시지에 정렬 메타데이터를 저장하지 않고 누락된 필드를 채운다. */
 export function buildMessage({ id, position, ...fields }: MessageCreate): {
   created: MessageFields;
   position?: number;
 } {
   const created: MessageFields = {
-    illustrations: [],
-    saying: "",
-    time: 0,
-    generationInfo: {},
-    promptInfo: {},
-    name: "",
-    otherUser: false,
-    disabled: false,
-    isComment: false,
-    ...fields,
+    role: fields.role,
+    data: fields.data,
     chatId: id ?? (fields.chatId || randomUuid()),
+    illustrations: fields.illustrations ?? [],
+    saying: fields.saying ?? "",
+    time: fields.time ?? 0,
+    generationInfo: fields.generationInfo ?? {},
+    promptInfo: fields.promptInfo ?? {},
+    ...buildMessageFlags(fields),
   };
   return { created, position };
 }

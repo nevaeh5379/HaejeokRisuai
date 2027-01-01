@@ -634,13 +634,31 @@ const EMPTY_MESSAGE_DEFAULTS = {
   isComment: false,
 } satisfies Omit<Message, "role" | "data" | "chatId">;
 
+function mergeMessageFlags(
+  converted: LegacyMessage,
+  base: Omit<Message, "role" | "data" | "chatId">,
+) {
+  return {
+    name: converted.name ?? base.name,
+    otherUser: converted.otherUser ?? base.otherUser,
+    disabled: converted.disabled ?? base.disabled,
+    isComment: converted.isComment ?? base.isComment,
+  };
+}
+
 function applyMessage(value: LegacyMessage, current?: Message): Message {
   const converted = legacyMessage(value);
   const base: Omit<Message, "role" | "data" | "chatId"> = current ?? EMPTY_MESSAGE_DEFAULTS;
   return {
-    ...base,
-    ...converted,
+    role: converted.role,
+    data: converted.data,
     chatId: converted.chatId || current?.chatId || crypto.randomUUID(),
+    illustrations: base.illustrations,
+    saying: converted.saying ?? base.saying,
+    time: converted.time ?? base.time,
+    generationInfo: converted.generationInfo ?? base.generationInfo,
+    promptInfo: converted.promptInfo ?? base.promptInfo,
+    ...mergeMessageFlags(converted, base),
   };
 }
 function applyChat(

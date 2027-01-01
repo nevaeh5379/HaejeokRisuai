@@ -3,6 +3,7 @@
 import { expect, test } from "vitest";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { Message } from "../../shared/protocol/domain/database.ts";
+import { fromLegacyChat } from "../../frontend/ts/plugins/legacyObjects.ts";
 import {
   commitChatMessages,
   loadChatMessages,
@@ -170,6 +171,52 @@ async function verifyBatchedCommit(
   ]);
 }
 
+/**
+ * Verifies creating messages whose optional fields are omitted or explicitly `undefined`.
+ * 선택 필드가 생략되었거나 명시적으로 `undefined`인 메시지 생성이 실패하지 않는지 검증함.
+ *
+ * @param storage - Real SQL storage under test. 테스트 대상 실제 SQL 저장소.
+ */
+async function verifyCreateWithUndefinedFields(
+  storage: ISqlStorage,
+): Promise<void> {
+  const character = await storage.character.create("Legacy Bot");
+  const chat = await storage.chat.create(character.id, "Legacy Chat", 0);
+  const converted = fromLegacyChat({
+    message: [
+      {
+        role: "char",
+        data: "ANDROID_E2E_PROMPT_MODULE_MARKER",
+        chatId: "legacy-msg-1",
+      },
+    ],
+    note: "",
+    name: "Legacy Chat",
+    localLore: [],
+  });
+  await storage.message.create(chat.id, converted.message[0]);
+  await storage.message.create(chat.id, {
+    role: "user",
+    data: "explicit undefined fields",
+    chatId: "legacy-msg-2",
+    generationInfo: undefined,
+    promptInfo: undefined,
+    illustrations: undefined,
+    saying: undefined,
+    time: undefined,
+    name: undefined,
+    otherUser: undefined,
+    disabled: undefined,
+    isComment: undefined,
+  });
+
+  const loaded = await loadChatMessages(storage, chat.id);
+  expect(loaded.map((msg) => [msg.chatId, msg.data])).toEqual([
+    ["legacy-msg-1", "ANDROID_E2E_PROMPT_MODULE_MARKER"],
+    ["legacy-msg-2", "explicit undefined fields"],
+  ]);
+}
+
 describeSqlStorage("commitChatMessages batching", (driver) => {
   test("skips commit when stored messages are unchanged", async () => {
     await withSqlStorage(
@@ -190,6 +237,14 @@ describeSqlStorage("commitChatMessages batching", (driver) => {
           verifyBatchedCommit(storage, chatId),
         ),
       "risuai-message-commit-",
+    );
+  });
+
+  test("creates messages with omitted or explicit-undefined optional fields", async () => {
+    await withSqlStorage(
+      driver,
+      verifyCreateWithUndefinedFields,
+      "risuai-message-create-undefined-",
     );
   });
 });
