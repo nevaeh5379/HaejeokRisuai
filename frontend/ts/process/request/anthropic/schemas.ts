@@ -1,29 +1,5 @@
 import { z } from "zod";
-
-type AnthropicToolInputValue =
-  | string
-  | number
-  | boolean
-  | null
-  | AnthropicToolInputValue[]
-  | { [key: string]: AnthropicToolInputValue };
-
-const anthropicToolInputValueSchema: z.ZodType<AnthropicToolInputValue> = z.lazy(
-  () =>
-    z.union([
-      z.string(),
-      z.number(),
-      z.boolean(),
-      z.null(),
-      z.array(anthropicToolInputValueSchema),
-      z.record(z.string(), anthropicToolInputValueSchema),
-    ]),
-);
-
-const anthropicToolInputSchema = z.record(
-  z.string(),
-  anthropicToolInputValueSchema,
-);
+import { toolArgumentsSchema } from "@risuai/protocol/providerExecution.ts";
 
 const anthropicErrorDetailsSchema = z.strictObject({
   type: z.string().optional(),
@@ -36,7 +12,7 @@ const anthropicResponseContentSchema = z.strictObject({
   thinking: z.string().optional(),
   id: z.string().optional(),
   name: z.string().optional(),
-  input: anthropicToolInputSchema.optional(),
+  input: toolArgumentsSchema.optional(),
 });
 
 export const anthropicMessageResponseSchema = z.strictObject({

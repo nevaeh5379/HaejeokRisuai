@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { OpenAIChat } from "../../chat/types.ts";
 import type { CharacterOnboarding } from "./databaseRecords.ts";
 import { illustrationSchema, illustrationSettingsSchema } from "../src/illustration.ts";
+import { openAIChatSchema } from "./chatMessageSchemas.ts";
 import { hypaV2DataSchema, hypaV3DataSchema } from "./hypaMemory.ts";
 import {
   customScriptSchema,
@@ -15,7 +15,7 @@ import { presetSchema } from "./presetSchema.ts";
 import { triggerscriptSchema } from "./triggerSchema.ts";
 import { settingKeySchema, settingValueSchema } from "./settingSchema.ts";
 
-export { hypaV2DataSchema, hypaV3DataSchema };
+export { hypaV2DataSchema, hypaV3DataSchema, openAIChatSchema };
 
 /** Persisted module record payload reused across restore, backup, and sync schemas. 복원·백업·동기화 스키마에서 공용으로 사용하는 저장 모듈 레코드 페이로드. */
 export const moduleDataSchema = storedModulePayloadSchema;
@@ -35,26 +35,6 @@ export const presetDataSchema = z.strictObject({
 export const pluginDataSchema = pluginSchema
   .omit({ script: true })
   .extend({ id: z.string().optional(), position: z.number().optional() });
-
-const multiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-
-/** One stored OpenAI chat message payload. */
-export const openAIChatSchema: z.ZodType<OpenAIChat> = z.strictObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  multimodals: z.array(multiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
 
 export const messageGenerationInfoSchema = z.strictObject({
   model: z.string().optional(),

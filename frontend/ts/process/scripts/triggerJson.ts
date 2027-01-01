@@ -1,16 +1,10 @@
 import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
+import { multiModalSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import {
   parseJsonCollectionLength,
   parseJsonIncludesCollection,
 } from "../boundaries/json";
 import { z } from "zod";
-
-const displayMultiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
 
 const displayChatContentPartSchema = z.object({
   type: z.string().optional(),
@@ -30,7 +24,7 @@ export const displayChatEntrySchema = z.object({
   name: z.string().optional(),
   removable: z.boolean().optional(),
   attr: z.array(z.string()).optional(),
-  multimodals: z.array(displayMultiModalSchema).optional(),
+  multimodals: z.array(multiModalSchema).optional(),
   thoughts: z.array(z.string()).optional(),
   cachePoint: z.boolean().optional(),
 });

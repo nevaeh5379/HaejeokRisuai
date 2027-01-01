@@ -1,3 +1,4 @@
+import { chatRoleSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPToolCallContext } from "./mcp";
@@ -6,7 +7,7 @@ import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
 const chatMessageInputSchema = z.strictObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
+  role: chatRoleSchema,
   content: z.string(),
 });
 const runLLMArgsSchema = z.strictObject({

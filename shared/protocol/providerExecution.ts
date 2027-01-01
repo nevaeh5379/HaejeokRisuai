@@ -1,10 +1,7 @@
 import { z } from "zod";
 
 import type { ProviderRoute } from "../chat/providerRouting.ts";
-import {
-  jsonSchemaNodeSchema,
-  jsonSchemaPrimitiveSchema,
-} from "./domain/jsonSchema.ts";
+import { jsonSchemaNodeSchema } from "./domain/jsonSchema.ts";
 
 const providerRouteValues = [
   "openai",
@@ -28,9 +25,44 @@ const providerRouteValues = [
 const providerRouteSchema = z.enum(providerRouteValues);
 const providerHeadersSchema = z.record(z.string(), z.string());
 
-const providerPrimitiveSchema = jsonSchemaPrimitiveSchema;
+/**
+ * Recursive JSON-like value carried inside LLM tool call arguments and responses.
+ * LLM 도구 호출 인자 및 응답 내부에 전달되는 재귀적 JSON 호환 값 타입.
+ */
+export type ToolArgumentValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ToolArgumentValue[]
+  | { [key: string]: ToolArgumentValue };
 
-const providerToolArgsSchema = z.record(z.string(), providerPrimitiveSchema);
+/**
+ * Recursive schema for one LLM tool argument value.
+ * 단일 LLM 도구 인자 값에 대한 재귀 스키마.
+ */
+export const toolArgumentValueSchema: z.ZodType<ToolArgumentValue> = z.lazy(
+  () =>
+    z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(toolArgumentValueSchema),
+      z.record(z.string(), toolArgumentValueSchema),
+    ]),
+);
+
+/**
+ * Schema for a map of named LLM tool arguments.
+ * 이름 기반 LLM 도구 인자 맵 스키마.
+ */
+export const toolArgumentsSchema = z.record(
+  z.string(),
+  toolArgumentValueSchema,
+);
+
+const providerToolArgsSchema = toolArgumentsSchema;
 
 const providerJsonSchemaSchema = jsonSchemaNodeSchema;
 
@@ -50,7 +82,11 @@ const providerImageSourceSchema = z.object({
   data: z.string(),
 });
 
-const providerAnnotationSchema = z.object({
+/**
+ * Response annotation metadata returned by OpenAI Responses API models.
+ * OpenAI Responses API 모델이 반환하는 응답 주석 메타데이터 스키마.
+ */
+export const providerAnnotationSchema = z.object({
   type: z.string(),
   url: z.string().optional(),
   title: z.string().optional(),
@@ -62,7 +98,11 @@ const providerAnnotationSchema = z.object({
   end_index: z.number().optional(),
 });
 
-const providerReasoningEntrySchema = z.object({
+/**
+ * Structured reasoning summary item returned by reasoning-capable providers.
+ * 추론 지원 제공자가 반환하는 구조화 추론 요약 항목 스키마.
+ */
+export const providerReasoningEntrySchema = z.object({
   type: z.string().optional(),
   text: z.string().optional(),
   summary_text: z.string().optional(),
@@ -70,13 +110,21 @@ const providerReasoningEntrySchema = z.object({
   reasoning: z.string().optional(),
 });
 
-const providerReasoningValueSchema = z.union([
+/**
+ * Flexible reasoning payload (plain string, single entry, or mixed list).
+ * 유연한 추론 페이로드 스키마(단순 문자열, 단일 항목 또는 혼합 배열).
+ */
+export const providerReasoningValueSchema = z.union([
   z.string(),
   z.array(z.union([z.string(), providerReasoningEntrySchema])),
   providerReasoningEntrySchema,
 ]);
 
-const providerInlineDataSchema = z.object({
+/**
+ * Inline base64 media payload returned in Google Gemini content parts.
+ * Google Gemini 콘텐츠 파트에 포함되는 인라인 base64 미디어 페이로드 스키마.
+ */
+export const providerInlineDataSchema = z.object({
   mimeType: z.string(),
   data: z.string(),
 });
@@ -119,12 +167,20 @@ const providerContentPartSchema = z.object({
   functionResponse: providerFunctionResponseSchema.optional(),
 });
 
-const providerToolCallFunctionSchema = z.object({
+/**
+ * Function call descriptor embedded inside an OpenAI-compatible tool call.
+ * OpenAI 호환 도구 호출 내부에 포함되는 함수 호출 명세 스키마.
+ */
+export const providerToolCallFunctionSchema = z.object({
   name: z.string().optional(),
   arguments: z.string().optional(),
 });
 
-const providerToolCallSchema = z.object({
+/**
+ * OpenAI-compatible tool call entry returned in chat completion responses.
+ * 채팅 완성 응답에 포함되는 OpenAI 호환 도구 호출 항목 스키마.
+ */
+export const providerToolCallSchema = z.object({
   id: z.string().optional(),
   type: z.string().optional(),
   function: providerToolCallFunctionSchema.optional(),
@@ -306,12 +362,20 @@ const googleSystemInstructionSchema = z.object({
   parts: z.array(z.object({ text: z.string() })),
 });
 
-const providerUsageTokenDetailSchema = z.object({
+/**
+ * Per-modality token count entry in Google Gemini usage metadata.
+ * Google Gemini 사용량 메타데이터의 모달리티별 토큰 수 항목 스키마.
+ */
+export const providerUsageTokenDetailSchema = z.object({
   modality: z.string().optional(),
   tokenCount: z.number().optional(),
 });
 
-const googleUsageMetadataSchema = z.object({
+/**
+ * Usage metadata block returned by Google Gemini responses.
+ * Google Gemini 응답이 반환하는 사용량 메타데이터 블록 스키마.
+ */
+export const googleUsageMetadataSchema = z.object({
   promptTokenCount: z.number().optional(),
   cachedContentTokenCount: z.number().optional(),
   candidatesTokenCount: z.number().optional(),
@@ -325,13 +389,21 @@ const googleUsageMetadataSchema = z.object({
   toolUsePromptTokensDetails: z.array(providerUsageTokenDetailSchema).optional(),
 });
 
-const googleModelStatusSchema = z.object({
+/**
+ * Model lifecycle status metadata returned by Google Gemini responses.
+ * Google Gemini 응답이 반환하는 모델 수명 주기 상태 메타데이터 스키마.
+ */
+export const googleModelStatusSchema = z.object({
   modelStage: z.string().optional(),
   retirementTime: z.string().optional(),
   message: z.string().optional(),
 });
 
-const googleSafetyRatingSchema = z.object({
+/**
+ * Safety rating entry returned in Google Gemini prompt feedback.
+ * Google Gemini 프롬프트 피드백에 포함되는 안전 등급 항목 스키마.
+ */
+export const googleSafetyRatingSchema = z.object({
   category: z.string().optional(),
   probability: z.string().optional(),
   blocked: z.boolean().optional(),
@@ -340,7 +412,11 @@ const googleSafetyRatingSchema = z.object({
   severityScore: z.number().optional(),
 });
 
-const googlePromptFeedbackSchema = z.object({
+/**
+ * Prompt feedback block returned by Google Gemini responses.
+ * Google Gemini 응답이 반환하는 프롬프트 피드백 블록 스키마.
+ */
+export const googlePromptFeedbackSchema = z.object({
   blockReason: z.string().optional(),
   blockReasonMessage: z.string().optional(),
   safetyRatings: z.array(googleSafetyRatingSchema).optional(),

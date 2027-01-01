@@ -1,9 +1,15 @@
 import type { RequestJsonValue } from "../../boundaries/request";
 import { z } from "zod";
+import { multiModalSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import {
   jsonSchemaNodeSchema,
   jsonSchemaPrimitiveSchema,
 } from "@risuai/protocol/domain/jsonSchema.ts";
+import {
+  providerAnnotationSchema,
+  providerReasoningEntrySchema,
+  providerReasoningValueSchema,
+} from "@risuai/protocol/providerExecution.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { OpenAIChatExtra, ResponseItem, ToolCall } from "./types";
 
@@ -30,35 +36,14 @@ export const toolParameterSchema = z.strictObject({
 });
 export type ToolParameters = z.infer<typeof toolParameterSchema>;
 
-const responseAnnotationSchema = z.strictObject({
-  type: z.string(),
-  url: z.string().optional(),
-  title: z.string().optional(),
-  file_id: z.string().optional(),
-  filename: z.string().optional(),
-  container_id: z.string().optional(),
-  index: z.number().optional(),
-  start_index: z.number().optional(),
-  end_index: z.number().optional(),
-});
+const responseAnnotationSchema = providerAnnotationSchema;
 export type ResponseAnnotation = z.infer<typeof responseAnnotationSchema>;
 
-const responseReasoningEntrySchema = z.strictObject({
-  type: z.string().optional(),
-  text: z.string().optional(),
-  summary_text: z.string().optional(),
-  reasoning_text: z.string().optional(),
-  reasoning: z.string().optional(),
-});
 export type ResponseReasoningEntry = z.infer<
-  typeof responseReasoningEntrySchema
+  typeof providerReasoningEntrySchema
 >;
 
-export const responseReasoningValueSchema = z.union([
-  z.string(),
-  z.array(z.union([z.string(), responseReasoningEntrySchema])),
-  responseReasoningEntrySchema,
-]);
+export const responseReasoningValueSchema = providerReasoningValueSchema;
 export type ResponseReasoningValue = z.infer<
   typeof responseReasoningValueSchema
 >;
@@ -81,13 +66,6 @@ const responseErrorSchema = z.union([
     type: z.string().nullable().optional(),
   }),
 ]);
-
-const multimodalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
 
 const textContentSchema = z.strictObject({
   type: z.literal("text"),
@@ -127,7 +105,7 @@ const openAIChatExtraSchema = z.strictObject({
   name: z.string().optional(),
   removable: z.boolean().optional(),
   attr: z.array(z.string()).optional(),
-  multimodals: z.array(multimodalSchema).optional(),
+  multimodals: z.array(multiModalSchema).optional(),
   thoughts: z.array(z.string()).optional(),
   prefix: z.boolean().optional(),
   reasoning_content: z.string().optional(),

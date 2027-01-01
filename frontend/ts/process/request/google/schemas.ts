@@ -1,85 +1,23 @@
 import { z } from "zod";
-
-type GoogleToolArgValue =
-  | string
-  | number
-  | boolean
-  | null
-  | GoogleToolArgValue[]
-  | { [key: string]: GoogleToolArgValue };
-
-const googleToolArgValueSchema: z.ZodType<GoogleToolArgValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(googleToolArgValueSchema),
-    z.record(z.string(), googleToolArgValueSchema),
-  ]),
-);
-
-const googleFunctionCallArgsSchema = z.record(
-  z.string(),
-  googleToolArgValueSchema,
-);
-
-const googleModalityTokenCountSchema = z.strictObject({
-  modality: z.string().optional(),
-  tokenCount: z.number().optional(),
-});
-
-const googleUsageMetadataSchema = z.strictObject({
-  promptTokenCount: z.number().optional(),
-  cachedContentTokenCount: z.number().optional(),
-  candidatesTokenCount: z.number().optional(),
-  toolUsePromptTokenCount: z.number().optional(),
-  thoughtsTokenCount: z.number().optional(),
-  totalTokenCount: z.number().optional(),
-  trafficType: z.string().optional(),
-  promptTokensDetails: z.array(googleModalityTokenCountSchema).optional(),
-  cacheTokensDetails: z.array(googleModalityTokenCountSchema).optional(),
-  candidatesTokensDetails: z.array(googleModalityTokenCountSchema).optional(),
-  toolUsePromptTokensDetails: z.array(googleModalityTokenCountSchema).optional(),
-});
-
-const googleModelStatusSchema = z.strictObject({
-  modelStage: z.string().optional(),
-  retirementTime: z.string().optional(),
-  message: z.string().optional(),
-});
-
-const googleSafetyRatingSchema = z.strictObject({
-  category: z.string().optional(),
-  probability: z.string().optional(),
-  blocked: z.boolean().optional(),
-  severity: z.string().optional(),
-  probabilityScore: z.number().optional(),
-  severityScore: z.number().optional(),
-});
-
-const googlePromptFeedbackSchema = z.strictObject({
-  blockReason: z.string().optional(),
-  blockReasonMessage: z.string().optional(),
-  safetyRatings: z.array(googleSafetyRatingSchema).optional(),
-});
+import {
+  googleModelStatusSchema,
+  googlePromptFeedbackSchema,
+  googleUsageMetadataSchema,
+  providerInlineDataSchema,
+  toolArgumentsSchema,
+} from "@risuai/protocol/providerExecution.ts";
 
 export const googleFunctionCallSchema = z.strictObject({
   id: z.string().optional(),
   name: z.string(),
-  args: googleFunctionCallArgsSchema.nullable().default(null),
+  args: toolArgumentsSchema.nullable().default(null),
 });
 
 export const googlePartSchema = z.strictObject({
   text: z.string().optional(),
   thought: z.boolean().optional(),
   thoughtSignature: z.string().optional(),
-  inlineData: z
-    .strictObject({
-      mimeType: z.string(),
-      data: z.string(),
-    })
-    .optional(),
+  inlineData: providerInlineDataSchema.optional(),
   functionCall: googleFunctionCallSchema.optional(),
 });
 

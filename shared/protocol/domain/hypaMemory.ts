@@ -1,15 +1,15 @@
 import { z } from "zod";
+import {
+  chatRoleSchema,
+  multiModalSchema,
+  openAIChatSchema,
+} from "./chatMessageSchemas.ts";
 import type { SerializableHypaV2Data } from "./hypaV2Data.ts";
 import type { SerializableHypaV3Data } from "./hypaV3Data.ts";
 import { DISPLAY_MODE } from "./hypaV3DisplayMode.ts";
 
 /** Roles accepted in normalized Hypa chat history. 정규화된 Hypa 채팅 기록에서 허용되는 역할. */
-export const hypaRoleSchema = z.enum([
-  "system",
-  "user",
-  "assistant",
-  "function",
-]);
+export const hypaRoleSchema = chatRoleSchema;
 /** Role value in normalized Hypa chat history. 정규화된 Hypa 채팅 기록의 역할 값. */
 export type HypaRole = z.infer<typeof hypaRoleSchema>;
 
@@ -30,9 +30,7 @@ export const hypaModeSchema = z.enum(["legacy", "v2", "v3"]);
 export type HypaMode = z.infer<typeof hypaModeSchema>;
 
 /** Multimodal attachment metadata carried inside Hypa chat messages. Hypa 채팅 메시지에 포함되는 멀티모달 첨부 메타데이터. */
-export const hypaMultiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
+export const hypaMultiModalSchema = multiModalSchema.extend({
   height: z.number().finite().optional(),
   width: z.number().finite().optional(),
 });
@@ -40,16 +38,8 @@ export const hypaMultiModalSchema = z.strictObject({
 export type HypaMultiModal = z.infer<typeof hypaMultiModalSchema>;
 
 /** Chat message payload sent to client tokenizers. 클라이언트 토크나이저로 보내는 채팅 메시지 페이로드. */
-export const hypaTokenizerMessageSchema = z.strictObject({
-  role: hypaRoleSchema,
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
+export const hypaTokenizerMessageSchema = openAIChatSchema.extend({
   multimodals: z.array(hypaMultiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
 });
 /** Tokenizer chat message payload type. 토크나이저 채팅 메시지 페이로드 타입. */
 export type HypaTokenizerMessage = z.infer<typeof hypaTokenizerMessageSchema>;

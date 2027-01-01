@@ -1,5 +1,6 @@
 import { v4 } from "uuid";
 import { z } from "zod";
+import { openAIChatSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import {
   invokeLuaCallableWithSchema,
   readLuaCallable,
@@ -38,29 +39,10 @@ const EDIT_MODES = new Set([
   "editOutput",
 ]);
 
-const luaMultiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-
-const luaChatMessageSchema = z.strictObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  multimodals: z.array(luaMultiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
-
 const luaHandlerResultSchema = z.union([
   z.string(),
   z.boolean(),
-  z.array(luaChatMessageSchema),
+  z.array(openAIChatSchema),
   z.null(),
   z.undefined(),
 ]);

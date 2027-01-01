@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import type { OpenAIChat } from "../chat/types.ts";
+import {
+  multiModalSchema,
+  openAIChatSchema,
+} from "./domain/chatMessageSchemas.ts";
 
 import type { TokenizerEncoding } from "./compute.ts";
 
@@ -43,36 +47,16 @@ export interface NodeChatContinuationDecision {
 }
 
 const TOKENIZER_ENCODINGS = ["cl100k_base", "o200k_base"] as const;
-const VALID_ROLES = [
-  "system",
-  "user",
-  "assistant",
-  "function",
-] as const;
 
-const roleSchema = z.enum(VALID_ROLES);
-const multiModalSchema = z.strictObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-const messageSchema = z.strictObject({
-  role: roleSchema,
-  content: z.string(),
-  memo: z.string().optional(),
+const messageSchema = openAIChatSchema.extend({
   name: z
     .string()
     .nullish()
     .transform((value) => value ?? undefined),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
   multimodals: z
     .array(multiModalSchema)
     .nullish()
     .transform((value) => value ?? undefined),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
 });
 const messageArraySchema = z
   .array(messageSchema)

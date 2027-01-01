@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { providerToolCallSchema } from "../../protocol/providerExecution.ts";
 import type { OpenAIToolCallLike } from "../openAIProvider.ts";
 import type {
   ChatFailureResponse,
@@ -26,23 +27,12 @@ const mistralErrorSchema = z.object({
   }),
 });
 
-const openAIToolCallFnSchema = z.strictObject({
-  name: z.string().optional(),
-  arguments: z.string().optional(),
-});
-
-const openAIToolCallSchema = z.strictObject({
-  id: z.string().optional(),
-  type: z.string().optional(),
-  function: openAIToolCallFnSchema.optional(),
-});
-
 const openAIToolCallsResponseSchema = z.strictObject({
   choices: z.array(
     z.strictObject({
       message: z
         .strictObject({
-          tool_calls: z.array(openAIToolCallSchema).optional(),
+          tool_calls: z.array(providerToolCallSchema).optional(),
         })
         .optional(),
     }),
@@ -155,7 +145,7 @@ export function decodeMistralResponse(
 }
 
 function toOpenAIToolCallLike(
-  toolCall: z.infer<typeof openAIToolCallSchema>,
+  toolCall: z.infer<typeof providerToolCallSchema>,
 ): OpenAIToolCallLike {
   const like: OpenAIToolCallLike = {};
   if (toolCall.id !== undefined) like.id = toolCall.id;
