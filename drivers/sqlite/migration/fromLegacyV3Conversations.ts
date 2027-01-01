@@ -28,6 +28,7 @@ import {
   createMessageBatchBuffers,
   flushMessageBatchBuffers,
   flushMessageBatchBuffersIfLarge,
+  readSqlRowProperty,
   idRowSchema,
   normalizeLegacyPosition,
   pushSplitMessageRows,
@@ -98,21 +99,20 @@ function buildCharacterBase(
   row: z.infer<typeof characterRowSchema>,
   tags: string[],
 ): SqlRow {
-  const base: SqlRow = {
+  return {
     type: row.kind === "group" ? "group" : "character",
     name: row.name,
     tags,
+    ...(row.image !== null ? { image: row.image } : {}),
+    ...(row.trash_time !== null ? { trashTime: row.trash_time } : {}),
+    ...(row.creation_time !== null ? { creation_date: row.creation_time } : {}),
+    ...(row.modification_time !== null
+      ? { modification_date: row.modification_time }
+      : {}),
+    ...(row.last_interaction_time !== null
+      ? { lastInteraction: row.last_interaction_time }
+      : {}),
   };
-  if (row.image !== null) base.image = row.image;
-  if (row.trash_time !== null) base.trashTime = row.trash_time;
-  if (row.creation_time !== null) base.creation_date = row.creation_time;
-  if (row.modification_time !== null) {
-    base.modification_date = row.modification_time;
-  }
-  if (row.last_interaction_time !== null) {
-    base.lastInteraction = row.last_interaction_time;
-  }
-  return base;
 }
 
 /**
@@ -215,9 +215,12 @@ async function migrateSingleLegacyV3Chat(
   const row = chatRowSchema.parse(firstRow);
   if (!migratedCharacterIds.has(row.character_id)) return false;
 
-  const base: SqlRow = { name: row.name, note: row.note };
-  if (row.folder_id !== null) base.folderId = row.folder_id;
-  if (row.last_message_time !== null) base.lastDate = row.last_message_time;
+  const base = {
+    name: row.name,
+    note: row.note,
+    ...(row.folder_id !== null ? { folderId: row.folder_id } : {}),
+    ...(row.last_message_time !== null ? { lastDate: row.last_message_time } : {}),
+  };
 
   const decoded = hasNodes
     ? await loadExtensionObjectStreamed(trx, "chat_extension_nodes", id)
@@ -302,15 +305,18 @@ function buildMessageDocument(
     ...base,
     role: row.role === "char" ? "char" : "user",
     data: content,
+    ...(row.sender_name !== null ? { name: row.sender_name } : {}),
+    ...(row.sent_time !== null ? { time: row.sent_time } : {}),
   };
-  if (row.sender_name !== null) merged.name = row.sender_name;
-  if (row.sent_time !== null) merged.time = row.sent_time;
-  applyGenerationInfo(merged, base.generationInfo, {
-    model: row.generation_model,
-    inputTokens: row.input_tokens,
-    outputTokens: row.output_tokens,
-  });
-  return merged;
+  return applyGenerationInfo(
+    merged,
+    readSqlRowProperty(base, "generationInfo"),
+    {
+      model: row.generation_model,
+      inputTokens: row.input_tokens,
+      outputTokens: row.output_tokens,
+    },
+  );
 }
 
 /**

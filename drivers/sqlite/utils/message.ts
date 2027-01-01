@@ -391,7 +391,7 @@ interface BulkMessageWriteBatches {
   attrRows: Array<{
     chat_id: string;
     message_id: string;
-    key: string;
+    key: "illustrations";
     value: string;
   }>;
   genRows: MessageGenerationRow[];

@@ -21,10 +21,7 @@ import { GroupChat } from "@risuai/protocol/domain/groupChat.ts";
 import { Chat } from "@risuai/protocol/domain/chat.ts";
 import { Persona } from "@risuai/protocol/domain/persona.ts";
 import { Module } from "@risuai/protocol/domain/module.ts";
-import {
-  projectFields,
-  withProperty,
-} from "@risuai/drivers/common/fieldProjection";
+import { projectFields } from "@risuai/drivers/common/fieldProjection";
 import {
   characterFieldsBase,
   chatFieldsBase,
@@ -125,7 +122,7 @@ function projectPartialRow<T extends object, K extends keyof T>(
   let full = base;
   for (const key of keys) {
     if (Object.hasOwn(row, key)) {
-      full = withProperty(full, String(key), row[key]);
+      full = { ...full, [key]: row[key] };
     }
   }
   return projectFields(full, keys);

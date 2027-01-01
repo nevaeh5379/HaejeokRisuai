@@ -67,10 +67,10 @@ const chatDocumentSchema = preprocessedObject(
       bookmarks: z.array(legacyBookmarkSchema).optional(),
       bookmarkNames: z.record(z.string(), z.string()).optional(),
     })
-    .transform(({ bookmarkNames, ...data }) => {
-      if (data.bookmarks === undefined) return data;
+    .transform(({ bookmarkNames, bookmarks: rawBookmarks, ...data }) => {
+      if (rawBookmarks === undefined) return data;
       const labels = bookmarkNames ?? {};
-      const bookmarks = data.bookmarks.map((bookmark) => {
+      const bookmarks = rawBookmarks.map((bookmark) => {
         if (typeof bookmark !== "string") return bookmark;
         return { messageId: bookmark, name: labels[bookmark] };
       });

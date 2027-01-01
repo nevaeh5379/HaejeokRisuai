@@ -43,7 +43,6 @@ import {
   openaiCompatImageSchema,
   openrouterProviderSchema,
   personaSchema,
-  pluginCustomStorageSchema,
   pluginSchema,
   promptDiffPrefsSchema,
   promptSettingsSchema,
@@ -431,7 +430,10 @@ export const legacyDatabaseSchema = z.strictObject({
   showFirstMessagePages: z.boolean().default(false),
   streamGeminiThoughts: z.boolean().default(false),
   verbosity: z.number().default(0),
-  pluginCustomStorage: pluginCustomStorageSchema,
+  pluginCustomStorage: z
+    .instanceof(Object)
+    .refine((value) => !Array.isArray(value), "Expected plain object")
+    .default(() => ({})),
   ImagenModel: z.string().default(""),
   ImagenImageSize: z.string().default(""),
   ImagenAspectRatio: z.string().default(""),
@@ -446,6 +448,10 @@ export const legacyDatabaseSchema = z.strictObject({
   loadoutApplyOptions: loadoutApplyOptionsSchema.prefault({}),
   customSidebarItems: z.array(customSidebarItemSchema).default(() => []),
   lastLoadedLoadoutName: z.string().default(""),
+  localBackupDatabasePageRecords: z.number().optional(),
+  localBackupFragmentRecords: z.number().optional(),
+  localBackupWriterBufferKiB: z.number().optional(),
+  localBackupProgressUpdateMs: z.number().optional(),
   haejeokBranchGraphs: z
     .record(z.string(), portableBranchGraphSchema)
     .optional(),

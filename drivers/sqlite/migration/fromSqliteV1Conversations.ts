@@ -65,18 +65,17 @@ function buildCharacterDocument(
     parseJsonText(row.data_json),
   );
   const parsed = parsedResult.success ? parsedResult.data : {};
-  const merged: SqlRow = {
+  return {
     ...parsed,
     type: row.kind === "group" ? "group" : "character",
     name: row.name,
+    ...(row.image !== null ? { image: row.image } : {}),
+    ...(row.last_interaction_time !== null
+      ? { lastInteraction: row.last_interaction_time }
+      : {}),
+    ...(row.trash_time !== null ? { trashTime: row.trash_time } : {}),
+    ...(tags.length > 0 || !Array.isArray(parsed.tags) ? { tags } : {}),
   };
-  if (row.image !== null) merged.image = row.image;
-  if (row.last_interaction_time !== null) {
-    merged.lastInteraction = row.last_interaction_time;
-  }
-  if (row.trash_time !== null) merged.trashTime = row.trash_time;
-  if (tags.length > 0 || !Array.isArray(parsed.tags)) merged.tags = tags;
-  return merged;
 }
 
 /**
@@ -190,9 +189,12 @@ export async function migrateSqliteV1Chats(
       parseJsonText(row.data_json),
     );
     const parsed = parsedResult.success ? parsedResult.data : {};
-    const merged: SqlRow = { ...parsed, name: row.name };
-    if (row.folder_id !== null) merged.folderId = row.folder_id;
-    if (row.last_message_time !== null) merged.lastDate = row.last_message_time;
+    const merged: SqlRow = {
+      ...parsed,
+      name: row.name,
+      ...(row.folder_id !== null ? { folderId: row.folder_id } : {}),
+      ...(row.last_message_time !== null ? { lastDate: row.last_message_time } : {}),
+    };
 
     const split = splitChat({
       id: row.id,
@@ -222,15 +224,14 @@ function buildMessageDocument(row: z.infer<typeof messageRowSchema>): SqlRow {
     ...parsed,
     role: row.role === "char" ? "char" : "user",
     data: typeof parsed.data === "string" ? parsed.data : (row.content_text ?? ""),
+    ...(row.sender_name !== null ? { name: row.sender_name } : {}),
+    ...(row.sent_time !== null ? { time: row.sent_time } : {}),
   };
-  if (row.sender_name !== null) merged.name = row.sender_name;
-  if (row.sent_time !== null) merged.time = row.sent_time;
-  applyGenerationInfo(merged, parsed.generationInfo, {
+  return applyGenerationInfo(merged, parsed.generationInfo, {
     model: row.model,
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
   });
-  return merged;
 }
 
 interface MessageCursor {

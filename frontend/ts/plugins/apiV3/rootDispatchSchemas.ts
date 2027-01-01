@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toStringReadableStream } from "../boundaries/streamBridge";
 import { colorSchemeSchema } from "@risuai/protocol/domain/colorScheme.ts";
 import {
   customTextThemeSchema,
@@ -103,7 +104,10 @@ export const afterTtsResultSchema = z
 
 export const providerResultSchema = z.object({
   success: z.boolean(),
-  content: z.union([z.string(), z.instanceof(ReadableStream)]),
+  content: z.union([
+    z.string(),
+    z.instanceof(ReadableStream).transform(toStringReadableStream),
+  ]),
 });
 
 const llmParameterSchema = z.enum([
@@ -186,7 +190,11 @@ export const fetchNativeArgsSchema = z
 const cbsConditionsSchema = z
   .object({
     firstmsg: z.boolean().optional(),
-    chatRole: z.string().nullable().optional(),
+    chatRole: z
+      .string()
+      .nullable()
+      .optional()
+      .transform((value) => value ?? undefined),
   })
   .optional();
 

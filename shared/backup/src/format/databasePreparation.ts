@@ -1,4 +1,3 @@
-import type { PresetFields } from "../../../protocol/domain/preset.ts";
 import type {
   CompatibilityOptions,
   ColdStorageValueMap,
@@ -46,7 +45,7 @@ interface PortableBackupSnapshotDraft {
   pluginCustomStorage?: object;
   personas?: PortableBackupPersonaDraft[];
   selectedPersona?: number;
-  botPresets?: Partial<PresetFields>[];
+  botPresets?: object[];
   botPresetsId?: number;
   username?: string;
   userIcon?: string;

@@ -440,7 +440,7 @@ async function prepareOobaRequest(
     logit_bias: {},
     max_tokens: arg.maxTokens,
     stop: stopStrings,
-    temperature: arg.temperature,
+    temperature: arg.temperature ?? 0.8,
     top_p: config.topP,
   };
   const overriddenBody = applyOobaBodyOverrides(

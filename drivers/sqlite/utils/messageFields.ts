@@ -111,6 +111,7 @@ function patchColumnFor<K extends keyof Omit<MessageFields, "chatId">>(
 function toMessageColumnUpdate(patch: MessagePatch): Updateable<MessagesTable> {
   let columns: Updateable<MessagesTable> = {};
   for (const key of typedKeys(patch)) {
+    if (key === "chatId") continue;
     const value = patch[key];
     if (value === undefined) continue;
     const next = patchColumnFor(key, value);

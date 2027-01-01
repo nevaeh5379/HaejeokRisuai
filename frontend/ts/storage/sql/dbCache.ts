@@ -1,8 +1,5 @@
 import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
-import {
-  projectFields,
-  withProperty,
-} from "@risuai/drivers/common/fieldProjection";
+import { projectFields } from "@risuai/drivers/common/fieldProjection";
 import { BoundedCache } from "../../memory/boundedCache";
 import { InFlightGroup } from "./inFlight";
 
@@ -173,7 +170,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
     let full = base();
     for (const key of keys) {
       if (resolved.has(key)) {
-        full = withProperty(full, String(key), resolved.get(key));
+        full = { ...full, [key]: resolved.get(key) };
       }
     }
     return projectFields(full, keys);
@@ -189,7 +186,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
     for (const key of keys) {
       const value = resolved.get(key);
       if (value !== undefined) {
-        out = withProperty(out, String(key), value);
+        out = { ...out, [key]: value };
       }
     }
     return out;
@@ -265,7 +262,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
     for (const key of keys) {
       if (seen.has(key)) continue;
       seen.add(key);
-      const field = key;
+      const field = String(key);
       const entryKey = buildFieldEntryKey(this.namespace, id, field);
       if (!this.skipCache?.(field) && this.cache.touchKey(entryKey) && this.values.has(entryKey)) {
         cached.set(key, this.values.get(entryKey));

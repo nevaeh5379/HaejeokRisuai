@@ -287,7 +287,7 @@ export const databaseSettingsSchema = z.strictObject({
   customQuotes: z.boolean().default(false),
   customQuotesData: sharedSettingsShape.customQuotesData
     .unwrap()
-    .default(() => [
+    .default((): [string, string, string, string] => [
       defaultQuotesTuple[0],
       defaultQuotesTuple[1],
       defaultQuotesTuple[2],

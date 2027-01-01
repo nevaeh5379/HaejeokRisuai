@@ -723,7 +723,7 @@ async function insertChatBranch(
       fork_message_id: row.fork_message_id,
       head_message_id: row.head_message_id,
       reason: row.reason,
-      created_at: row.created_at,
+      created_at: request.createdAt,
     })
     .execute();
 

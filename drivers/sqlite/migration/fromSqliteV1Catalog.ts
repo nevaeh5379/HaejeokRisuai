@@ -246,12 +246,13 @@ export async function migrateSqliteV1Modules(
       parseJsonText(row.data_json),
     );
     const parsed = parsedResult.success ? parsedResult.data : {};
-    const payload: SqlRow = {
-      ...parsed,
-      id: row.module_id,
-      name: parsed.name ?? row.name,
-    };
-    delete payload.position;
+    const payload: SqlRow = Object.fromEntries(
+      Object.entries({
+        ...parsed,
+        id: row.module_id,
+        name: parsed.name ?? row.name,
+      }).filter(([key]) => key !== "position"),
+    );
 
     await trx
       .insertInto("system.module_records")

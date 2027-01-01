@@ -121,7 +121,7 @@ export function createGroupDomain(trpc: StorageTrpcClient): ISqlStorage["group"]
         ): Promise<Pick<GroupChatFields, K>> => {
           const first = keys.at(0);
           if (first === undefined) {
-            return Promise.resolve(projectRow(groupChatFieldsBase(), {}, []));
+            return Promise.resolve(projectRow(groupChatFieldsBase(), {}, keys));
           }
           return readFields(id, [first, ...keys.slice(1)]);
         },
@@ -455,7 +455,7 @@ export function createModuleDomain(trpc: StorageTrpcClient): ISqlStorage["module
 export function createSettingDomain(trpc: StorageTrpcClient): ISqlStorage["setting"] {
   return {
     get: async <K extends keyof SettingFields>(key: K): Promise<SettingFields[K] | undefined> => {
-      const values = await trpc.setting.getMany.query({ keys: [key] });
+      const values: Partial<SettingFields> = await trpc.setting.getMany.query({ keys: [key] });
       return values[key];
     },
     set: async <K extends keyof SettingFields>(key: K, value: SettingFields[K]) => {
@@ -470,7 +470,7 @@ export function createSettingDomain(trpc: StorageTrpcClient): ISqlStorage["setti
       keys: readonly K[],
     ): Promise<Partial<Pick<SettingFields, K>>> => {
       if (keys.length === 0) return {};
-      const values = await trpc.setting.getMany.query({ keys: [...keys] });
+      const values: Partial<SettingFields> = await trpc.setting.getMany.query({ keys: [...keys] });
       return projectFields(values, keys);
     },
   };

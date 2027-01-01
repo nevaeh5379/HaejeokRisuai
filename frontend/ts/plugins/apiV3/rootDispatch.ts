@@ -337,7 +337,10 @@ const ROOT_DISPATCH_TABLE = {
       parseRpcArg(args[1], rpcLegacyCharacterSchema),
     ),
   getChatFromIndex: (api, args) =>
-    api.getChatFromIndex(parseRpcArg(args[0], numberSchema)),
+    api.getChatFromIndex(
+      parseRpcArg(args[0], numberSchema),
+      parseRpcArg(args[1], numberSchema),
+    ),
   setChatToIndex: (api, args) =>
     api.setChatToIndex(
       parseRpcArg(args[0], snapshotTargetSchema),

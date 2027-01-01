@@ -84,7 +84,7 @@ async function readRestoreBatch(
   const rows = await db
     .selectFrom(RECORDS_TABLE)
     .select(["sequence_no", "payload"])
-    .where("sequence_no", ">", String(afterSequence))
+    .where("sequence_no", ">", afterSequence)
     .orderBy("sequence_no", "asc")
     .limit(limit)
     .execute();
@@ -179,7 +179,7 @@ async function appendRestoreRecords(
       await trx
         .updateTable(QUEUE_TABLE)
         .set((eb) => ({
-          appended_records: sql<string>`${eb.ref("appended_records")} + ${records.length}`,
+          appended_records: sql<number>`${eb.ref("appended_records")} + ${records.length}`,
         }))
         .where("singleton", "=", true)
         .execute();

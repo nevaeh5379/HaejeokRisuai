@@ -23,7 +23,7 @@ import {
   type WhisperProgressState,
 } from "src/ts/boundaries/whisper";
 
-export { createWhisperProgressHandler, parseWhisperChunks };
+export { createWhisperProgressHandler, parseWhisperChunks, type WhisperChunk };
 
 /**
  * Mode used to transcribe and translate media.
@@ -62,15 +62,6 @@ export type PresetSummary = {
   settings: PresetSettings;
 };
 
-/**
- * One Whisper timestamp chunk validated from a local transcription result.
- * 로컬 전사 결과에서 검증된 Whisper 타임스탬프 청크 하나.
- */
-export type WhisperChunk = {
-  timestamp: [number, number];
-  text: string;
-};
-
 // Prompt used when the LLM transcribes and translates media.
 // LLM이 미디어를 전사하고 번역할 때 사용하는 프롬프트.
 export const LLM_MODE_PROMPT =
@@ -104,19 +95,6 @@ const VIDEO_FILE_EXTENSIONS: readonly string[] = [
   "avi",
   "mov",
 ];
-
-/**
- * Progress state accumulated while downloading the local Whisper model.
- * 로컬 Whisper 모델을 다운로드하는 동안 누적되는 진행 상태.
- */
-type WhisperProgressState = {
-  [key: string]: {
-    name: string;
-    file: string;
-    status: string;
-    progress?: number;
-  };
-};
 
 /**
  * Returns the prompt for the selected subtitle mode.

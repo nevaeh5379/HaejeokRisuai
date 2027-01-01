@@ -26,7 +26,7 @@ export interface ChatGenerationOverrides {
 }
 
 type DefinedOverrides = {
-  [K in keyof ChatGenerationOverrides]: Exclude<
+  [K in keyof ChatGenerationOverrides]-?: Exclude<
     ChatGenerationOverrides[K],
     undefined
   >;
@@ -38,7 +38,7 @@ export function generationOverride<K extends keyof ChatGenerationOverrides>(
   fallback: DefinedOverrides[K],
 ): DefinedOverrides[K] {
   if (!overrides) return fallback;
-  const record: { [P in keyof DefinedOverrides]: DefinedOverrides[P] | undefined } =
+  const record: { [P in keyof DefinedOverrides]?: DefinedOverrides[P] | undefined } =
     overrides;
   const value = record[key];
   return value === undefined ? fallback : value;

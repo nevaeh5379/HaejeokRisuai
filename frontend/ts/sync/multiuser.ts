@@ -297,10 +297,8 @@ function handleSafeResponseFromRoom(message: SafeResponseMessage): void {
  */
 async function handleRoomData(
   connection: DataConnection,
-  data: PeerDataInput,
+  message: ReciveData,
 ): Promise<void> {
-  const message = parseReciveData(data);
-  if (!message) return;
   switch (message.type) {
     case "request-char":
       await requestChar(connection);
@@ -332,7 +330,8 @@ function installRoomConnectionHandlers(connection: DataConnection): void {
   console.log("new connection", connection);
 
   connection.on("data", (data) => {
-    void handleRoomData(connection, data);
+    const message = parseReciveData(data);
+    if (message) void handleRoomData(connection, message);
   });
 
   connection.on("close", function () {
@@ -416,9 +415,7 @@ async function applyReceivedChat(incoming: LegacyChat): Promise<void> {
  * Dispatches one validated message received on the join-side connection.
  * 조인 측 연결에서 수신한 검증된 메시지 하나를 디스패치함.
  */
-async function handleJoinData(data: PeerDataInput): Promise<void> {
-  const message = parseReciveData(data);
-  if (!message) return;
+async function handleJoinData(message: ReciveData): Promise<void> {
   switch (message.type) {
     case "receive-char":
       await importHostCharacter(message.data);
@@ -466,7 +463,8 @@ async function waitForJoinConnection(
   });
 
   connection.on("data", (data) => {
-    void handleJoinData(data);
+    const message = parseReciveData(data);
+    if (message) void handleJoinData(message);
   });
 
   connection.on("close", function () {

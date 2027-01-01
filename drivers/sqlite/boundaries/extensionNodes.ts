@@ -194,14 +194,14 @@ function buildObjectNode(
   ctx: NodeBuildContext,
   depth: number,
 ): SqlRow {
-  const objectValue: SqlRow = {};
+  const entries = new Map<string, unknown>();
   for (const child of children) {
     const decodedChild = buildNodeValue(child, ctx, depth);
     if (decodedChild !== undefined) {
-      objectValue[decodeNodeKey(child)] = decodedChild;
+      entries.set(decodeNodeKey(child), decodedChild);
     }
   }
-  return objectValue;
+  return Object.fromEntries(entries);
 }
 
 /**
@@ -517,14 +517,16 @@ export class ExtensionNodeStreamBuilder {
   /** Materializes one object container node into a plain JS object. 객체 컨테이너 노드 하나를 일반 JS 객체로 구체화한다. */
   private materializeObject(nodeId: number): SqlRow {
     const objEntries = this.objectContainers.get(nodeId) ?? [];
-    const result: SqlRow = {};
+    const entries = new Map<string, unknown>();
     for (const [key, ref] of objEntries) {
-      result[key] =
+      entries.set(
+        key,
         ref.kind === "container"
           ? this.materializeContainer(ref.nodeId)
-          : ref.value;
+          : ref.value,
+      );
     }
-    return result;
+    return Object.fromEntries(entries);
   }
 
   /** Materializes one container node recursively into plain JS objects and arrays. 컨테이너 노드 하나를 재귀적으로 일반 JS 객체와 배열로 구체화한다. */

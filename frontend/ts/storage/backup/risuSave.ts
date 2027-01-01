@@ -88,7 +88,8 @@ const characterBlockSchema = z.union([
  */
 function stripTopLevelDefault(schema: z.ZodType): z.ZodType {
   if (schema instanceof z.ZodDefault || schema instanceof z.ZodPrefault) {
-    return stripTopLevelDefault(schema.unwrap());
+    const inner = schema.unwrap();
+    return inner instanceof z.ZodType ? stripTopLevelDefault(inner) : schema;
   }
   return schema;
 }

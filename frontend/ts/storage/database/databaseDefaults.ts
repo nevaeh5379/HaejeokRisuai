@@ -1,11 +1,10 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { isNodeServer, isTauri } from "../../core/platform";
 import { defaultHotkeys } from "../../gui/defaulthotkeys";
 import { createHypaV3Preset } from "../../process/memory/hypav3Preset";
 import { normalizeTranslatorPresetState } from "../../translator/presets";
-import { safeStructuredClone } from "../../util/polyfill";
 import { applyLocalBackupPerformanceDefaults } from "../backup/localBackupPerformance";
-import { presetTemplate } from "../presets/presetDefaults";
 import type { LegacyDatabaseSnapshot } from "./legacyDatabaseSchema";
 
 type NormalizedDatabaseTarget = Database | LegacyDatabaseSnapshot;
@@ -129,6 +128,20 @@ function normalizeHotkeys(data: NormalizedDatabaseTarget): void {
   }
 }
 
+function toLegacyHypaV3Preset(
+  name: string,
+  existingSettings: Parameters<typeof createHypaV3Preset>[1],
+) {
+  const preset = createHypaV3Preset(name, existingSettings);
+  return {
+    name: preset.name,
+    settings: {
+      summarizationModel: "",
+      ...preset.settings,
+    },
+  };
+}
+
 /**
  * Normalizes HypaV3 presets, translator presets, overload flag, and fallback models.
  * HypaV3 프리셋, 번역 프리셋, 과부하 플래그, 폴백 모델을 정규화함.
@@ -138,14 +151,14 @@ function normalizeFeatureMigrations(data: NormalizedDatabaseTarget): void {
     const prompt =
       data.hypaV3Settings.summarizationPrompt || data.supaMemoryPrompt;
     data.hypaV3Presets = [
-      createHypaV3Preset("Default", {
+      toLegacyHypaV3Preset("Default", {
         ...data.hypaV3Settings,
         summarizationPrompt: prompt,
       }),
     ];
   } else {
     data.hypaV3Presets = data.hypaV3Presets.map((entry, index) =>
-      createHypaV3Preset(entry.name || `Preset ${index + 1}`, entry.settings),
+      toLegacyHypaV3Preset(entry.name || `Preset ${index + 1}`, entry.settings),
     );
   }
   const translator = normalizeTranslatorPresetState({
@@ -172,9 +185,7 @@ function normalizeFeatureMigrations(data: NormalizedDatabaseTarget): void {
  * 플랫폼 런타임 제약과 로컬 백업 성능 한도를 적용함.
  */
 function normalizeRuntimePolicy(data: NormalizedDatabaseTarget): void {
-  if ("localBackupDatabasePageRecords" in data) {
-    applyLocalBackupPerformanceDefaults(data);
-  }
+  applyLocalBackupPerformanceDefaults(data);
   if (!isNodeServer && !isTauri) {
     data.promptInfoInsideChat = false;
   }
@@ -250,9 +261,14 @@ function normalizeSelectedPersona(data: NormalizedDatabaseTarget): void {
  */
 function normalizeBotPresets(data: NormalizedDatabaseTarget): void {
   if (data.botPresets.length === 0) {
+    const { promptTemplate, thinkingTokens, ...basePreset } = presetSchema.parse({});
     data.botPresets = [
       {
-        ...safeStructuredClone(presetTemplate),
+        ...basePreset,
+        ...(promptTemplate ? { promptTemplate } : {}),
+        ...(thinkingTokens !== null ? { thinkingTokens } : {}),
+        openAIKey: "",
+        forceReplaceUrl2: "",
         name: "Default",
       },
     ];

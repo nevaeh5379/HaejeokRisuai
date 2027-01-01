@@ -113,11 +113,27 @@
      * @param row - Audit row JSON object. 감사 행 JSON 객체.
      * @returns Role and snippet summary text. 역할 및 스니펫 요약 텍스트.
      */
+    /**
+     * Reads a primitive row field formatted as a non-empty summary string.
+     * 요약 표시용 원시 행 필드를 문자열로 읽음.
+     *
+     * @param row - Audit row object. 감사 행 객체.
+     * @param key - Field key to read. 읽을 필드 키.
+     * @returns Stringified primitive value, or an empty string. 문자열화된 원시 값 또는 빈 문자열.
+     */
+    function readScalarText(row: NodePostgresTableRow, key: string): string {
+        const value = readRowValue(row, key)
+        if (typeof value === 'string') return value
+        if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+        return ''
+    }
+
     function formatMessageSummary(row: NodePostgresTableRow): string {
-        const role = row.role ? `[${String(row.role)}] ` : ''
+        const roleVal = readScalarText(row, 'role')
+        const role = roleVal ? `[${roleVal}] ` : ''
         const text = getMessageText(row)
         const snippet = text.slice(0, 50).replace(/\n/g, ' ')
-        const idPart = row.id ? String(row.id) : ''
+        const idPart = readScalarText(row, 'id')
         return `${role}${snippet || idPart}`
     }
 
@@ -130,11 +146,12 @@
      * @returns Label summary or null when not applicable. 적용되지 않으면 null 또는 레이블 요약.
      */
     function getCharacterOrChatSummary(tableName: string, row: NodePostgresTableRow): string | null {
-        if (tableName.includes('character') && row.name) {
-            return `Character: ${String(row.name)}`
+        const nameVal = readScalarText(row, 'name')
+        if (tableName.includes('character') && nameVal) {
+            return `Character: ${nameVal}`
         }
-        if (tableName.includes('chat') && row.name) {
-            return `Chat: ${String(row.name)}`
+        if (tableName.includes('chat') && nameVal) {
+            return `Chat: ${nameVal}`
         }
         return null
     }
@@ -148,11 +165,13 @@
      * @returns Setting/identifier summary or an empty string. 설정/식별자 요약 또는 빈 문자열.
      */
     function getSettingOrIdSummary(tableName: string, row: NodePostgresTableRow): string {
-        if (tableName.includes('setting') && row.key) {
-            return `Setting: ${String(row.key)}`
+        const keyVal = readScalarText(row, 'key')
+        if (tableName.includes('setting') && keyVal) {
+            return `Setting: ${keyVal}`
         }
-        if (row.id) return `ID: ${String(row.id)}`
-        if (row.key) return `Key: ${String(row.key)}`
+        const idVal = readScalarText(row, 'id')
+        if (idVal) return `ID: ${idVal}`
+        if (keyVal) return `Key: ${keyVal}`
         return ''
     }
 

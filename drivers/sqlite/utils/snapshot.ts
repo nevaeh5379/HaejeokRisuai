@@ -8,6 +8,10 @@ import {
   createMessageRelations,
   rebuildDatabaseGraph,
 } from "../kysely/commonHelpers.ts";
+import {
+  characterAttributeRowSchema,
+  chatAttributeRowSchema,
+} from "../../common/rowSchemas.ts";
 import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
 import { rebuildCharacter, rebuildMessage } from "../codecs/relationalCodec.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
@@ -256,7 +260,9 @@ function rebuildSnapshotGraph(
     chats: chatCore.chats,
     messages: messageRows.messages,
     characterRelations: createCharacterRelations({
-      attributes: charCore.charAttributes,
+      attributes: charCore.charAttributes.map((row) =>
+        characterAttributeRowSchema.parse(row),
+      ),
       tags: charCore.charTags,
       greetings: charCore.charGreetings,
       biases: charCore.charBiases,
@@ -270,7 +276,9 @@ function rebuildSnapshotGraph(
       lore: charRelations.charLore,
     }),
     chatRelations: createChatRelations({
-      attributes: chatCore.chatAttributes,
+      attributes: chatCore.chatAttributes.map((row) =>
+        chatAttributeRowSchema.parse(row),
+      ),
       suggestions: chatCore.chatSuggestions,
       modules: chatCore.chatModules,
       scriptState: chatCore.chatScriptState,

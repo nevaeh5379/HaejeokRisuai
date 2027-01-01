@@ -43,6 +43,38 @@ export interface StreamPortResult {
   cleanups: (() => void)[];
 }
 
+/**
+ * Adapts an unknown-chunk `ReadableStream` from plugin RPC into a `ReadableStream<string>`.
+ * 플러그인 RPC에서 받은 미확인 청크 `ReadableStream`을 `ReadableStream<string>`으로 변환함.
+ *
+ * @param stream - Source readable stream from plugin callback. 플러그인 콜백의 원본 읽기 스트림.
+ * @returns Readable stream emitting string chunks. 문자열 청크를 방출하는 읽기 스트림.
+ */
+export function toStringReadableStream(
+  stream: ReadableStream<unknown>,
+): ReadableStream<string> {
+  const decoder = new TextDecoder();
+  return stream.pipeThrough(
+    new TransformStream<unknown, string>({
+      transform(chunk, controller) {
+        if (typeof chunk === "string") {
+          controller.enqueue(chunk);
+        } else if (chunk instanceof Uint8Array) {
+          controller.enqueue(decoder.decode(chunk, { stream: true }));
+        } else if (typeof chunk === "number" || typeof chunk === "boolean") {
+          controller.enqueue(String(chunk));
+        } else if (chunk !== null && chunk !== undefined) {
+          controller.enqueue(JSON.stringify(chunk));
+        }
+      },
+      flush(controller) {
+        const tail = decoder.decode();
+        if (tail) controller.enqueue(tail);
+      },
+    }),
+  );
+}
+
 /** Checks whether a value is a plain object literal with `Object.prototype`. `Object.prototype`을 가진 일반 객체 리터럴인지 확인함. */
 function isPlainLiteralObject(value: object): boolean {
   return (

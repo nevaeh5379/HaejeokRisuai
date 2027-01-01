@@ -3,6 +3,7 @@ import { z } from "zod";
 import { toBoundaryError } from "../../../shared/protocol/boundaries/error.ts";
 import {
   applyGenerationInfo,
+  buildPluginExtensionPayload as buildPluginExtensionPayloadBoundary,
   normalizeJsonText,
   parseJsonText,
   readSqlRowProperty,
@@ -10,7 +11,6 @@ import {
   type GenerationInfoOverrides,
 } from "../boundaries/migrationCodec.ts";
 import type { SqlRow } from "../../common/sqlDialect.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
 import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import type {
   splitCharacter,
@@ -265,18 +265,7 @@ export async function loadExistingTables(
  * @returns Plugin extension payload. 플러그인 확장 페이로드.
  */
 export function buildPluginExtensionPayload(decoded: SqlRow): SqlRow {
-  let ext: SqlRow = {
-    arguments: readSqlRowProperty(decoded, "arguments") ?? {},
-    realArg: readSqlRowProperty(decoded, "realArg") ?? {},
-    customLink: readSqlRowProperty(decoded, "customLink") ?? [],
-    argMeta: readSqlRowProperty(decoded, "argMeta") ?? {},
-    allowedIPC: readSqlRowProperty(decoded, "allowedIPC") ?? [],
-  };
-  for (const key of Object.keys(decoded)) {
-    if (PLUGIN_CORE_KEYS.has(key) || Object.hasOwn(ext, key)) continue;
-    ext = withProperty(ext, key, readSqlRowProperty(decoded, key));
-  }
-  return ext;
+  return buildPluginExtensionPayloadBoundary(decoded, PLUGIN_CORE_KEYS);
 }
 
 /**

@@ -115,7 +115,7 @@ async function extractMessageChoiceJson(
 ): Promise<string> {
   if (!first?.message) throw new Error("Missing response message");
   return extractJSON(
-    first.message.content ?? "",
+    typeof first.message.content === "string" ? first.message.content : "",
     extractJsonKey,
     await resolveRequestParserContext(arg),
   );
@@ -221,7 +221,11 @@ async function handleMultiGenResponse(
     const parserContext = await resolveRequestParserContext(arg);
     const result: ["char", string][] = choices.map((choice) => [
       "char",
-      extractJSON(choice.message?.content ?? "", extractJsonKey, parserContext),
+      extractJSON(
+        typeof choice.message?.content === "string" ? choice.message.content : "",
+        extractJsonKey,
+        parserContext,
+      ),
     ]);
     return { type: "multiline", result };
   }

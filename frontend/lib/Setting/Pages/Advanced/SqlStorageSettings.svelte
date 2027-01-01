@@ -323,7 +323,9 @@
         backupVendor = backupConfig.vendor
         backupPgConnectionString = backupConfig.params.connectionString ?? ''
         backupPoolMax = coerceNumberValue(backupConfig.params.poolMax, 10)
-        applyBackupVendorParams(backupConfig.vendor, backupConfig.params)
+        if (backupConfig.vendor) {
+            applyBackupVendorParams(backupConfig.vendor, backupConfig.params)
+        }
         backupMirroring = backupConfig.mirroring.enabled
         backupSnapshotEnabled = backupConfig.snapshot.enabled
         backupSnapshotInterval = backupConfig.snapshot.intervalMinutes || 60

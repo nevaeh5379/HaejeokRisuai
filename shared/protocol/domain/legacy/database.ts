@@ -500,6 +500,10 @@ export interface Database {
   lastLoadedLoadoutName: string;
   moveInsteadOfCopyOnCMPConvert?: boolean;
   skipSavingAssetsOnWebSync?: boolean;
+  localBackupDatabasePageRecords?: number;
+  localBackupFragmentRecords?: number;
+  localBackupWriterBufferKiB?: number;
+  localBackupProgressUpdateMs?: number;
 }
 
 export type FormatingOrderItem =

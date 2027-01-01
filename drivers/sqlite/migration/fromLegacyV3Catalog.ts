@@ -498,10 +498,11 @@ export async function migrateLegacyV3Modules(
           record.module_id,
         )
       : null;
-    const payload: SqlRow = decoded
-      ? { ...decoded, id: record.module_id }
-      : { id: record.module_id };
-    delete payload.position;
+    const payload: SqlRow = Object.fromEntries(
+      Object.entries(
+        decoded ? { ...decoded, id: record.module_id } : { id: record.module_id },
+      ).filter(([key]) => key !== "position"),
+    );
 
     await trx
       .insertInto("system.module_records")

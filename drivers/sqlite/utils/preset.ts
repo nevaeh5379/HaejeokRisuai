@@ -418,11 +418,11 @@ export async function buildInitialPresetRecord(fields: PresetUpdate & { name: st
   contentHash: string;
 }> {
   const { name } = fields;
-  let data: object = { name };
+  let data: Partial<PresetFields> = { name };
   for (const key of PRESET_SETTING_KEY_LIST) {
     const value = PRESET_SETTING_DEFAULTS[key]();
     if (value !== undefined) {
-      data = withProperty(data, key, value);
+      data = { ...data, [key]: value };
     }
   }
 
@@ -527,7 +527,7 @@ export function decodePresetRow<K extends keyof PresetFields>(
   for (const key of keys) {
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, key, value);
+      result = { ...result, [key]: value };
     }
   }
   return projectFields(result, keys);
@@ -549,7 +549,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
     if (key === "id" || key === "position") continue;
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, key, value);
+      result = { ...result, [key]: value };
     }
   }
 

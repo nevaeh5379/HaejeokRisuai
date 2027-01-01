@@ -1,5 +1,6 @@
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { naiSettingsSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { z } from "zod";
 import { parseDefinedWithSchema } from "../../boundaries/storage";
 
@@ -9,25 +10,6 @@ const legacyPresetAliases = [
   { legacy: "presetRegex", current: "regex" },
   { legacy: "reasoningEffort", current: "reasonEffort" },
 ] as const;
-
-const naiSettingsAliasSchema = z.strictObject({
-  topK: z.number(),
-  topP: z.number(),
-  topA: z.number(),
-  tailFreeSampling: z.number(),
-  repetitionPenalty: z.number(),
-  repetitionPenaltyRange: z.number(),
-  repetitionPenaltySlope: z.number(),
-  repostitionPenaltyPresence: z.number(),
-  seperator: z.string(),
-  frequencyPenalty: z.number(),
-  presencePenalty: z.number(),
-  typicalp: z.number(),
-  starter: z.string(),
-  mirostat_lr: z.number().optional(),
-  mirostat_tau: z.number().optional(),
-  cfg_scale: z.number().optional(),
-});
 
 const customScriptAliasSchema = z.strictObject({
   comment: z.string(),
@@ -39,8 +21,8 @@ const customScriptAliasSchema = z.strictObject({
 });
 
 const legacyPresetFieldsSchema = z.strictObject({
-  NAIsettings: naiSettingsAliasSchema.optional(),
-  NAISettings: naiSettingsAliasSchema.optional(),
+  NAIsettings: naiSettingsSchema.optional(),
+  NAISettings: naiSettingsSchema.optional(),
   presetRegex: z.array(customScriptAliasSchema).optional(),
   regex: z.array(customScriptAliasSchema).optional(),
   reasoningEffort: z.number().optional(),
@@ -92,10 +74,14 @@ export function writeLegacyPresetFields(root: object): object {
   const next = new Map(Object.entries(root));
   for (const { legacy, current } of legacyPresetAliases) {
     if (!next.has(current)) continue;
-    const value = parseDefinedWithSchema(
-      legacyPresetFieldsSchema.shape[current],
-      next.get(current),
-    );
+    let value: PresetFields["NAISettings"] | PresetFields["regex"] | PresetFields["reasonEffort"] | undefined;
+    if (current === "NAISettings") {
+      value = parseDefinedWithSchema(legacyPresetFieldsSchema.shape.NAISettings, next.get(current));
+    } else if (current === "regex") {
+      value = parseDefinedWithSchema(legacyPresetFieldsSchema.shape.regex, next.get(current));
+    } else {
+      value = parseDefinedWithSchema(legacyPresetFieldsSchema.shape.reasonEffort, next.get(current));
+    }
     next.delete(current);
     next.set(legacy, value);
   }

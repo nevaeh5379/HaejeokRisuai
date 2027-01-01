@@ -274,6 +274,8 @@ export async function LoadLocalBackup(): Promise<void> {
     }
     new BrowserFilePicker(reportLoadFailure).open();
   } catch (error) {
-    reportLoadFailure(error);
+    reportLoadFailure(
+      error instanceof Error ? error : new Error(String(error)),
+    );
   }
 }

@@ -6,6 +6,7 @@ import {
   PRESET_SETTING_KEYS,
   presetSchema,
 } from "@risuai/protocol/domain/presetSchema.ts";
+import { legacyDatabaseSchema } from "./legacyDatabaseSchema";
 
 /**
  * Builds a detached legacy aggregate snapshot only at serialization and
@@ -126,5 +127,5 @@ export async function createDatabaseSnapshot(): Promise<Database> {
     modules,
     enabledModules,
   };
-  return safeStructuredClone(target);
+  return safeStructuredClone(legacyDatabaseSchema.parse(target));
 }

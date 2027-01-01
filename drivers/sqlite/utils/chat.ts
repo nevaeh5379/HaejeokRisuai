@@ -21,7 +21,7 @@ import {
 } from "../../common/domainSchemas.ts";
 import { decodeJsonColumnWithSchema } from "../boundaries/sqlCells.ts";
 import { z } from "zod";
-import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { projectFields } from "../../common/fieldProjection.ts";
 import { chatFieldsBase } from "../../common/projectionBases.ts";
 import type {
   ChatAttributeValueRow,
@@ -250,11 +250,10 @@ export function rebuild<K extends keyof ChatFields>(
   let result = chatFieldsBase();
   for (const key of keys) {
     const reader = CHAT_FIELD_READERS[key];
-    result = withProperty(
-      result,
-      key,
-      structuredClone(reader(row, related)),
-    );
+    result = {
+      ...result,
+      [key]: structuredClone(reader(row, related)),
+    };
   }
   return projectFields(result, keys);
 }

@@ -24,7 +24,6 @@ import {
   naiImgConfigSchema,
   novelaiSchema,
   openaiCompatImageSchema,
-  pluginCustomStorageSchema,
   pluginSchema,
   promptDiffPrefsSchema,
   sdConfigSchema,
@@ -407,7 +406,9 @@ export const settingFieldsSchema = z.strictObject({
   showFirstMessagePages: z.boolean(),
   streamGeminiThoughts: z.boolean(),
   hubServerType: z.string().optional(),
-  pluginCustomStorage: pluginCustomStorageSchema.unwrap(),
+  pluginCustomStorage: z
+    .instanceof(Object)
+    .refine((value) => !Array.isArray(value), "Expected plain object"),
   ImagenModel: z.string(),
   ImagenImageSize: z.string(),
   ImagenAspectRatio: z.string(),

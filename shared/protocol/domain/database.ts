@@ -378,7 +378,7 @@ export interface DatabaseSettings extends PresetSettings {
   realmDirectOpen: boolean;
   blockedRealmCreators: BlockedRealmCreator[];
   /** Upstream save key/value namespace payloads keyed by namespace name. */
-  upstreamSaveKV?: object;
+  upstreamSaveKV?: Record<string, string | Record<string, string>>;
   OaiCompAPIKeys: { [key: string]: string };
   inlayErrorResponse: boolean;
   bulkEnabling: boolean;

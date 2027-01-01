@@ -205,15 +205,9 @@ const providerMessageSchema = z.object({
   reasoning: z.string().optional(),
 });
 
-export type ProviderMessage = Omit<
-  z.infer<typeof providerMessageSchema>,
-  "content"
-> & {
-  content?:
-    | string
-    | ProviderContentPart[]
-    | z.infer<typeof providerReasoningValueSchema>
-    | null;
+export type ProviderMessage = Omit<z.infer<typeof providerMessageSchema>, "content" | "tool_calls"> & {
+  content?: string | ProviderContentPart[] | z.infer<typeof providerReasoningValueSchema> | null;
+  tool_calls?: { id?: string; type?: string; function?: { name?: string; arguments?: string | object } }[];
 };
 
 const novelAILogitBiasEntrySchema = z.object({
@@ -554,15 +548,19 @@ export const providerRequestBodySchema = z.object({
   skip_special_tokens: z.boolean().optional(),
   grammar_string: z.string().optional(),
 });
-export type ProviderRequestBody = Omit<
-  z.infer<typeof providerRequestBodySchema>,
-  "chat_history" | "input" | "messages" | "contents" | "system"
-> & {
+export type ProviderToolSpec = Omit<z.infer<typeof providerToolSchema>, "parameters" | "input_schema" | "function"> & {
+  parameters?: object | null;
+  input_schema?: object | null;
+  function?: { name?: string; description?: string; parameters?: object | null; strict?: boolean };
+};
+
+export type ProviderRequestBody = Omit<z.infer<typeof providerRequestBodySchema>, "chat_history" | "input" | "messages" | "contents" | "system" | "tools"> & {
   chat_history?: ProviderMessage[];
   input?: string | ProviderMessage[];
   messages?: ProviderMessage[];
   contents?: { role?: string; parts?: ProviderContentPart[] }[];
   system?: string | ProviderContentPart[];
+  tools?: ProviderToolSpec[] | { functionDeclarations: { name: string; description?: string; parameters?: object | null }[] };
 };
 
 export const nodeProviderExecutionPayloadSchema = z.strictObject({

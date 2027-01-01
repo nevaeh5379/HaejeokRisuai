@@ -28,6 +28,7 @@ import {
   type SettingValueRowLike,
 } from "../codecs/settingsCodec.ts";
 import { toSettingValue } from "../../common/boundaries/settingColumns.ts";
+import { normalizeBindValue } from "../boundaries/sqlCells.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import {
   chunkIds,
@@ -242,15 +243,6 @@ async function writeSettingValues(
  * @param value - Raw column value from the relation projector. 관계 투영기가 만든 원시 컬럼 값.
  * @returns SQLite-compatible primitive or `null`. SQLite 호환 기본 값 또는 `null`.
  */
-function toSqliteRelationBindValue(
-  value: string | number | boolean | object | null | undefined,
-): string | number | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "boolean") return value ? 1 : 0;
-  if (typeof value === "number" || typeof value === "string") return value;
-  return JSON.stringify(value);
-}
-
 /** Inserts projected rows of a relation table in bounded batches. 관계 테이블의 투영 행을 배치로 삽입한다. */
 async function insertProjectedRelationRows<T extends SettingRelationTableName>(
   trx: Transaction<PostgresDatabase>,
@@ -268,7 +260,7 @@ async function insertProjectedRelationRows<T extends SettingRelationTableName>(
         sql`(${sql.join(
           def.columns.map((col) => {
             const value = row[col];
-            return sql`${toSqliteRelationBindValue(value)}`;
+            return sql`${normalizeBindValue(value)}`;
           }),
           sql`, `,
         )})`,

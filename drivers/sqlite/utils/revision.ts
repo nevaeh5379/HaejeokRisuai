@@ -146,7 +146,7 @@ export async function beginRevision(
   await trx
     .updateTable("system.storage_meta")
     .set((eb) => ({
-      revision: sql<string>`${eb.ref("revision")} + 1`,
+      revision: sql<number>`${eb.ref("revision")} + 1`,
       initialized: true,
       updated_at: sqliteNow(),
     }))
@@ -346,7 +346,7 @@ export async function getRevisionDetails(
       "restored_from_revision",
       "created_at",
     ])
-    .where("id", "=", String(id))
+    .where("id", "=", id)
     .executeTakeFirst();
 
   if (!revision) return null;
@@ -362,7 +362,7 @@ export async function getRevisionDetails(
       "after_row",
       "recorded_at",
     ])
-    .where("revision_id", "=", String(id))
+    .where("revision_id", "=", id)
     .orderBy("sequence", "asc")
     .execute();
 
@@ -435,7 +435,7 @@ export async function getRevisionDiff(
   const existing = await db
     .selectFrom("system.revisions")
     .select("id")
-    .where("id", "in", [String(parsedBase), String(parsedTarget)])
+    .where("id", "in", [parsedBase, parsedTarget])
     .execute();
   const existingIds = new Set(existing.map((row) => row.id));
   if (!existingIds.has(parsedBase) || !existingIds.has(parsedTarget)) {
@@ -456,8 +456,8 @@ export async function getRevisionDiff(
       "after_row",
       "recorded_at",
     ])
-    .where("revision_id", ">", String(minId))
-    .where("revision_id", "<=", String(maxId))
+    .where("revision_id", ">", minId)
+    .where("revision_id", "<=", maxId)
     .orderBy("sequence", "asc")
     .execute();
 
@@ -547,7 +547,7 @@ export async function previewRestoreRevision(
   const target = await db
     .selectFrom("system.revisions")
     .select("id")
-    .where("id", "=", String(targetRevisionId))
+    .where("id", "=", targetRevisionId)
     .executeTakeFirst();
   if (!target) return null;
 
@@ -562,7 +562,7 @@ export async function previewRestoreRevision(
   const auditRows = await db
     .selectFrom("system.audit_log")
     .select(["sequence", "table_name", "operation"])
-    .where("revision_id", ">", String(targetRevisionId))
+    .where("revision_id", ">", targetRevisionId)
     .orderBy("sequence", "desc")
     .execute();
 
@@ -644,7 +644,7 @@ async function loadRestoreContext(
   const initializedRow = await trx
     .selectFrom("system.revisions")
     .select("database_initialized")
-    .where("id", "<=", String(targetRevisionId))
+    .where("id", "<=", targetRevisionId)
     .where("database_initialized", "is not", null)
     .orderBy("id", "desc")
     .limit(1)
@@ -766,7 +766,7 @@ export async function restoreRevision(
     const target = await trx
       .selectFrom("system.revisions")
       .select("id")
-      .where("id", "=", String(targetRevisionId))
+      .where("id", "=", targetRevisionId)
       .executeTakeFirst();
     if (!target) {
       throw new PostgresPayloadError("The requested revision does not exist");
@@ -783,8 +783,8 @@ export async function restoreRevision(
         "before_row",
         "after_row",
       ])
-      .where("revision_id", ">", String(targetRevisionId))
-      .where("revision_id", "<", String(context.restoreRevisionId))
+      .where("revision_id", ">", targetRevisionId)
+      .where("revision_id", "<", context.restoreRevisionId)
       .orderBy("sequence", "desc")
       .execute();
 

@@ -1,14 +1,14 @@
 import { encodeJsonValue } from "../../../postgres/jsonCodec.ts";
 import type { CharacterUpdate } from "../../../../shared/protocol/domain/character.ts";
 import type { Insertable } from "kysely";
-import type { CharacterTables } from "../../../../shared/protocol/tables/character.ts";
+import type { SqliteDatabase } from "../../kysely/type.ts";
 import { CHARACTER_RELATIONS } from "../../codecs/relationalCodec.ts";
 import { typedKeys } from "../../utils/keys.ts";
 
 export type Key = keyof typeof CHARACTER_RELATIONS;
 export type Rows = {
   [K in Key]?: Insertable<
-    CharacterTables[(typeof CHARACTER_RELATIONS)[K]["table"]]
+    SqliteDatabase[(typeof CHARACTER_RELATIONS)[K]["table"]]
   >[];
 };
 

@@ -68,8 +68,12 @@ export async function encodeStreamingDatabasePayload(
   return await encodeStreamingBackupValue(
     value,
     entryName,
-    async (data: unknown): Promise<Uint8Array> =>
-      await encodeRisuSaveLegacyAsync(data, "compression"),
+    async (data: unknown): Promise<Uint8Array> => {
+      if (typeof data !== "object" || data === null) {
+        throw new TypeError("Streaming backup payload must be an object");
+      }
+      return await encodeRisuSaveLegacyAsync(data, "compression");
+    },
     encryptionKey,
   );
 }

@@ -25,8 +25,8 @@ function collectThumbnailKeys(
   characterOrder: (string | folder)[],
 ): Set<string> {
   const keys = new Set<string>();
-  const addImage = (value: string | undefined) => {
-    addImageThumbnailKey(keys, IMAGE_EXTENSION_PATTERN, value);
+  const addImage = (value: string | null | undefined) => {
+    addImageThumbnailKey(keys, IMAGE_EXTENSION_PATTERN, value ?? undefined);
   };
 
   const imageByCharacterId = new Map(

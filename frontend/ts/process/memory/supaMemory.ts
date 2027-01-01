@@ -136,7 +136,7 @@ function buildSupaNodeRequest(options: {
     chats,
     currentTokens,
     maxContextTokens,
-    room: { id: room.id, supaMemoryData: room.supaMemoryData },
+    room: { id: room.id, supaMemoryData: room.supaMemoryData ?? "" },
     character: { id: char.chaId, name: char.name, type: char.type },
     config: {
       hypaModel: db.hypaModel,
@@ -147,9 +147,9 @@ function buildSupaNodeRequest(options: {
       removePunctuationHypa: db.removePunctuationHypa,
       userName,
       customEmbedding: {
-        url: db.hypaCustomSettings.url,
-        key: db.hypaCustomSettings.key,
-        model: db.hypaCustomSettings.model,
+        url: db.hypaCustomSettings.url ?? "",
+        key: db.hypaCustomSettings.key ?? "",
+        model: db.hypaCustomSettings.model ?? "",
       },
       voyageApiKey: db.voyageApiKey,
     },

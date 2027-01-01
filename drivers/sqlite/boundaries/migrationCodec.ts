@@ -180,30 +180,65 @@ export async function writeSettingRow(
 }
 
 /**
- * Merges core generation metadata columns into `merged.generationInfo` when
- * at least one column is non-null.
- * 핵심 생성 메타데이터 컬럼 중 하나 이상이 null이 아닐 때 `merged.generationInfo`에 병합한다.
+ * Returns a shallow copy of `merged` with core generation metadata columns
+ * merged into `generationInfo` when at least one column is non-null.
+ * 핵심 생성 메타데이터 컬럼 중 하나 이상이 null이 아닐 때 `generationInfo`에 병합한
+ * `merged`의 얕은 복사본을 반환한다.
  *
  * @param merged - Target message JSON object. 대상 메시지 JSON 객체.
  * @param existing - Existing `generationInfo` value from extension or JSON payload. 확장 노드 또는 JSON 페이로드의 기존 `generationInfo` 값.
  * @param overrides - Core generation column values. 핵심 생성 컬럼 값.
+ * @returns Message object with merged `generationInfo`. `generationInfo`가 병합된 메시지 객체.
  */
 export function applyGenerationInfo(
   merged: SqlRow,
   existing: unknown,
   overrides: GenerationInfoOverrides,
-): void {
+): SqlRow {
   if (
     overrides.model === null &&
     overrides.inputTokens === null &&
     overrides.outputTokens === null
   ) {
-    return;
+    return merged;
   }
   const parsed = sqliteV1MessageGenerationInfoSchema.safeParse(existing);
-  const generationInfo: SqlRow = { ...(parsed.success ? parsed.data : {}) };
-  if (overrides.model !== null) generationInfo.model = overrides.model;
-  if (overrides.inputTokens !== null) generationInfo.inputTokens = overrides.inputTokens;
-  if (overrides.outputTokens !== null) generationInfo.outputTokens = overrides.outputTokens;
-  merged.generationInfo = generationInfo;
+  const generationInfo = {
+    ...(parsed.success ? parsed.data : {}),
+    ...(overrides.model !== null ? { model: overrides.model } : {}),
+    ...(overrides.inputTokens !== null
+      ? { inputTokens: overrides.inputTokens }
+      : {}),
+    ...(overrides.outputTokens !== null
+      ? { outputTokens: overrides.outputTokens }
+      : {}),
+  };
+  return { ...merged, generationInfo };
+}
+
+/**
+ * Builds the `system.plugin_values` payload preserving default plugin extension
+ * keys plus any extra fields from legacy plugin data.
+ * 기본 플러그인 확장 키와 레거시 플러그인 데이터의 추가 필드를 보존하는 `system.plugin_values` 페이로드를 생성한다.
+ *
+ * @param decoded - Decoded plugin extension object. 디코딩된 플러그인 확장 객체.
+ * @param coreKeys - Core plugin keys already stored in `system.plugin_records`. `system.plugin_records`에 이미 저장된 핵심 플러그인 키 집합.
+ * @returns Plugin extension payload. 플러그인 확장 페이로드.
+ */
+export function buildPluginExtensionPayload(
+  decoded: SqlRow,
+  coreKeys: ReadonlySet<string>,
+): SqlRow {
+  const entries = new Map<string, unknown>([
+    ["arguments", readSqlRowProperty(decoded, "arguments") ?? {}],
+    ["realArg", readSqlRowProperty(decoded, "realArg") ?? {}],
+    ["customLink", readSqlRowProperty(decoded, "customLink") ?? []],
+    ["argMeta", readSqlRowProperty(decoded, "argMeta") ?? {}],
+    ["allowedIPC", readSqlRowProperty(decoded, "allowedIPC") ?? []],
+  ]);
+  for (const key of Object.keys(decoded)) {
+    if (coreKeys.has(key) || entries.has(key)) continue;
+    entries.set(key, readSqlRowProperty(decoded, key));
+  }
+  return Object.fromEntries(entries);
 }
