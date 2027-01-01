@@ -3,6 +3,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
+import {
+  nonNegativeSafeIntegerSchema,
+  syncSessionIdSchema,
+} from "../../../../shared/protocol/domain/primitives.ts";
 import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   storageSyncFinalizedResultSchema,
@@ -18,14 +22,8 @@ import {
 export type { StorageSyncFinalizedResult } from "./storageSync.ts";
 
 export const STORAGE_SYNC_SESSION_FILE_VERSION = 1;
-const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-const nonNegativeSafeIntegerSchema = z.number().refine(
-  (value) => Number.isSafeInteger(value) && value >= 0,
-  "must be a non-negative safe integer",
-);
-
-const sessionIdSchema = z.string().regex(SESSION_ID_PATTERN);
+const sessionIdSchema = syncSessionIdSchema;
 const directionSchema = z.enum(["local-to-remote", "remote-to-local"]);
 const roleSchema = z.enum(["target", "source"]);
 
@@ -225,7 +223,7 @@ export class StorageSyncSessionPersistence {
   }
 
   sessionDirectory(id: string): string {
-    if (!SESSION_ID_PATTERN.test(id)) {
+    if (!sessionIdSchema.safeParse(id).success) {
       throw new Error("Invalid storage sync session id");
     }
     return path.join(this.rootPath, id);
@@ -253,7 +251,7 @@ export class StorageSyncSessionPersistence {
     for (const entry of fs.readdirSync(this.rootPath, {
       withFileTypes: true,
     })) {
-      if (!entry.isDirectory() || !SESSION_ID_PATTERN.test(entry.name)) {
+      if (!entry.isDirectory() || !sessionIdSchema.safeParse(entry.name).success) {
         continue;
       }
       const metadataPath = this.metadataPath(entry.name);

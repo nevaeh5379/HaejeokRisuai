@@ -1,14 +1,11 @@
 import type { RequestJsonValue } from "../../boundaries/request";
 import { z } from "zod";
+import {
+  jsonSchemaNodeSchema,
+  jsonSchemaPrimitiveSchema,
+} from "@risuai/protocol/domain/jsonSchema.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { OpenAIChatExtra, ResponseItem, ToolCall } from "./types";
-
-const toolEnumValueSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
 
 export const toolParameterSchema = z.strictObject({
   type: z.string().optional(),
@@ -19,7 +16,7 @@ export const toolParameterSchema = z.strictObject({
   get items() {
     return toolParameterSchema.optional();
   },
-  enum: z.array(toolEnumValueSchema).optional(),
+  enum: z.array(jsonSchemaPrimitiveSchema).optional(),
   format: z.string().optional(),
   nullable: z.boolean().optional(),
   maxLength: z.number().optional(),
@@ -66,33 +63,7 @@ export type ResponseReasoningValue = z.infer<
   typeof responseReasoningValueSchema
 >;
 
-const jsonSchemaPrimitiveSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
-
-export const jsonSchemaNodeSchema = z.strictObject({
-  $schema: z.string().optional(),
-  title: z.string().optional(),
-  description: z.string().optional(),
-  type: z.union([z.string(), z.array(z.string())]).optional(),
-  get properties() {
-    return z.record(z.string(), jsonSchemaNodeSchema).optional();
-  },
-  get additionalProperties() {
-    return z.union([z.boolean(), jsonSchemaNodeSchema]).optional();
-  },
-  required: z.array(z.string()).optional(),
-  get items() {
-    return jsonSchemaNodeSchema.optional();
-  },
-  enum: z.array(jsonSchemaPrimitiveSchema).optional(),
-  const: jsonSchemaPrimitiveSchema.optional(),
-  format: z.string().optional(),
-  nullable: z.boolean().optional(),
-});
+export { jsonSchemaNodeSchema };
 export type JsonSchemaNode = z.infer<typeof jsonSchemaNodeSchema>;
 
 export const openAIResponseJsonSchemaResultSchema = z.strictObject({

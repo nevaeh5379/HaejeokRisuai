@@ -39,6 +39,7 @@ import {
   risuModuleSchema,
 } from "./moduleSchema.ts";
 import { presetSchema } from "./presetSchema.ts";
+import { stringPairSchema, upstreamSaveKvSchema } from "./primitives.ts";
 import type { SettingFields } from "./setting.ts";
 
 const databaseAccountSchema = z.strictObject({
@@ -72,13 +73,7 @@ const risuPersonaFieldSchema = z.strictObject({
   embeddedModule: risuModuleSchema.optional(),
 });
 
-const upstreamSaveKvSchema = z.record(
-  z.string(),
-  z.union([z.string(), z.record(z.string(), z.string())]),
-);
-
 const characterOrderItemSchema = z.union([z.string(), folderSchema]);
-const stringPairSchema = z.tuple([z.string(), z.string()]);
 const customQuotesTupleSchema = z.tuple([
   z.string(),
   z.string(),

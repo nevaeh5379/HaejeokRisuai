@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createRealtimeEventParsers } from "../boundaries/realtimeEvents.ts";
+import { nonNegativeSafeIntegerSchema } from "../domain/primitives.ts";
 import type { DurableModelJobRecord } from "../modelJobs.ts";
 
 /**
@@ -228,7 +229,7 @@ const boundedString = (maxLength: number) =>
   z.string().min(1).max(maxLength);
 const optionalIdOrNull = (maxLength: number) =>
   boundedString(maxLength).nullable().default(null);
-const nonNegativeInteger = z.number().int().min(0);
+const nonNegativeInteger = nonNegativeSafeIntegerSchema;
 const idArray = (maxLength: number) =>
   z.array(boundedString(maxLength));
 const generationStateSchema = z.strictObject({

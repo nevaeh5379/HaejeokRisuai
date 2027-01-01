@@ -1,12 +1,6 @@
 import { z } from "zod";
+import { scalarValueSchema } from "@risuai/protocol/domain/primitives.ts";
 import { messageSchema } from "../../../../drivers/common/domainSchemas.ts";
-
-const scriptStateValueSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
 
 const loreBookSchema = z.strictObject({
   key: z.string(),
@@ -90,7 +84,7 @@ export const coldStorageChatRecordSchema = z.strictObject({
   message: coldStorageMessageListSchema,
   hypaV2Data: hypaV2DataSchema.optional(),
   hypaV3Data: hypaV3DataSchema.optional(),
-  scriptstate: z.record(z.string(), scriptStateValueSchema).optional(),
+  scriptstate: z.record(z.string(), scalarValueSchema).optional(),
   localLore: z.array(loreBookSchema).optional(),
 });
 

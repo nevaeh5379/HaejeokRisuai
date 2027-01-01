@@ -2,6 +2,7 @@ import type { Message } from "./domain/database.ts";
 import type { ChatFields } from "./domain/chat.ts";
 import { z } from "zod";
 import { stringifyWithUndefinedSentinel } from "./boundaries/json.ts";
+import { scalarValueSchema } from "./domain/primitives.ts";
 
 /** Runtime-only chat state carried over from a legacy branch. */
 export type LegacyBranchRuntimeState = Pick<
@@ -40,16 +41,9 @@ export interface LegacyBranchMigrationPlan {
   links: LegacyBranchMigrationLink[];
 }
 
-const legacyBranchScriptStateValueSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
-
 const legacyBranchScriptStateSchema = z.record(
   z.string(),
-  legacyBranchScriptStateValueSchema,
+  scalarValueSchema,
 );
 export type LegacyBranchScriptState = z.infer<
   typeof legacyBranchScriptStateSchema

@@ -1,5 +1,7 @@
-import { z } from "zod";
-import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import {
+  describeBoundaryError,
+  nonEmptyErrorMessageObjectSchema,
+} from "@risuai/protocol/boundaries/error.ts";
 import { DatabaseSnapshotTransfer } from "../apiV3/databaseSnapshot.svelte";
 import {
   SafeDocument,
@@ -15,10 +17,6 @@ import {
   streamPortMessageSchema,
   type RpcPayload,
 } from "../apiV3/rpcTypes";
-
-const errorMessageSchema = z.strictObject({
-  message: z.string().min(1),
-});
 
 /** Union of every host class instance marked `REMOTE_REQUIRED`. */
 export type RemoteInstance =
@@ -87,7 +85,7 @@ export function parseStreamPortMessage(data: unknown): StreamPortMessage | null 
 export function describePluginError(error: unknown, fallback: string): string {
   const base = describeBoundaryError(error, "");
   if (base.length > 0) return base;
-  const parsed = errorMessageSchema.safeParse(error);
+  const parsed = nonEmptyErrorMessageObjectSchema.safeParse(error);
   if (parsed.success) return parsed.data.message;
   if (typeof error === "string") return error;
   if (

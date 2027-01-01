@@ -2,10 +2,16 @@ import { z } from "zod";
 import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { risuChatParser } from "src/ts/parser/parser.svelte";
+import {
+  jsonSchemaDocumentSchema,
+  type JsonSchemaDocument,
+} from "@risuai/protocol/domain/jsonSchema.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 import { jsonOutputTrimmer } from "src/ts/util/util";
+
+export type { JsonSchemaDocument };
 
 export type JSONSchemaParserContext = {
   chara?: CharacterRuntimeFields;
@@ -26,72 +32,6 @@ async function readActivePresetValues<K extends keyof PresetFields>(
   const fields = await sql.preset.read(first[0].id, ...keys);
   return { ...fields, id: first[0].id };
 }
-
-const jsonSchemaPrimitiveSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
-type JsonSchemaPrimitive = z.infer<typeof jsonSchemaPrimitiveSchema>;
-
-/**
- * Concrete JSON Schema document node produced or parsed by `jsonSchema.ts`.
- * `jsonSchema.ts`가 생성하거나 파싱하는 구체 JSON 스키마 문서 노드.
- */
-export interface JsonSchemaDocument {
-  $schema?: string;
-  type?: string | string[];
-  title?: string;
-  description?: string;
-  properties?: { [key: string]: JsonSchemaDocument };
-  required?: string[];
-  additionalProperties?: boolean | JsonSchemaDocument;
-  items?: JsonSchemaDocument;
-  enum?: JsonSchemaPrimitive[];
-  const?: JsonSchemaPrimitive;
-  anyOf?: JsonSchemaDocument[];
-  oneOf?: JsonSchemaDocument[];
-  allOf?: JsonSchemaDocument[];
-  format?: string;
-  nullable?: boolean;
-  minimum?: number;
-  maximum?: number;
-  minLength?: number;
-  maxLength?: number;
-  minProperties?: number;
-  maxProperties?: number;
-  default?: JsonSchemaPrimitive;
-}
-
-const jsonSchemaDocumentSchema: z.ZodType<JsonSchemaDocument> = z.lazy(() =>
-  z.strictObject({
-    $schema: z.string().optional(),
-    type: z.union([z.string(), z.array(z.string())]).optional(),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    properties: z.record(z.string(), jsonSchemaDocumentSchema).optional(),
-    required: z.array(z.string()).optional(),
-    additionalProperties: z
-      .union([z.boolean(), jsonSchemaDocumentSchema])
-      .optional(),
-    items: jsonSchemaDocumentSchema.optional(),
-    enum: z.array(jsonSchemaPrimitiveSchema).optional(),
-    const: jsonSchemaPrimitiveSchema.optional(),
-    anyOf: z.array(jsonSchemaDocumentSchema).optional(),
-    oneOf: z.array(jsonSchemaDocumentSchema).optional(),
-    allOf: z.array(jsonSchemaDocumentSchema).optional(),
-    format: z.string().optional(),
-    nullable: z.boolean().optional(),
-    minimum: z.number().optional(),
-    maximum: z.number().optional(),
-    minLength: z.number().optional(),
-    maxLength: z.number().optional(),
-    minProperties: z.number().optional(),
-    maxProperties: z.number().optional(),
-    default: jsonSchemaPrimitiveSchema.optional(),
-  }),
-);
 
 type SchemaProp = {
   type: "array" | "string" | "number" | "boolean";

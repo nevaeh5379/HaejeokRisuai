@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { z } from "zod";
+import { upstreamSaveKvValueSchema } from "../../../../protocol/domain/primitives.ts";
 import { RISU_SAVE_BLOCK_HEADER_BYTES } from "../../format/legacyHeaders.ts";
 import {
   fieldValueSchema,
@@ -29,10 +30,7 @@ const rootComponentBlockSchema = z.object({
   key: z.string(),
   data: fieldValueSchema.optional(),
 });
-const kvBlockValueSchema = z.union([
-  z.string(),
-  z.record(z.string(), z.string()),
-]);
+const kvBlockValueSchema = upstreamSaveKvValueSchema;
 type KvBlockValue = z.infer<typeof kvBlockValueSchema>;
 
 type SimpleArrayField = "botPresets" | "modules" | "plugins" | "loadouts";

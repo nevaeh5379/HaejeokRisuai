@@ -1,4 +1,7 @@
-import { z } from "zod";
+import {
+  httpErrorBodySchema as errorBodySchema,
+  type HttpErrorBody as ErrorBody,
+} from "@risuai/protocol/boundaries/error.ts";
 import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 export {
   parseJsonText,
@@ -6,19 +9,7 @@ export {
   readRequiredJsonBody,
 } from "../../boundaries/jsonBody.ts";
 
-export const errorBodySchema = z.strictObject({
-  error: z.string().optional(),
-  code: z.string().optional(),
-  message: z.string().optional(),
-  expectedOffset: z.number().optional(),
-  currentRevision: z.number().optional(),
-});
-
-/**
- * Validated server error body fields used by client error handling.
- * 클라이언트 에러 처리에 사용하는 검증된 서버 에러 본문 필드.
- */
-export type ErrorBody = z.infer<typeof errorBodySchema>;
+export { errorBodySchema, type ErrorBody };
 
 /**
  * Reads a response body once and validates it against `errorBodySchema`,

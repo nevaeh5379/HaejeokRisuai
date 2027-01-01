@@ -1,5 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import {
+  nonNegativeSafeIntegerSchema,
+  syncSessionIdSchema,
+} from "../../../../shared/protocol/domain/primitives.ts";
 import type { SqlStorageSyncSummary } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { StagedAsset } from "./storageSyncStaging.ts";
 import type { SqlStreamState } from "./storageSyncSqlStaging.ts";
@@ -8,13 +12,6 @@ export const STORAGE_SYNC_PROTOCOL_VERSION = 1;
 
 export type StorageSyncDirection = "local-to-remote" | "remote-to-local";
 export type StorageSyncRole = "target" | "source";
-
-const nonNegativeSafeIntegerSchema = z
-  .number()
-  .refine(
-    (value) => Number.isSafeInteger(value) && value >= 0,
-    "must be a non-negative safe integer",
-  );
 
 export const storageSyncSummarySchema = z.strictObject({
   protocolVersion: z.number().int(),
@@ -59,7 +56,7 @@ export const storageSyncFinalizedResultSchema = z.strictObject({
   revision: nonNegativeSafeIntegerSchema,
   sourceRevision: nonNegativeSafeIntegerSchema,
   recordCount: nonNegativeSafeIntegerSchema,
-  recoveryId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  recoveryId: syncSessionIdSchema,
   revisionId: nonNegativeSafeIntegerSchema.optional(),
   cleanupWarning: z.string().optional(),
   targetRevisionBefore: nonNegativeSafeIntegerSchema.optional(),

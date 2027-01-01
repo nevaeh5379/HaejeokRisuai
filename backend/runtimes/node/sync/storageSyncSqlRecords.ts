@@ -9,6 +9,7 @@ import {
   pluginDataSchema,
   presetDataSchema,
 } from "../../../../shared/protocol/domain/recordSchemas.ts";
+import { nonNegativeSafeIntegerSchema } from "../../../../shared/protocol/domain/primitives.ts";
 import { settingValueSchema } from "../../../../shared/protocol/domain/settingSchema.ts";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
 import {
@@ -28,11 +29,6 @@ export interface StorageSyncSqlValidationResult {
 }
 
 const MAX_RECORD_STRING_BYTES = 16 * 1024;
-
-const nonNegativeSafeIntegerSchema = z.number().refine(
-  (value) => Number.isSafeInteger(value) && value >= 0,
-  "must be a non-negative safe integer",
-);
 
 const boundedStringSchema = z.string().refine(
   (value) =>

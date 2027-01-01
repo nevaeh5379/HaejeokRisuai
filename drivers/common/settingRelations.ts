@@ -13,6 +13,7 @@ import type {
   loreCacheSchema,
   risuModuleSchema,
 } from "../../shared/protocol/domain/moduleSchema.ts";
+import { stringMapSchema } from "../../shared/protocol/domain/primitives.ts";
 import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import { settingFieldsSchema } from "../../shared/protocol/domain/settingSchema.ts";
 import { isValidUtf8 } from "../sqlite/kysely/binaryEncoding.ts";
@@ -57,7 +58,6 @@ const openrouterProviderSchema =
 type OpenrouterProvider = z.infer<typeof openrouterProviderSchema>;
 
 const orderedTextSchema = z.array(z.string());
-const stringMapSchema = z.record(z.string(), z.string());
 
 function text(value: string | null | undefined): string | null {
   return typeof value === "string" && canUseText(value) ? value : null;

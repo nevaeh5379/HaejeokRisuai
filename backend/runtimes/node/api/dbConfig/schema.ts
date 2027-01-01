@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { positiveSafeIntegerSchema } from "../../../../../shared/protocol/domain/primitives.ts";
 import {
   SQL_DATABASE_VENDORS,
   SQL_RUNTIME_STATUSES,
@@ -6,7 +7,7 @@ import {
 
 export const dbVendorSchema = z.enum(SQL_DATABASE_VENDORS);
 
-const poolMax = z.number().int().positive();
+const poolMax = positiveSafeIntegerSchema;
 
 const postgresParamsSchema = z.strictObject({
   connectionString: z.string(),
@@ -27,7 +28,7 @@ const azureParamsSchema = z.strictObject({
   database: z.string(),
   user: z.string(),
   password: z.string(),
-  port: z.number().int().positive().default(1433),
+  port: positiveSafeIntegerSchema.default(1433),
   poolMax,
 });
 

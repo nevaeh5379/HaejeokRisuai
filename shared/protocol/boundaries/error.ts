@@ -1,16 +1,64 @@
 import { z } from "zod";
 
-const errorMessageObjectSchema = z.object({
+/**
+ * Error-like object carrying a `message` string (including empty string).
+ * 문자열 `message`를 가진 오류 유사 객체 스키마(빈 문자열 포함).
+ */
+export const errorMessageObjectSchema = z.object({
   message: z.string(),
 });
 
-const errorCodeObjectSchema = z.object({
+/**
+ * Error-like object carrying a non-empty `message` string.
+ * 비어 있지 않은 문자열 `message`를 가진 오류 유사 객체 스키마.
+ */
+export const nonEmptyErrorMessageObjectSchema = z.object({
+  message: z.string().min(1),
+});
+
+/**
+ * Error-like object carrying a string or numeric `code`.
+ * 문자열 또는 숫자 `code`를 가진 오류 유사 객체 스키마.
+ */
+export const errorCodeObjectSchema = z.object({
   code: z.union([z.string(), z.number()]),
 });
 
-const errorStatusObjectSchema = z.object({
+/**
+ * Error-like object carrying a string `code`.
+ * 문자열 `code`를 가진 오류 유사 객체 스키마.
+ */
+export const stringErrorCodeObjectSchema = z.object({
+  code: z.string(),
+});
+
+/**
+ * Error-like object carrying a numeric HTTP `status`.
+ * 숫자 HTTP `status`를 가진 오류 유사 객체 스키마.
+ */
+export const errorStatusObjectSchema = z.object({
   status: z.number(),
 });
+
+/**
+ * Canonical HTTP JSON error response body shared by server and remote clients.
+ * 서버와 원격 클라이언트가 공유하는 표준 HTTP JSON 오류 응답 본문 스키마.
+ */
+export const httpErrorBodySchema = z.strictObject({
+  error: z.string().optional(),
+  code: z.string().optional(),
+  message: z.string().optional(),
+  details: z.string().optional(),
+  expectedOffset: z.number().optional(),
+  currentRevision: z.number().optional(),
+  recordIndex: z.number().optional(),
+});
+
+/**
+ * TypeScript type inferred from {@link httpErrorBodySchema}.
+ * {@link httpErrorBodySchema}에서 추론한 TypeScript 타입.
+ */
+export type HttpErrorBody = z.infer<typeof httpErrorBodySchema>;
 
 /**
  * Converts a thrown boundary value into a concrete `Error` instance.

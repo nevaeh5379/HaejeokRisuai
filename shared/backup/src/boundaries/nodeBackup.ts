@@ -3,6 +3,7 @@ import { createWriteStream, promises as fs } from "node:fs";
 import { gzip, gunzipSync, inflateSync } from "node:zlib";
 import { Packr, Unpackr } from "msgpackr";
 import { z } from "zod";
+import { stringErrorCodeObjectSchema } from "../../../protocol/boundaries/error.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
   LEGACY_RAW_DATABASE_HEADER_BYTES,
@@ -65,8 +66,6 @@ export interface LocalBackupDatabaseStreamRecordAdapter<
   getSourceRevision(state: TState): number | null;
 }
 
-const errorCodeSchema = z.object({ code: z.string() });
-
 /**
  * Extracts a string error code from a thrown boundary error, falling back to `fallbackCode`.
  * 던져진 경계 오류에서 문자열 오류 코드를 추출하며 없으면 `fallbackCode`를 반환한다.
@@ -79,7 +78,7 @@ export function readBackupRecordErrorCode(
   error: unknown,
   fallbackCode = "invalid_record",
 ): string {
-  const parsed = errorCodeSchema.safeParse(error);
+  const parsed = stringErrorCodeObjectSchema.safeParse(error);
   return parsed.success ? parsed.data.code : fallbackCode;
 }
 

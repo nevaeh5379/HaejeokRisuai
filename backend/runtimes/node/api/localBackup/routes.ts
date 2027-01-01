@@ -2,6 +2,10 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { DB_STREAM_VERSION } from "../../../../../shared/backup/src/stream/databaseBackup.ts";
+import {
+  nonNegativeSafeIntegerSchema,
+  positiveSafeIntegerSchema,
+} from "../../../../../shared/protocol/domain/primitives.ts";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
 import { readHonoJson } from "../../boundaries/httpJson.ts";
 import { requestChunks } from "../../http/requestStream.ts";
@@ -23,17 +27,9 @@ import {
   type LocalBackupErrorMapping,
 } from "../../backup/localBackupService.ts";
 
-const nonNegativeSafeIntSchema = z
-  .number()
-  .int()
-  .min(0)
-  .max(Number.MAX_SAFE_INTEGER);
+const nonNegativeSafeIntSchema = nonNegativeSafeIntegerSchema;
 
-const positiveSafeIntSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(Number.MAX_SAFE_INTEGER);
+const positiveSafeIntSchema = positiveSafeIntegerSchema;
 
 const dbStreamManifestCountsSchema = z.strictObject({
   meta: nonNegativeSafeIntSchema.optional(),

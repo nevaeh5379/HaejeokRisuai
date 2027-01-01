@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  nonNegativeSafeIntegerSchema,
+  positiveSafeIntegerSchema,
+} from "../../../protocol/domain/primitives.ts";
 
 export type LocalBackupMode = "native" | "compatible" | "partial";
 
@@ -15,17 +19,9 @@ export const LOCAL_BACKUP_PROGRESS_STAGES = [
 export type LocalBackupProgressStage =
   (typeof LOCAL_BACKUP_PROGRESS_STAGES)[number];
 
-const nonNegativeSafeIntSchema = z
-  .number()
-  .int()
-  .min(0)
-  .max(Number.MAX_SAFE_INTEGER);
+const nonNegativeSafeIntSchema = nonNegativeSafeIntegerSchema;
 
-const positiveSafeIntSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(Number.MAX_SAFE_INTEGER);
+const positiveSafeIntSchema = positiveSafeIntegerSchema;
 
 const EXPORT_JOB_STATUSES = [
   "pending",

@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import type { ProviderRoute } from "../chat/providerRouting.ts";
+import {
+  jsonSchemaNodeSchema,
+  jsonSchemaPrimitiveSchema,
+} from "./domain/jsonSchema.ts";
 
 const providerRouteValues = [
   "openai",
@@ -24,42 +28,11 @@ const providerRouteValues = [
 const providerRouteSchema = z.enum(providerRouteValues);
 const providerHeadersSchema = z.record(z.string(), z.string());
 
-const providerPrimitiveSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
+const providerPrimitiveSchema = jsonSchemaPrimitiveSchema;
 
 const providerToolArgsSchema = z.record(z.string(), providerPrimitiveSchema);
 
-const providerJsonSchemaSchema = z.object({
-  $schema: z.string().optional(),
-  title: z.string().optional(),
-  description: z.string().optional(),
-  type: z.union([z.string(), z.array(z.string())]).optional(),
-  get properties() {
-    return z.record(z.string(), providerJsonSchemaSchema).optional();
-  },
-  get additionalProperties() {
-    return z.union([z.boolean(), providerJsonSchemaSchema]).optional();
-  },
-  required: z.array(z.string()).optional(),
-  get items() {
-    return providerJsonSchemaSchema.optional();
-  },
-  enum: z.array(providerPrimitiveSchema).optional(),
-  const: providerPrimitiveSchema.optional(),
-  format: z.string().optional(),
-  nullable: z.boolean().optional(),
-  maxLength: z.number().optional(),
-  minLength: z.number().optional(),
-  minProperties: z.number().optional(),
-  maxProperties: z.number().optional(),
-  get anyOf() {
-    return z.array(providerJsonSchemaSchema).optional();
-  },
-});
+const providerJsonSchemaSchema = jsonSchemaNodeSchema;
 
 const providerImageUrlObjectSchema = z.object({
   url: z.string(),

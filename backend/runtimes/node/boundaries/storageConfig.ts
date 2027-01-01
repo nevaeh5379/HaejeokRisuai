@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { positiveSafeIntegerSchema } from "../../../../shared/protocol/domain/primitives.ts";
 import { SQL_DATABASE_VENDORS } from "../../../../shared/protocol/storageConfig.ts";
 import { StoragePayloadError } from "../../../../drivers/common/storageErrors.ts";
 import type { SqlVendor } from "../serverTypes.ts";
@@ -20,12 +21,6 @@ const PARAM_STRING_KEYS = [
   "walletPath",
   "walletPassword",
 ] as const;
-
-const positiveSafeIntegerSchema = z
-  .number()
-  .refine((value) => Number.isSafeInteger(value) && value > 0, {
-    message: "Expected a positive safe integer",
-  });
 
 const vendorConnectionParamsSchema = z.strictObject({
   connectionString: z.string().optional(),

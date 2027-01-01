@@ -2,19 +2,14 @@ import { z } from "zod";
 import type { AssetStorageTarget } from "@risuai/protocol/storageConfig.ts";
 import { formatBoundaryError } from "../../boundaries/jsonBody.ts";
 import {
+  errorBodySchema,
   parseJsonText,
   parseSchema,
   readErrorBody,
   readRequiredJsonBody,
+  type ErrorBody,
 } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
-
-const storageErrorBodySchema = z.strictObject({
-  error: z.string().optional(),
-  code: z.string().optional(),
-  message: z.string().optional(),
-  details: z.string().optional(),
-});
 
 const assetListResponseSchema = z.strictObject({
   error: z.string().optional(),
@@ -101,7 +96,7 @@ async function getStorageResponseErrorDetail(response: Response) {
 
   if (!responseText.trim()) return "";
 
-  const parsedBody = storageErrorBodySchema.safeParse(
+  const parsedBody = errorBodySchema.safeParse(
     parseJsonText(responseText),
   );
   if (parsedBody.success) {
@@ -189,10 +184,10 @@ export class RemoteAssetClient {
           (detail ? `\nServer: ${detail}` : ""),
       );
     }
-    let body: z.infer<typeof storageErrorBodySchema>;
+    let body: ErrorBody;
     try {
       body = parseSchema(
-        storageErrorBodySchema,
+        errorBodySchema,
         await readRequiredJsonBody(response),
         "The server returned an invalid write response.",
       );

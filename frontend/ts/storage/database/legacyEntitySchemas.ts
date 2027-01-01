@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  scalarValueSchema,
+  stringPairSchema,
+} from "@risuai/protocol/domain/primitives.ts";
 import { triggerscriptSchema } from "../../character/cards/importTriggerSchema";
 
 export const legacyLoreBookSchema = z.strictObject({
@@ -51,9 +55,7 @@ export const legacyChatSchema = z.strictObject({
   lastMemory: z.string().optional(),
   suggestMessages: z.array(z.string()).optional(),
   isStreaming: z.boolean().optional(),
-  scriptstate: z
-    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
-    .optional(),
+  scriptstate: z.record(z.string(), scalarValueSchema).optional(),
   modules: z.array(z.string()).optional(),
   bindedPersona: z.string().optional(),
   fmIndex: z.number().optional(),
@@ -74,8 +76,6 @@ export const legacyChatFolderSchema = z.strictObject({
   color: z.string().optional(),
   folded: z.boolean().default(false),
 });
-
-const stringPairSchema = z.tuple([z.string(), z.string()]);
 
 export const legacyCharacterSchema = z.strictObject({
   type: z.literal("character").optional(),

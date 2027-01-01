@@ -78,6 +78,7 @@ import {
 import { rebuildSettings } from "../../../../drivers/postgres/settingsCodec.ts";
 import { SNAPSHOT_TABLES } from "../../../../drivers/common/sqlTables.ts";
 import type { PluginMetadata } from "../../../../shared/protocol/domain/pluginTypes.ts";
+import { scalarValueSchema } from "../../../../shared/protocol/domain/primitives.ts";
 import type { SettingValue } from "../../../../shared/protocol/domain/settingSchema.ts";
 
 /** Module entry reconstructed for the database snapshot. 데이터베이스 스냅샷용으로 재구성된 모듈 항목. */
@@ -134,7 +135,7 @@ export type SnapshotOptions = {
 /** Schema of one plugin custom storage row. 플러그인 커스텀 저장소 행 하나의 스키마. */
 const pluginCustomStorageRowSchema = z.strictObject({
   key: z.string(),
-  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  value: scalarValueSchema,
 });
 
 /** Reads a snapshot table from the preloaded row map. 미리 로드된 행 맵에서 스냅샷 테이블을 읽는다. */

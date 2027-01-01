@@ -1,36 +1,7 @@
 import { z } from "zod";
+import { jsonSchemaNodeSchema } from "@risuai/protocol/domain/jsonSchema.ts";
 
-const toolInputSchemaEnumValueSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
-
-export const toolInputSchemaSchema = z.strictObject({
-  type: z.union([z.string(), z.array(z.string())]).optional(),
-  description: z.string().optional(),
-  get properties() {
-    return z.record(z.string(), toolInputSchemaSchema).optional();
-  },
-  required: z.array(z.string()).optional(),
-  get items() {
-    return toolInputSchemaSchema.optional();
-  },
-  enum: z.array(toolInputSchemaEnumValueSchema).optional(),
-  default: toolInputSchemaEnumValueSchema.optional(),
-  maximum: z.number().optional(),
-  minimum: z.number().optional(),
-  maxLength: z.number().optional(),
-  minLength: z.number().optional(),
-  minProperties: z.number().optional(),
-  maxProperties: z.number().optional(),
-  format: z.string().optional(),
-  nullable: z.boolean().optional(),
-  get anyOf() {
-    return z.array(toolInputSchemaSchema).optional();
-  },
-});
+export const toolInputSchemaSchema = jsonSchemaNodeSchema;
 export type ToolInputSchema = z.infer<typeof toolInputSchemaSchema>;
 
 export const toolAnnotationsSchema = z.strictObject({

@@ -16,6 +16,10 @@ import {
   pluginDataSchema,
   presetDataSchema,
 } from "../../../protocol/domain/recordSchemas.ts";
+import {
+  nonNegativeSafeIntegerSchema,
+  positiveSafeIntegerSchema,
+} from "../../../protocol/domain/primitives.ts";
 import { settingValueSchema } from "../../../protocol/domain/settingSchema.ts";
 import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
 
@@ -171,17 +175,9 @@ export interface ReadFragmentOptions {
   expectedIndex?: number;
 }
 
-const nonNegativeSafeIntSchema = z
-  .number()
-  .int()
-  .min(0)
-  .max(Number.MAX_SAFE_INTEGER);
+const nonNegativeSafeIntSchema = nonNegativeSafeIntegerSchema;
 
-const positiveSafeIntSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(Number.MAX_SAFE_INTEGER);
+const positiveSafeIntSchema = positiveSafeIntegerSchema;
 
 const supportedRecordTypes: readonly BackupRecord["type"][] = [
   "meta",

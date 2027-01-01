@@ -1,3 +1,7 @@
+import {
+  upstreamSaveKvSchema,
+  upstreamSaveKvValueSchema,
+} from "@risuai/protocol/domain/primitives.ts";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 import { writeLegacyPresetFields } from "../presets/legacyPresetCompatibility";
 import { Packr, Unpackr, decode } from "msgpackr/index-no-eval";
@@ -71,11 +75,6 @@ const remoteBlockSchema = z.strictObject({
   name: z.string(),
   type: risuSaveTypeSchema,
 });
-const upstreamSaveKvValueSchema = z.union([
-  z.string(),
-  z.record(z.string(), z.string()),
-]);
-const upstreamSaveKvSchema = z.record(z.string(), upstreamSaveKvValueSchema);
 type UpstreamSaveKvValue = z.infer<typeof upstreamSaveKvValueSchema>;
 
 const characterBlockSchema = z.union([

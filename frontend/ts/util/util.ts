@@ -15,7 +15,11 @@ import { basename } from "@tauri-apps/api/path";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isIOS, isTauri } from "src/ts/core/platform";
 import { hasKnownMimeType } from "../media/mimeType";
-import { z } from "zod";
+import {
+  jsonSchemaDocumentSchema,
+  type JsonSchemaDocument,
+  type JsonSchemaPrimitive,
+} from "@risuai/protocol/domain/jsonSchema.ts";
 
 export { TagList, searchTagList } from "./tagList";
 export { languageCodes } from "./languageCodes";
@@ -695,52 +699,6 @@ export async function replaceAsync(
  * Simplified JSON-schema shape produced by simplifySchema.
  * simplifySchema가 생성하는 단순화된 JSON 스키마 형태.
  */
-const jsonSchemaPrimitiveSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
-type JsonSchemaPrimitive = z.infer<typeof jsonSchemaPrimitiveSchema>;
-
-/**
- * Raw JSON Schema node accepted by simplifySchema at the boundary.
- * simplifySchema가 경계에서 허용하는 원시 JSON 스키마 노드.
- */
-interface RawJsonSchema {
-  type?: string | string[];
-  properties?: { [key: string]: RawJsonSchema };
-  required?: string[];
-  items?: RawJsonSchema;
-  enum?: JsonSchemaPrimitive[];
-  format?: string;
-  nullable?: boolean;
-  maxLength?: number;
-  minLength?: number;
-  minProperties?: number;
-  maxProperties?: number;
-  description?: string;
-  anyOf?: RawJsonSchema[];
-}
-
-const rawJsonSchemaSchema: z.ZodType<RawJsonSchema> = z.lazy(() =>
-  z.strictObject({
-    type: z.union([z.string(), z.array(z.string())]).optional(),
-    properties: z.record(z.string(), rawJsonSchemaSchema).optional(),
-    required: z.array(z.string()).optional(),
-    items: rawJsonSchemaSchema.optional(),
-    enum: z.array(jsonSchemaPrimitiveSchema).optional(),
-    format: z.string().optional(),
-    nullable: z.boolean().optional(),
-    maxLength: z.number().optional(),
-    minLength: z.number().optional(),
-    minProperties: z.number().optional(),
-    maxProperties: z.number().optional(),
-    description: z.string().optional(),
-    anyOf: z.array(rawJsonSchemaSchema).optional(),
-  }),
-);
-
 interface SimplifiedSchema {
   type?: string;
   properties?: { [key: string]: SimplifiedSchema };
@@ -780,7 +738,7 @@ function resolvedSchemaType(type: string | string[] | undefined): {
  */
 function copySimplifiedProperties(
   result: SimplifiedSchema,
-  schema: RawJsonSchema,
+  schema: JsonSchemaDocument,
 ): void {
   if (!schema.properties) return;
   const target: { [key: string]: SimplifiedSchema } = result.properties ?? {};
@@ -796,7 +754,7 @@ function copySimplifiedProperties(
  */
 function applyObjectFields(
   result: SimplifiedSchema,
-  schema: RawJsonSchema,
+  schema: JsonSchemaDocument,
   rawType: string | undefined,
 ): void {
   if (rawType !== "object") return;
@@ -813,7 +771,7 @@ function applyObjectFields(
  */
 function applyArrayField(
   result: SimplifiedSchema,
-  schema: RawJsonSchema,
+  schema: JsonSchemaDocument,
   rawType: string | undefined,
 ): void {
   if (rawType !== "array") return;
@@ -826,7 +784,7 @@ function applyArrayField(
  */
 function applyStringFields(
   result: SimplifiedSchema,
-  schema: RawJsonSchema,
+  schema: JsonSchemaDocument,
   rawType: string | undefined,
 ): void {
   if (rawType !== "string") return;
@@ -842,7 +800,7 @@ function applyStringFields(
  */
 function applyCommonFields(
   result: SimplifiedSchema,
-  schema: RawJsonSchema,
+  schema: JsonSchemaDocument,
   typeNullable: boolean,
 ): void {
   if (typeNullable || schema.nullable) result.nullable = true;
@@ -863,7 +821,10 @@ function applyCommonFields(
  * Applies anyOf subschemas to the result.
  * anyOf 하위 스키마를 결과에 적용함.
  */
-function applyAnyOfField(result: SimplifiedSchema, schema: RawJsonSchema): void {
+function applyAnyOfField(
+  result: SimplifiedSchema,
+  schema: JsonSchemaDocument,
+): void {
   if (!schema.anyOf || schema.anyOf.length === 0) return;
   console.log("anyOf", schema.anyOf);
   result.anyOf = schema.anyOf.map((item) => simplifySchemaObjectBody(item));
@@ -873,7 +834,9 @@ function applyAnyOfField(result: SimplifiedSchema, schema: RawJsonSchema): void 
  * Simplifies a parsed schema object by applying every field group.
  * 파싱된 스키마 객체에 모든 필드 그룹을 적용해 단순화함.
  */
-function simplifySchemaObjectBody(schema: RawJsonSchema): SimplifiedSchema {
+function simplifySchemaObjectBody(
+  schema: JsonSchemaDocument,
+): SimplifiedSchema {
   const resolved = resolvedSchemaType(schema.type);
   const rawType = resolved.type;
   const result: SimplifiedSchema = {};
@@ -893,7 +856,7 @@ export function simplifySchema(
   } = {},
 ) {
   void args; // The legacy options bag is accepted but never read.
-  const parsed = rawJsonSchemaSchema.safeParse(schema);
+  const parsed = jsonSchemaDocumentSchema.safeParse(schema);
   if (!parsed.success) {
     console.error("Schema is not an object", schema);
     return schema;

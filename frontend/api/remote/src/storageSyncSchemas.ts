@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  nonNegativeSafeIntegerSchema,
+  sha256HexSchema,
+} from "@risuai/protocol/domain/primitives.ts";
 
 /**
  * The storage API protocol version this client speaks.
@@ -7,8 +11,8 @@ import { z } from "zod";
  */
 export const CLIENT_STORAGE_API_VERSION = 1;
 
-const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-const nonNegativeCount = z.number().int().min(0);
+const sha256Hex = sha256HexSchema;
+const nonNegativeCount = nonNegativeSafeIntegerSchema;
 const optionalBoolean = z.boolean().optional();
 
 export const nodeClientCapabilitiesSchema = z.strictObject({
@@ -119,7 +123,7 @@ export const storageSyncSqlPlanSchema = z.strictObject({
 export const storageSyncSqlValidationSchema = z.strictObject({
   recordCount: nonNegativeCount,
   sourceRevision: nonNegativeCount,
-  counts: z.record(z.string(), z.number().int().min(0)),
+  counts: z.record(z.string(), nonNegativeCount),
 });
 
 export const storageSyncFinalizePreflightSchema = z.strictObject({

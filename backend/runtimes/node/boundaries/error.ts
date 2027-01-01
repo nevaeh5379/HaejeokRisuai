@@ -1,9 +1,11 @@
 import { z } from "zod";
 import {
   describeBoundaryError,
+  nonEmptyErrorMessageObjectSchema as errorWithMessageSchema,
   onBoundaryError,
   readBoundaryErrorCode,
   readBoundaryErrorStatus,
+  stringErrorCodeObjectSchema as errorWithCodeSchema,
   toBoundaryError,
 } from "../../../../shared/protocol/boundaries/error.ts";
 import { LocalBackupDatabaseStreamError } from "../../../../shared/backup/src/node/databaseStreamStore.ts";
@@ -16,27 +18,13 @@ import type { ServerError } from "../serverTypes.ts";
 
 export {
   describeBoundaryError,
+  errorWithCodeSchema,
+  errorWithMessageSchema,
   onBoundaryError,
   readBoundaryErrorCode,
   readBoundaryErrorStatus,
   toBoundaryError,
 };
-
-/**
- * Matches an error-like object carrying a non-empty string `message`.
- * 비어 있지 않은 문자열 `message`를 가진 오류 유사 객체 스키마.
- */
-export const errorWithMessageSchema = z.object({
-  message: z.string().min(1),
-});
-
-/**
- * Matches an error-like object carrying a string `code`.
- * 문자열 `code`를 가진 오류 유사 객체 스키마.
- */
-export const errorWithCodeSchema = z.object({
-  code: z.string(),
-});
 
 /**
  * Matches an error-like object carrying a safe integer `revision`.
