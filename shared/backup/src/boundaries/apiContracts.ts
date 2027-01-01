@@ -3,6 +3,7 @@ import {
   nonNegativeSafeIntegerSchema,
   positiveSafeIntegerSchema,
 } from "../../../protocol/domain/primitives.ts";
+import type { StorageSyncSqlRecord } from "../../../protocol/domain/storageSyncSqlRecord.ts";
 
 export type LocalBackupMode = "native" | "compatible" | "partial";
 
@@ -52,7 +53,7 @@ export type LocalBackupDatabaseStreamSession = z.infer<
 
 export interface LocalBackupDatabaseStreamAppendInput {
   fragmentIndex: number;
-  records: object[];
+  records: StorageSyncSqlRecord[];
   fragmentComplete: boolean;
 }
 

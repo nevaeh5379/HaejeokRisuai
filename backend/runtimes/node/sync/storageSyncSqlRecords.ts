@@ -1,17 +1,11 @@
 import * as fs from "node:fs";
-import { z } from "zod";
-import type { AuthorNoteRow } from "../../../../shared/protocol/src/authorNotes.ts";
 import {
-  characterDataSchema,
-  chatDataSchema,
-  messageDataSchema,
-  moduleDataSchema,
-  pluginDataSchema,
-  presetDataSchema,
-} from "../../../../shared/protocol/domain/recordSchemas.ts";
-import { nonNegativeSafeIntegerSchema } from "../../../../shared/protocol/domain/primitives.ts";
-import { settingValueSchema } from "../../../../shared/protocol/domain/settingSchema.ts";
+  storageSyncSqlRecordSchema,
+  type StorageSyncSqlRecord,
+} from "../../../../shared/protocol/domain/storageSyncSqlRecord.ts";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
+
+export { storageSyncSqlRecordSchema, type StorageSyncSqlRecord };
 
 export type StorageSyncSqlRecordState = {
   sourceRevision: number | null;
@@ -23,146 +17,6 @@ export interface StorageSyncSqlValidationResult {
   sourceRevision: number | null;
   counts: Record<string, number>;
 }
-
-const MAX_RECORD_STRING_BYTES = 16 * 1024;
-
-const boundedStringSchema = z.string().refine(
-  (value) =>
-    value.length > 0 &&
-    Buffer.byteLength(value, "utf8") <= MAX_RECORD_STRING_BYTES,
-  "must be a non-empty string within the size limit",
-);
-
-const metaRecordSchema = z.strictObject({
-  type: z.literal("meta"),
-  formatVersion: z.literal(1),
-  revision: nonNegativeSafeIntegerSchema,
-});
-
-const authorNoteDataSchema: z.ZodType<AuthorNoteRow> = z.strictObject({
-  id: boundedStringSchema,
-  name: z.string(),
-  content: z.string(),
-  contentHash: z.string(),
-  updatedAt: nonNegativeSafeIntegerSchema,
-});
-
-const authorNoteRecordSchema = z.strictObject({
-  type: z.literal("author-note"),
-  data: authorNoteDataSchema,
-});
-
-const authorNoteSettingsRecordSchema = z.strictObject({
-  type: z.literal("author-note-settings"),
-  allowScriptWrite: z.boolean(),
-});
-
-const settingRecordSchema = z.strictObject({
-  type: z.literal("setting"),
-  key: boundedStringSchema,
-  value: settingValueSchema.optional(),
-});
-
-const pluginStorageRecordSchema = z.strictObject({
-  type: z.literal("plugin-storage"),
-  key: boundedStringSchema,
-  value: z.string().optional(),
-});
-
-const coldStorageRecordSchema = z.strictObject({
-  type: z.literal("cold-storage"),
-  key: boundedStringSchema,
-  value: z.string().optional(),
-});
-
-const moduleRecordSchema = z.strictObject({
-  type: z.literal("module"),
-  position: nonNegativeSafeIntegerSchema,
-  id: boundedStringSchema,
-  data: moduleDataSchema.optional(),
-});
-
-const presetRecordSchema = z.strictObject({
-  type: z.literal("preset"),
-  position: nonNegativeSafeIntegerSchema,
-  id: boundedStringSchema,
-  data: presetDataSchema.optional(),
-});
-
-const characterRecordSchema = z.strictObject({
-  type: z.literal("character"),
-  position: nonNegativeSafeIntegerSchema,
-  id: boundedStringSchema,
-  data: characterDataSchema.optional(),
-});
-
-const pluginRecordSchema = z.strictObject({
-  type: z.literal("plugin"),
-  position: nonNegativeSafeIntegerSchema,
-  id: boundedStringSchema,
-  data: pluginDataSchema,
-  script: z.string(),
-});
-
-const chatRecordSchema = z.strictObject({
-  type: z.literal("chat"),
-  characterId: boundedStringSchema,
-  position: nonNegativeSafeIntegerSchema,
-  id: boundedStringSchema,
-  data: chatDataSchema.optional(),
-});
-
-const branchDataSchema = z.strictObject({
-  id: boundedStringSchema,
-  chatId: boundedStringSchema.optional(),
-  parentBranchId: boundedStringSchema.nullish(),
-  forkMessageId: boundedStringSchema.nullish(),
-  headMessageId: boundedStringSchema.nullish(),
-  reason: z.enum(["root", "manual", "reroll"]).optional(),
-  createdAt: z.number().optional(),
-});
-
-const branchRecordSchema = z.strictObject({
-  type: z.literal("branch"),
-  chatId: boundedStringSchema,
-  data: branchDataSchema,
-});
-
-const activeBranchRecordSchema = z.strictObject({
-  type: z.literal("active-branch"),
-  chatId: boundedStringSchema,
-  branchId: boundedStringSchema,
-});
-
-const messageRecordSchema = z.strictObject({
-  type: z.literal("message"),
-  chatId: boundedStringSchema,
-  id: boundedStringSchema,
-  position: nonNegativeSafeIntegerSchema,
-  parentMessageId: boundedStringSchema.optional(),
-  originBranchId: boundedStringSchema,
-  data: messageDataSchema.optional(),
-});
-
-export const storageSyncSqlRecordSchema = z.discriminatedUnion("type", [
-  metaRecordSchema,
-  authorNoteRecordSchema,
-  authorNoteSettingsRecordSchema,
-  settingRecordSchema,
-  pluginStorageRecordSchema,
-  coldStorageRecordSchema,
-  moduleRecordSchema,
-  presetRecordSchema,
-  characterRecordSchema,
-  pluginRecordSchema,
-  chatRecordSchema,
-  branchRecordSchema,
-  activeBranchRecordSchema,
-  messageRecordSchema,
-]);
-export type StorageSyncSqlRecord = z.infer<
-  typeof storageSyncSqlRecordSchema
->;
 
 interface StorageSyncSqlRecordOptions {
   expectedRecordCount?: number;

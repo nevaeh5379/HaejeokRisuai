@@ -3,6 +3,7 @@ import { normalizeClientId } from "../http/clientId.ts";
 
 export interface StorageMutationObserverOptions {
   broadcast: (event: RealtimeDatabaseChangeEvent) => void;
+  onMirrorMutation?: () => void;
 }
 
 export interface StorageMutationObserver {
@@ -24,6 +25,7 @@ export function createStorageMutationObserver(
         ...(revision === null ? {} : { revision }),
         sourceClientId: normalizeClientId(sourceClientId),
       });
+      options.onMirrorMutation?.();
     },
   };
 }

@@ -26,6 +26,7 @@ export interface BackupRuntimeService {
     task: () => Promise<T>,
     label?: string,
   ): Promise<T | null>;
+  scheduleMirrorSync(): void;
   mirrorFullBackupToBackup(
     onProgress?: (event: BackupProgress) => void,
   ): Promise<BackupResult>;
@@ -45,8 +46,12 @@ interface BackupRuntimeState {
   config: BackupConfig;
   runtime: BackupRuntime;
   snapshotTimer: ReturnType<typeof setInterval> | null;
+  mirrorTimer: ReturnType<typeof setTimeout> | null;
+  mirrorPending: boolean;
   mirrorChain: Promise<void>;
 }
+
+const MIRROR_DEBOUNCE_MS = 250;
 
 /** Dependencies passed to backup helpers. 백업 도우미가 받는 의존성. */
 interface BackupServiceContext {
@@ -187,6 +192,46 @@ async function runBackupSnapshot(
 }
 
 /**
+ * Enqueues a single coalesced write-through mirror pass when mirroring is active.
+ * 미러링이 활성화된 경우 병합된 쓰기 동기화 미러 작업을 1회 큐에 등록한다.
+ */
+function flushScheduledMirror(context: BackupServiceContext): void {
+  const { state } = context;
+  state.mirrorPending = false;
+  if (!state.storage?.isEnabled() || !state.config.mirroring.enabled) return;
+
+  void enqueueBackupWrite(
+    context,
+    () =>
+      mirrorFullBackupToBackup(context).then((result) => {
+        state.runtime.lastMirrorAt = new Date().toISOString();
+        state.runtime.lastMirrorError = null;
+        return result;
+      }),
+    "mirror",
+  ).catch(() => {
+    // Error details are already logged and recorded in state.runtime.lastMirrorError.
+  });
+}
+
+/**
+ * Schedules a debounced mirror sync after primary database mutations.
+ * 기본 데이터베이스 변경 이후 디바운스된 미러 동기화를 예약한다.
+ */
+function scheduleMirrorSync(context: BackupServiceContext): void {
+  const { state } = context;
+  if (!state.storage?.isEnabled() || !state.config.mirroring.enabled) return;
+  state.mirrorPending = true;
+  if (state.mirrorTimer) return;
+
+  state.mirrorTimer = setTimeout(() => {
+    state.mirrorTimer = null;
+    if (state.mirrorPending) flushScheduledMirror(context);
+  }, MIRROR_DEBOUNCE_MS);
+  state.mirrorTimer.unref();
+}
+
+/**
  * Restores the backup replica into the main database.
  * 백업 레플리카를 메인 데이터베이스로 복원한다.
  *
@@ -308,6 +353,11 @@ function syncBackupSnapshotTimer(context: BackupServiceContext): void {
     clearInterval(state.snapshotTimer);
     state.snapshotTimer = null;
   }
+  if (state.mirrorTimer) {
+    clearTimeout(state.mirrorTimer);
+    state.mirrorTimer = null;
+  }
+  state.mirrorPending = false;
   if (!state.storage?.isEnabled() || !state.config.snapshot.enabled) return;
 
   const intervalMinutes = Math.max(
@@ -341,6 +391,11 @@ async function deactivateBackupStorage(
     clearInterval(state.snapshotTimer);
     state.snapshotTimer = null;
   }
+  if (state.mirrorTimer) {
+    clearTimeout(state.mirrorTimer);
+    state.mirrorTimer = null;
+  }
+  state.mirrorPending = false;
   const previous = state.storage;
   state.storage = null;
   state.config = emptyBackupConfig();
@@ -359,6 +414,11 @@ async function closeBackupRuntime(
 ): Promise<void> {
   const { state } = context;
   if (state.snapshotTimer) clearInterval(state.snapshotTimer);
+  if (state.mirrorTimer) {
+    clearTimeout(state.mirrorTimer);
+    state.mirrorTimer = null;
+  }
+  state.mirrorPending = false;
   if (state.storage && typeof state.storage.close === "function") {
     await state.storage.close();
   }
@@ -393,6 +453,8 @@ export function createBackupRuntime(
         inFlight: false,
       },
       snapshotTimer: null,
+      mirrorTimer: null,
+      mirrorPending: false,
       mirrorChain: Promise.resolve(),
     },
   };
@@ -408,6 +470,7 @@ export function createBackupRuntime(
     },
     enqueueBackupWrite: (task, label) =>
       enqueueBackupWrite(context, task, label),
+    scheduleMirrorSync: () => scheduleMirrorSync(context),
     mirrorFullBackupToBackup: (onProgress) =>
       mirrorFullBackupToBackup(context, onProgress),
     restoreBackupToMainDatabase: (onProgress) =>

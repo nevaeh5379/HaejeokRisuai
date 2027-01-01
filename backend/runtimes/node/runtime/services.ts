@@ -496,11 +496,13 @@ function createSyncCluster(deps: {
   realtime: RealtimeEventHub;
 }) {
   const backup = createBackupRuntime(deps.savePath, deps.storage);
-  const databaseMutations = createBulkRestoreMutations((event) =>
-    deps.realtime.broadcast("database-change", event),
-  );
+  const databaseMutations = createBulkRestoreMutations((event) => {
+    deps.realtime.broadcast("database-change", event);
+    backup.scheduleMirrorSync();
+  });
   const storageObserver = createStorageMutationObserver({
     broadcast: (event) => deps.realtime.broadcast("database-change", event),
+    onMirrorMutation: () => backup.scheduleMirrorSync(),
   });
   const storageSync = createStorageSyncService(
     deps.savePath,
