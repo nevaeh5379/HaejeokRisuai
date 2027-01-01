@@ -1,11 +1,16 @@
-import { jwkPublicKeyCoreSchema } from "@risuai/protocol/domain/auth.ts";
+import {
+  jwkPublicKeyCoreSchema,
+  type AuthJwtHeader,
+  type AuthJwtPayload,
+  type LoginPublicKey,
+} from "@risuai/protocol/domain/auth.ts";
 import { errorBodyMessage, readErrorBody } from "./jsonBody";
 import { getKeypairStore, saveKeypairStore, type StoredKeyPair } from "./keypairStore";
 import type { NodeApiClient } from "./nodeApiClient";
 
 export interface RemoteAuthKeyPair {
   privateKey: Uint8Array;
-  publicKey: JsonWebKey;
+  publicKey: LoginPublicKey;
 }
 
 const storedPublicKeySchema = jwkPublicKeyCoreSchema.pick({ x: true, y: true });
@@ -126,8 +131,8 @@ export class RemoteAuthIdentity {
     nowSeconds = Math.floor(Date.now() / 1000),
   ): Promise<string> {
     const keyPair = await this.getKeyPair();
-    const header = { alg: "ES256", typ: "JWT" };
-    const payload = {
+    const header: AuthJwtHeader = { alg: "ES256", typ: "JWT" };
+    const payload: AuthJwtPayload = {
       iat: nowSeconds,
       exp: nowSeconds + 5 * 60,
       pub: keyPair.publicKey,

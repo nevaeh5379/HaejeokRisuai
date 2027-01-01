@@ -1,6 +1,7 @@
 import {
   authStatusResponseSchema,
   type AuthStatus,
+  type LoginRequest,
 } from "@risuai/protocol/domain/auth.ts";
 import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import {
@@ -129,10 +130,13 @@ export class RemoteAuthController {
 
   async authorizeKey(passwordDigest: string): Promise<void> {
     const keyPair = await this.identity.getKeyPair();
-    const publicKey = keyPair.publicKey;
+    const loginBody: LoginRequest = {
+      password: passwordDigest,
+      publicKey: keyPair.publicKey,
+    };
     const response = await this.requestWithTimeout("/api/login", {
       method: "POST",
-      body: JSON.stringify({ password: passwordDigest, publicKey }),
+      body: JSON.stringify(loginBody),
       headers: { "content-type": "application/json" },
     });
     if (!response.ok) {

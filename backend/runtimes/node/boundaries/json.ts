@@ -1,4 +1,3 @@
-import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import type { z } from "zod";
 import {
@@ -95,19 +94,6 @@ export function decodeBase64UrlJsonSegment<T>(
   } catch {
     return null;
   }
-}
-
-/**
- * Hashes a JSON-serializable value with SHA-256.
- * JSON 직렬화 가능한 값을 SHA-256으로 해시한다.
- *
- * @param json - Value to hash. 해시할 값.
- * @returns Hex digest. 16진수 다이제스트.
- */
-export function hashJSON(json: unknown): string {
-  const hash = crypto.createHash("sha256");
-  hash.update(JSON.stringify(json));
-  return hash.digest("hex");
 }
 
 /**

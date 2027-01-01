@@ -3,30 +3,56 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import {
-  loginPublicKeySchema,
+  authJwtHeaderSchema,
+  authJwtPayloadSchema,
+  type AuthJwtHeader,
+  type AuthJwtPayload,
   type JwkPublicKeyCore,
   type LoginPublicKey,
 } from "../../../../shared/protocol/domain/auth.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
-import {
-  decodeBase64UrlJsonSegment,
-  hashJSON,
-} from "../boundaries/json.ts";
+import { decodeBase64UrlJsonSegment } from "../boundaries/json.ts";
 
-export { hashJSON };
+/**
+ * Builds a deterministically ordered JWK copy so hashing is independent of
+ * object key insertion order (including Zod-reconstructed objects) while
+ * staying byte-compatible with existing stored hashes.
+ * 객체 키 삽입 순서(Zod가 재구성한 객체 포함)와 무관하게 동일한 해시를
+ * 생성하고 기존 저장 해시와 바이트 호환을 유지하도록 정규화된 JWK 사본을 만든다.
+ *
+ * @param publicKey - Validated login public key. 검증된 로그인 공개키.
+ * @returns Canonically ordered public key object. 정규 순서 공개키 객체.
+ */
+function canonicalPublicKey(publicKey: LoginPublicKey): LoginPublicKey {
+  return {
+    ...(publicKey.key_ops !== undefined ? { key_ops: publicKey.key_ops } : {}),
+    ...(publicKey.ext !== undefined ? { ext: publicKey.ext } : {}),
+    kty: publicKey.kty,
+    x: publicKey.x,
+    y: publicKey.y,
+    crv: publicKey.crv,
+    ...(publicKey.alg !== undefined ? { alg: publicKey.alg } : {}),
+    ...(publicKey.use !== undefined ? { use: publicKey.use } : {}),
+    ...(publicKey.kid !== undefined ? { kid: publicKey.kid } : {}),
+  };
+}
 
-const jwtHeaderSchema = z.strictObject({
-  alg: z.string().nullable().optional(),
-});
-type JwtHeader = z.infer<typeof jwtHeaderSchema>;
+/**
+ * Hashes a validated client JWK public key with SHA-256.
+ * 검증된 클라이언트 JWK 공개키를 SHA-256으로 해시한다.
+ *
+ * @param publicKey - Validated login public key. 검증된 로그인 공개키.
+ * @returns Hex SHA-256 digest. 16진수 SHA-256 다이제스트.
+ */
+export function hashJSON(publicKey: LoginPublicKey): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(canonicalPublicKey(publicKey)))
+    .digest("hex");
+}
 
 type TrustedPublicKey = JwkPublicKeyCore;
-
-const jwtPayloadSchema = z.strictObject({
-  exp: z.number().nullable().optional(),
-  pub: loginPublicKeySchema,
-});
 
 const knownPublicKeyHashesSchema = z.array(z.string());
 
@@ -39,10 +65,8 @@ interface JwtParts {
 interface DecodedJwt {
   readonly headerText: string;
   readonly payloadText: string;
-  readonly header: JwtHeader;
-  readonly payload: {
-    readonly exp: number | null;
-    readonly pub: LoginPublicKey;
+  readonly header: AuthJwtHeader;
+  readonly payload: AuthJwtPayload & {
     readonly publicKey: TrustedPublicKey;
   };
   readonly signature: Buffer;
@@ -89,18 +113,16 @@ function readPublicKey(value: LoginPublicKey): TrustedPublicKey {
   };
 }
 
-function readExpiry(value: number | null | undefined): number | null {
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
-  return value;
-}
-
 function decodeJwt(token: string): DecodedJwt | null {
   const parts = splitJwt(token);
   if (!parts) return null;
-  const header = decodeBase64UrlJsonSegment(parts.headerText, jwtHeaderSchema);
+  const header = decodeBase64UrlJsonSegment(
+    parts.headerText,
+    authJwtHeaderSchema,
+  );
   const payload = decodeBase64UrlJsonSegment(
     parts.payloadText,
-    jwtPayloadSchema,
+    authJwtPayloadSchema,
   );
   if (!header?.success || !payload?.success) return null;
   const publicKey = readPublicKey(payload.data.pub);
@@ -109,8 +131,7 @@ function decodeJwt(token: string): DecodedJwt | null {
     payloadText: parts.payloadText,
     header: header.data,
     payload: {
-      exp: readExpiry(payload.data.exp),
-      pub: payload.data.pub,
+      ...payload.data,
       publicKey,
     },
     signature: parts.signature,
@@ -144,11 +165,7 @@ async function evaluateDecodedJwt(
   jwt: DecodedJwt,
   knownPublicKeysHashes: readonly string[],
 ): Promise<AuthEvaluation> {
-  const exp = jwt.payload.exp;
-  if (exp === null) {
-    return { ok: false, status: 400, error: "Invalid Signature" };
-  }
-  if (exp < Math.floor(Date.now() / 1000)) {
+  if (jwt.payload.exp < Math.floor(Date.now() / 1000)) {
     console.log("Token expired");
     return { ok: false, status: 400, error: "Token Expired" };
   }
@@ -194,7 +211,7 @@ async function verifyJwt(
   const normalized = normalizeAuthHeader(authHeader);
   if (!normalized) return false;
   const jwt = decodeJwt(normalized);
-  if (!jwt || jwt.payload.exp === null) return false;
+  if (!jwt) return false;
   if (jwt.payload.exp < Math.floor(Date.now() / 1000)) return false;
   if (!state.knownPublicKeysHashes.includes(hashJSON(jwt.payload.pub))) {
     return false;

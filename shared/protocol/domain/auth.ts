@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { nonNegativeSafeIntegerSchema } from "./primitives.ts";
 
 /**
  * Core EC JWK public key fields shared across login, JWT verification, and
@@ -59,6 +60,39 @@ export const storedJwkPublicKeySchema = z.object({
 export type StoredJwkPublicKey = z.infer<typeof storedJwkPublicKeySchema>;
 
 /**
+ * Header of a client-signed `risu-auth` ES256 JWT shared between the remote
+ * client emitter and Node server verifier.
+ * 원격 클라이언트 발급기와 Node 서버 검증기가 공유하는 클라이언트 서명 `risu-auth` ES256 JWT 헤더 스키마.
+ */
+export const authJwtHeaderSchema = z.strictObject({
+  alg: z.string().min(1),
+  typ: z.literal("JWT").optional(),
+});
+
+/**
+ * Type inferred from {@link authJwtHeaderSchema}.
+ * {@link authJwtHeaderSchema}에서 추론한 타입.
+ */
+export type AuthJwtHeader = z.infer<typeof authJwtHeaderSchema>;
+
+/**
+ * Payload of a client-signed `risu-auth` ES256 JWT shared between the remote
+ * client emitter and Node server verifier.
+ * 원격 클라이언트 발급기와 Node 서버 검증기가 공유하는 클라이언트 서명 `risu-auth` ES256 JWT 페이로드 스키마.
+ */
+export const authJwtPayloadSchema = z.strictObject({
+  iat: nonNegativeSafeIntegerSchema.optional(),
+  exp: nonNegativeSafeIntegerSchema,
+  pub: loginPublicKeySchema,
+});
+
+/**
+ * Type inferred from {@link authJwtPayloadSchema}.
+ * {@link authJwtPayloadSchema}에서 추론한 타입.
+ */
+export type AuthJwtPayload = z.infer<typeof authJwtPayloadSchema>;
+
+/**
  * Body of `POST /api/login`: the password digest plus the client public key.
  * `POST /api/login` 본문: 비밀번호 다이제스트와 클라이언트 공개키.
  */
@@ -66,6 +100,12 @@ export const loginRequestSchema = z.strictObject({
   password: z.string(),
   publicKey: loginPublicKeySchema,
 });
+
+/**
+ * Type inferred from {@link loginRequestSchema}.
+ * {@link loginRequestSchema}에서 추론한 타입.
+ */
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
 /**
  * Body of `POST /api/crypto`: the text to hash.
