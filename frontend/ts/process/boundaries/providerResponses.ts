@@ -29,23 +29,6 @@ function readOwnProp(source: object, key: string): unknown {
   return undefined;
 }
 
-/** Checks that every key of a plain object belongs to `allowed`. 일반 객체의 모든 키가 `allowed`에 속하는지 확인함. */
-function hasOnlyKeys(source: object, allowed: ReadonlySet<string>): boolean {
-  for (const key of Object.keys(source)) {
-    if (!allowed.has(key)) return false;
-  }
-  return true;
-}
-
-const ANTHROPIC_CONTENT_KEYS = new Set([
-  "type",
-  "text",
-  "thinking",
-  "id",
-  "name",
-  "input",
-]);
-
 /** Hydrates optional plain-object `input` onto parsed Anthropic content blocks. 파싱된 Anthropic 콘텐츠 블록에 선택적 일반 객체 `input`을 복원함. */
 function hydrateAnthropicContentInputs(
   rawContent: unknown,
@@ -55,9 +38,7 @@ function hydrateAnthropicContentInputs(
   if (!Array.isArray(rawContent)) return false;
   for (let i = 0; i < parsedContent.length; i++) {
     const rawBlock = toPlainObject(rawContent[i]);
-    if (!rawBlock || !hasOnlyKeys(rawBlock, ANTHROPIC_CONTENT_KEYS)) {
-      return false;
-    }
+    if (!rawBlock) return false;
     const rawInput = readOwnProp(rawBlock, "input");
     if (rawInput === undefined) continue;
     const plainInput = toPlainObject(rawInput);
@@ -104,17 +85,13 @@ export function parseAnthropicResponseWithRaw(value: unknown): {
   return { parsed: null, rawText: JSON.stringify(value) };
 }
 
-const GOOGLE_FUNCTION_CALL_KEYS = new Set(["id", "name", "args"]);
-
 /** Hydrates `args` (`object | null`) on one parsed Google function call. 파싱된 Google 함수 호출 하나에 `args` (`object | null`)를 복원함. */
 function hydrateOneGoogleCall(
   rawCallValue: unknown,
   parsedCall: GoogleFunctionCallPayload,
 ): boolean {
   const rawCall = toPlainObject(rawCallValue);
-  if (!rawCall || !hasOnlyKeys(rawCall, GOOGLE_FUNCTION_CALL_KEYS)) {
-    return false;
-  }
+  if (!rawCall) return false;
   const rawArgs = readOwnProp(rawCall, "args");
   if (rawArgs === undefined || rawArgs === null) {
     parsedCall.args = null;
@@ -187,8 +164,10 @@ function toHydratableGoogleResponse(
   return {
     ...parsed,
     candidates: parsed.candidates?.map((candidate) => ({
+      ...candidate,
       content: candidate.content
         ? {
+            ...candidate.content,
             parts: candidate.content.parts?.map((part) => ({
               ...part,
               functionCall: part.functionCall

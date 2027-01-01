@@ -11,7 +11,7 @@ export const googleFunctionCallSchema = z.object({
   name: z.string(),
 });
 
-export const googlePartSchema = z.strictObject({
+export const googlePartSchema = z.object({
   text: z.string().optional(),
   thought: z.boolean().optional(),
   thoughtSignature: z.string().optional(),
@@ -19,12 +19,15 @@ export const googlePartSchema = z.strictObject({
   functionCall: googleFunctionCallSchema.optional(),
 });
 
-export const googleResponseSchema = z.strictObject({
+export const googleResponseSchema = z.object({
   candidates: z
     .array(
-      z.strictObject({
+      z.object({
+        index: z.number().optional(),
+        finishReason: z.string().optional(),
         content: z
-          .strictObject({
+          .object({
+            role: z.string().optional(),
             parts: z.array(googlePartSchema).optional(),
           })
           .optional(),
@@ -34,6 +37,8 @@ export const googleResponseSchema = z.strictObject({
   usageMetadata: googleUsageMetadataSchema.optional(),
   modelStatus: googleModelStatusSchema.optional(),
   promptFeedback: googlePromptFeedbackSchema.optional(),
+  modelVersion: z.string().optional(),
+  responseId: z.string().optional(),
 });
 
 export const googleResponsePayloadSchema = z.union([
@@ -56,7 +61,11 @@ export type GoogleResponse = Omit<
   z.infer<typeof googleResponseSchema>,
   "candidates"
 > & {
-  candidates?: { content?: { parts?: GoogleResponsePart[] } }[];
+  candidates?: {
+    index?: number;
+    finishReason?: string;
+    content?: { role?: string; parts?: GoogleResponsePart[] };
+  }[];
 };
 
 export const storedInlaySignatureSchema = z.strictObject({
@@ -70,8 +79,10 @@ export const storedInlaySignatureSchema = z.strictObject({
     .min(1),
 });
 
-export const vertexTokenResponseSchema = z.strictObject({
+export const vertexTokenResponseSchema = z.object({
   access_token: z.string().optional(),
+  expires_in: z.number().optional(),
+  token_type: z.string().optional(),
 });
 
 export const storedGoogleFunctionCallsSchema = z.array(

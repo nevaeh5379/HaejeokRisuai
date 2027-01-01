@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const anthropicErrorDetailsSchema = z.strictObject({
+const anthropicErrorDetailsSchema = z.object({
   type: z.string().optional(),
   message: z.string().optional(),
 });
@@ -13,7 +13,13 @@ const anthropicResponseContentSchema = z.object({
   name: z.string().optional(),
 });
 
-export const anthropicMessageResponseSchema = z.strictObject({
+export const anthropicMessageResponseSchema = z.object({
+  id: z.string().optional(),
+  type: z.string().optional(),
+  role: z.string().optional(),
+  model: z.string().optional(),
+  stop_reason: z.string().nullable().optional(),
+  stop_sequence: z.string().nullable().optional(),
   content: z.array(anthropicResponseContentSchema).optional(),
   error: anthropicErrorDetailsSchema.optional(),
 });
@@ -30,13 +36,17 @@ export type AnthropicMessageResponse = Omit<
   content?: AnthropicResponseContent[];
 };
 
-export const anthropicStreamEventSchema = z.strictObject({
+export const anthropicStreamEventSchema = z.object({
   type: z.string().optional(),
+  index: z.number().optional(),
   delta: z
-    .strictObject({
+    .object({
       type: z.string().optional(),
       text: z.string().optional(),
       thinking: z.string().optional(),
+      partial_json: z.string().optional(),
+      stop_reason: z.string().nullable().optional(),
+      stop_sequence: z.string().nullable().optional(),
     })
     .optional(),
   error: anthropicErrorDetailsSchema.optional(),
@@ -44,34 +54,44 @@ export const anthropicStreamEventSchema = z.strictObject({
 
 export type AnthropicStreamEvent = z.infer<typeof anthropicStreamEventSchema>;
 
-export const anthropicBatchCreateResponseSchema = z.strictObject({
+export const anthropicBatchCreateResponseSchema = z.object({
   id: z.string().optional(),
+  type: z.string().optional(),
+  processing_status: z.string().optional(),
 });
 
 export type AnthropicBatchCreateResponse = z.infer<
   typeof anthropicBatchCreateResponseSchema
 >;
 
-export const anthropicBatchStatusResponseSchema = z.strictObject({
+export const anthropicBatchStatusResponseSchema = z.object({
+  id: z.string().optional(),
+  type: z.string().optional(),
   processing_status: z.string().optional(),
+  results_url: z.string().nullable().optional(),
 });
 
-const anthropicBatchContentSchema = z.strictObject({
+const anthropicBatchContentSchema = z.object({
   type: z.string(),
   text: z.string().optional(),
   thinking: z.string().optional(),
 });
 
-const anthropicBatchErrorSchema = z.strictObject({
+const anthropicBatchErrorSchema = z.object({
+  type: z.string().optional(),
   error: anthropicErrorDetailsSchema.optional(),
 });
 
-export const anthropicBatchResultLineSchema = z.strictObject({
+export const anthropicBatchResultLineSchema = z.object({
+  custom_id: z.string().optional(),
   result: z
-    .strictObject({
+    .object({
       type: z.string(),
       message: z
-        .strictObject({
+        .object({
+          id: z.string().optional(),
+          role: z.string().optional(),
+          model: z.string().optional(),
           content: z.array(anthropicBatchContentSchema).optional(),
         })
         .optional(),
