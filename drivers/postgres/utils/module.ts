@@ -84,7 +84,7 @@ async function replaceModuleValuesInTrx(
   const splitRows = splitSetting(moduleId, payload).values;
   if (splitRows.length === 0) return;
 
-  const batchSize = 500;
+  const batchSize = 2000;
   for (let i = 0; i < splitRows.length; i += batchSize) {
     const chunk = splitRows.slice(i, i + batchSize).map((row) => ({
       module_id: moduleId,
