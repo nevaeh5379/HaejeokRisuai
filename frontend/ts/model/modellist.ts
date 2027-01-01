@@ -149,12 +149,9 @@ async function registerGoogleDynamicModels(
       method: "GET",
     },
   );
-  let parsed: z.ZodSafeParseResult<z.infer<typeof googleDynamicSchema>>;
-  try {
-    parsed = googleDynamicSchema.safeParse(await res.json());
-  } catch {
-    return;
-  }
+  const parsed = googleDynamicSchema.safeParse(
+    await res.json().catch(() => null),
+  );
   if (!parsed.success) return;
 
   for (const model of parsed.data.models ?? []) {
@@ -188,12 +185,9 @@ async function registerAnthropicDynamicModels(
     },
   });
 
-  let parsed: z.ZodSafeParseResult<z.infer<typeof anthropicDynamicSchema>>;
-  try {
-    parsed = anthropicDynamicSchema.safeParse(await res.json());
-  } catch {
-    return;
-  }
+  const parsed = anthropicDynamicSchema.safeParse(
+    await res.json().catch(() => null),
+  );
   if (!parsed.success) return;
 
   for (const model of parsed.data.data ?? []) {
@@ -239,12 +233,9 @@ async function registerOpenAIDynamicModels(apiKey: string): Promise<void> {
       Authorization: "Bearer " + apiKey,
     },
   });
-  let parsed: z.ZodSafeParseResult<z.infer<typeof openaiDynamicSchema>>;
-  try {
-    parsed = openaiDynamicSchema.safeParse(await res.json());
-  } catch {
-    throw new Error("Invaild Openai Model Response");
-  }
+  const parsed = openaiDynamicSchema.safeParse(
+    await res.json().catch(() => null),
+  );
   if (!parsed.success) throw new Error("Invaild Openai Model Response");
 
   let i = 0;

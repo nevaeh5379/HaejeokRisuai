@@ -143,22 +143,19 @@ class QueryStreamReader {
   ) {}
 
   private recordFromLine(line: string): void {
-    let parsed: z.ZodSafeParseResult<
-      z.infer<typeof sqliteQueryStreamRecordSchema>
-    >;
     try {
-      parsed = sqliteQueryStreamRecordSchema.safeParse(JSON.parse(line));
+      const record = sqliteQueryStreamRecordSchema.parse(JSON.parse(line));
+      if (record.queryIndex !== 0) {
+        throw new Error("Invalid SQLite query stream record");
+      }
+      if (record.type === "end") {
+        this.ended = true;
+        return;
+      }
+      this.rows.push(record.row);
     } catch {
       throw new Error("Invalid SQLite query stream record");
     }
-    if (!parsed.success || parsed.data.queryIndex !== 0) {
-      throw new Error("Invalid SQLite query stream record");
-    }
-    if (parsed.data.type === "end") {
-      this.ended = true;
-      return;
-    }
-    this.rows.push(parsed.data.row);
   }
 
   private consume(text: string): void {

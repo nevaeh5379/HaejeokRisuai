@@ -800,30 +800,29 @@ function comfyNodeDiagnostics(id: string, node: ComfyNodeError): string[] {
 function comfyValidationDiagnostic(
   data: ImageGenerationResponseData,
 ): string | undefined {
-  let response: z.ZodSafeParseResult<z.infer<typeof comfyErrorResponseSchema>>;
   try {
-    response = comfyErrorResponseSchema.safeParse(
+    const response = comfyErrorResponseSchema.safeParse(
       typeof data === "string" ? JSON.parse(data) : data,
     );
+    if (!response.success) return undefined;
+    const lines: string[] = [];
+    const responseError =
+      "error" in response.data ? response.data.error : undefined;
+    const errorType = parseIdentifier(responseError?.type);
+    if (errorType) lines.push(`ComfyUI: ${errorType}`);
+    if (response.data.node_errors) {
+      for (const [id, value] of Object.entries(response.data.node_errors).slice(
+        0,
+        8,
+      )) {
+        lines.push(...comfyNodeDiagnostics(id, value));
+      }
+    }
+
+    return lines.length ? lines.join("\n").slice(0, 1024) : undefined;
   } catch {
     return undefined;
   }
-  if (!response.success) return undefined;
-  const lines: string[] = [];
-  const responseError =
-    "error" in response.data ? response.data.error : undefined;
-  const errorType = parseIdentifier(responseError?.type);
-  if (errorType) lines.push(`ComfyUI: ${errorType}`);
-  if (response.data.node_errors) {
-    for (const [id, value] of Object.entries(response.data.node_errors).slice(
-      0,
-      8,
-    )) {
-      lines.push(...comfyNodeDiagnostics(id, value));
-    }
-  }
-
-  return lines.length ? lines.join("\n").slice(0, 1024) : undefined;
 }
 
 /**

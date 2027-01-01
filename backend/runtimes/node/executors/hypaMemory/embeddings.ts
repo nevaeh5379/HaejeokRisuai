@@ -64,18 +64,14 @@ export async function fetchJson<T>(
   if (!response.ok) {
     throw new Error(`Embedding HTTP ${response.status}: ${text}`);
   }
-  let parsed: z.ZodSafeParseResult<T>;
   try {
-    parsed = schema.safeParse(JSON.parse(text));
-  } catch {
-    throw new Error("Embedding response is not valid JSON");
+    return schema.parse(JSON.parse(text));
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new Error("Embedding response is not valid JSON", { cause: error });
+    }
+    throw error;
   }
-  if (!parsed.success) {
-    throw new Error(
-      `Embedding response does not match schema: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
 }
 
 /** Resolves the endpoint URL, API model and key for a provider. 프로바이더별 엔드포인트 URL·API 모델·키를 결정하는 함수. */

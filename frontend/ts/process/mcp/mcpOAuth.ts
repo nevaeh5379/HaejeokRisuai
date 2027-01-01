@@ -104,16 +104,9 @@ async function registerClient(
   if (registerResponse.status !== 201) {
     throw new Error("Failed to register client with OAuth server");
   }
-  let parsed: z.ZodSafeParseResult<
-    z.infer<typeof registerClientResponseSchema>
-  >;
-  try {
-    parsed = registerClientResponseSchema.safeParse(
-      await registerResponse.json(),
-    );
-  } catch {
-    throw new Error("Failed to register client with OAuth server");
-  }
+  const parsed = registerClientResponseSchema.safeParse(
+    await registerResponse.json().catch(() => null),
+  );
   if (!parsed.success) {
     throw new Error("Failed to register client with OAuth server");
   }
@@ -165,14 +158,9 @@ async function requestAuthorizationCode(): Promise<string> {
     },
   );
 
-  let parsed: z.ZodSafeParseResult<z.infer<typeof authHelperResponseSchema>>;
-  try {
-    parsed = authHelperResponseSchema.safeParse(
-      await authHelperResponse.json(),
-    );
-  } catch {
-    throw new Error("Failed to get authorization code from helper");
-  }
+  const parsed = authHelperResponseSchema.safeParse(
+    await authHelperResponse.json().catch(() => null),
+  );
   if (!parsed.success) {
     throw new Error("Failed to get authorization code from helper");
   }

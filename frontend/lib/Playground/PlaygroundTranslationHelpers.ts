@@ -67,19 +67,15 @@ function getBulkItemText(
  * @returns Parsed chunks and whether JSON mode is active. 파싱된 청크와 JSON 모드 활성화 여부.
  */
 function parseBulkInput(rawInput: string): BulkInput {
-  let arrayResult: z.ZodSafeParseResult<z.infer<typeof bulkJsonArraySchema>>;
   try {
-    arrayResult = bulkJsonArraySchema.safeParse(JSON.parse(rawInput.trim()));
+    const parsed = bulkJsonArraySchema.safeParse(JSON.parse(rawInput.trim()));
+    return {
+      chunks: parsed.success ? parsed.data.map(getBulkItemText) : [],
+      jsonMode: true,
+    };
   } catch {
     return { chunks: rawInput.split("\n\n"), jsonMode: false };
   }
-  if (arrayResult.success) {
-    return {
-      chunks: arrayResult.data.map(getBulkItemText),
-      jsonMode: true,
-    };
-  }
-  return { chunks: [], jsonMode: true };
 }
 
 /**

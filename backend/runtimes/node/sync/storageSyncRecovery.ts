@@ -325,29 +325,23 @@ class StorageSyncRecoveryStore {
   }
 
   read(id: string): RecoverySnapshot {
-    let parsed: z.ZodSafeParseResult<RecoverySnapshot>;
     try {
-      parsed = recoverySnapshotSchema.safeParse(
+      const parsed = recoverySnapshotSchema.parse(
         JSON.parse(fs.readFileSync(this.metadataPath(id), "utf8")),
       );
-    } catch {
+      const snapshot = toRecoverySnapshot(parsed);
+      if (snapshot.id !== id) {
+        throw new StorageSyncRecoveryError(
+          "Recovery snapshot metadata is invalid",
+        );
+      }
+      return snapshot;
+    } catch (error) {
+      if (error instanceof StorageSyncRecoveryError) throw error;
       throw new StorageSyncRecoveryError(
         "Recovery snapshot metadata is invalid",
       );
     }
-    if (!parsed.success) {
-      throw new StorageSyncRecoveryError(
-        "Recovery snapshot metadata is invalid",
-      );
-    }
-    const snapshot = toRecoverySnapshot(parsed.data);
-    if (snapshot.id !== id) {
-      throw new StorageSyncRecoveryError(
-        "Recovery snapshot metadata is invalid",
-      );
-    }
-
-    return snapshot;
   }
 
   getCurrent(): RecoverySnapshot | null {
