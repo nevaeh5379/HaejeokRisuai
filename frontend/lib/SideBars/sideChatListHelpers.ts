@@ -5,7 +5,6 @@ import type { ISqlStorage, SqlChatListItem } from "@risuai/storage-core/sqlStora
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { z } from "zod";
-import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 /**
  * Updates fields on the active group chat.
@@ -95,7 +94,7 @@ const nameEntriesSchema = z.array(z.tuple([z.string(), z.string()]));
  * @returns Validated name/id pairs. 검증된 이름/ID 쌍.
  */
 function parseNameEntries(json: string): NameEntry[] {
-  return parseJsonWithSchema(json, nameEntriesSchema);
+  return nameEntriesSchema.parse(JSON.parse(json));
 }
 
 /**

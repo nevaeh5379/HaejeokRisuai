@@ -32,7 +32,6 @@ import {
   normalizeModelJobRecords,
 } from "./modelJobRecords.ts";
 import { asError, onBoundaryError } from "../boundaries/error.ts";
-import { safeReadJsonFileWithSchema } from "../boundaries/json.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
 
 export { normalizeHeaders };
@@ -166,8 +165,14 @@ function journalPathFor(root: string, jobId: string): string {
 
 /** Loads the metadata sidecar, ignoring first-run and damaged files. 사이드카를 읽으며 최초 실행 또는 손상 파일은 무시한다. */
 function loadModelJobRecords(metadataPath: string): DurableModelJobRecord[] {
-  const parsed = safeReadJsonFileWithSchema(metadataPath, modelJobRecordsSchema);
-  return parsed?.success ? normalizeModelJobRecords(parsed.data) : [];
+  try {
+    const parsed = modelJobRecordsSchema.safeParse(
+      JSON.parse(fs.readFileSync(metadataPath, "utf8")),
+    );
+    return parsed.success ? normalizeModelJobRecords(parsed.data) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Serializes metadata writes through the shared write chain. 공유 쓰기 체인으로 메타데이터 쓰기를 직렬화한다. */

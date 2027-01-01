@@ -1,5 +1,4 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 import {
@@ -253,8 +252,8 @@ export async function getNanoGPTBalance(
       headers: { "x-api-key": key, "Content-Type": "application/json" },
     });
     if (!res.ok) return null;
-    const parsed = await safeReadJsonResponseWithSchema(res, balanceSchema);
-    return parsed?.success ? parsed.data : null;
+    const parsed = balanceSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -268,8 +267,8 @@ export async function getNanoGPTSubscription(
       headers: { Authorization: "Bearer " + key },
     });
     if (!res.ok) return null;
-    const parsed = await safeReadJsonResponseWithSchema(res, subscriptionSchema);
-    return parsed?.success ? parsed.data : null;
+    const parsed = subscriptionSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -287,11 +286,8 @@ export async function getNanoGPTModelProviders(
       },
     );
     if (!res.ok) return null;
-    const parsed = await safeReadJsonResponseWithSchema(
-      res,
-      modelProvidersSchema,
-    );
-    return parsed?.success ? parsed.data : null;
+    const parsed = modelProvidersSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -309,13 +305,14 @@ export async function getNanoGPTModelProviders(
 async function readNanoGPTModelsResponse(
   res: Response,
 ): Promise<NanoGPTModelInfo[]> {
-  const parsed = await safeReadJsonResponseWithSchema(
-    res,
-    rawModelsResponseSchema,
-  );
-  if (!parsed?.success) return [];
-  const models = parsed.data.data ?? [];
-  return models.map(toNanoGPTModelInfo);
+  try {
+    const parsed = rawModelsResponseSchema.safeParse(await res.json());
+    if (!parsed.success) return [];
+    const models = parsed.data.data ?? [];
+    return models.map(toNanoGPTModelInfo);
+  } catch {
+    return [];
+  }
 }
 
 export async function getNanoGPTSubscriptionModels(

@@ -1,5 +1,4 @@
 import { sql, type Transaction, type Updateable } from "kysely";
-import { parseBoundaryValue } from "../../../shared/protocol/boundaries/json.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
 import {
   createChatProjection,
@@ -14,7 +13,7 @@ export { planChatRead, type ChatReadPlan, type ChatRebuildRelations };
 
 const { rebuild, rebuildChatSnapshot } = createChatProjection((raw, schema) => {
   const decoded = decodeJsonValue(raw);
-  return decoded === undefined ? undefined : parseBoundaryValue(decoded, schema);
+  return decoded === undefined ? undefined : schema.parse(decoded);
 });
 
 export { rebuild, rebuildChatSnapshot };

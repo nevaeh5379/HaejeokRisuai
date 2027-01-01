@@ -3,11 +3,6 @@ import { z } from "zod";
 import type { PreparedComfyWorkflowGraph } from "../boundaries/comfyWorkflow.ts";
 import { toBoundaryError } from "../boundaries/error.ts";
 import {
-  createNullableBoundaryParser,
-  safeParseBoundaryValue,
-  safeParseJsonWithSchema,
-} from "../boundaries/json.ts";
-import {
   describeIllustrationError,
   IllustrationRequestError,
 } from "./illustration.ts";
@@ -805,11 +800,15 @@ function comfyNodeDiagnostics(id: string, node: ComfyNodeError): string[] {
 function comfyValidationDiagnostic(
   data: ImageGenerationResponseData,
 ): string | undefined {
-  const response =
-    typeof data === "string"
-      ? safeParseJsonWithSchema(data, comfyErrorResponseSchema)
-      : safeParseBoundaryValue(data, comfyErrorResponseSchema);
-  if (!response?.success) return undefined;
+  let response: z.ZodSafeParseResult<z.infer<typeof comfyErrorResponseSchema>>;
+  try {
+    response = comfyErrorResponseSchema.safeParse(
+      typeof data === "string" ? JSON.parse(data) : data,
+    );
+  } catch {
+    return undefined;
+  }
+  if (!response.success) return undefined;
   const lines: string[] = [];
   const responseError =
     "error" in response.data ? response.data.error : undefined;
@@ -891,14 +890,6 @@ export async function rethrowAsError<T>(task: () => Promise<T>): Promise<T> {
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
-export const parseComfyHistoryItem = createNullableBoundaryParser(
-  comfyHistoryItemSchema,
-);
-
-export const parseComfyHistoryResponse = createNullableBoundaryParser(
-  comfyHistoryResponseSchema,
-);
 
 /**
  * Wraps base64 PNG bytes in a data URL.

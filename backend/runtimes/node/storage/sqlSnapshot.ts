@@ -11,7 +11,6 @@
  */
 
 import { z } from "zod";
-import { parseJsonTextOrRaw } from "../boundaries/json.ts";
 import type { SqlDialect, SqlRow } from "../../../../drivers/common/sqlDialect.ts";
 import {
   botPresetPayloadSchema,
@@ -157,9 +156,14 @@ function parseRows<TRow>(
  * 저장된 프리셋 페이로드를 레거시 문자열 또는 객체 형태에서 디코딩한다.
  */
 function decodePresetData(value: StoredBotPresetData): BotPresetPayload {
-  return botPresetPayloadSchema.parse(
-    typeof value === "string" ? parseJsonTextOrRaw(value) : value,
-  );
+  if (typeof value !== "string") {
+    return botPresetPayloadSchema.parse(value);
+  }
+  try {
+    return botPresetPayloadSchema.parse(JSON.parse(value));
+  } catch {
+    return botPresetPayloadSchema.parse(value);
+  }
 }
 
 /**

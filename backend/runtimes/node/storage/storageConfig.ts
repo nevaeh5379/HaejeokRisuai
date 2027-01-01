@@ -11,7 +11,6 @@ import {
   StorageRevisionConflictError,
   StoragePayloadError,
 } from "../../../../drivers/common/storageErrors.ts";
-import { parseUntrustedJson } from "../boundaries/json.ts";
 import {
   describeThrownError,
   parseStoredDbConfig,
@@ -201,8 +200,9 @@ function readStoredDbConfig(savePath?: string): StoredDbConfig {
   }
 
   try {
-    const parsed = parseUntrustedJson(fs.readFileSync(configPath, "utf8"));
-    return parseStoredDbConfig(parsed);
+    return parseStoredDbConfig(
+      JSON.parse(fs.readFileSync(configPath, "utf8")),
+    );
   } catch (error) {
     throw new Error(
       `Could not read DB server configuration: ${describeThrownError(error)}`,

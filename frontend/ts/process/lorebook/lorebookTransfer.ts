@@ -1,4 +1,3 @@
-import { parseJsonWithOptionalSchema } from "../boundaries/json";
 import { z } from "zod";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import {
@@ -189,12 +188,11 @@ export async function importLoreBook(mode: "global" | "local" | "sglobal") {
   if (!loreFile) return;
 
   try {
-    const imported = parseJsonWithOptionalSchema(
-      Buffer.from(loreFile.data).toString("utf-8"),
-      importedLorebookFileSchema,
+    const parsed = importedLorebookFileSchema.safeParse(
+      JSON.parse(Buffer.from(loreFile.data).toString("utf-8")),
     );
-    if (imported) {
-      for (const data of imported) lore.push(data);
+    if (parsed.success) {
+      for (const data of parsed.data) lore.push(data);
     }
     const sql = await getSqlStorage();
     if (mode === "global") {

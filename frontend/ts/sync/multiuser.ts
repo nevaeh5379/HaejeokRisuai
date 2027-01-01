@@ -11,7 +11,6 @@ import {
   saveChatSnapshot,
 } from "../plugins/legacyStorageBridge";
 import { toLegacyChatSnapshot } from "../plugins/legacyObjects";
-import { createNullableBoundaryParser } from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import {
   alertError,
@@ -98,12 +97,6 @@ const reciveDataSchema = z.discriminatedUnion("type", [
 type ReciveData = z.infer<typeof reciveDataSchema>;
 
 type SafeResponseMessage = Extract<ReciveData, { type: "response-chat-safe" }>;
-
-/**
- * Parses an unknown peer message into a validated {@link ReciveData}.
- * 알 수 없는 피어 메시지를 검증된 {@link ReciveData}로 파싱함.
- */
-const parseReciveData = createNullableBoundaryParser(reciveDataSchema);
 
 let conn: DataConnection | null = null;
 const connections: DataConnection[] = [];
@@ -330,8 +323,8 @@ function installRoomConnectionHandlers(connection: DataConnection): void {
   console.log("new connection", connection);
 
   connection.on("data", (data) => {
-    const message = parseReciveData(data);
-    if (message) void handleRoomData(connection, message);
+    const parsed = reciveDataSchema.safeParse(data);
+    if (parsed.success) void handleRoomData(connection, parsed.data);
   });
 
   connection.on("close", function () {
@@ -463,8 +456,8 @@ async function waitForJoinConnection(
   });
 
   connection.on("data", (data) => {
-    const message = parseReciveData(data);
-    if (message) void handleJoinData(message);
+    const parsed = reciveDataSchema.safeParse(data);
+    if (parsed.success) void handleJoinData(parsed.data);
   });
 
   connection.on("close", function () {

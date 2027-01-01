@@ -18,7 +18,6 @@ import { risuChatParser } from "../parser/parser.svelte";
 import { tokenizeGGUFModel } from "../process/models/local";
 import { forageStorage } from "../core/globalApi.svelte";
 import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
-import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 const googleCountTokensSchema = z.strictObject({
@@ -560,11 +559,13 @@ async function tokenizeGoogleCloud(text: string) {
 
   if (res.status !== 200) return await tokenizeWebTokenizers(text, "gemma");
 
-  const parsedCount = await safeReadJsonResponseWithSchema(
-    res,
-    googleCountTokensSchema,
-  );
-  const count = parsedCount?.success ? (parsedCount.data.totalTokens ?? 0) : 0;
+  let count: number;
+  try {
+    const parsedCount = googleCountTokensSchema.safeParse(await res.json());
+    count = parsedCount.success ? (parsedCount.data.totalTokens ?? 0) : 0;
+  } catch {
+    count = 0;
+  }
   googleCloudTokenizedCache.set(cacheKey, count);
 
   return new Uint32Array(count);

@@ -1,7 +1,3 @@
-import {
-  readJsonResponseWithSchema,
-  safeReadJsonResponseWithSchema,
-} from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import { fetchNative, openURL } from "../../core/globalApi.svelte";
 import { alertInput } from "../../gui/alert";
@@ -58,10 +54,7 @@ async function tryRefreshToken(client: MCPClient): Promise<boolean> {
     }).toString(),
   });
   if (tokenResponse.status === 200) return false;
-  const data = await readJsonResponseWithSchema(
-    tokenResponse,
-    tokenResponseSchema,
-  );
+  const data = tokenResponseSchema.parse(await tokenResponse.json());
   client.accessToken = data.access_token ?? null;
   return true;
 }
@@ -80,10 +73,7 @@ async function discoverUrls(discoveryUrl: URL): Promise<DiscoveryUrls> {
     registration_endpoint: discoveryUrl.origin + "/register",
   };
   if (oauthResponse.status !== 200) return defaults;
-  const data = await readJsonResponseWithSchema(
-    oauthResponse,
-    discoveryResponseSchema,
-  );
+  const data = discoveryResponseSchema.parse(await oauthResponse.json());
   return {
     authorization_endpoint:
       data.authorization_endpoint ?? defaults.authorization_endpoint,
@@ -114,11 +104,17 @@ async function registerClient(
   if (registerResponse.status !== 201) {
     throw new Error("Failed to register client with OAuth server");
   }
-  const parsed = await safeReadJsonResponseWithSchema(
-    registerResponse,
-    registerClientResponseSchema,
-  );
-  if (!parsed?.success) {
+  let parsed: z.ZodSafeParseResult<
+    z.infer<typeof registerClientResponseSchema>
+  >;
+  try {
+    parsed = registerClientResponseSchema.safeParse(
+      await registerResponse.json(),
+    );
+  } catch {
+    throw new Error("Failed to register client with OAuth server");
+  }
+  if (!parsed.success) {
     throw new Error("Failed to register client with OAuth server");
   }
   return {
@@ -169,11 +165,15 @@ async function requestAuthorizationCode(): Promise<string> {
     },
   );
 
-  const parsed = await safeReadJsonResponseWithSchema(
-    authHelperResponse,
-    authHelperResponseSchema,
-  );
-  if (!parsed?.success) {
+  let parsed: z.ZodSafeParseResult<z.infer<typeof authHelperResponseSchema>>;
+  try {
+    parsed = authHelperResponseSchema.safeParse(
+      await authHelperResponse.json(),
+    );
+  } catch {
+    throw new Error("Failed to get authorization code from helper");
+  }
+  if (!parsed.success) {
     throw new Error("Failed to get authorization code from helper");
   }
   return parsed.data.payload?.code ?? "";
@@ -219,10 +219,7 @@ async function exchangeAuthorizationCode(
     throw new Error("Failed to exchange authorization code for access token");
   }
 
-  const data = await readJsonResponseWithSchema(
-    tokenResponse,
-    tokenResponseSchema,
-  );
+  const data = tokenResponseSchema.parse(await tokenResponse.json());
   const refreshToken = data.refresh_token ?? "";
   if (client.registerRefreshToken) {
     client.registerRefreshToken({

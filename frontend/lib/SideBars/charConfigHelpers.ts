@@ -13,7 +13,6 @@ import {
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { updateInlayScreen } from "src/ts/process/files/inlayScreen";
 import { z } from "zod";
 
@@ -1057,10 +1056,7 @@ export async function loadFishSpeechModels(
     const response = await fetch("https://api.fish.audio/model?self=true", {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
-    const data = await readJsonResponseWithSchema(
-      response,
-      fishSpeechResponseSchema,
-    );
+    const data = fishSpeechResponseSchema.parse(await response.json());
     return data.items ?? [];
   } catch (error) {
     console.error("Error fetching fish speech models:", error);

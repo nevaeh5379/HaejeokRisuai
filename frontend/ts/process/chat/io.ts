@@ -1,5 +1,3 @@
-import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
-import { parseJsonWithOptionalSchema } from "../boundaries/json";
 import { z } from "zod";
 import { v4 } from "uuid";
 import * as m from "src/paraglide/messages";
@@ -146,7 +144,7 @@ async function parseJsonlMessages(
 ): Promise<Message[]> {
   const messages: Message[] = [];
   for (const [index, line] of lines.entries()) {
-    const parsed = parseJsonWithSchema(line, tavernChatLineSchema);
+    const parsed = tavernChatLineSchema.parse(JSON.parse(line));
     if (index === 0 || parsed.mes === undefined) continue;
     messages.push({
       illustrations: [],
@@ -211,8 +209,8 @@ async function importJsonChat(
   chaId: string,
   rawText: string,
 ): Promise<void> {
-  const chatsToImport =
-    parseJsonWithOptionalSchema(rawText, importedChatFileSchema) ?? [];
+  const parsed = importedChatFileSchema.safeParse(JSON.parse(rawText));
+  const chatsToImport = parsed.success ? parsed.data : [];
   if (chatsToImport.length === 0) {
     void alertError(m.errors_noData());
     return;

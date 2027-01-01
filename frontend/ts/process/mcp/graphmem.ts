@@ -1,5 +1,4 @@
 import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
-import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { safeParseToolArgsWithSchema } from "./mcpParsing.ts";
 import { getChatVar, setChatVar } from "src/ts/parser/chatVar.svelte";
 import { MCPClientLike } from "./internalmcp";
@@ -33,7 +32,7 @@ type ReadMemoryArgs = z.infer<typeof readMemoryArgsSchema>;
 function loadGraph(): GraphIndex[] {
   const stored = getChatVar("graphmem_graph");
   if (!stored || stored === "null") return [];
-  return parseJsonWithSchema(stored, graphSchema);
+  return graphSchema.parse(JSON.parse(stored));
 }
 
 export class GraphMemClient extends MCPClientLike {

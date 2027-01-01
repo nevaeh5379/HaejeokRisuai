@@ -1,5 +1,3 @@
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
-import { parseJsonWithOptionalSchema } from "../boundaries/json";
 import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
@@ -269,12 +267,11 @@ export async function importRegex(
   if (!filedata) return target;
 
   try {
-    const imported = parseJsonWithOptionalSchema(
-      Buffer.from(filedata).toString("utf-8"),
-      importedRegexSchema,
+    const parsed = importedRegexSchema.safeParse(
+      JSON.parse(Buffer.from(filedata).toString("utf-8")),
     );
-    if (imported) {
-      appendScripts(target, imported.data);
+    if (parsed.success) {
+      appendScripts(target, parsed.data.data);
       return target;
     }
     void alertError("File invaid or corrupted");
@@ -428,10 +425,15 @@ function evaluateDisplayTriggerCandidate(
 function isRunnableDisplayTriggerString(raw: string): boolean {
   const cached = displayTriggerStringCache.get(raw);
   if (cached !== undefined) return cached;
-  const parsed = safeParseJsonWithSchema(raw, displayTriggerCandidateSchema);
-  const result = parsed?.success
-    ? evaluateDisplayTriggerCandidate(parsed.data)
-    : false;
+  let result: boolean;
+  try {
+    const parsed = displayTriggerCandidateSchema.safeParse(JSON.parse(raw));
+    result = parsed.success
+      ? evaluateDisplayTriggerCandidate(parsed.data)
+      : false;
+  } catch {
+    result = false;
+  }
   if (displayTriggerStringCache.size >= MAX_DISPLAY_TRIGGER_STRING_CACHE) {
     const oldest = displayTriggerStringCache.keys().next().value;
     if (oldest !== undefined) displayTriggerStringCache.delete(oldest);

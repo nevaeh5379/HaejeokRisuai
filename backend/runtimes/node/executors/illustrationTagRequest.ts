@@ -11,13 +11,11 @@ import {
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { IllustrationRecord } from "../../../../shared/protocol/src/illustrationRunner.ts";
 import { illustrationJobKey } from "../../../../shared/protocol/src/illustrationRunner.ts";
-import { readUntrustedResponseJson } from "../boundaries/httpJson.ts";
 import {
   decodeIllustrationTagResponse,
   parseEchoBody,
   parseTagRequest,
 } from "../boundaries/illustration.ts";
-import { safeParseBoundaryValue } from "../boundaries/json.ts";
 
 export { parseTagRequest };
 
@@ -31,11 +29,11 @@ export interface TagRequestContext {
   inputs: Map<string, IllustrationTagRequest | undefined>;
 }
 
-const hordeSubmitSchema = z.strictObject({
+const hordeSubmitSchema = z.object({
   id: z.string(),
 });
 
-const hordeStatusSchema = z.strictObject({
+const hordeStatusSchema = z.object({
   done: z.boolean().optional(),
   faulted: z.boolean().optional(),
 });
@@ -80,13 +78,13 @@ async function pollHordeTagResult(
         response.status,
       );
     }
-    const result = await readUntrustedResponseJson(response);
-    const status = safeParseBoundaryValue(result, hordeStatusSchema);
+    const text = await response.text();
+    const status = hordeStatusSchema.safeParse(JSON.parse(text));
     if (status.success && status.data.faulted) {
       throw new Error("The submodel job failed");
     }
     if (status.success && status.data.done) {
-      return decodeIllustrationTagResponse(result);
+      return decodeIllustrationTagResponse(JSON.parse(text));
     }
     await new Promise((resolve) =>
       setTimeout(resolve, HORDE_POLL_INTERVAL_MS),
@@ -131,13 +129,13 @@ export async function runTagRequest(
       response.status,
     );
   }
-  const data = await readUntrustedResponseJson(response);
+  const text = await response.text();
   if (request.url.includes("/api/v2/generate/text/async")) {
-    const submitted = safeParseBoundaryValue(data, hordeSubmitSchema);
+    const submitted = hordeSubmitSchema.safeParse(JSON.parse(text));
     if (!submitted.success) {
       throw new Error("The submodel job id is missing");
     }
     return pollHordeTagResult(fetchImpl, request, submitted.data.id);
   }
-  return decodeIllustrationTagResponse(data);
+  return decodeIllustrationTagResponse(JSON.parse(text));
 }

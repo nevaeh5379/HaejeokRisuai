@@ -1,4 +1,3 @@
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 import { hasher } from "../util/hash";
 
@@ -120,9 +119,13 @@ function readSafetyCache(cacheKey: string): CheckResult | null {
     return null;
   }
   if (!cachedResult) return null;
-  const parsed = safeParseJsonWithSchema(cachedResult, checkResultSchema);
-  if (parsed?.success && parsed.data.checkerVersion === checkerVersion) {
-    return parsed.data;
+  try {
+    const parsed = checkResultSchema.safeParse(JSON.parse(cachedResult));
+    if (parsed.success && parsed.data.checkerVersion === checkerVersion) {
+      return parsed.data;
+    }
+  } catch {
+    // Malformed cache entry is evicted below.
   }
   removeSafetyCacheEntry(cacheKey);
   return null;

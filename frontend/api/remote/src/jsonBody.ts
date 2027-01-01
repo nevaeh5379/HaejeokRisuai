@@ -2,7 +2,6 @@ import {
   httpErrorBodySchema as errorBodySchema,
   type HttpErrorBody as ErrorBody,
 } from "@risuai/protocol/boundaries/error.ts";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 export {
   parseJsonText,
   parseSchema,
@@ -25,8 +24,8 @@ export async function readErrorBody(
   try {
     const text = await response.text();
     if (!text.trim()) return null;
-    const result = safeParseJsonWithSchema(text, errorBodySchema);
-    return result?.success ? result.data : null;
+    const result = errorBodySchema.safeParse(JSON.parse(text));
+    return result.success ? result.data : null;
   } catch {
     return null;
   }

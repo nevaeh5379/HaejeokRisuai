@@ -58,7 +58,6 @@ import {
 } from "../storage/assetCatalogBatch.ts";
 import { openDirectRestoreAsset } from "../storage/localBackupAssetRestore.ts";
 import type { RealtimeEventHub } from "../http/realtimeEvents.ts";
-import { safeParseBoundaryValue } from "../boundaries/json.ts";
 import type { LocalBackupErrorMapping } from "./localBackupErrorMapping.ts";
 import { mapLocalBackupImportError } from "./localBackupErrorMapping.ts";
 import {
@@ -217,9 +216,8 @@ function createDatabaseStreamStore(savePath: string) {
       }),
       cloneValidationState: (state: SqlValidationState) => ({ ...state }),
       decodeRecord: (value) => {
-        const parsed = safeParseBoundaryValue(
+        const parsed = storageSyncSqlRecordSchema.safeParse(
           decodeStorageSyncValue(value),
-          storageSyncSqlRecordSchema,
         );
         if (!parsed.success) {
           throw new StoragePayloadError("Decoded sync record is invalid");

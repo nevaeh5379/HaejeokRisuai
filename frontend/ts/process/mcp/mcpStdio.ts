@@ -1,4 +1,3 @@
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { v4 } from "uuid";
 import { isTauri } from "src/ts/core/platform";
 import { sleep } from "src/ts/util/util";
@@ -41,8 +40,12 @@ const stdioMcpConfigSchema = z.strictObject({
 });
 
 function parseStdioMcpConfig(text: string) {
-  const parsed = safeParseJsonWithSchema(text, stdioMcpConfigSchema);
-  return parsed?.success ? parsed.data : null;
+  try {
+    const parsed = stdioMcpConfigSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 type PingState = { gotPong: boolean };

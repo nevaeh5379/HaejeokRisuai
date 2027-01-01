@@ -17,25 +17,6 @@ export function parseJsonArrayLength(text: string): number | null {
 }
 
 /**
- * Parses a JSON string and validates it with a Zod schema, returning `null`
- * when the JSON structure does not match while still throwing on syntax errors.
- * JSON 문자열을 파싱해 Zod 스키마로 검증하며, 구문 오류는 그대로 던지고
- * 스키마 불일치 시에는 `null`을 반환함.
- *
- * @param text - Raw JSON text. 원시 JSON 텍스트.
- * @param schema - Concrete Zod schema. 구체 Zod 스키마.
- * @returns Validated value, or `null` on schema mismatch. 검증된 값 또는 스키마 불일치 시 `null`.
- */
-export function parseJsonWithOptionalSchema<T>(
-  text: string,
-  schema: z.ZodType<T>,
-): T | null {
-  const raw: unknown = JSON.parse(text);
-  const parsed = schema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
  * Checks whether a value is strictly null or undefined at a dynamic boundary.
  * 동적 경계에서 값이 null 또는 undefined인지 확인함.
  *

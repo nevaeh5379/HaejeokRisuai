@@ -2,7 +2,6 @@
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { z } from "zod";
-  import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
   import { formatJsonText } from "src/ts/boundaries/jsonFormat";
   import { get } from "svelte/store";
   import type { OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -305,9 +304,13 @@ import { v4 } from "uuid";
             }
             const file = new TextDecoder().decode(selected.data)
             if(selected.name.endsWith('.json')){
-                const result = safeParseJsonWithSchema(file, z.array(z.string()))
-                if(result?.success){
-                    autopilot = result.data
+                try {
+                    const result = z.array(z.string()).safeParse(JSON.parse(file))
+                    if(result.success){
+                        autopilot = result.data
+                    }
+                } catch {
+                    // ignore invalid JSON file
                 }
             }
             if(selected.name.endsWith('.csv')){

@@ -1,8 +1,4 @@
 import { z } from "zod";
-import {
-    parseJsonWithSchema,
-    safeParseJsonWithSchema,
-} from "@risuai/protocol/boundaries/json.ts";
 import { hypaV3RuntimeSettingsSchema } from "@risuai/protocol/domain/hypaMemory.ts";
 import {
     imageLoraSchema,
@@ -258,7 +254,7 @@ export type NaiVibeEncoding = z.infer<typeof naiVibeEncodingSchema>;
  * @returns Validated vibe data. 검증된 바이브 데이터.
  */
 export function parseNaiVibeData(source: string): NaiVibeData {
-    return parseJsonWithSchema(source, naiVibeDataSchema);
+    return naiVibeDataSchema.parse(JSON.parse(source));
 }
 
 /**
@@ -350,10 +346,14 @@ const hypaV3ImportSchema = z.object({
 export function parseHypaV3Import(
     source: string,
 ): { name: string; settings: Partial<HypaV3Settings> } | null {
-    const parsed = safeParseJsonWithSchema(source, hypaV3ImportSchema);
-    if (!parsed || !parsed.success) return null;
-    return {
-        name: parsed.data.data.name || "Imported Preset",
-        settings: parsed.data.data.settings ?? {},
-    };
+    try {
+        const parsed = hypaV3ImportSchema.safeParse(JSON.parse(source));
+        if (!parsed.success) return null;
+        return {
+            name: parsed.data.data.name || "Imported Preset",
+            settings: parsed.data.data.settings ?? {},
+        };
+    } catch {
+        return null;
+    }
 }

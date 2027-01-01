@@ -1,6 +1,5 @@
 import { messageSchema } from "../../../drivers/common/domainSchemas.ts";
 import { z } from "zod";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { describeBoundaryError } from "src/ts/boundaries/error";
 import {
   colorKeySchema,
@@ -153,10 +152,14 @@ export function readElementHtml(element: HTMLElement): string {
 export function parseLogExporterBackup(
   rawText: string,
 ): ParsedLogExporterBackup | null {
-  const envelope = safeParseJsonWithSchema(rawText, backupEnvelopeSchema);
-  if (!envelope || !envelope.success) return null;
-  return {
-    settings: envelope.data.settings,
-    messages: envelope.data.messages ?? null,
-  };
+  try {
+    const envelope = backupEnvelopeSchema.safeParse(JSON.parse(rawText));
+    if (!envelope.success) return null;
+    return {
+      settings: envelope.data.settings,
+      messages: envelope.data.messages ?? null,
+    };
+  } catch {
+    return null;
+  }
 }

@@ -12,10 +12,6 @@ import {
 import { nonNegativeSafeIntegerSchema } from "../../../../shared/protocol/domain/primitives.ts";
 import { settingValueSchema } from "../../../../shared/protocol/domain/settingSchema.ts";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
-import {
-  parseUntrustedJson,
-  safeParseBoundaryValue,
-} from "../boundaries/json.ts";
 
 export type StorageSyncSqlRecordState = {
   sourceRevision: number | null;
@@ -314,10 +310,8 @@ class SqlRecordStreamReader {
     this.lineBytes = 0;
     let decodedRecord: StorageSyncSqlRecord;
     try {
-      const parsed = parseUntrustedJson(this.decoder.decode(line));
-      const validated = safeParseBoundaryValue(
-        decodeStorageSyncValue(parsed),
-        storageSyncSqlRecordSchema,
+      const validated = storageSyncSqlRecordSchema.safeParse(
+        decodeStorageSyncValue(JSON.parse(this.decoder.decode(line))),
       );
       if (!validated.success) {
         throw invalidSqlRecordError(this.recordCount);

@@ -1,7 +1,3 @@
-import {
-  parseJsonWithSchema,
-  safeParseJsonWithSchema,
-} from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 import { tokenizeAccurate } from "../../tokenizer/tokenizer";
 import { presetTemplate } from "../../storage/presets/presetDefaults";
@@ -252,8 +248,12 @@ const promptJsonTypeSchema = z.union([
 ]);
 
 export function detectPromptJSONType(text: string) {
-  const parsed = safeParseJsonWithSchema(text, promptJsonTypeSchema);
-  return parsed?.success ? parsed.data : "NOTSUPPORTED";
+  try {
+    const parsed = promptJsonTypeSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : "NOTSUPPORTED";
+  } catch {
+    return "NOTSUPPORTED";
+  }
 }
 
 const typePriority = ["STINST", "PARAMETERS", "STCONTEXT", "STCHAT"];
@@ -590,16 +590,16 @@ function applyConversionFile(
 ): void {
   switch (fileType) {
     case "STINST":
-      applyInstFile(state, parseJsonWithSchema(content, instDataSchema));
+      applyInstFile(state, instDataSchema.parse(JSON.parse(content)));
       break;
     case "PARAMETERS":
       applyParametersFile(
         state,
-        parseJsonWithSchema(content, parametersFileSchema),
+        parametersFileSchema.parse(JSON.parse(content)),
       );
       break;
     case "STCONTEXT": {
-      const data = parseJsonWithSchema(content, stContextSchema);
+      const data = stContextSchema.parse(JSON.parse(content));
       state.storyString = data.story_string;
       state.chatStart = data.chat_start;
       break;
@@ -607,7 +607,7 @@ function applyConversionFile(
     case "STCHAT":
       applyStChatParameters(
         state,
-        parseJsonWithSchema(content, stChatPresetSchema),
+        stChatPresetSchema.parse(JSON.parse(content)),
       );
       break;
   }

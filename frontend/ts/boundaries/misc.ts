@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 const hubEnvelopeMetaSchema = z.strictObject({
   additionalHTML: z.string().nullish(),
@@ -91,5 +90,3 @@ export function safeDecodeMsgpackWithSchema<T>(
   const decoded: unknown = decoder(bytes);
   return schema.safeParse(decoded);
 }
-
-export { safeReadJsonResponseWithSchema };

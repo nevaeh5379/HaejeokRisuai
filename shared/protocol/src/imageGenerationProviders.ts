@@ -1,6 +1,5 @@
 import { Buffer } from "buffer";
 import { parseAndInjectComfyWorkflow } from "../boundaries/comfyWorkflow.ts";
-import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   comfyHistoryResponseSchema,
   comfyPromptResponseSchema,
@@ -629,12 +628,15 @@ async function waitForComfyHistoryItem(
       headers: { "Content-Type": "application/json" },
       method: "GET",
     });
-    const parsed = safeParseJsonWithSchema(
-      await response.text(),
-      comfyHistoryResponseSchema,
-    );
-    const history = parsed?.success ? parsed.data : null;
-    const historyItem = history?.[promptId];
+    let historyItem: ComfyHistoryItem | undefined;
+    try {
+      const parsed = comfyHistoryResponseSchema.safeParse(
+        JSON.parse(await response.text()),
+      );
+      if (parsed.success) historyItem = parsed.data[promptId];
+    } catch {
+      historyItem = undefined;
+    }
     if (historyItem) return historyItem;
     if (Date.now() - startTime >= timeoutMs) {
       throwProviderError("Error: Image generation took longer than expected.");

@@ -3,7 +3,6 @@ import {
   embeddingsResponseSchema,
   voyageEmbeddingResponseSchema,
 } from "../../../../../shared/protocol/domain/hypaMemory.ts";
-import { safeParseJsonWithSchema } from "../../boundaries/json.ts";
 import type { HypaConfig, HypaModel } from "./types.ts";
 import {
   appendEmbeddingsPath,
@@ -65,12 +64,16 @@ export async function fetchJson<T>(
   if (!response.ok) {
     throw new Error(`Embedding HTTP ${response.status}: ${text}`);
   }
-  const parsed = safeParseJsonWithSchema(text, schema);
-  if (parsed === null) {
+  let parsed: z.ZodSafeParseResult<T>;
+  try {
+    parsed = schema.safeParse(JSON.parse(text));
+  } catch {
     throw new Error("Embedding response is not valid JSON");
   }
   if (!parsed.success) {
-    throw new Error(`Embedding response does not match schema: ${parsed.error.message}`);
+    throw new Error(
+      `Embedding response does not match schema: ${parsed.error.message}`,
+    );
   }
   return parsed.data;
 }

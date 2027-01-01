@@ -37,7 +37,6 @@ import {
   readDriveUploadResponse,
   restoreDriveColdStorageBytes,
 } from "../boundaries/backup";
-import { parseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import {
   buildPortableLocalBackupDatabase,
@@ -513,7 +512,7 @@ async function loadSelectedDriveDatabase(
     const text = Buffer.from(
       await getFileData(ACCESS_TOKEN, candidates[0].file.id),
     ).toString("utf-8");
-    return parseJsonWithSchema(text, legacyDatabaseSchema);
+    return legacyDatabaseSchema.parse(JSON.parse(text));
   }
   return await selectBackupDriveDatabase(ACCESS_TOKEN, candidates);
 }

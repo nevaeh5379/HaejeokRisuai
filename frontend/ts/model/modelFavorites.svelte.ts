@@ -1,4 +1,3 @@
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 const FAVORITES_STORAGE_KEY = "risu_favorite_models";
@@ -17,8 +16,12 @@ const stringListSchema = z.array(z.string());
  * @returns Validated string list. 검증된 문자열 목록.
  */
 function parseStringList(item: string): string[] {
-  const parsed = safeParseJsonWithSchema(item, stringListSchema);
-  return parsed?.success ? parsed.data : [];
+  try {
+    const parsed = stringListSchema.safeParse(JSON.parse(item));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
 }
 
 function loadFromStorage(key: string): string[] {

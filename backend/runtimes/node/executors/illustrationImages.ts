@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 import sharp from "sharp";
 import { unzip } from "fflate";
-import { readUntrustedResponseJson } from "../boundaries/httpJson.ts";
 import { parseImageGenerationResponseData } from "../boundaries/illustration.ts";
 import type { ImageGenerationRuntime } from "../../../../shared/protocol/src/imageGeneration.ts";
 
@@ -90,12 +89,11 @@ async function fetchJsonResponse(
       data: new Uint8Array(await response.arrayBuffer()),
     };
   }
-  const parsed = await readUntrustedResponseJson(response);
   return {
     ok: response.ok,
     status: response.status,
     headers: Object.fromEntries(response.headers),
-    data: parseImageGenerationResponseData(parsed),
+    data: parseImageGenerationResponseData(await response.json()),
   };
 }
 

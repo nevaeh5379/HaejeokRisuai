@@ -52,8 +52,6 @@ import {
 import { parseProviderTransportDataText } from "../../../../shared/protocol/boundaries/providerExecution.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
 import { providerRouteFailure } from "../boundaries/error.ts";
-import { readUntrustedResponseJson } from "../boundaries/httpJson.ts";
-import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import { copyAllowedHeaders } from "../http/headerValues.ts";
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
@@ -410,8 +408,12 @@ function getTransportTarget(format: number): TransportTarget | null {
  * @returns The parsed object, or null. 파싱된 객체 또는 null.
  */
 function parseHordeJob(text: string): HordeJob | null {
-  const job = safeParseJsonWithSchema(text, hordeJobSchema);
-  return job?.success ? job.data : null;
+  try {
+    const job = hordeJobSchema.safeParse(JSON.parse(text));
+    return job.success ? job.data : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -672,8 +674,11 @@ function buildProviderHandlers(
         signal: context?.signal,
         redirect: "error",
       });
-      const data = await readUntrustedResponseJson(response);
-      return decodeMistralResponse(response.ok, data, input.httpErrorPrefix);
+      return decodeMistralResponse(
+        response.ok,
+        await response.json(),
+        input.httpErrorPrefix,
+      );
     },
     horde: async (payload, context) =>
       runHordeHandler(fetchImpl, sleep, payload, context),

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { sleep } from "../util/util";
-import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 const hordeModelItemSchema = z.strictObject({
   performance: z.number().default(0),
@@ -52,11 +51,8 @@ export async function getHordeModels(): Promise<HordeModel[]> {
     const models = await fetch(
       "https://stablehorde.net/api/v2/status/models?type=text",
     );
-    const validated = await safeReadJsonResponseWithSchema(
-      models,
-      hordeModelListSchema,
-    );
-    const parsed: HordeModel[] = validated?.success ? validated.data : [];
+    const validated = hordeModelListSchema.safeParse(await models.json());
+    const parsed: HordeModel[] = validated.success ? validated.data : [];
     modelList = parsed;
     return parsed;
   } catch {

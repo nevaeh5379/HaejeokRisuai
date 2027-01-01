@@ -5,7 +5,6 @@ import {
 import * as fflate from "fflate";
 import { z } from "zod";
 import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js";
-import { safeParseBoundaryValue } from "@risuai/protocol/boundaries/json.ts";
 import { safeDecodeMsgpackWithSchema } from "../boundaries/misc";
 
 import {
@@ -173,7 +172,7 @@ const bytesSchema = z.instanceof(Uint8Array);
 
 async function decodeRPackBytes(data: Uint8Array): Promise<Uint8Array> {
   const decoded = await decodeRPack(data);
-  const parsed = safeParseBoundaryValue(decoded, bytesSchema);
+  const parsed = bytesSchema.safeParse(decoded);
   if (!parsed.success) throw new Error("Invalid translator preset file.");
   return parsed.data;
 }

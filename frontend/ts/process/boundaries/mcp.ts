@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 /**
  * Concrete JSON-RPC 2.0 params payloads sent by the MCP client.
@@ -156,7 +155,12 @@ export function parseMcpRpcResult<T>(
   schema: z.ZodType<T>,
 ): z.ZodSafeParseResult<T> | null {
   if (resultJson === undefined) return null;
-  return safeParseJsonWithSchema(resultJson, schema);
+  try {
+    const raw: unknown = JSON.parse(resultJson);
+    return schema.safeParse(raw);
+  } catch {
+    return null;
+  }
 }
 
 /**

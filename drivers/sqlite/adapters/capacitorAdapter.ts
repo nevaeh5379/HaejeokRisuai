@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { toBoundaryError } from "../../../shared/protocol/boundaries/error.ts";
-import { safeParseJsonWithSchema } from "../../../shared/protocol/boundaries/json.ts";
 import type { SqlBindValue } from "../../common/sqlDialect.ts";
 import {
   splitSqlStatements,
@@ -144,8 +143,15 @@ class QueryStreamReader {
   ) {}
 
   private recordFromLine(line: string): void {
-    const parsed = safeParseJsonWithSchema(line, sqliteQueryStreamRecordSchema);
-    if (!parsed || !parsed.success || parsed.data.queryIndex !== 0) {
+    let parsed: z.ZodSafeParseResult<
+      z.infer<typeof sqliteQueryStreamRecordSchema>
+    >;
+    try {
+      parsed = sqliteQueryStreamRecordSchema.safeParse(JSON.parse(line));
+    } catch {
+      throw new Error("Invalid SQLite query stream record");
+    }
+    if (!parsed.success || parsed.data.queryIndex !== 0) {
       throw new Error("Invalid SQLite query stream record");
     }
     if (parsed.data.type === "end") {

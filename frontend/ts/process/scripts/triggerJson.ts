@@ -1,4 +1,3 @@
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { multiModalSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import {
   parseJsonCollectionLength,
@@ -64,8 +63,12 @@ export function parseJsonLengthText(text: string): number {
 export function parseJsonChatArrayText(
   text: string,
 ): DisplayChatEntry[] | null {
-  const arr = safeParseJsonWithSchema(text, z.array(displayChatEntrySchema));
-  return arr?.success ? arr.data : null;
+  try {
+    const arr = z.array(displayChatEntrySchema).safeParse(JSON.parse(text));
+    return arr.success ? arr.data : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

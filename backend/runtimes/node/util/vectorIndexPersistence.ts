@@ -6,7 +6,6 @@ import * as os from "os";
 import * as path from "path";
 import { z } from "zod";
 import { asError, errorMessage, onBoundaryError } from "../boundaries/error.ts";
-import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import {
   FLOAT_BYTES,
   MAX_DIMENSIONS,
@@ -325,9 +324,7 @@ async function readMetadataBuffer(handle: FileHandle): Promise<Buffer | null> {
 }
 
 function parsePersistedMetadata(text: string): PersistedMetadata {
-  const parsed = safeParseJsonWithSchema(text, persistedMetadataSchema);
-  if (!parsed?.success) throw new Error("Invalid vector index cache metadata");
-  const metadata = parsed.data;
+  const metadata = persistedMetadataSchema.parse(JSON.parse(text));
   if (metadata.version !== PERSIST_VERSION) {
     throw new Error("Invalid vector index cache metadata version");
   }

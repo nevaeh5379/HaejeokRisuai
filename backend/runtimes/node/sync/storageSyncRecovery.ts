@@ -7,7 +7,6 @@ import { pipeline } from "stream/promises";
 import { Readable, Transform, type Writable } from "stream";
 import { z } from "zod";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
-import { safeParseJsonWithSchema } from "../boundaries/json.ts";
 import type { StorageSyncAssetStats } from "./storageSync.ts";
 import { hasErrorCode } from "./storageSyncShared.ts";
 import type {
@@ -326,11 +325,17 @@ class StorageSyncRecoveryStore {
   }
 
   read(id: string): RecoverySnapshot {
-    const parsed = safeParseJsonWithSchema(
-      fs.readFileSync(this.metadataPath(id), "utf8"),
-      recoverySnapshotSchema,
-    );
-    if (!parsed?.success) {
+    let parsed: z.ZodSafeParseResult<RecoverySnapshot>;
+    try {
+      parsed = recoverySnapshotSchema.safeParse(
+        JSON.parse(fs.readFileSync(this.metadataPath(id), "utf8")),
+      );
+    } catch {
+      throw new StorageSyncRecoveryError(
+        "Recovery snapshot metadata is invalid",
+      );
+    }
+    if (!parsed.success) {
       throw new StorageSyncRecoveryError(
         "Recovery snapshot metadata is invalid",
       );
@@ -346,16 +351,19 @@ class StorageSyncRecoveryStore {
   }
 
   getCurrent(): RecoverySnapshot | null {
+    let text: string;
     try {
-      const parsed = safeParseJsonWithSchema(
-        fs.readFileSync(this.currentPath(), "utf8"),
-        currentPointerSchema,
-      );
-      if (!parsed?.success) return null;
-      return this.read(snapshotId(parsed.data.id));
+      text = fs.readFileSync(this.currentPath(), "utf8");
     } catch (error) {
       if (hasErrorCode(error, "ENOENT")) return null;
       throw error;
+    }
+    try {
+      const parsed = currentPointerSchema.safeParse(JSON.parse(text));
+      if (!parsed.success) return null;
+      return this.read(snapshotId(parsed.data.id));
+    } catch {
+      return null;
     }
   }
 

@@ -1,13 +1,6 @@
 import type { Context } from "hono";
 import { IncomingMessage } from "node:http";
 import { z } from "zod";
-import {
-  readJsonResponseWithSchema,
-  safeParseJsonWithSchema,
-  safeReadJsonResponseWithSchema,
-} from "../../../../shared/protocol/boundaries/json.ts";
-
-export { readJsonResponseWithSchema, safeReadJsonResponseWithSchema };
 
 /**
  * Reads a Hono JSON request body and validates it with a Zod schema, returning `null` on failure.
@@ -123,10 +116,13 @@ export async function readHonoJsonOrEmpty<T>(
 ): Promise<T | Response> {
   const rawText = await c.req.text();
   if (rawText.trim().length === 0) return schema.parse({});
-  const parsed = safeParseJsonWithSchema(rawText, schema);
-  if (parsed === null) {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawText);
+  } catch {
     return c.json({ error: "Invalid JSON body" }, 400);
   }
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     return c.json({ error: z.prettifyError(parsed.error) }, 400);
   }
@@ -152,36 +148,6 @@ export async function withHonoJsonBody<T>(
     raw = undefined;
   }
   return await consume(raw);
-}
-
-/**
- * Reads raw untrusted JSON from a Fetch `Response`.
- * Fetch `Response`에서 검증되지 않은 원시 JSON 값을 읽는다.
- *
- * @param response - Fetch response object. Fetch 응답 객체.
- * @returns Decoded JSON value. 디코딩된 JSON 값.
- */
-export async function readUntrustedResponseJson(
-  response: Pick<Response, "json">,
-): Promise<unknown> {
-  const raw: unknown = await response.json();
-  return raw;
-}
-
-/**
- * Reads raw untrusted JSON from a Hono request, returning `undefined` on decode error.
- * Hono 요청에서 검증되지 않은 원시 JSON 값을 읽으며 디코딩 실패 시 `undefined`을 반환한다.
- *
- * @param c - Hono context. Hono 컨텍스트.
- * @returns Decoded JSON value or `undefined`. 디코딩된 JSON 값 또는 `undefined`.
- */
-export async function readUntrustedHonoJson(c: Context): Promise<unknown> {
-  try {
-    const raw: unknown = await c.req.json();
-    return raw;
-  } catch {
-    return undefined;
-  }
 }
 
 /**

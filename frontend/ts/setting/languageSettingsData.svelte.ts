@@ -6,7 +6,6 @@
  */
 
 import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { stringMapSchema } from "@risuai/protocol/domain/primitives.ts";
 import type { SettingItem, SettingContext, SettingsState, SettingKey } from "./types";
 import { isTauri } from "../core/platform";
@@ -137,8 +136,15 @@ async function importTranslationCache(): Promise<void> {
       return;
     }
     const text = await files[0].text();
-    const validated = safeParseJsonWithSchema(text, localeMessagesSchema);
-    if (!validated?.success) {
+    let messages: Record<string, string>;
+    try {
+      const validated = localeMessagesSchema.safeParse(JSON.parse(text));
+      if (!validated.success) {
+        void alertError("Invalid JSON format");
+        return;
+      }
+      messages = validated.data;
+    } catch {
       void alertError("Invalid JSON format");
       return;
     }
@@ -148,7 +154,7 @@ async function importTranslationCache(): Promise<void> {
     );
     if (!confirmed) return;
     alertWait(m.loading());
-    const { count, failed } = await importLLMCacheFromJSON(validated.data);
+    const { count, failed } = await importLLMCacheFromJSON(messages);
     if (failed > 0) {
       void alertError(
         m.importTranslationCacheFailed()

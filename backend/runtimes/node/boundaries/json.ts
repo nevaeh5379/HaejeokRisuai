@@ -1,80 +1,4 @@
-import * as fs from "node:fs";
 import type { z } from "zod";
-import {
-  parseBoundaryValue,
-  parseJsonWithSchema,
-  safeParseBoundaryValue,
-  safeParseJsonWithSchema,
-} from "../../../../shared/protocol/boundaries/json.ts";
-
-export {
-  parseBoundaryValue,
-  parseJsonWithSchema,
-  safeParseBoundaryValue,
-  safeParseJsonWithSchema,
-};
-
-/**
- * Parses a JSON string into an untrusted boundary value.
- * JSON 문자열을 신뢰할 수 없는 경계 값으로 파싱한다.
- *
- * @param text - Raw JSON text. 원시 JSON 텍스트.
- * @returns Decoded JSON value. 디코딩된 JSON 값.
- */
-export function parseUntrustedJson(text: string): unknown {
-  const parsed: unknown = JSON.parse(text);
-  return parsed;
-}
-
-/**
- * Parses JSON text, falling back to the raw text when malformed.
- * JSON 텍스트를 파싱하며 형식이 잘못되면 원시 텍스트로 폴백한다.
- *
- * @param text - Raw JSON text. 원시 JSON 텍스트.
- * @returns Parsed value or original text. 파싱된 값 또는 원문 텍스트.
- */
-export function parseJsonTextOrRaw(text: string): unknown {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return parsed;
-  } catch {
-    return text;
-  }
-}
-
-/**
- * Reads a JSON file and validates its contents with a concrete Zod schema.
- * JSON 파일을 읽어 구체 Zod 스키마로 내용을 검증한다.
- *
- * @param filePath - Path to the JSON file. JSON 파일 경로.
- * @param schema - Concrete Zod schema. 구체 Zod 스키마.
- * @returns Validated domain value. 검증된 도메인 값.
- */
-export function readJsonFileWithSchema<T>(
-  filePath: string,
-  schema: z.ZodType<T>,
-): T {
-  return parseJsonWithSchema(fs.readFileSync(filePath, "utf8"), schema);
-}
-
-/**
- * Reads a JSON file and safely validates its contents with a concrete Zod schema.
- * JSON 파일을 읽어 구체 Zod 스키마로 안전하게 검증한다.
- *
- * @param filePath - Path to the JSON file. JSON 파일 경로.
- * @param schema - Concrete Zod schema. 구체 Zod 스키마.
- * @returns Zod safeParse result or `null` when reading or JSON parsing fails. Zod safeParse 결과 또는 읽기·파싱 실패 시 `null`.
- */
-export function safeReadJsonFileWithSchema<T>(
-  filePath: string,
-  schema: z.ZodType<T>,
-): z.ZodSafeParseResult<T> | null {
-  try {
-    return safeParseJsonWithSchema(fs.readFileSync(filePath, "utf8"), schema);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Decodes a base64url-encoded JSON JWT segment and validates it against a schema.
@@ -90,7 +14,8 @@ export function decodeBase64UrlJsonSegment<T>(
 ): z.ZodSafeParseResult<T> | null {
   try {
     const decoded = Buffer.from(text, "base64url").toString("utf-8");
-    return safeParseJsonWithSchema(decoded, schema);
+    const raw: unknown = JSON.parse(decoded);
+    return schema.safeParse(raw);
   } catch {
     return null;
   }
@@ -124,7 +49,9 @@ export function decodeLegacyBranchState(value: unknown): unknown {
 export function parseLegacyJsonArray<T>(
   text: string,
   schema: z.ZodType<T>,
-): { ok: true; data: T } | { ok: false; reason: "invalid_json" | "not_array" | "invalid_records" } {
+):
+  | { ok: true; data: T }
+  | { ok: false; reason: "invalid_json" | "not_array" | "invalid_records" } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);

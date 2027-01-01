@@ -21,7 +21,6 @@ import {
   storedModulePayloadSchema,
   type StoredModulePayload,
 } from "@risuai/protocol/domain/moduleSchema.ts";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
 declare global {
   interface Window {
@@ -276,12 +275,18 @@ async function handleImportModuleHash(
   const text = Buffer.from(decodeURIComponent(data), "base64").toString(
     "utf-8",
   );
-  const parsed = safeParseJsonWithSchema(text, risuModuleImportSchema);
-  if (!parsed || !parsed.success) {
+  let module: ReturnType<typeof toImportModule>;
+  try {
+    const parsed = risuModuleImportSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) {
+      void alertError(m.errors_noData());
+      return "done";
+    }
+    module = toImportModule(parsed.data);
+  } catch {
     void alertError(m.errors_noData());
     return "done";
   }
-  const module = toImportModule(parsed.data);
   if (module.lowLevelAccess) {
     const conf = await alertConfirm(m.lowLevelAccessConfirm());
     if (!conf) return "declined";

@@ -1,5 +1,4 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { safeReadJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { z } from "zod";
@@ -150,8 +149,13 @@ async function registerGoogleDynamicModels(
       method: "GET",
     },
   );
-  const parsed = await safeReadJsonResponseWithSchema(res, googleDynamicSchema);
-  if (!parsed?.success) return;
+  let parsed: z.ZodSafeParseResult<z.infer<typeof googleDynamicSchema>>;
+  try {
+    parsed = googleDynamicSchema.safeParse(await res.json());
+  } catch {
+    return;
+  }
+  if (!parsed.success) return;
 
   for (const model of parsed.data.models ?? []) {
     if (!model.supportedGenerationMethods?.includes("generateContent")) {
@@ -184,11 +188,13 @@ async function registerAnthropicDynamicModels(
     },
   });
 
-  const parsed = await safeReadJsonResponseWithSchema(
-    res,
-    anthropicDynamicSchema,
-  );
-  if (!parsed?.success) return;
+  let parsed: z.ZodSafeParseResult<z.infer<typeof anthropicDynamicSchema>>;
+  try {
+    parsed = anthropicDynamicSchema.safeParse(await res.json());
+  } catch {
+    return;
+  }
+  if (!parsed.success) return;
 
   for (const model of parsed.data.data ?? []) {
     const dynamicId = `dynamic_anthropic_${model.id}`;
@@ -233,8 +239,13 @@ async function registerOpenAIDynamicModels(apiKey: string): Promise<void> {
       Authorization: "Bearer " + apiKey,
     },
   });
-  const parsed = await safeReadJsonResponseWithSchema(res, openaiDynamicSchema);
-  if (!parsed?.success) throw new Error("Invaild Openai Model Response");
+  let parsed: z.ZodSafeParseResult<z.infer<typeof openaiDynamicSchema>>;
+  try {
+    parsed = openaiDynamicSchema.safeParse(await res.json());
+  } catch {
+    throw new Error("Invaild Openai Model Response");
+  }
+  if (!parsed.success) throw new Error("Invaild Openai Model Response");
 
   let i = 0;
   for (const model of parsed.data.data) {

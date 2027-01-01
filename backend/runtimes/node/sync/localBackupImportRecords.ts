@@ -9,7 +9,6 @@ import type { DbVendor } from "../../../../shared/protocol/storageConfig.ts";
 import type { SqlBindValue } from "../../../../drivers/common/sqlDialect.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 import { loadMssql, loadOracle } from "./../util/runtimeModules.ts";
-import { parseUntrustedJson } from "../boundaries/json.ts";
 
 const oracleErrorSchema = z.strictObject({
   errorNum: z.coerce.number(),
@@ -173,8 +172,7 @@ export class LocalBackupImportRecordStore {
   }
 
   private decodePayload(payload: string): RestoreRecord {
-    const raw = parseUntrustedJson(payload);
-    const decoded = decodeJsonValue(raw);
+    const decoded = decodeJsonValue(JSON.parse(payload));
     return this.adapter.decodeRecord(restoreRecordSchema.parse(decoded));
   }
 

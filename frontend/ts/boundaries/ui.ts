@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { parseBoundaryValue } from "@risuai/protocol/boundaries/json.ts";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 
 const openChatMessageSchema = z.object({
@@ -133,8 +132,8 @@ export function assertJsonObject(value: unknown): object {
 }
 
 /**
- * Formats a JSON value returned by `parseBoundaryValue` when a string schema check fails.
- * 문자열 스키마 검사가 실패할 때 `parseBoundaryValue`로 검증한 JSON 값을 포맷함.
+ * Formats a JSON value when a string schema check fails.
+ * 문자열 스키마 검사가 실패할 때 JSON 값을 포맷함.
  *
  * @param rawInput - Raw JSON string. 원시 JSON 문자열.
  * @param schema - Concrete Zod array schema. 구체 Zod 배열 스키마.
@@ -151,5 +150,3 @@ export function parseJsonOrFormatFallback<T>(
   }
   return { matched: false, formatted: JSON.stringify(parsed, null, 2) };
 }
-
-export { parseBoundaryValue };

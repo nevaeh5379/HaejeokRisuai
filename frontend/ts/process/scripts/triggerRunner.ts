@@ -1,5 +1,4 @@
 import { isBoundaryNullish } from "../boundaries/json";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { triggerscriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -129,14 +128,17 @@ function collectCharacterTriggers(
 ): triggerscript[] {
   const result: triggerscript[] = [];
   for (const raw of char.triggerscript) {
-    const parsed =
-      typeof raw === "string"
-        ? safeParseJsonWithSchema(raw, triggerscriptSchema)
-        : triggerscriptSchema.safeParse(raw);
-    if (!parsed?.success) continue;
-    const trigger = parseTriggerScriptCandidate(parsed.data);
-    if (trigger) {
-      result.push({ ...trigger, lowLevelAccess });
+    try {
+      const parsed = triggerscriptSchema.safeParse(
+        typeof raw === "string" ? JSON.parse(raw) : raw,
+      );
+      if (!parsed.success) continue;
+      const trigger = parseTriggerScriptCandidate(parsed.data);
+      if (trigger) {
+        result.push({ ...trigger, lowLevelAccess });
+      }
+    } catch {
+      continue;
     }
   }
   return result;

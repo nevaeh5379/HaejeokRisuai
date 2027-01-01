@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { runTranslator } from "src/ts/translator/translator";
 import { tokenize } from "src/ts/tokenizer/tokenizer";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { parseJsonOrFormatFallback } from "src/ts/boundaries/ui";
 
 const PREVIOUS_CONTENT_NOTE =
@@ -68,11 +67,10 @@ function getBulkItemText(
  * @returns Parsed chunks and whether JSON mode is active. 파싱된 청크와 JSON 모드 활성화 여부.
  */
 function parseBulkInput(rawInput: string): BulkInput {
-  const arrayResult = safeParseJsonWithSchema(
-    rawInput.trim(),
-    bulkJsonArraySchema,
-  );
-  if (arrayResult === null) {
+  let arrayResult: z.ZodSafeParseResult<z.infer<typeof bulkJsonArraySchema>>;
+  try {
+    arrayResult = bulkJsonArraySchema.safeParse(JSON.parse(rawInput.trim()));
+  } catch {
     return { chunks: rawInput.split("\n\n"), jsonMode: false };
   }
   if (arrayResult.success) {

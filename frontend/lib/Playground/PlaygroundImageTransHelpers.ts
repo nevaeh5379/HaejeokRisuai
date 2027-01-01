@@ -1,10 +1,6 @@
 import { z } from "zod";
 import { asBuffer, jsonOutputTrimmer } from "src/ts/util/util";
 import type { requestDataArgument } from "src/ts/process/request/requestContracts";
-import {
-  parseJsonWithSchema,
-  safeParseJsonWithSchema,
-} from "@risuai/protocol/boundaries/json.ts";
 
 /**
  * Mode that controls whether the whole image or a manual selection is translated.
@@ -243,9 +239,8 @@ export function buildImageTranslationRequest(
 export function parseManualTranslation(
   rawResult: string,
 ): ManualTranslation {
-  const validated = parseJsonWithSchema(
-    jsonOutputTrimmer(rawResult),
-    manualTranslationSchema,
+  const validated = manualTranslationSchema.parse(
+    JSON.parse(jsonOutputTrimmer(rawResult)),
   );
   return {
     bg_hex_color: validated.bg_hex_color,
@@ -288,11 +283,15 @@ export function parseStoredEntries(output: string): ImageTransEntry[] {
   if (!output) {
     return [];
   }
-  const validated = safeParseJsonWithSchema(output, imageTransEntryArraySchema);
-  if (!validated || !validated.success) {
+  try {
+    const validated = imageTransEntryArraySchema.safeParse(JSON.parse(output));
+    if (!validated.success) {
+      return [];
+    }
+    return validated.data.map(toStoredEntry);
+  } catch {
     return [];
   }
-  return validated.data.map(toStoredEntry);
 }
 
 /**
@@ -304,9 +303,8 @@ export function parseStoredEntries(output: string): ImageTransEntry[] {
  * @throws When the trimmed result is not a valid entry array. 다듬은 결과가 유효한 항목 배열이 아닐 때 발생함.
  */
 export function parseAutoEntries(rawResult: string): ImageTransEntry[] {
-  const validated = parseJsonWithSchema(
-    jsonOutputTrimmer(rawResult),
-    imageTransEntryArraySchema,
+  const validated = imageTransEntryArraySchema.parse(
+    JSON.parse(jsonOutputTrimmer(rawResult)),
   );
   return validated.map(toStoredEntry);
 }

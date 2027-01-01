@@ -1,6 +1,5 @@
 import { SvelteSet } from "svelte/reactivity";
 import { z } from "zod";
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { getAssetCategory, type AssetCategory } from "src/ts/media/assetUtils";
 import type { AssetFolder, AssetTuple } from "src/ts/media/assetManagerUtils";
 
@@ -356,9 +355,13 @@ const droppedAssetIndicesSchema = z.array(z.number());
  * @returns Integer indices, or null when invalid. 정수 인덱스, 유효하지 않으면 null.
  */
 export function parseDroppedAssetIndices(encoded: string): number[] | null {
-  const result = safeParseJsonWithSchema(encoded, droppedAssetIndicesSchema);
-  if (!result || !result.success) return null;
-  return result.data.filter((index) => Number.isInteger(index));
+  try {
+    const result = droppedAssetIndicesSchema.safeParse(JSON.parse(encoded));
+    if (!result.success) return null;
+    return result.data.filter((index) => Number.isInteger(index));
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -2,7 +2,6 @@
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 
     import Help from "./Help.svelte";
     import * as m from "src/paraglide/messages";
@@ -133,12 +132,17 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
             const file = await selectSingleFile(['json'])
             if (!file) return
             const fileText = new TextDecoder().decode(file.data)
-            const result = safeParseJsonWithSchema(fileText, separateParametersSchema)
-            if (!result || !result.success) {
+            try {
+                const result = separateParametersSchema.safeParse(JSON.parse(fileText))
+                if (!result.success) {
+                    alert(m.noData())
+                    return
+                }
+                value = result.data
+            } catch {
                 alert(m.noData())
                 return
             }
-            value = result.data
         }}>
             <FileUpIcon />
         </button>

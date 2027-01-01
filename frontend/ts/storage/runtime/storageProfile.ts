@@ -3,7 +3,6 @@
  * 애플리케이션 데이터 저장 위치를 결정하는 설정.
  */
 
-import { safeParseJsonWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { z } from "zod";
 
 const localStorageProfileSchema = z.strictObject({
@@ -467,9 +466,13 @@ export class StorageProfileRepository {
   load(): StorageProfile | null {
     const encoded = this.store.getItem(this.key);
     if (!encoded) return null;
-    const parsed = safeParseJsonWithSchema(encoded, storageProfileRawSchema);
-    if (!parsed?.success) return null;
-    return StorageProfileFactory.parse(parsed.data);
+    try {
+      const parsed = storageProfileRawSchema.safeParse(JSON.parse(encoded));
+      if (!parsed.success) return null;
+      return StorageProfileFactory.parse(parsed.data);
+    } catch {
+      return null;
+    }
   }
 
   /**

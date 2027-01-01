@@ -1,4 +1,3 @@
-import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { invoke } from "@tauri-apps/api/core";
@@ -69,10 +68,7 @@ async function installPython() {
 
 async function readLocalKeyFile(): Promise<string> {
   const response = await fetch("http://localhost:10026/");
-  const parsed = await readJsonResponseWithSchema(
-    response,
-    localKeyResponseSchema,
-  );
+  const parsed = localKeyResponseSchema.parse(await response.json());
   return await readTextFile(parsed.dir);
 }
 
@@ -127,5 +123,5 @@ export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
     }),
   });
 
-  return await readJsonResponseWithSchema(b, tokenizeResponseSchema);
+  return tokenizeResponseSchema.parse(await b.json());
 }

@@ -1,5 +1,4 @@
 import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
-import { readJsonResponseWithSchema } from "@risuai/protocol/boundaries/json.ts";
 import { parseToolArgsWithSchema } from "./mcpParsing.ts";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
@@ -271,10 +270,7 @@ export class GoogleSearchClient extends MCPClientLike {
       const errorText = await response.text();
       return { ok: false, status: response.status, errorText };
     }
-    const data = await readJsonResponseWithSchema(
-      response,
-      searchResponseSchema,
-    );
+    const data = searchResponseSchema.parse(await response.json());
     return {
       ok: true,
       data,
