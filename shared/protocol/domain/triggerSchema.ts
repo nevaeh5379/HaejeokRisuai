@@ -134,6 +134,14 @@ export const triggerEffectSchema = z.union([
   z.strictObject({ type: z.literal("v2DeclareLocalVar"), var: z.string(), value: z.string(), valueType: z.enum(["var", "value"]), indent: z.number(), }),
 ]);
 
+const legacyBooleanSchema = z.union([
+  z.boolean(),
+  z.string().transform((value) => {
+    const normalized = value.trim().toLowerCase();
+    return normalized.length > 0 && normalized !== "false" && normalized !== "0";
+  }),
+]);
+
 /**
  * Zod schema for one trigger script entry.
  * 트리거 스크립트 엔트리 하나의 Zod 스키마.
@@ -141,7 +149,7 @@ export const triggerEffectSchema = z.union([
 export const triggerscriptSchema = z.object({
   comment: z.string(),
   type: z.enum(["start", "manual", "output", "input", "display", "request"]),
-  lowLevelAccess: z.optional(z.boolean()),
+  lowLevelAccess: z.optional(legacyBooleanSchema),
   subModel: z.optional(z.string()),
   conditions: z.array(triggerConditionSchema),
   effect: z.array(triggerEffectSchema),
