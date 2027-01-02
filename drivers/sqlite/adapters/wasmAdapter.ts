@@ -1,4 +1,5 @@
 //TODO Files requiring code review
+import { z } from "zod";
 import type { SqlBindValue } from "../../common/sqlDialect.ts";
 import type {
   Database as SqliteWasmDatabase,
@@ -111,6 +112,7 @@ export interface WasmOpfsEnvironment {
     chunkBytes: number,
   ) => Promise<LegacyMigrationChunkReader | null>;
   readonly writeSahMigrationMarker: (dbPath: string) => Promise<void>;
+  readonly allowMemoryFallback?: () => boolean;
 }
 
 type WasmVfsKind = "opfs-sahpool" | "opfs" | "memory";
@@ -306,12 +308,68 @@ async function defaultSahMigrationMarkerExists(): Promise<boolean> {
   return (await openOpfsFileHandle(root, SAH_POOL_MARKER)) !== null;
 }
 
+const allowMemoryFallbackEnvSchema = z.object({
+  VITE_ALLOW_WASM_MEMORY_FALLBACK: z.string().optional(),
+  RISU_ALLOW_WASM_MEMORY_FALLBACK: z.string().optional(),
+});
+
+const importMetaEnvSchema = z.object({
+  env: allowMemoryFallbackEnvSchema.optional(),
+});
+
+/**
+ * Checks whether an environment flag string is truthy (`"1"` or `"true"`).
+ * 환경 변수 플래그 문자열이 참 값(`"1"` 또는 `"true"`)인지 확인한다.
+ *
+ * @param value - Raw environment variable value. 원본 환경 변수 값.
+ * @returns `true` when explicitly enabled. 명시적으로 활성화된 경우 `true`.
+ */
+function isTruthyEnvFlag(value: string | undefined): boolean {
+  if (!value) return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true";
+}
+
+/**
+ * Reads `VITE_ALLOW_WASM_MEMORY_FALLBACK` (or `RISU_ALLOW_WASM_MEMORY_FALLBACK`)
+ * from `import.meta.env` / `process.env` to determine whether tests explicitly
+ * allow falling back to an ephemeral in-memory database when OPFS is absent.
+ * `import.meta.env` 또는 `process.env`에서 `VITE_ALLOW_WASM_MEMORY_FALLBACK`
+ * (또는 `RISU_ALLOW_WASM_MEMORY_FALLBACK`)을 읽어 OPFS가 없을 때 테스트용
+ * 인메모리 DB 폴백이 명시적으로 허용되었는지 확인한다.
+ *
+ * @returns `true` only when explicitly opted in via environment variable. 환경 변수로 명시적으로 허용된 경우에만 `true`.
+ */
+function defaultAllowMemoryFallback(): boolean {
+  const metaParsed = importMetaEnvSchema.safeParse(import.meta);
+  if (metaParsed.success) {
+    const env = metaParsed.data.env;
+    if (
+      isTruthyEnvFlag(env?.VITE_ALLOW_WASM_MEMORY_FALLBACK) ||
+      isTruthyEnvFlag(env?.RISU_ALLOW_WASM_MEMORY_FALLBACK)
+    ) {
+      return true;
+    }
+  }
+  if (typeof process !== "undefined") {
+    const procParsed = allowMemoryFallbackEnvSchema.safeParse(process.env);
+    if (procParsed.success) {
+      return (
+        isTruthyEnvFlag(procParsed.data.VITE_ALLOW_WASM_MEMORY_FALLBACK) ||
+        isTruthyEnvFlag(procParsed.data.RISU_ALLOW_WASM_MEMORY_FALLBACK)
+      );
+    }
+  }
+  return false;
+}
+
 const defaultOpfsEnvironment: WasmOpfsEnvironment = {
   hasSyncAccessHandleSupport: defaultHasSyncAccessHandleSupport,
   opfsRootFileExists: defaultOpfsRootFileExists,
   sahMigrationMarkerExists: defaultSahMigrationMarkerExists,
   readOpfsRootFileChunks: defaultReadOpfsRootFileChunks,
   writeSahMigrationMarker: defaultWriteSahMigrationMarker,
+  allowMemoryFallback: defaultAllowMemoryFallback,
 };
 
 /**
@@ -706,8 +764,17 @@ async function openWasmDatabase(
     };
   }
 
+  const allowMemoryFallback = env.allowMemoryFallback
+    ? env.allowMemoryFallback()
+    : defaultAllowMemoryFallback();
+  if (!allowMemoryFallback) {
+    throw new Error(
+      "OPFS is unavailable (requires HTTPS or localhost inside a Dedicated Web Worker). Refusing to fall back to in-memory SQLite.",
+    );
+  }
+
   console.warn(
-    "[SqliteWasm] OPFS is unavailable (requires HTTPS or localhost inside a Dedicated Web Worker). Falling back to in-memory SQLite — data will not persist across reloads.",
+    "[SqliteWasm] OPFS is unavailable; falling back to in-memory SQLite because VITE_ALLOW_WASM_MEMORY_FALLBACK is enabled — data will not persist across reloads.",
   );
   return {
     db: new sqlite3.oo1.DB(":memory:", "ct"),

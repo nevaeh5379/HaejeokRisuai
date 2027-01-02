@@ -56,6 +56,7 @@ interface SahHarnessOptions {
   readonly exposeOpfsDb?: boolean;
   readonly streamOpfsChunkBytes?: number;
   readonly sahMarkerExists?: boolean;
+  readonly allowMemoryFallback?: boolean;
 }
 
 interface SahHarnessState {
@@ -312,6 +313,9 @@ function createHarnessOpfsEnv(
       state.markerWrites.push(dbPath);
       return Promise.resolve();
     },
+    ...(options.allowMemoryFallback !== undefined
+      ? { allowMemoryFallback: () => options.allowMemoryFallback ?? false }
+      : {}),
   };
 }
 
@@ -552,11 +556,31 @@ describe("createWasmSqliteExecutorFromModule — lock errors and fallbacks", () 
     expect(harness.state.opfsDbOpens).toEqual([]);
   });
 
-  test("falls back to in-memory SQLite when OPFS APIs are unavailable", async () => {
+  test("throws when OPFS APIs are unavailable and memory fallback is not opted in", async () => {
     const harness = createRealSqliteSahHarness(realSqlite3, {
       exposeInstallOpfsSAHPoolVfs: false,
       exposeOpfsDb: false,
       hasSyncAccessHandleSupport: false,
+      allowMemoryFallback: false,
+    });
+
+    await expect(
+      createWasmSqliteExecutorFromModule(
+        harness.module,
+        "risuai-local.sqlite3",
+        harness.env,
+      ),
+    ).rejects.toThrow(/OPFS is unavailable/);
+  });
+});
+
+describe("createWasmSqliteExecutorFromModule — opt-in in-memory mode", () => {
+  test("falls back to in-memory SQLite only when allowMemoryFallback is explicitly enabled", async () => {
+    const harness = createRealSqliteSahHarness(realSqlite3, {
+      exposeInstallOpfsSAHPoolVfs: false,
+      exposeOpfsDb: false,
+      hasSyncAccessHandleSupport: false,
+      allowMemoryFallback: true,
     });
 
     const executor = await createWasmSqliteExecutorFromModule(
