@@ -10,6 +10,7 @@ import { onMount } from 'svelte';
     import { risuChatParser } from "src/ts/parser/parser.svelte";
     import { tokenize } from 'src/ts/tokenizer/tokenizer';
     import Toggles from '../SideBars/Toggles.svelte';
+    import { isMobileOrTablet } from 'src/ts/core/platform';
     
 
     let languageMode = $state(popUpEditorStore.language || 'markdown');
@@ -17,6 +18,8 @@ import { onMount } from 'svelte';
     let tokens = $state(0);
     let MonacoComponent: (typeof MonacoEditorType)|null = $state(null)
     let showToggles = $state(false)
+    let viewportHeight = $state<number | null>(null)
+    let viewportTop = $state(0)
 
     const settingsKeys = ["globalChatVariables"] as const;
     const settingsDefaults = { globalChatVariables: {} };
@@ -56,17 +59,39 @@ import { onMount } from 'svelte';
         void import('./MonacoEditor.svelte').then((module) => {
             MonacoComponent = module.default;
         });
+
+        const vv = isMobileOrTablet() ? window.visualViewport : null;
+        if (!vv) {
+            return;
+        }
+
+        const updateViewport = () => {
+            viewportHeight = vv.height;
+            viewportTop = vv.offsetTop;
+        };
+
+        updateViewport();
+        vv.addEventListener('resize', updateViewport);
+        vv.addEventListener('scroll', updateViewport);
+
+        return () => {
+            vv.removeEventListener('resize', updateViewport);
+            vv.removeEventListener('scroll', updateViewport);
+        };
     });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-    class="fixed top-0 left-0 w-full h-full bg-black/50 backdrop-blur-sm flex items-center justify-center z-[950]"
+    class="fixed left-0 w-full bg-black/50 backdrop-blur-sm flex items-center justify-center z-[950] no-gesture"
+    style:top={viewportHeight !== null ? `${viewportTop}px` : '0px'}
+    style:height={viewportHeight !== null ? `${viewportHeight}px` : '100%'}
+    data-no-swipe="true"
     onclick={() => (popUpEditorStore.open = false)}
 >
     <div
-        class="bg-darkbg rounded-lg p-4 w-11/12 h-11/12 flex flex-col gap-2"
+        class="bg-darkbg rounded-lg p-3 sm:p-4 w-[96vw] h-[94%] sm:w-11/12 sm:h-11/12 flex flex-col gap-2"
         onclick={(e) => e.stopPropagation()}
     >
         <!-- <h2 class="text-xl font-bold">Popup Editor</h2> -->
