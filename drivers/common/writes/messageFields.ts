@@ -417,6 +417,10 @@ async function loadRelatedMaps(
             .selectFrom("chat.message_attributes")
             .select(["message_id", "key", "value"])
             .where("message_id", "in", foundIds)
+            .where("key", "in", [
+              "illustrations",
+              "generationInfo.contextBreakdown",
+            ])
             .execute()
         : Promise.resolve([]),
     ]);

@@ -219,6 +219,7 @@ async function loadMessageRelations(
       .selectAll()
       .where("chat_id", "in", chatChunk)
       .where("message_id", "in", idChunk)
+      .where("key", "in", ["illustrations", "generationInfo.contextBreakdown"])
       .orderBy("message_id", "asc")
       .orderBy("key", "asc")
       .execute();

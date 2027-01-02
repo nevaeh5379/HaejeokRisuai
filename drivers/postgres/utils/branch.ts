@@ -390,7 +390,7 @@ async function loadMessageRelations(
   }
 
   const attributes = (
-    await trx.selectFrom("chat.message_attributes").selectAll().where("chat_id", "in", chatIds).where("message_id", "in", ids).orderBy("message_id", "asc").orderBy("key", "asc").execute()
+    await trx.selectFrom("chat.message_attributes").selectAll().where("chat_id", "in", chatIds).where("message_id", "in", ids).where("key", "in", ["illustrations", "generationInfo.contextBreakdown"]).orderBy("message_id", "asc").orderBy("key", "asc").execute()
   ).map((row) => messageAttributeRowSchema.parse(row));
 
   if (mode === "generation") {
