@@ -76,7 +76,7 @@
       </div>
       <div class="border-t border-darkborderc mb-2"></div>
 
-      {#each providers as provider (provider.providerName)}
+      {#each providers as provider, index (provider.providerName === '@as-is' ? `@as-is:${provider.models[0]?.id ?? index}` : provider.providerName)}
         {#if provider.providerName === '@as-is'}
           {#each provider.models as model (model.id)}
             <button class="hover:bg-selected px-6 py-2 text-lg transition-colors cursor-pointer" onclick={() => { changeModel(model.id); }}>{model.name}</button>
