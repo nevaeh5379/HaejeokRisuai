@@ -515,6 +515,69 @@ function appendContinuePrompt(options: FormatPromptOptions) {
   });
 }
 
+/**
+ * Creates a shallow, trimmed snapshot of a prompt for category token accounting so
+ * downstream in-place system-prompt merges cannot mutate bucket contents.
+ * 후속 시스템 프롬프트 제자리 병합이 버킷 내용을 변형하지 않도록
+ * 카테고리 토큰 집계용 얕은 트리밍 스냅샷을 생성함.
+ *
+ * @param prompt - Source prompt message. 원본 프롬프트 메시지.
+ * @returns Cloned prompt snapshot, or `null` when empty. 복제된 프롬프트 스냅샷 또는 비어 있으면 `null`.
+ */
+function snapshotBucketPrompt(prompt: OpenAIChat): OpenAIChat | null {
+  const content = prompt.content.trim();
+  if (!content && !prompt.multimodals?.length) return null;
+  const snapshot: OpenAIChat = {
+    role: prompt.role,
+    content,
+  };
+  if (prompt.name !== undefined) snapshot.name = prompt.name;
+  if (prompt.memo !== undefined) snapshot.memo = prompt.memo;
+  if (prompt.multimodals?.length) snapshot.multimodals = prompt.multimodals;
+  if (prompt.thoughts?.length) snapshot.thoughts = prompt.thoughts;
+  return snapshot;
+}
+
+/**
+ * Appends non-empty prompt snapshots into a target category bucket.
+ * 비어 있지 않은 프롬프트 스냅샷을 대상 카테고리 버킷에 추가함.
+ *
+ * @param target - Destination bucket array. 대상 버킷 배열.
+ * @param prompts - Prompts to snapshot and record. 스냅샷으로 기록할 프롬프트 목록.
+ */
+function pushBucketSnapshots(
+  target: OpenAIChat[],
+  prompts: readonly OpenAIChat[],
+): void {
+  for (const prompt of prompts) {
+    const snapshot = snapshotBucketPrompt(prompt);
+    if (snapshot) target.push(snapshot);
+  }
+}
+
+/**
+ * Classifies and records non-empty chat-history prompt snapshots into their category buckets.
+ * 비어 있지 않은 채팅 이력 프롬프트 스냅샷을 분류해 각 카테고리 버킷에 기록함.
+ *
+ * @param buckets - Category prompt buckets. 카테고리별 프롬프트 버킷.
+ * @param prompts - Chat-history prompts to classify. 분류할 채팅 이력 프롬프트 목록.
+ * @param allowDepthLorebook - Whether non-removable entries count as lorebook. 제거 불가 항목을 로어북으로 분류할지 여부.
+ */
+function pushClassifiedBucketSnapshots(
+  buckets: ContextPromptBuckets,
+  prompts: readonly OpenAIChat[],
+  allowDepthLorebook: boolean,
+): void {
+  for (const prompt of prompts) {
+    const snapshot = snapshotBucketPrompt(prompt);
+    if (snapshot) {
+      buckets[classifyChatHistoryPrompt(prompt, allowDepthLorebook)].push(
+        snapshot,
+      );
+    }
+  }
+}
+
 function recordTemplateCardBuckets(
   card: PromptItem,
   prompts: OpenAIChat[],
@@ -522,19 +585,17 @@ function recordTemplateCardBuckets(
 ) {
   if (!buckets || prompts.length === 0) return;
   if (card.type === "persona") {
-    buckets.persona.push(...prompts);
+    pushBucketSnapshots(buckets.persona, prompts);
   } else if (card.type === "description") {
-    buckets.description.push(...prompts);
+    pushBucketSnapshots(buckets.description, prompts);
   } else if (card.type === "lorebook") {
-    buckets.lorebook.push(...prompts);
+    pushBucketSnapshots(buckets.lorebook, prompts);
   } else if (card.type === "memory") {
-    buckets.memory.push(...prompts);
+    pushBucketSnapshots(buckets.memory, prompts);
   } else if (card.type === "chat") {
-    for (const prompt of prompts) {
-      buckets[classifyChatHistoryPrompt(prompt, true)].push(prompt);
-    }
+    pushClassifiedBucketSnapshots(buckets, prompts, true);
   } else {
-    buckets.prompt.push(...prompts);
+    pushBucketSnapshots(buckets.prompt, prompts);
   }
 }
 
@@ -580,21 +641,17 @@ function recordLegacySectionBuckets(
 ) {
   if (!buckets || prompts.length === 0) return;
   if (key === "personaPrompt") {
-    buckets.persona.push(...prompts);
+    pushBucketSnapshots(buckets.persona, prompts);
   } else if (key === "description") {
-    buckets.description.push(...prompts);
+    pushBucketSnapshots(buckets.description, prompts);
   } else if (key === "lorebook") {
-    buckets.lorebook.push(...prompts);
+    pushBucketSnapshots(buckets.lorebook, prompts);
   } else if (key === "chats") {
-    for (const prompt of prompts) {
-      buckets[classifyChatHistoryPrompt(prompt, true)].push(prompt);
-    }
+    pushClassifiedBucketSnapshots(buckets, prompts, true);
   } else if (key === "lastChat") {
-    for (const prompt of prompts) {
-      buckets[classifyChatHistoryPrompt(prompt, false)].push(prompt);
-    }
+    pushClassifiedBucketSnapshots(buckets, prompts, false);
   } else {
-    buckets.prompt.push(...prompts);
+    pushBucketSnapshots(buckets.prompt, prompts);
   }
 }
 
@@ -635,7 +692,8 @@ function insertCharacterDepthPrompt(
       chatTarget: options.context.chatTarget,
     }),
   };
-  options.categoryBuckets?.prompt.push(depthChat);
+  const depthSnapshot = snapshotBucketPrompt(depthChat);
+  if (depthSnapshot) options.categoryBuckets?.prompt.push(depthSnapshot);
   formated.splice(formated.length - depthPrompt.depth, 0, depthChat);
 }
 

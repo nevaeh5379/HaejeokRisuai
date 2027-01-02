@@ -27,6 +27,7 @@ import { createChatErrorHandler, type ChatErrorContext } from "./error.svelte";
 import { prepareChatSession, type ReadyChatSession } from "./session.svelte";
 import { LocalPrepareChatSessionOptions } from "./localSessionOptions";
 import { buildGenerationPrompt } from "./promptPipeline";
+import { adjustBreakdownForTrimmedPlan } from "./contextUsage";
 import {
   cancelChatGenerationStats,
   completeChatGenerationStats,
@@ -102,6 +103,37 @@ interface LocalExecutionState {
   runtime: LocalRuntime;
   generationInfo: MessageGenerationInfo;
   trackGeneration: boolean;
+}
+
+/**
+ * Builds generation metadata with context breakdown adjusted for any chat messages
+ * trimmed during final plan creation.
+ * 최종 계획 생성 중 잘려 나간 채팅 메시지를 반영해 보정된 컨텍스트 분류로 생성 메타데이터를 구성함.
+ *
+ * @param plan - Finalized generation plan. 확정된 생성 계획.
+ * @param prompt - Built generation prompt and initial breakdown. 구성된 생성 프롬프트와 초기 분류.
+ * @param session - Ready chat session. 준비된 채팅 세션.
+ * @param stageTimings - Stage duration record. 단계별 소요 시간 기록.
+ * @returns Populated generation metadata. 채워진 생성 메타데이터.
+ */
+async function buildGenerationInfo(
+  plan: ReadyPlan,
+  prompt: PromptResult,
+  session: ReadyChatSession,
+  stageTimings: ChatStageTimings,
+): Promise<MessageGenerationInfo> {
+  const contextBreakdown = await adjustBreakdownForTrimmedPlan({
+    breakdown: prompt.contextBreakdown,
+    formated: prompt.formated,
+    keptIndexes: plan.keptIndexes,
+    tokenizer: session.tokenizer,
+  });
+  return createGenerationInfo(
+    plan,
+    session.maxContextTokens,
+    stageTimings,
+    contextBreakdown,
+  );
 }
 
 function isAborted(signal: AbortSignal): boolean {
@@ -293,11 +325,11 @@ export class LocalChatExecutor implements ChatExecutor {
     }
     if (isAborted(setup.abortSignal)) return false;
 
-    const generationInfo = createGenerationInfo(
+    const generationInfo = await buildGenerationInfo(
       plan,
-      session.maxContextTokens,
+      prompt,
+      session,
       setup.stageTimings,
-      prompt.contextBreakdown,
     );
     setup.errorContext.generationInfo = generationInfo;
     const currentChat = prompt.currentChat;

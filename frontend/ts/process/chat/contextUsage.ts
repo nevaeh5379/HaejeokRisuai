@@ -4,7 +4,7 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { loreBook } from "@risuai/protocol/domain/legacy/lorebook.ts";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
@@ -116,6 +116,44 @@ export async function tokenizeContextBuckets(
 }
 
 /**
+ * Adjusts a recorded context breakdown when final generation planning trims
+ * removable chat messages to fit within the context budget.
+ * 최종 생성 계획 단계에서 컨텍스트 예산에 맞추기 위해 제거 가능한 채팅 메시지를
+ * 잘라낸 경우 기록된 컨텍스트 분류의 채팅 토큰을 보정함.
+ *
+ * @param options - Pre-plan breakdown, formatted prompts, kept indexes, and tokenizer. 계획 전 분류·포맷 프롬프트·유지 인덱스·토크나이저.
+ * @returns Adjusted breakdown with trimmed removable chat tokens subtracted. 잘려 나간 채팅 토큰이 차감된 분류.
+ */
+export async function adjustBreakdownForTrimmedPlan(options: {
+  breakdown: ContextTokenBreakdown;
+  formated: readonly OpenAIChat[];
+  keptIndexes: readonly number[];
+  tokenizer: ChatTokenCounter;
+}): Promise<ContextTokenBreakdown> {
+  if (options.keptIndexes.length >= options.formated.length) {
+    return options.breakdown;
+  }
+  const keptSet = new Set(options.keptIndexes);
+  const trimmedChats: OpenAIChat[] = [];
+  for (let index = 0; index < options.formated.length; index++) {
+    if (keptSet.has(index)) continue;
+    const chat = options.formated[index];
+    if (chat.removable === true) {
+      trimmedChats.push(chat);
+    }
+  }
+  if (trimmedChats.length === 0) return options.breakdown;
+  const trimmedTokens = await options.tokenizer.tokenizeChats(trimmedChats);
+  if (!Number.isFinite(trimmedTokens) || trimmedTokens <= 0) {
+    return options.breakdown;
+  }
+  return {
+    ...options.breakdown,
+    chat: Math.max(0, options.breakdown.chat - Math.round(trimmedTokens)),
+  };
+}
+
+/**
  * Returns the total token count across all categories in a breakdown.
  * 컨텍스트 분류 내역의 전체 토큰 합계를 반환함.
  */
@@ -173,16 +211,8 @@ async function loadActivePreset(sql: ISqlStorage): Promise<PresetSettings> {
     const first = await sql.preset.list({ offset: 0, limit: 1 });
     targetId = first.at(0)?.id ?? null;
   }
-  if (!targetId) return createPresetSettings();
-  const raw = await sql.preset.read(
-    targetId,
-    "id",
-    "position",
-    "name",
-    "image",
-    ...PRESET_SETTING_KEYS,
-  );
-  return createPresetSettings(raw);
+  if (!targetId) return presetSchema.parse({});
+  return await sql.preset.read(targetId, ...PRESET_SETTING_KEYS);
 }
 
 function collectStaticPromptTexts(
@@ -335,6 +365,8 @@ export async function estimateLiveContextUsage(
       "jailbreakToggle",
       "chainOfThought",
       "additionalPrompt",
+      "hypaV3Presets",
+      "hypaV3PresetId",
     ]),
     sql.character.read(
       chaId,
@@ -417,7 +449,7 @@ export async function estimateLiveContextUsage(
   );
   const memoryTexts = collectMemoryTexts(chatFields);
 
-  const [promptTokens, personaTokens, descriptionTokens, lorebookTokens, memoryTokens] =
+  const [promptTokens, personaTokens, descriptionTokens, lorebookTokens, rawMemoryTokens] =
     await Promise.all([
       countTexts(promptTexts),
       countTexts([personaPrompt]),
@@ -426,6 +458,15 @@ export async function estimateLiveContextUsage(
       countTexts(memoryTexts),
     ]);
   if (signal?.aborted) return null;
+
+  let memoryTokens = rawMemoryTokens;
+  if (chatFields.hypaV3Data?.summaries.length) {
+    const hypaPreset = settings.hypaV3Presets?.[settings.hypaV3PresetId ?? 0];
+    const ratio = hypaPreset?.settings.memoryTokensRatio;
+    if (typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0) {
+      memoryTokens = Math.min(memoryTokens, Math.floor(maxContext * ratio));
+    }
+  }
 
   const nonChatTokens =
     promptTokens +
@@ -451,7 +492,7 @@ export async function estimateLiveContextUsage(
     if (greeting.trim()) {
       chatTokens = await countTexts([greeting]);
     }
-  } else {
+  } else if (chatBudget > 0) {
     while (!stopWalking && pageCount < MAX_PAGES) {
       for (let i = currentPage.messages.length - 1; i >= 0; i--) {
         if (signal?.aborted) return null;
@@ -462,7 +503,7 @@ export async function estimateLiveContextUsage(
         }
         if (msg.disabled === true || !msg.data?.trim()) continue;
         const msgTokens = (await tokenize(msg.data)) + 4;
-        if (chatBudget > 0 && chatTokens + msgTokens > chatBudget) {
+        if (chatTokens + msgTokens > chatBudget) {
           stopWalking = true;
           break;
         }
