@@ -49,6 +49,8 @@
   };
 
   const iconButtonSize = window.innerWidth > 360 ? 24 : 20;
+  // -1: firstMessage, 0..n: alternateGreetings[n]
+  let greetingIndex = $state(-1);
   let tokens = $state<TokenState>({
     desc: null,
     firstMsg: null,
@@ -191,7 +193,11 @@
     const chara = charConfig;
     const desc = chara && chara.type !== "group" ? chara.desc : null;
     const firstMsg =
-      chara && chara.type !== "group" ? chara.firstMessage : null;
+      chara && chara.type !== "group"
+        ? greetingIndex >= 0
+          ? (chara.alternateGreetings[greetingIndex] ?? null)
+          : chara.firstMessage
+        : null;
     const localNote = activeChat?.note ?? null;
 
     const changedTokens = tokenCalculator.update({
@@ -201,6 +207,21 @@
     });
     for (const key of changedTokens) {
       tokens[key] = null;
+    }
+  });
+
+  $effect.pre(() => {
+    void activeSelection.chaId;
+    greetingIndex = -1;
+  });
+
+  $effect.pre(() => {
+    const length =
+      charConfig && charConfig.type === "character"
+        ? (charConfig.alternateGreetings?.length ?? 0)
+        : 0;
+    if (greetingIndex >= length) {
+      greetingIndex = length - 1;
     }
   });
 
@@ -386,6 +407,7 @@
       {tokens}
       {activeChat}
       {licensed}
+      bind:greetingIndex
     />
   {:else if licensed === "private"}
     <span>You are not allowed</span>

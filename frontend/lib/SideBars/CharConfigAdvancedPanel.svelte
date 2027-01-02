@@ -7,7 +7,7 @@
   import { applyModule } from "src/ts/process/modules/modules";
   import { convertCharacterToModule } from "src/ts/character/convert";
   import { alertNormal, showHypaV2Alert } from "../../ts/gui/alert";
-  import { PlusIcon, TrashIcon, ArrowUp, ArrowDown } from "@lucide/svelte";
+  import { PlusIcon, TrashIcon } from "@lucide/svelte";
   import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
   import {
     toLegacyCharacter,
@@ -39,40 +39,6 @@
     hypav2,
     hypaV3,
   }: Props = $props();
-
-  /**
-   * Moves an alternate greeting one position upward.
-   * 대체 인사말을 한 칸 위로 이동함.
-   *
-   * @param index - Greeting index to move. 이동할 인사말 인덱스.
-   */
-  function moveAlternateGreetingUp(index: number): void {
-    if (index === 0) return;
-    if (config.type === "character") {
-      const alternateGreetings = [...config.alternateGreetings];
-      const temp = alternateGreetings[index];
-      alternateGreetings[index] = alternateGreetings[index - 1];
-      alternateGreetings[index - 1] = temp;
-      config.alternateGreetings = alternateGreetings;
-    }
-  }
-
-  /**
-   * Moves an alternate greeting one position downward.
-   * 대체 인사말을 한 칸 아래로 이동함.
-   *
-   * @param index - Greeting index to move. 이동할 인사말 인덱스.
-   */
-  function moveAlternateGreetingDown(index: number): void {
-    if (index === config.alternateGreetings.length - 1) return;
-    if (config.type === "character") {
-      const alternateGreetings = [...config.alternateGreetings];
-      const temp = alternateGreetings[index];
-      alternateGreetings[index] = alternateGreetings[index + 1];
-      alternateGreetings[index + 1] = temp;
-      config.alternateGreetings = alternateGreetings;
-    }
-  }
 
   /**
    * Persists the super-memory textarea value to the active chat.
@@ -300,85 +266,6 @@
       bind:value={config.depth_prompt.prompt}
       className="flex-1"
     />
-  </div>
-
-  <span class="text-textcolor mt-2">{m.altGreet()}</span>
-  <div
-    class="rs-charconfig-card w-full max-w-full border border-selected rounded-md p-2"
-  >
-    <table class="contain w-full max-w-full tabler mt-2">
-      <tbody>
-        <tr>
-          <th class="font-medium">{m.value()}</th>
-          <th class="font-medium cursor-pointer w-8">
-            <button
-              class="hover:text-green-500"
-              onclick={() => {
-                if (config.type === "character") {
-                  const alternateGreetings = config.alternateGreetings;
-                  alternateGreetings.push("");
-                  config.alternateGreetings = alternateGreetings;
-                }
-              }}
-            >
-              <PlusIcon />
-            </button>
-          </th>
-        </tr>
-        {#if config.alternateGreetings.length === 0}
-          <tr>
-            <td colspan="3">{m.noData()}</td>
-          </tr>
-        {/if}
-        {#each config.alternateGreetings as bias, i (bias.length + "-" + i)}
-          <tr>
-            <td class="font-medium truncate">
-              <TextAreaInput
-                highlight
-                bind:value={config.alternateGreetings[i]}
-                placeholder="..."
-                fullwidth
-              />
-            </td>
-            <th class="font-medium cursor-pointer w-8">
-              <div class="flex flex-col items-center">
-                <button
-                  class="hover:text-blue-500 p-1"
-                  onclick={() => moveAlternateGreetingUp(i)}
-                  disabled={i === 0}
-                >
-                  <ArrowUp size={16} />
-                </button>
-                <button
-                  class="hover:text-blue-500 p-1"
-                  onclick={() => moveAlternateGreetingDown(i)}
-                  disabled={i === config.alternateGreetings.length - 1}
-                >
-                  <ArrowDown size={16} />
-                </button>
-                <button
-                  class="hover:text-red-500 p-1"
-                  onclick={() => {
-                    if (config.type === "character") {
-                      if (activeSelection.chatId) {
-                        void updateActiveChat({ fmIndex: -1 });
-                      }
-                      const alternateGreetings = [
-                        ...config.alternateGreetings,
-                      ];
-                      alternateGreetings.splice(i, 1);
-                      config.alternateGreetings = alternateGreetings;
-                    }
-                  }}
-                >
-                  <TrashIcon size={16} />
-                </button>
-              </div>
-            </th>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
   </div>
 
   <div class="flex items-center mt-4">
