@@ -9,8 +9,8 @@ import {
   type StorageProfilePlatform,
 } from "./storageProfile";
 
-const globalProtocolSchema = z.object({
-  location: z.object({
+const globalProtocolSchema = z.strictObject({
+  location: z.strictObject({
     protocol: z.string(),
   }),
 });

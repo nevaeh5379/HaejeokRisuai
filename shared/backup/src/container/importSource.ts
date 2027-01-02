@@ -167,7 +167,7 @@ function createEncodedStream(
         if (chunk.decoded.byteLength > 0) controller.enqueue(chunk.decoded);
 
         if (chunk.eof || offset >= normalizedSize) controller.close();
-      } catch (error: unknown) {
+      } catch (error) {
         controller.error(error);
       }
     },
@@ -259,7 +259,7 @@ function createSequentialStream(
         }
 
         controller.enqueue(buffer.subarray(0, bytesRead));
-      } catch (error: unknown) {
+      } catch (error) {
         await close();
         controller.error(error);
       }

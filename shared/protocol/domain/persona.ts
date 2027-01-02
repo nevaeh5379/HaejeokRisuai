@@ -15,7 +15,7 @@ export const PERSONA_DATA_KEYS = [
 ] as const satisfies readonly (keyof PersonaFields)[];
 
 /** Identity and ordering are managed through the storage API. */
-export type PersonaUpdate = Partial<Omit<PersonaFields, "id" | "position">>;
+export type PersonaUpdate = Partial<PersonaFields>;
 
 /** Stateless handle; field values and caches belong to the storage layer. */
 export class Persona {

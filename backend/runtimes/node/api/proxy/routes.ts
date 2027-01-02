@@ -8,14 +8,15 @@ import type {
   ProxyStreamJob,
 } from "../../serverTypes.ts";
 
-const proxyStreamBodySchema = z.object({
-  url: z.unknown().optional(),
-  method: z.unknown().optional(),
-  bodyBase64: z.unknown().optional(),
-  heartbeatSec: z.unknown().optional(),
-  timeoutMs: z.unknown().optional(),
-  headers: z.unknown().optional(),
+const proxyStreamBodySchema = z.strictObject({
+  url: z.string().optional(),
+  method: z.string().optional(),
+  bodyBase64: z.string().optional(),
+  heartbeatSec: z.union([z.number(), z.string()]).optional(),
+  timeoutMs: z.union([z.number(), z.string()]).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
 });
+type ProxyStreamBody = z.infer<typeof proxyStreamBodySchema>;
 
 /** Dependencies for reverse, hub, and streaming proxy routes. */
 export interface ProxyRouteDependencies {
@@ -25,11 +26,13 @@ export interface ProxyRouteDependencies {
   reverseProxy: (request: Request, clientIp: string) => Promise<Response>;
   hubProxy: (request: Request) => Promise<Response>;
   sanitizeTargetUrl: (url: string) => string | null;
-  normalizeForwardHeaders: (input: unknown) => Record<string, string>;
+  normalizeForwardHeaders: (
+    input: Record<string, string> | undefined,
+  ) => Record<string, string>;
   normalizeHeartbeatSec: (heartbeatSec: number) => number;
   createStreamJob: (input: {
     heartbeatSec: number;
-    timeoutMs: unknown;
+    timeoutMs: number | string | undefined;
   }) => ProxyStreamJob;
   runStreamJob: (job: ProxyStreamJob, input: ProxyStreamArgs) => void;
   abortStreamJob: (jobId: string) => void;
@@ -37,41 +40,6 @@ export interface ProxyRouteDependencies {
   getStreamJobCount: () => number;
   maxBodyBase64Bytes: number;
   maxActiveJobs: number;
-}
-
-interface ProxyStreamBody {
-  url: unknown;
-  method: unknown;
-  bodyBase64: unknown;
-  heartbeatSec: unknown;
-  timeoutMs: unknown;
-  headers: unknown;
-}
-
-function readString(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function readBody(value: unknown): ProxyStreamBody {
-  const parsed = proxyStreamBodySchema.safeParse(value);
-  if (!parsed.success) {
-    return {
-      url: undefined,
-      method: undefined,
-      bodyBase64: undefined,
-      heartbeatSec: undefined,
-      timeoutMs: undefined,
-      headers: undefined,
-    };
-  }
-  return {
-    url: parsed.data.url,
-    method: parsed.data.method,
-    bodyBase64: parsed.data.bodyBase64,
-    heartbeatSec: parsed.data.heartbeatSec,
-    timeoutMs: parsed.data.timeoutMs,
-    headers: parsed.data.headers,
-  };
 }
 
 function jsonStatus(status: number): ContentfulStatusCode {
@@ -98,12 +66,33 @@ async function handleHubProxy(
   return deps.hubProxy(c.req.raw);
 }
 
+/**
+ * Parses an optional JSON request body with `proxyStreamBodySchema`, treating an empty body as `{}`.
+ * 선택적 JSON 요청 본문을 `proxyStreamBodySchema`로 파싱하며 빈 본문은 `{}`로 취급한다.
+ */
+async function readProxyStreamBody(
+  c: Context,
+): Promise<ProxyStreamBody | Response> {
+  const rawText = await c.req.text();
+  if (rawText.trim().length === 0) return {};
+  try {
+    const parsed = proxyStreamBodySchema.safeParse(JSON.parse(rawText));
+    if (!parsed.success) {
+      return c.json({ error: z.prettifyError(parsed.error) }, 400);
+    }
+    return parsed.data;
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+}
+
 async function createStreamJob(
   deps: ProxyRouteDependencies,
   c: Context,
 ) {
-  const body = readBody(await c.req.json<unknown>().catch(() => undefined));
-  const rawUrl = readString(body.url);
+  const body = await readProxyStreamBody(c);
+  if (body instanceof Response) return body;
+  const rawUrl = body.url ?? "";
   const url = deps.sanitizeTargetUrl(
     decodeURIComponent(encodeURIComponent(rawUrl)),
   );
@@ -116,11 +105,11 @@ async function createStreamJob(
       { status: 400 },
     );
   }
-  const method = readString(body.method).toUpperCase() || "POST";
+  const method = (body.method ?? "").toUpperCase() || "POST";
   if (!["POST", "GET", "PUT", "DELETE", "PATCH"].includes(method)) {
     return Response.json({ error: "Invalid method" }, { status: 400 });
   }
-  const bodyBase64 = readString(body.bodyBase64);
+  const bodyBase64 = body.bodyBase64 ?? "";
   if (bodyBase64.length > deps.maxBodyBase64Bytes) {
     return Response.json({ error: "Request body too large" }, { status: 413 });
   }

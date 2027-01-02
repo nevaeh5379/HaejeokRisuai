@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   exists,
   mkdir,
@@ -19,7 +20,7 @@ import {
 } from "../storage/backup/remoteSaveCleanup";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { readForageRawBytes } from "../boundaries/media";
 
 /**
  * Minimal file operations the startup asset sweep needs. Lets the cleanup
@@ -73,8 +74,7 @@ function createForageStartupFs(): StartupFs {
       return (await forageStorage.keys()).includes(path);
     },
     async read(path) {
-      const value: unknown = await forageStorage.getItem(path);
-      return value instanceof Uint8Array ? value : null;
+      return await readForageRawBytes(path);
     },
     async write(path, data) {
       await forageStorage.setItem(path, data);
@@ -106,9 +106,13 @@ async function sweepUncleanableAssets(
   }
 }
 
+const remoteSaveMetaFileSchema = z.strictObject({
+  lastUsed: z.number().finite(),
+});
+
 interface RemoteSaveMeta {
   hasMeta: boolean;
-  lastUsed: unknown;
+  lastUsed: number | undefined;
 }
 
 /**
@@ -129,9 +133,13 @@ async function readRemoteSaveMeta(
   }
   if (!meta) return { hasMeta: false, lastUsed: undefined };
   try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(meta));
-    const metaJson = parseJsonObject(parsed);
-    return { hasMeta: true, lastUsed: metaJson?.lastUsed };
+    const parsed = remoteSaveMetaFileSchema.safeParse(
+      JSON.parse(new TextDecoder().decode(meta)),
+    );
+    return {
+      hasMeta: true,
+      lastUsed: parsed.success ? parsed.data.lastUsed : undefined,
+    };
   } catch {
     return { hasMeta: true, lastUsed: undefined };
   }

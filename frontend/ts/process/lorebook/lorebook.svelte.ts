@@ -9,6 +9,7 @@ import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { loadChatDataForTarget } from "../coldstorage/coldstorage.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { getUserName } from "../../util/util";
@@ -186,9 +187,7 @@ async function loadLoreTarget(
   const [charFields, chatFields, messages] = await Promise.all([
     sql.character.read(activeChaId, ...CHARACTER_READ_KEYS).catch(() => null),
     sql.chat.read(activeChatId, ...CHAT_READ_KEYS).catch(() => null),
-    sql.message
-      .list(activeChatId, { mode: "full" })
-      .catch((): Message[] => []),
+    loadChatMessages(sql, activeChatId).catch((): Message[] => []),
   ]);
   return {
     char: charFields ?? null,

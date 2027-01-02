@@ -7,6 +7,7 @@
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { collectIllustrationImageIds, describeIllustrationError, illustrationImageTags, isIllustrationBusy, type Illustration, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails, type IllustrationErrorCode, type IllustrationErrorStage, type IllustrationStatus } from "@risuai/protocol/src/illustration.ts";
+  import { toBoundaryError } from "src/ts/boundaries/error";
   let { target, width = 100, hideImages = false, sourceIllustrations, hasSourceMessage = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean; sourceIllustrations?: readonly Illustration[]; hasSourceMessage?: boolean } = $props();
   const settingsKeys = ["useChatIllustrations"] as const;
   const settingsDefaults = { useChatIllustrations: true };
@@ -74,11 +75,11 @@
         return undefined;
       }
       const sql = await getSqlStorage();
-      const messages = await sql.message.list(chatId);
-      return messages
-        .find((m) => m.chatId === messageId)?.illustrations?.find(
-          (i) => i.id === illustrationId,
-        );
+      const { illustrations } = await sql.message.read(
+        messageId,
+        "illustrations",
+      );
+      return illustrations.find((i) => i.id === illustrationId);
     },
   });
   let item = $derived(
@@ -125,7 +126,7 @@
       imageHeight = undefined;
     }
     if (id) {
-      const scheduleRetry = (caught: unknown, attempt: number) => {
+      const scheduleRetry = (caught: Error, attempt: number) => {
         if (attempt < 3) retryTimer = setTimeout(() => { void load(attempt + 1); }, 250 * 2 ** attempt);
         else imageError = formatError(describeIllustrationError(caught, "save"));
       };
@@ -142,7 +143,7 @@
           void replaceImageUrl(URL.createObjectURL(asset.data));
         } catch (caught) {
           if (isCancelled()) return;
-          scheduleRetry(caught, attempt);
+          scheduleRetry(toBoundaryError(caught), attempt);
         }
       };
       void load();

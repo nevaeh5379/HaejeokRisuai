@@ -1,4 +1,8 @@
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
+
+const legacyBackupKeyResponseSchema = z.strictObject({
+  key: z.string().min(1),
+});
 
 export type BackupKeyFetch = typeof fetch;
 export type BackupDecrypt = (
@@ -20,13 +24,12 @@ export async function fetchLegacyBackupKey(
     );
   }
 
-  const body = parseJsonObject(await response.json());
-  const key = body === null ? undefined : body["key"];
-  if (typeof key !== "string" || key.length === 0) {
+  const parsed = legacyBackupKeyResponseSchema.safeParse(await response.json());
+  if (!parsed.success) {
     throw new Error("Legacy backup key response did not contain a valid key");
   }
 
-  return key;
+  return parsed.data.key;
 }
 
 export async function decryptLegacyAccountBackup(

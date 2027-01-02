@@ -5,9 +5,9 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
     import type { botPreset } from "@risuai/protocol/domain/database.ts";
-    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
     import type { BotPresetSummary, StoredBotPreset } from "@risuai/storage-core/sqlStorage";
     import { CopyIcon, Share2Icon, PencilIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon, GitCompare } from "@lucide/svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
@@ -17,23 +17,19 @@
     import { RISU_PRESET_DRAG_TYPE } from "src/ts/gui/dragTypes";
     import { safeStructuredClone } from "src/ts/util/polyfill";
 
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
-
     async function loadPresetRecord(id: string): Promise<StoredBotPreset> {
         const sql = await getSqlStorage();
-        const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
-        const parsed = createPresetSettings(raw);
+        const { name, image, ...settings } = await sql.preset.read(
+            id,
+            "name",
+            "image",
+            ...PRESET_SETTING_KEYS,
+        );
         return {
-            ...parsed,
-            id: raw.id,
-            name: raw.name,
-            image: raw.image ?? "",
+            ...settings,
+            id,
+            name,
+            image: image ?? "",
         };
     }
 
@@ -42,18 +38,22 @@
         position?: number,
     ): Promise<string> {
         const sql = await getSqlStorage();
-        const normalized = createPresetSettings(preset);
+        const { id, name, image, openAIKey, forceReplaceUrl2, ...rawSettings } =
+            preset;
+        void openAIKey;
+        void forceReplaceUrl2;
+        const normalized = presetSchema.parse(rawSettings);
         const patch: PresetUpdate = {
             ...normalized,
-            name: preset.name ?? "New Preset",
-            ...(preset.image !== undefined ? { image: preset.image } : {}),
+            name: name ?? "New Preset",
+            ...(image !== undefined ? { image } : {}),
         };
-        if (preset.id) {
-            await sql.preset.update(preset.id, patch);
+        if (id) {
+            await sql.preset.update(id, patch);
             if (position !== undefined) {
-                await sql.preset.move(preset.id, position);
+                await sql.preset.move(id, position);
             }
-            return preset.id;
+            return id;
         }
         const created = await sql.preset.create(patch.name ?? "New Preset");
         await created.update(patch);

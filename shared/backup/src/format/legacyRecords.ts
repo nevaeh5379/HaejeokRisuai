@@ -1,57 +1,20 @@
+import { restoreRecordSchema, type RestoreRecord } from "../../../protocol/domain/restoreRecord.ts";
 import settings from "../../../protocol/settings.ts";
+import {
+  isSkippedLegacySetting,
+  type LegacyBackupSqlRecord,
+} from "../boundaries/formatValues.ts";
 import {
   preparePortableDatabaseForBranchRestore,
   type PortableBranchGraph,
   type PortableBranchGraphMap,
 } from "./portableBranches.ts";
 
+export type { LegacyBackupSqlRecord };
+
 const LEGACY_PERSONA_MIRROR_KEYS = new Set<string>(
   settings.LEGACY_PERSONA_MIRROR_KEYS,
 );
-
-export type LegacyBackupSqlRecord =
-  | {
-      type: "author-note";
-      data: {
-        id: string;
-        name: string;
-        content: string;
-        contentHash: string;
-        updatedAt: number;
-      };
-    }
-  | { type: "author-note-settings"; allowScriptWrite: boolean }
-  | { type: "meta"; formatVersion: 1; revision: number }
-  | { type: "setting"; key: string; value: unknown }
-  | { type: "plugin-storage"; key: string; value: unknown }
-  | {
-      type: "plugin";
-      position: number;
-      id: string;
-      data: unknown;
-      script: string;
-    }
-  | { type: "module"; position: number; id: string; data: unknown }
-  | { type: "preset"; position: number; id: string; data: unknown }
-  | { type: "character"; position: number; id: string; data: unknown }
-  | {
-      type: "chat";
-      characterId: string;
-      position: number;
-      id: string;
-      data: unknown;
-    }
-  | { type: "branch"; chatId: string; data: unknown }
-  | { type: "active-branch"; chatId: string; branchId: string }
-  | {
-      type: "message";
-      chatId: string;
-      id: string;
-      position: number;
-      parentMessageId?: string;
-      originBranchId: string;
-      data: unknown;
-    };
 
 export interface LegacyBackupRecordOptions {
   sourceRevision?: number;
@@ -72,6 +35,8 @@ interface LegacyChatRecord {
   message?: LegacyMessageRecord[];
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
+  messageOffset?: number;
+  messageTotal?: number;
   detailsLoaded?: boolean;
 }
 
@@ -99,12 +64,12 @@ interface LegacyAuthorNoteRecord {
 /** Portable database subset consumed by legacy record conversion. */
 export interface LegacyBackupSourceDatabase {
   characters?: LegacyCharacterRecord[];
-  botPresets?: Array<{ id?: string }>;
+  botPresets?: Array<{ id?: string; name?: string }>;
   botPresetsId?: number | string;
   globalAuthorNotes?: LegacyAuthorNoteRecord[];
   globalAuthorNoteSettings?: { allowScriptWrite?: boolean };
   pluginCustomStorage?: object;
-  modules?: Array<{ id?: string }>;
+  modules?: Array<{ id?: string; name?: string }>;
   moduleIntergration?: string;
 }
 
@@ -130,6 +95,8 @@ function chatData(chat: LegacyChatRecord): object {
   delete data.id;
   delete data.messagesLoaded;
   delete data.messagesFullyLoaded;
+  delete data.messageOffset;
+  delete data.messageTotal;
   delete data.detailsLoaded;
   return data;
 }
@@ -214,11 +181,11 @@ function resolveOriginBranchId(
 }
 
 function resolveMessagePosition(
-  linkPosition: unknown,
+  linkPosition: number | undefined,
   fallback: number,
 ): number {
-  if (Number.isSafeInteger(linkPosition) && Number(linkPosition) >= 0) {
-    return Number(linkPosition);
+  if (linkPosition !== undefined && Number.isSafeInteger(linkPosition) && linkPosition >= 0) {
+    return linkPosition;
   }
   return fallback;
 }
@@ -370,30 +337,19 @@ function* characterRecords(
   }
 }
 
-function isSkippedSetting(
-  key: string,
-  value: unknown,
-  presets: Array<{ id?: string }>,
-): boolean {
-  if (
-    EXCLUDED_SETTING_KEYS.has(key) ||
-    LEGACY_PERSONA_MIRROR_KEYS.has(key) ||
-    value === undefined ||
-    typeof value === "function"
-  ) {
-    return true;
-  }
-  return key === "activeBotPresetId" && presets.length > 0;
-}
-
 function* settingRecords(
   database: LegacyBackupSourceDatabase,
-  presets: Array<{ id?: string }>,
+  presets: Array<{ id?: string; name?: string }>,
   presetIds: string[],
   activePresetIndex: number,
 ): Generator<LegacyBackupSqlRecord> {
+  const skipOptions = {
+    excludedKeys: EXCLUDED_SETTING_KEYS,
+    personaMirrorKeys: LEGACY_PERSONA_MIRROR_KEYS,
+    hasPresets: presets.length > 0,
+  };
   for (const [key, value] of Object.entries(database)) {
-    if (isSkippedSetting(key, value, presets)) continue;
+    if (isSkippedLegacySetting(key, value, skipOptions)) continue;
     yield { type: "setting", key, value };
   }
   if (presets.length === 0) return;
@@ -429,7 +385,12 @@ function* pluginStorageRecords(
   database: LegacyBackupSourceDatabase,
 ): Generator<LegacyBackupSqlRecord> {
   for (const [key, value] of Object.entries(pluginStorageObject(database))) {
-    yield { type: "plugin-storage", key, value };
+    if (value === undefined) continue;
+    yield {
+      type: "plugin-storage",
+      key,
+      value: typeof value === "string" ? value : JSON.stringify(value),
+    };
   }
 }
 
@@ -448,7 +409,7 @@ function* moduleRecords(
 
 function presetData(
   database: LegacyBackupSourceDatabase,
-  presets: Array<{ id?: string }>,
+  presets: Array<{ id?: string; name?: string }>,
   position: number,
   activePresetIndex: number,
 ): object {
@@ -463,7 +424,7 @@ function presetData(
 
 function* presetRecords(
   database: LegacyBackupSourceDatabase,
-  presets: Array<{ id?: string }>,
+  presets: Array<{ id?: string; name?: string }>,
   presetIds: string[],
   activePresetIndex: number,
 ): Generator<LegacyBackupSqlRecord> {
@@ -509,7 +470,7 @@ export function* iterateLegacyBackupSqlRecords(
   );
 
   const presets = Array.isArray(database.botPresets) ? database.botPresets : [];
-  const presetIds = presets.map(() => idFactory());
+  const presetIds = presets.map(preset => resolveId(preset.id, idFactory));
   const activePresetIndex =
     presets.length > 0
       ? Math.max(
@@ -530,4 +491,8 @@ export function* iterateLegacyBackupSqlRecords(
     ? database.characters
     : [];
   yield* characterRecords(characters, branchGraphs, idFactory);
+}
+/** Validates a bounded legacy batch before staging it for replacement. 교체를 위해 스테이징하기 전에 크기가 제한된 레거시 배치를 검증한다. */
+export function parseLegacyRestoreBatch(records: readonly LegacyBackupSqlRecord[]): RestoreRecord[] {
+  return records.map(record => restoreRecordSchema.parse(record));
 }

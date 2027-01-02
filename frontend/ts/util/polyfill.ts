@@ -1,5 +1,6 @@
 import { Buffer as BufferPolyfill } from "node:buffer";
 import rfdc from "rfdc";
+import type * as WebStreamsPolyfill from "web-streams-polyfill";
 import { isIOS } from "../core/platform";
 /**
  * Polyfill for structuredClone.
@@ -13,10 +14,10 @@ import { isIOS } from "../core/platform";
 interface PolyfillGlobals {
   polyfilledDragDrop?: boolean;
   safeStructuredClone?: <T>(data: T) => T;
-  Buffer?: unknown;
-  ReadableStream?: unknown;
-  WritableStream?: unknown;
-  TransformStream?: unknown;
+  Buffer?: typeof BufferPolyfill;
+  ReadableStream?: typeof ReadableStream | typeof WebStreamsPolyfill.ReadableStream;
+  WritableStream?: typeof WritableStream | typeof WebStreamsPolyfill.WritableStream;
+  TransformStream?: typeof TransformStream | typeof WebStreamsPolyfill.TransformStream;
 }
 
 const polyfillGlobals: PolyfillGlobals = globalThis;

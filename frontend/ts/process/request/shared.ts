@@ -1,10 +1,9 @@
-import { z } from "zod";
+import { setNestedJsonTextValue } from "../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 
-import { parseAdditionalParamJsonValue } from "./additionalParams";
+import { normalizeAdditionalParamJsonText } from "./additionalParams";
 
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
@@ -45,44 +44,48 @@ const BLOCKED_NESTED_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
-const nestedObjectSchema = z.looseObject({});
-
-/**
- * Reads a nested object property safely without prototype chain traversal.
- * 프로토타입 체인 탐색 없이 중첩 객체 속성을 안전하게 읽습니다.
- */
-function readChildObject(obj: object, key: string): object {
-  if (BLOCKED_NESTED_KEYS.has(key)) return {};
-  const parsedObj = nestedObjectSchema.safeParse(obj);
-  if (!parsedObj.success || !Object.hasOwn(parsedObj.data, key)) return {};
-  const parsedChild = nestedObjectSchema.safeParse(parsedObj.data[key]);
-  return parsedChild.success ? parsedChild.data : {};
-}
+type AdditionalParamLiteral = string | boolean | number | null;
 
 function setNestedObjectValue<T extends object>(
   obj: T,
   parts: string[],
-  value: unknown,
+  value: AdditionalParamLiteral | undefined,
 ): T {
   const [head, ...rest] = parts;
   if (!head || BLOCKED_NESTED_KEYS.has(head)) return obj;
   if (rest.length === 0) return { ...obj, [head]: value };
 
-  const child = readChildObject(obj, head);
+  let child: object = {};
+  for (const existingKey in obj) {
+    if (!Object.hasOwn(obj, existingKey) || existingKey !== head) continue;
+    const candidate = obj[existingKey];
+    if (
+      typeof candidate === "object" &&
+      candidate !== null &&
+      !Array.isArray(candidate)
+    ) {
+      child = candidate;
+    }
+    break;
+  }
   return { ...obj, [head]: setNestedObjectValue(child, rest, value) };
 }
 
 export function setObjectValue<T extends object>(
   obj: T,
   key: string,
-  value: unknown,
+  value: AdditionalParamLiteral | undefined,
 ): T {
   return setNestedObjectValue(obj, key.split("."), value);
 }
 
 function deleteObjectValue<T extends object>(obj: T, key: string): T {
   const next = { ...obj };
-  Reflect.deleteProperty(next, key);
+  for (const existingKey in next) {
+    if (Object.hasOwn(next, existingKey) && existingKey === key) {
+      delete next[existingKey];
+    }
+  }
   return next;
 }
 
@@ -143,7 +146,9 @@ export async function getAdditionalParameters(
   return await readApplyAllAdditionalParameters(sql);
 }
 
-function parseAdditionalParamLiteral(rawValue: string): JsonValue {
+function parseAdditionalParamLiteral(
+  rawValue: string,
+): AdditionalParamLiteral {
   if (
     (rawValue.startsWith('"') && rawValue.endsWith('"')) ||
     (rawValue.startsWith("'") && rawValue.endsWith("'"))
@@ -162,7 +167,8 @@ type AdditionalParamAction =
   | { kind: "header-set"; key: string; value: string }
   | { kind: "header-delete"; key: string }
   | { kind: "body-delete"; key: string }
-  | { kind: "body-set"; key: string; value: JsonValue };
+  | { kind: "body-set"; key: string; value: AdditionalParamLiteral }
+  | { kind: "body-set-json"; key: string; jsonText: string };
 
 function resolveAdditionalParamAction(
   rawKey: string,
@@ -186,11 +192,11 @@ function resolveAdditionalParamAction(
   }
 
   if (rawValue.startsWith("json::")) {
-    const parsed = parseAdditionalParamJsonValue(
+    const jsonText = normalizeAdditionalParamJsonText(
       rawValue.slice("json::".length),
     );
-    if (parsed === undefined) return null;
-    return { kind: "body-set", key: rawKey, value: parsed };
+    if (jsonText === null) return null;
+    return { kind: "body-set-json", key: rawKey, jsonText };
   }
 
   return {
@@ -216,6 +222,12 @@ export function applyAdditionalParameters<T extends object>(
       delete headers[action.key];
     } else if (action.kind === "body-delete") {
       result = deleteObjectValue(result, action.key);
+    } else if (action.kind === "body-set-json") {
+      result = setNestedJsonTextValue(
+        result,
+        action.key.split("."),
+        action.jsonText,
+      );
     } else {
       result = setObjectValue(result, action.key, action.value);
     }

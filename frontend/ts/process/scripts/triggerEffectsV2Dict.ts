@@ -1,11 +1,7 @@
 import { calcString, substituteCalcVars } from "../../cbs";
 import type { EffectHandlerEntry } from "./triggerEffectTypes";
 import type { TriggerRuntime } from "./triggerRuntime";
-import {
-  getOptionalJsonItem,
-  parseJsonObjectText,
-} from "./triggerJson";
-import type { OptionalJsonObject } from "./triggerJson";
+import { parseJsonObjectText, type TriggerJsonDict } from "./triggerJson";
 
 type EffectLike = Parameters<EffectHandlerEntry[1]>[2];
 type ReplacementArg =
@@ -32,7 +28,10 @@ function handleClearDict(runtime: TriggerRuntime, effect: EffectLike): void {
   runtime.setVarText(effect.var, "{}");
 }
 
-function readDictVar(runtime: TriggerRuntime, effect: EffectLike): OptionalJsonObject | null {
+function readDictVar(
+  runtime: TriggerRuntime,
+  effect: EffectLike,
+): TriggerJsonDict | null {
   if (
     effect.type !== "v2GetDictVar" &&
     effect.type !== "v2SetDictVar" &&
@@ -56,12 +55,7 @@ function handleGetDictVar(runtime: TriggerRuntime, effect: EffectLike): void {
     return;
   }
   const key = runtime.resolveValue(effect.key, effect.keyType);
-  runtime.setVarText(
-    effect.outputVar,
-    getOptionalJsonItem(dict, key) === undefined
-      ? "null"
-      : String(getOptionalJsonItem(dict, key)),
-  );
+  runtime.setVarText(effect.outputVar, dict.getString(key));
 }
 
 function handleSetDictVar(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -71,13 +65,10 @@ function handleSetDictVar(runtime: TriggerRuntime, effect: EffectLike): void {
   const key = runtime.resolveValue(effect.key, effect.keyType);
   const dict = readDictVar(runtime, effect);
   if (!dict) {
-    const created: OptionalJsonObject = {};
-    created[key] = value;
-    runtime.setVarText(effect.var, JSON.stringify(created));
+    runtime.setVarText(effect.var, JSON.stringify({ [key]: value }));
     return;
   }
-  dict[key] = value;
-  runtime.setVarText(effect.var, JSON.stringify(dict));
+  runtime.setVarText(effect.var, dict.withEntryStringified(key, value));
 }
 
 function handleDeleteDictKey(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -89,8 +80,7 @@ function handleDeleteDictKey(runtime: TriggerRuntime, effect: EffectLike): void 
     return;
   }
   const key = runtime.resolveValue(effect.key, effect.keyType);
-  delete dict[key];
-  runtime.setVarText(effect.var, JSON.stringify(dict));
+  runtime.setVarText(effect.var, dict.withoutKeyStringified(key));
 }
 
 function handleHasDictKey(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -101,7 +91,7 @@ function handleHasDictKey(runtime: TriggerRuntime, effect: EffectLike): void {
     return;
   }
   const key = runtime.resolveValue(effect.key, effect.keyType);
-  runtime.setVarText(effect.outputVar, Object.hasOwn(dict, key) ? "1" : "0");
+  runtime.setVarText(effect.outputVar, dict.has(key) ? "1" : "0");
 }
 
 function handleGetDictSize(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -111,7 +101,7 @@ function handleGetDictSize(runtime: TriggerRuntime, effect: EffectLike): void {
     runtime.setVarText(effect.outputVar, "0");
     return;
   }
-  runtime.setVarText(effect.outputVar, Object.keys(dict).length.toString());
+  runtime.setVarText(effect.outputVar, dict.size.toString());
 }
 
 function handleGetDictKeys(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -121,7 +111,7 @@ function handleGetDictKeys(runtime: TriggerRuntime, effect: EffectLike): void {
     runtime.setVarText(effect.outputVar, "[]");
     return;
   }
-  runtime.setVarText(effect.outputVar, JSON.stringify(Object.keys(dict)));
+  runtime.setVarText(effect.outputVar, dict.keysJson());
 }
 
 function handleGetDictValues(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -131,7 +121,7 @@ function handleGetDictValues(runtime: TriggerRuntime, effect: EffectLike): void 
     runtime.setVarText(effect.outputVar, "[]");
     return;
   }
-  runtime.setVarText(effect.outputVar, JSON.stringify(Object.values(dict)));
+  runtime.setVarText(effect.outputVar, dict.valuesJson());
 }
 
 function handleCalculate(runtime: TriggerRuntime, effect: EffectLike): void {

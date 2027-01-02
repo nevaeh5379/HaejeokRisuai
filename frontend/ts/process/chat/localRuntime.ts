@@ -10,7 +10,7 @@ import { requestChatData } from "../request/chatRequestOrchestrator";
 import type { ChatGenerationRuntime } from "@risuai/chat-core/generation.ts";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
@@ -22,16 +22,8 @@ async function loadRuntimePresetSettings(sql: ISqlStorage) {
     const first = await sql.preset.list({ offset: 0, limit: 1 });
     targetId = first[0]?.id ?? null;
   }
-  if (!targetId) return createPresetSettings();
-  const raw = await sql.preset.read(
-    targetId,
-    "id",
-    "position",
-    "name",
-    "image",
-    ...PRESET_SETTING_KEYS,
-  );
-  return createPresetSettings(raw);
+  if (!targetId) return presetSchema.parse({});
+  return await sql.preset.read(targetId, ...PRESET_SETTING_KEYS);
 }
 
 async function loadRuntimeModelSettings(sql: ISqlStorage) {

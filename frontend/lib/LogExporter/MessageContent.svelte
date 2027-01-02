@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { processMessageHtml, getCachedProcessedHtml, setCachedProcessedHtml } from 'src/ts/logexporter/messageRenderer'
     import { readElementHtml, syncElementHtml } from './LogExporterHelpers'
     import type {
@@ -81,10 +82,10 @@
             if (cancelled) return
             setCachedProcessedHtml(sig, result)
             commitContent(result)
-        }).catch((e) => {
+        }).catch(onBoundaryError((e) => {
             console.error('[logexporter] Message processing failed:', e)
             if (!cancelled) commitContent(message.html)
-        })
+        }))
         return () => {
             cancelled = true
         }

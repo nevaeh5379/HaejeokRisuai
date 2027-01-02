@@ -14,6 +14,7 @@
         type OtherBotSettingsState,
         type WavespeedModel,
     } from "./OtherBotSettingsHelpers";
+    import { decodeWaveSpeedModelsPayload } from "src/ts/boundaries/ui";
 
     type LoraItem = OtherBotSettingsState["wavespeedImage"]["loras"][number];
 
@@ -67,21 +68,19 @@
                 void alertError("Failed to fetch WaveSpeed models");
                 return;
             }
-            let raw: unknown;
-            try {
-                raw =
-                    typeof result.data === "string"
-                        ? JSON.parse(result.data)
-                        : result.data;
-            } catch {
+            const decoded = decodeWaveSpeedModelsPayload(
+                result.data,
+                parseWavespeedModels,
+            );
+            if (decoded.status === "parse-error") {
                 void alertError("Failed to parse WaveSpeed response");
                 return;
             }
-            const models = parseWavespeedModels(raw);
-            if (!models) {
+            if (decoded.status === "invalid") {
                 void alertError("Invalid WaveSpeed API response");
                 return;
             }
+            const models = decoded.models;
             wavespeedModels = models;
             alertNormal(`Successfully loaded ${models.length} models`);
         } catch (error) {

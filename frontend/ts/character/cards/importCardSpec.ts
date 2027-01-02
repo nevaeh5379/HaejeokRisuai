@@ -13,18 +13,19 @@ import { setImportProgress } from "./importShared";
 import type { OnnxModelFiles } from "@risuai/protocol/domain/onnxModelFiles.ts";
 import type {
   charBookExtensions,
+  charExtensions,
   customscript,
   loreBook,
   loreSettings,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import type { CharacterBook } from "./types";
 import type {
   CardImportOptions,
+  CharaCardV3,
+  CharacterBook,
   ImportAssetDict,
-  NormalizedCard,
-  NormalizedCardData,
   RisuaiExtensions,
+  SpecCard,
   V3Asset,
 } from "./importTypes";
 
@@ -61,7 +62,7 @@ type CharbookInfo = {
  * @param value - Optional text. 선택적 문자열.
  * @returns Text or empty string. 문자열 또는 빈 문자열.
  */
-function textOr(value: string | undefined): string {
+function textOr(value: string | null | undefined): string {
   return value ?? "";
 }
 
@@ -72,7 +73,7 @@ function textOr(value: string | undefined): string {
  * @param value - Optional list. 선택적 배열.
  * @returns List or empty list. 배열 또는 빈 배열.
  */
-function orEmpty<T>(value: T[] | undefined): T[] {
+function orEmpty<T>(value: T[] | null | undefined): T[] {
   return value ?? [];
 }
 
@@ -84,7 +85,7 @@ function orEmpty<T>(value: T[] | undefined): T[] {
  * @param fallback - Default value. 기본값.
  * @returns Boolean value. 불리언 값.
  */
-function boolOr(value: boolean | undefined, fallback: boolean): boolean {
+function boolOr(value: boolean | null | undefined, fallback: boolean): boolean {
   return value ?? fallback;
 }
 
@@ -349,7 +350,7 @@ function applyRisuaiSettings(state: CollectedState, risuai: RisuaiExtensions): v
  * @returns Converted lorebook information. 변환된 loreBook 정보.
  */
 function convertCharbookInfo(
-  charbook: CharacterBook | undefined,
+  charbook: CharacterBook | null | undefined,
   overrideLorebook: loreBook[] | null | undefined,
 ): CharbookInfo {
   let lorebook: loreBook[] = overrideLorebook ?? [];
@@ -379,16 +380,16 @@ function convertCharbookInfo(
  * @returns Legacy character. 레거시 캐릭터.
  */
 function buildCharacterCore(
-  data: NormalizedCardData,
+  data: SpecCard["data"],
   state: CollectedState,
   charbookInfo: CharbookInfo,
 ): character {
   return {
-    name: textOr(data.name),
+    name: data.name,
     triggerscript: [],
     additionalText: "",
-    firstMessage: textOr(data.first_mes),
-    desc: textOr(data.description),
+    firstMessage: data.first_mes,
+    desc: data.description,
     notes: "",
     chats: [{ message: [], note: "", name: "Chat 1", localLore: [] }],
     chatPage: 0,
@@ -401,28 +402,47 @@ function buildCharacterCore(
     sdData: state.sdData,
     utilityBot: state.utilityBot,
     customscript: state.customScripts,
-    exampleMessage: textOr(data.mes_example),
-    creatorNotes: textOr(data.creator_notes),
-    systemPrompt: textOr(data.system_prompt),
+    exampleMessage: data.mes_example,
+    creatorNotes: data.creator_notes,
+    systemPrompt: data.system_prompt,
     postHistoryInstructions: "",
-    alternateGreetings: orEmpty(data.alternate_greetings),
-    tags: orEmpty(data.tags),
-    creator: textOr(data.creator),
-    characterVersion: `${data.character_version}` || "",
-    personality: textOr(data.personality),
-    scenario: textOr(data.scenario),
+    alternateGreetings: data.alternate_greetings,
+    tags: data.tags,
+    creator: data.creator,
+    characterVersion: data.character_version,
+    personality: data.personality,
+    scenario: data.scenario,
     firstMsgIndex: -1,
     removedQuotes: false,
     loreSettings: charbookInfo.loresettings,
     loreExt: charbookInfo.loreExt,
     additionalData: {
-      tag: orEmpty(data.tags),
+      tag: data.tags,
       creator: data.creator,
       character_version: data.character_version,
     },
     additionalAssets: state.extAssets,
-    replaceGlobalNote: textOr(data.post_history_instructions),
+    replaceGlobalNote: data.post_history_instructions,
     chatFolders: [],
+  };
+}
+
+/**
+ * Extracts character-level extension fields without the `risuai` payload.
+ * `risuai` 페이로드를 제외한 캐릭터 레벨 확장 필드를 추출함.
+ *
+ * @param extensions - Card extensions. 카드 확장 객체.
+ * @returns Character extensions. 캐릭터 확장 객체.
+ */
+function extractCharExtensions(
+  extensions: SpecCard["data"]["extensions"],
+): charExtensions {
+  return {
+    moduleSubModel: extensions.moduleSubModel,
+    moduleSubModelRequestRules: extensions.moduleSubModelRequestRules,
+    moduleNoneImage: extensions.moduleNoneImage,
+    pngExif: extensions.pngExif,
+    risuRealmImportId: extensions.risuRealmImportId,
   };
 }
 
@@ -436,20 +456,20 @@ function buildCharacterCore(
  */
 function applyRisuaiCharFields(
   char: character,
-  risuai: RisuaiExtensions | undefined,
+  risuai: RisuaiExtensions | null | undefined,
   state: CollectedState,
 ): void {
   const r = risuai ?? {};
   char.triggerscript = orEmpty(r.triggerscript);
   char.additionalText = textOr(r.additionalText);
-  char.backgroundHTML = r.backgroundHTML;
-  char.license = r.license;
+  char.backgroundHTML = r.backgroundHTML ?? undefined;
+  char.license = r.license ?? undefined;
   char.private = boolOr(r.private, false);
   char.virtualscript = "";
   char.largePortrait = boolOr(r.largePortrait, !risuai);
   char.lorePlus = boolOr(r.lorePlus, false);
   char.inlayViewScreen = boolOr(r.inlayViewScreen, false);
-  char.newGenData = r.newGenData;
+  char.newGenData = r.newGenData ?? undefined;
   char.vits = state.vits;
   char.ttsMode = state.vits ? "vits" : "normal";
   char.imported = true;
@@ -457,11 +477,14 @@ function applyRisuaiCharFields(
   char.ccAssets = state.ccAssets;
   char.lowLevelAccess = boolOr(r.lowLevelAccess, false);
   char.defaultVariables = textOr(r.defaultVariables);
-  char.prebuiltAssetCommand = boolOr(r.prebuiltAssetCommand, false);
+  char.prebuiltAssetCommand =
+    typeof r.prebuiltAssetCommand === "boolean"
+      ? r.prebuiltAssetCommand
+      : Boolean(r.prebuiltAssetCommand);
   char.prebuiltAssetExclude = orEmpty(r.prebuiltAssetExclude);
   char.prebuiltAssetStyle = textOr(r.prebuiltAssetStyle);
   char.customModuleToggle = textOr(r.toggles);
-  char.moduleNamespace = r.moduleNamespace;
+  char.moduleNamespace = r.moduleNamespace ?? undefined;
   char.hideChatIcon = boolOr(r.hideChatIcon, false);
   char.onboarding = normalizeOnboarding(r.onboarding);
 }
@@ -471,33 +494,33 @@ function applyRisuaiCharFields(
  * v3 전용 캐릭터 필드를 적용함.
  *
  * @param char - Legacy character. 레거시 캐릭터.
- * @param data - Normalized card data. 정규화된 카드 데이터.
+ * @param data - Parsed v3 card data. 파싱된 v3 카드 데이터.
  */
-function applyV3CharFields(char: character, data: NormalizedCardData): void {
+function applyV3CharFields(char: character, data: CharaCardV3["data"]): void {
   char.group_only_greetings = orEmpty(data.group_only_greetings);
   char.nickname = textOr(data.nickname);
-  char.source = data.source ?? orEmpty(data.risuai?.source);
+  char.source = data.source ?? orEmpty(data.extensions.risuai?.source);
   char.creation_date = data.creation_date ?? 0;
   char.modification_date = data.modification_date ?? 0;
 }
 
 /**
- * Builds the legacy character of a normalized card.
- * 정규화된 카드의 레거시 캐릭터를 생성함.
+ * Builds the legacy character of a spec card.
+ * 스펙 카드의 레거시 캐릭터를 생성함.
  *
- * @param card - Normalized card. 정규화된 카드.
+ * @param card - Parsed spec card. 파싱된 스펙 카드.
  * @param state - Accumulated state. 누적 상태.
  * @param charbookInfo - Converted character book. 변환된 캐릭터북.
  * @returns Legacy character. 레거시 캐릭터.
  */
 function buildImportedCharacter(
-  card: NormalizedCard,
+  card: SpecCard,
   state: CollectedState,
   charbookInfo: CharbookInfo,
 ): character {
   const char = buildCharacterCore(card.data, state, charbookInfo);
-  char.extentions = card.data.extensions ?? {};
-  applyRisuaiCharFields(char, card.data.risuai, state);
+  char.extentions = extractCharExtensions(card.data.extensions);
+  applyRisuaiCharFields(char, card.data.extensions.risuai, state);
   if (card.spec === "chara_card_v3") applyV3CharFields(char, card.data);
   return char;
 }
@@ -534,7 +557,7 @@ async function createCollectedState(
  * @returns True when the import may continue. 가져오기를 이어갈 수 있으면 true.
  */
 async function confirmLowLevelAccess(
-  risuai: RisuaiExtensions | undefined,
+  risuai: RisuaiExtensions | null | undefined,
 ): Promise<boolean> {
   if (!risuai?.lowLevelAccess) return true;
   const conf = await alertConfirm(m.lowLevelAccessConfirm());
@@ -542,20 +565,20 @@ async function confirmLowLevelAccess(
 }
 
 /**
- * Imports a normalized character card into storage.
- * 정규화된 캐릭터 카드를 저장소에 가져옵니다.
+ * Imports a parsed spec character card into storage.
+ * 파싱된 스펙 캐릭터 카드를 저장소에 가져옵니다.
  *
- * @param card - Normalized card. 정규화된 카드.
+ * @param card - Parsed spec card. 파싱된 스펙 카드.
  * @param options - Import options. 가져오기 옵션.
  * @returns The character when requested, true on success, false when declined. 요청 시 캐릭터, 성공 시 true, 거부 시 false.
  */
 export async function importCardSpec(
-  card: NormalizedCard,
+  card: SpecCard,
   options: CardImportOptions,
 ): Promise<character | boolean> {
   const mode = options.mode ?? "normal";
   console.log(`Importing ${card.spec}, mode is ${mode}`);
-  const risuai = card.data.risuai;
+  const risuai = card.data.extensions.risuai;
   const assetDict = options.assetDict ?? {};
   const state = await createCollectedState(options);
   if (card.spec === "chara_card_v2" && risuai) {

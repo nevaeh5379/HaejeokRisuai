@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { encodeWithTokenizer, tokenizerList } from "src/ts/tokenizer/tokenizer";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
@@ -19,7 +20,7 @@
             outputLength = tokenizedNumArray.length;
             output = JSON.stringify(tokenizedNumArray);
         } catch (e) {
-            output = `Error: ${e}`
+            output = `Error: ${describeBoundaryError(e)}`
         }
     }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { normalizeMemoryRatios } from "src/ts/process/memory/hypav3Preset";
     import * as m from "src/paraglide/messages";
     import Accordion from "src/lib/UI/Accordion.svelte";
@@ -19,8 +20,7 @@
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { tokenizePreset } from "src/ts/process/chat/prompt";
     import { getCharToken } from "src/ts/tokenizer/tokenizer";
-    import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
-    import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+    import { presetSchema, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import {
         parseHypaV3Import,
@@ -44,14 +44,6 @@
     }
 
     let { settings, disabled, updateSetting, updateSettingsBatch }: Props = $props();
-
-    const presetReadKeys: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
 
     /**
      * Returns the active long-term memory algorithm identifier.
@@ -211,15 +203,20 @@
                         id: null,
                         name: "",
                         image: "",
-                        settings: createPresetSettings(),
+                        settings: presetSchema.parse({}),
                     };
                 }
-                const raw = await sql.preset.read(targetId, ...presetReadKeys);
+                const { name, image, ...settings } = await sql.preset.read(
+                    targetId,
+                    "name",
+                    "image",
+                    ...PRESET_SETTING_KEYS,
+                );
                 return {
                     id: targetId,
-                    name: raw.name,
-                    image: raw.image ?? "",
-                    settings: createPresetSettings(raw),
+                    name,
+                    image: image ?? "",
+                    settings,
                 };
             })(),
             chaId ? sql.character.read(chaId, "loreSettings") : Promise.resolve(null),
@@ -403,7 +400,7 @@
                     await downloadFile(`hypaV3_export_${preset.name}.json`, bytesExport)
                     alertNormal(m.successExport())
                 } catch (error) {
-                    void alertError(`${error}`)
+                    void alertError(describeBoundaryError(error))
                 }
             }}>
                 <DownloadIcon size={24}/>
@@ -430,7 +427,7 @@
 
                     alertNormal(m.successImport())
                 } catch (error) {
-                    void alertError(`${error}`)
+                    void alertError(describeBoundaryError(error))
                 }
             }}>
                 <HardDriveUploadIcon size={24}/>

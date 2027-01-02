@@ -13,12 +13,12 @@ import type {
 
 export type { SqliteMigrationProgress, SqliteMigrationProgressCallback };
 
-const tableNameRowSchema = z.object({ name: z.string() });
-const currentMetaRowSchema = z.object({
+const tableNameRowSchema = z.strictObject({ name: z.string() });
+const currentMetaRowSchema = z.strictObject({
   schema_version: z.number(),
   schema_layout: z.string(),
 });
-const v1MetaRowSchema = z.object({
+const v1MetaRowSchema = z.strictObject({
   schema_layout: z.string(),
 });
 

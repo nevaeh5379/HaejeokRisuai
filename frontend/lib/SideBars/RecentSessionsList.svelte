@@ -136,7 +136,7 @@
         void activeSelection.chatId;
         void displayController.revision;
         if (!$sideBarStore) return;
-        const delayMs = Math.max(0, Number(settings.animationSpeed) * 1000 + 32);
+        const delayMs = Math.max(0, settings.animationSpeed * 1000 + 32);
         const timer = window.setTimeout(() => void refreshSessions(), delayMs);
         return () => window.clearTimeout(timer);
     });

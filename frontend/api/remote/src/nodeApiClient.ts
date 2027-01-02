@@ -42,11 +42,10 @@
  * ```
  */
 import type { z } from "zod";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import {
   errorBodyCode,
   errorBodyMessage,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import {
@@ -677,28 +676,34 @@ export class NodeApiCompatibilityError extends Error {
  * id와 해시는 소문자 16진수 sha256(64자) 형식임.
  */
 
-function requireValid<T>(
+/**
+ * Reads a required JSON response body and validates it with `schema`,
+ * throwing {@link NodeApiCompatibilityError} when validation fails.
+ * 필수 JSON 응답 본문을 읽어 `schema`로 검증하며, 실패 시
+ * {@link NodeApiCompatibilityError}를 던짐.
+ */
+async function readValidJson<T>(
+  response: Response,
   schema: z.ZodType<T>,
-  value: unknown,
   message: string,
-): T {
-  const result = schema.safeParse(value);
+): Promise<T> {
+  const result = schema.safeParse(await readRequiredJsonBody(response));
   if (!result.success) throw new NodeApiCompatibilityError(message);
   return result.data;
 }
 
-function validateStorageSyncSummary(value: unknown): NodeStorageSyncSummary {
-  return requireValid(
-    storageSyncSummarySchema,
-    value,
-    "The storage server returned an invalid storage sync summary.",
-  );
-}
-
-function validateStorageSyncSession(value: unknown): NodeStorageSyncSession {
-  const session = requireValid(
+/**
+ * Reads and validates a storage-sync session response, ensuring finalized
+ * sessions include their finalize result.
+ * 스토리지 동기화 세션 응답을 읽어 검증하며, finalized 세션에 finalize
+ * 결과가 포함되었는지 확인함.
+ */
+async function readStorageSyncSession(
+  response: Response,
+): Promise<NodeStorageSyncSession> {
+  const session = await readValidJson(
+    response,
     storageSyncSessionSchema,
-    value,
     "The storage server returned an invalid storage sync session.",
   );
   if (session.status === "finalized" && session.finalizedResult === undefined) {
@@ -708,64 +713,6 @@ function validateStorageSyncSession(value: unknown): NodeStorageSyncSession {
   }
 
   return session;
-}
-
-function validateStorageSyncAssetPlan(
-  value: unknown,
-): NodeStorageSyncAssetPlan {
-  return requireValid(
-    storageSyncAssetPlanSchema,
-    value,
-    "The storage server returned an invalid storage sync asset plan.",
-  );
-}
-
-function validateStorageSyncAssetChunkResult(
-  value: unknown,
-): NodeStorageSyncAssetChunkResult {
-  return requireValid(
-    storageSyncAssetChunkResultSchema,
-    value,
-    "The storage server returned an invalid storage sync chunk result.",
-  );
-}
-
-function validateStorageSyncSqlPlan(value: unknown): NodeStorageSyncSqlPlan {
-  return requireValid(
-    storageSyncSqlPlanSchema,
-    value,
-    "The storage server returned an invalid storage sync SQL plan.",
-  );
-}
-
-function validateStorageSyncSqlValidation(
-  value: unknown,
-): NodeStorageSyncSqlValidation {
-  return requireValid(
-    storageSyncSqlValidationSchema,
-    value,
-    "The storage server returned an invalid storage sync SQL validation result.",
-  );
-}
-
-function validateStorageSyncFinalizePreflight(
-  value: unknown,
-): NodeStorageSyncFinalizePreflight {
-  return requireValid(
-    storageSyncFinalizePreflightSchema,
-    value,
-    "The storage server returned an invalid finalize preflight result.",
-  );
-}
-
-function validateStorageSyncFinalizeResult(
-  value: unknown,
-): NodeStorageSyncFinalizeResult {
-  return requireValid(
-    storageSyncFinalizeResultSchema,
-    value,
-    "The storage server returned an invalid finalize result.",
-  );
 }
 
 /**
@@ -781,7 +728,7 @@ function validateStorageSyncFinalizeResult(
  */
 
 async function storageSyncAssetError(response: Response): Promise<never> {
-  const body = await readJsonBody(response);
+  const body = await readErrorBody(response);
   throw new NodeStorageSyncAssetError(
     errorBodyMessage(
       body,
@@ -793,7 +740,7 @@ async function storageSyncAssetError(response: Response): Promise<never> {
 }
 
 async function storageSyncSqlError(response: Response): Promise<never> {
-  const body = await readJsonBody(response);
+  const body = await readErrorBody(response);
   throw new NodeStorageSyncSqlError(
     errorBodyMessage(
       body,
@@ -805,7 +752,7 @@ async function storageSyncSqlError(response: Response): Promise<never> {
 }
 
 async function storageSyncFinalizeError(response: Response): Promise<never> {
-  const body = await readJsonBody(response);
+  const body = await readErrorBody(response);
   throw new NodeStorageSyncFinalizeError(
     errorBodyMessage(
       body,
@@ -850,16 +797,16 @@ async function throwCapabilitiesFailure(
     );
   }
 
-  const record = parseJsonObject(await readJsonBody(response));
+  const record = await readErrorBody(response);
   if (response.status === 403 && record?.code === "cors_denied") {
     throw new Error(
-      `The storage server rejected this app origin (${pageOrigin()}). Add it to RISUAI_ALLOWED_ORIGINS on the Node server. For changing localhost dev ports, use http://localhost:*.`,
+      `The storage server rejected this app origin (${pageOrigin()}). Check the server CORS and reverse proxy configuration.`,
     );
   }
 
   const errorText = record?.error;
   const detail =
-    typeof errorText === "string" && errorText.trim()
+    errorText !== undefined && errorText.trim()
       ? ` ${errorText.trim()}`
       : "";
   throw new Error(
@@ -1017,9 +964,9 @@ export class NodeApiClient {
         this.resolve("/api/client-capabilities"),
       );
     }
-    return requireValid(
+    return readValidJson(
+      response,
       nodeClientCapabilitiesSchema,
-      await readRequiredJsonBody(response),
       "The storage server returned invalid capabilities.",
     );
   }
@@ -1062,7 +1009,11 @@ export class NodeApiClient {
       );
     }
 
-    return validateStorageSyncSummary(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncSummarySchema,
+      "The storage server returned an invalid storage sync summary.",
+    );
   }
 
   /**
@@ -1114,8 +1065,8 @@ export class NodeApiClient {
       signal,
     });
     if (response.status === 409) {
-      const body = await readJsonBody(response);
-      const currentRevision = parseJsonObject(body)?.currentRevision;
+      const body = await readErrorBody(response);
+      const currentRevision = body?.currentRevision;
       throw new NodeStorageSyncRevisionConflictError(
         typeof currentRevision === "number" &&
           Number.isSafeInteger(currentRevision)
@@ -1129,7 +1080,7 @@ export class NodeApiClient {
       );
     }
 
-    return validateStorageSyncSession(await readRequiredJsonBody(response));
+    return readStorageSyncSession(response);
   }
 
   /**
@@ -1164,7 +1115,7 @@ export class NodeApiClient {
       );
     }
 
-    return validateStorageSyncSession(await readRequiredJsonBody(response));
+    return readStorageSyncSession(response);
   }
 
   /**
@@ -1207,7 +1158,11 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncAssetError(response);
-    return validateStorageSyncAssetPlan(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncAssetPlanSchema,
+      "The storage server returned an invalid storage sync asset plan.",
+    );
   }
 
   /**
@@ -1237,7 +1192,11 @@ export class NodeApiClient {
       { cache: "no-store", headers: { "risu-auth": auth }, signal },
     );
     if (!response.ok) return await storageSyncAssetError(response);
-    return validateStorageSyncAssetPlan(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncAssetPlanSchema,
+      "The storage server returned an invalid storage sync asset plan.",
+    );
   }
 
   /**
@@ -1285,7 +1244,11 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncAssetError(response);
-    return validateStorageSyncAssetChunkResult(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncAssetChunkResultSchema,
+      "The storage server returned an invalid storage sync chunk result.",
+    );
   }
 
   /**
@@ -1327,7 +1290,11 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlPlan(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncSqlPlanSchema,
+      "The storage server returned an invalid storage sync SQL plan.",
+    );
   }
 
   /**
@@ -1354,7 +1321,11 @@ export class NodeApiClient {
       { cache: "no-store", headers: { "risu-auth": auth }, signal },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlPlan(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncSqlPlanSchema,
+      "The storage server returned an invalid storage sync SQL plan.",
+    );
   }
 
   /**
@@ -1394,7 +1365,11 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlPlan(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncSqlPlanSchema,
+      "The storage server returned an invalid storage sync SQL plan.",
+    );
   }
 
   /**
@@ -1431,7 +1406,11 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlValidation(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncSqlValidationSchema,
+      "The storage server returned an invalid storage sync SQL validation result.",
+    );
   }
 
   /**
@@ -1472,7 +1451,11 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncFinalizeError(response);
-    return validateStorageSyncFinalizePreflight(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncFinalizePreflightSchema,
+      "The storage server returned an invalid finalize preflight result.",
+    );
   }
 
   /**
@@ -1511,7 +1494,11 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncFinalizeError(response);
-    return validateStorageSyncFinalizeResult(await readRequiredJsonBody(response));
+    return readValidJson(
+      response,
+      storageSyncFinalizeResultSchema,
+      "The storage server returned an invalid finalize result.",
+    );
   }
 
   /**

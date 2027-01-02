@@ -11,14 +11,14 @@ import {
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { IllustrationRecord } from "../../../../shared/protocol/src/illustrationRunner.ts";
 import { illustrationJobKey } from "../../../../shared/protocol/src/illustrationRunner.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
-import { decodeIllustrationTagResponse } from "./illustrationTagResponse.ts";
+import {
+  decodeIllustrationTagResponse,
+  parseEchoBody,
+  parseTagRequest,
+} from "../boundaries/illustration.ts";
 
-const FORBIDDEN_SUBMODEL_HEADERS_REGEX =
-  /^(host|connection|content-length|risu-auth|x-risu-client-id)$/i;
-const HEADER_NEWLINE_REGEX = /[\r\n]/;
-const MAX_TAG_REQUEST_BYTES = 16 * 1024 * 1024;
+export { parseTagRequest };
+
 const HORDE_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 const HORDE_POLL_INTERVAL_MS = 1000;
 const TAG_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
@@ -29,24 +29,13 @@ export interface TagRequestContext {
   inputs: Map<string, IllustrationTagRequest | undefined>;
 }
 
-const echoBodySchema = z.object({
-  delayMs: z.union([z.number(), z.string()]).optional().catch(undefined),
-  message: z.unknown().optional(),
-});
-
 const hordeSubmitSchema = z.object({
   id: z.string(),
 });
 
 const hordeStatusSchema = z.object({
-  done: z.boolean().optional().catch(undefined),
-  faulted: z.boolean().optional().catch(undefined),
-});
-
-const tagRequestEnvelopeSchema = z.object({
-  url: z.string(),
-  body: z.unknown(),
-  headers: z.unknown().optional(),
+  done: z.boolean().optional(),
+  faulted: z.boolean().optional(),
 });
 
 /**
@@ -54,14 +43,14 @@ const tagRequestEnvelopeSchema = z.object({
  *
  * 한국어: Echo 지연을 기다린 뒤 응답 메시지를 반환하는 함수.
  */
-export async function echoTagMessage(body: JsonObject): Promise<string> {
-  const parsed = echoBodySchema.safeParse(body);
-  const delayMs = Number(parsed.success ? parsed.data.delayMs : undefined) || 0;
+export async function echoTagMessage(
+  body: IllustrationTagRequest["body"],
+): Promise<string> {
+  const { delayMs, message } = parseEchoBody(body);
   await new Promise((resolve) =>
     setTimeout(resolve, Math.min(HORDE_POLL_TIMEOUT_MS, Math.max(0, delayMs))),
   );
-  const message = parsed.success ? parsed.data.message : undefined;
-  return String(message ?? "Echo Message");
+  return message;
 }
 
 /**
@@ -72,14 +61,10 @@ export async function echoTagMessage(body: JsonObject): Promise<string> {
 async function pollHordeTagResult(
   fetchImpl: typeof fetch,
   request: IllustrationTagRequest,
-  data: unknown,
+  jobId: string,
 ): Promise<string> {
-  const submitted = hordeSubmitSchema.safeParse(data);
-  if (!submitted.success) {
-    throw new Error("The submodel job id is missing");
-  }
   const url = new URL(request.url);
-  url.pathname = `/api/v2/generate/text/status/${encodeURIComponent(submitted.data.id)}`;
+  url.pathname = `/api/v2/generate/text/status/${encodeURIComponent(jobId)}`;
   const start = Date.now();
   while (Date.now() - start < HORDE_POLL_TIMEOUT_MS) {
     const response = await fetchImpl(url, {
@@ -93,13 +78,13 @@ async function pollHordeTagResult(
         response.status,
       );
     }
-    const result: unknown = await response.json();
-    const status = hordeStatusSchema.safeParse(result);
+    const text = await response.text();
+    const status = hordeStatusSchema.safeParse(JSON.parse(text));
     if (status.success && status.data.faulted) {
       throw new Error("The submodel job failed");
     }
     if (status.success && status.data.done) {
-      return decodeIllustrationTagResponse(result);
+      return decodeIllustrationTagResponse(JSON.parse(text));
     }
     await new Promise((resolve) =>
       setTimeout(resolve, HORDE_POLL_INTERVAL_MS),
@@ -134,7 +119,7 @@ export async function runTagRequest(
   const response = await fetchImpl(request.url, {
     method: "POST",
     headers: request.headers,
-    body: JSON.stringify(request.body),
+    body: request.body,
     redirect: "error",
     signal: AbortSignal.timeout(TAG_REQUEST_TIMEOUT_MS),
   });
@@ -144,62 +129,13 @@ export async function runTagRequest(
       response.status,
     );
   }
-  const data: unknown = await response.json();
+  const text = await response.text();
   if (request.url.includes("/api/v2/generate/text/async")) {
-    return pollHordeTagResult(fetchImpl, request, data);
-  }
-  return decodeIllustrationTagResponse(data);
-}
-
-/** Parses and sanitizes caller-supplied submodel headers. 호출자가 제공한 보조 모델 헤더를 파싱하고 정제한다. */
-function parseTagRequestHeaders(value: unknown): Record<string, string> {
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-  };
-  if (value === undefined || value === null) return headers;
-  const parsed = z.record(z.string(), z.string()).safeParse(value);
-  if (!parsed.success) {
-    throw new TypeError("Invalid submodel header");
-  }
-  for (const [key, text] of Object.entries(parsed.data)) {
-    if (HEADER_NEWLINE_REGEX.test(`${key}${text}`)) {
-      throw new TypeError("Invalid submodel header");
+    const submitted = hordeSubmitSchema.safeParse(JSON.parse(text));
+    if (!submitted.success) {
+      throw new Error("The submodel job id is missing");
     }
-    if (!FORBIDDEN_SUBMODEL_HEADERS_REGEX.test(key)) {
-      headers[key.toLowerCase()] = text;
-    }
+    return pollHordeTagResult(fetchImpl, request, submitted.data.id);
   }
-  return headers;
-}
-
-/**
- * Parses the optional prepared submodel request from untrusted input.
- *
- * 한국어: 외부 입력에서 선택적 보조 모델 요청을 파싱하는 함수.
- *
- * @param value - Raw tagRequest field. / 원시 tagRequest 필드.
- * @returns Prepared request, or undefined when absent. / 준비된 요청, 없으면 undefined.
- * @throws For invalid url, body, headers, or oversized requests. / 잘못된 url, 본문, 헤더 또는 크기 초과 시 예외를 던진다.
- */
-export function parseTagRequest(
-  value: unknown,
-): IllustrationTagRequest | undefined {
-  if (value === undefined) return undefined;
-  const parsed = tagRequestEnvelopeSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new TypeError("Invalid submodel request");
-  }
-  const body = parseJsonObject(parsed.data.body);
-  if (!body) throw new TypeError("Invalid submodel body");
-  const headers = parseTagRequestHeaders(parsed.data.headers);
-  const request: IllustrationTagRequest = {
-    url: parsed.data.url,
-    headers,
-    body,
-  };
-  if ("stream" in body) body.stream = false;
-  if (Buffer.byteLength(JSON.stringify(request)) > MAX_TAG_REQUEST_BYTES) {
-    throw new TypeError("Submodel request exceeds 16 MiB");
-  }
-  return request;
+  return decodeIllustrationTagResponse(JSON.parse(text));
 }

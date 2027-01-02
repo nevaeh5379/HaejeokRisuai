@@ -1,6 +1,4 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import { z } from "zod";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { normalizeDatabaseDefaults } from "./databaseDefaults";
 import { legacyDatabaseSchema } from "./legacyDatabaseSchema";
 import { restoreUpstreamPluginStorage } from "@risuai/backup-core/format/upstreamPluginStorage";
@@ -33,36 +31,25 @@ export interface LegacyDatabaseInfo {
   stats: LegacyDatabaseStats;
 }
 
-const characterChatsSchema = z.object({
-  chats: z.unknown().optional(),
-});
-
-function countArrayLength(value: unknown): number {
-  return Array.isArray(value) ? value.length : 0;
-}
-
-function countCharacterChats(characters: unknown): number {
-  if (!Array.isArray(characters)) return 0;
-  let chatCount = 0;
-  for (const character of characters) {
-    const parsed = characterChatsSchema.safeParse(character);
-    if (parsed.success) {
-      chatCount += countArrayLength(parsed.data.chats);
-    }
-  }
-  return chatCount;
-}
-
+/**
+ * Extracts summary counts from a validated legacy {@link Database}.
+ * 검증된 레거시 {@link Database}에서 요약 통계를 추출한다.
+ *
+ * @param legacyDb - Validated legacy database snapshot. 검증된 레거시 데이터베이스 스냅샷.
+ * @returns Character, chat, preset, module counts and optional username. 캐릭터·채팅·프리셋·모듈 수 및 선택적 사용자명.
+ */
 export function extractDatabaseStats(legacyDb: Database): LegacyDatabaseStats {
-  const characters = legacyDb.characters;
-  const username = legacyDb.username;
+  let chatCount = 0;
+  for (const character of legacyDb.characters) {
+    chatCount += character.chats.length;
+  }
 
   return {
-    characterCount: countArrayLength(characters),
-    chatCount: countCharacterChats(characters),
-    presetCount: countArrayLength(legacyDb.botPresets),
-    moduleCount: countArrayLength(legacyDb.modules),
-    username: typeof username === "string" ? username : undefined,
+    characterCount: legacyDb.characters.length,
+    chatCount,
+    presetCount: legacyDb.botPresets.length,
+    moduleCount: legacyDb.modules.length,
+    username: legacyDb.username,
   };
 }
 
@@ -100,8 +87,8 @@ async function detectOpfsLegacyBytes(): Promise<DetectedLegacyFile | null> {
     "save/database.bin",
   ];
   for (const key of candidates) {
-    const item: unknown = await forageStorage.getItem(key);
-    if (item instanceof Uint8Array && item.length > 0) {
+    const item = await forageStorage.getItem(key);
+    if (item.length > 0) {
       return { bytes: item, path: key };
     }
   }
@@ -146,7 +133,7 @@ export async function parseLegacyDatabaseBytes(
     if (!decoded.success) return null;
     const legacyDb = decoded.data;
     legacyDb.pluginCustomStorage = await restoreUpstreamPluginStorage(
-      parseJsonObject(legacyDb.pluginCustomStorage) ?? undefined,
+      legacyDb.pluginCustomStorage,
       getColdStorageItem,
     );
     const stats = extractDatabaseStats(legacyDb);
@@ -235,8 +222,7 @@ async function markBrowserLegacyMigrated(): Promise<void> {
     "save/database.bin",
   ];
   for (const key of candidates) {
-    const data: unknown = await forageStorage.getItem(key);
-    if (!(data instanceof Uint8Array)) continue;
+    const data = await forageStorage.getItem(key);
     await forageStorage.setItem(`${key}.migrated`, data);
     await forageStorage.removeItem(key);
   }

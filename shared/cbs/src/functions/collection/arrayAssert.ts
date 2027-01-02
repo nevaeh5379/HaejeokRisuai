@@ -18,7 +18,7 @@ export class ArrayAssertCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
-      const arr = ctx.parseArray(args[0]);
+      const arr = Array.from(ctx.parseArray(args[0]));
       const index = Number(args[1]);
       if (index >= arr.length) arr[index] = args[2];
 

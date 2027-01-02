@@ -363,32 +363,32 @@ every direct Compose operation. The values below are examples generated with
 OpenSSL; retain them securely for future commands and recovery:
 
 ```sh
-export RISUAI_INSTALLATION_ID="$(openssl rand -hex 16)"
+export HAEJEOK_INSTALLATION_ID="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 export RUSTFS_ACCESS_KEY="risuai-$(openssl rand -hex 12)"
 export RUSTFS_SECRET_KEY="$(openssl rand -hex 32)"
 
 docker compose \
-  -f docker-compose.rustfs.yml \
-  -f docker-compose.rustfs.local.yml \
+  -f deploy/rustfs/compose/base.yml \
+  -f deploy/rustfs/compose/local.yml \
   up -d --build
 ```
 
 Choose exactly the overlays required by the desired mode. DDNS overlays also
 need their provider variables and readable token-file paths; the Caddy overlay
-needs `RISUAI_DOMAIN`; the Docker-proxy overlay needs
-`RISUAI_PROXY_NETWORK`. Custom host ports use `RISUAI_PORT`,
-`RUSTFS_API_PORT`, `RUSTFS_CONSOLE_PORT`, `RISUAI_HTTP_PORT`, and
-`RISUAI_HTTPS_PORT`. The base Compose file requires
-`RISUAI_INSTALLATION_ID`, `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, and
+needs `HAEJEOK_DOMAIN`; the Docker-proxy overlay needs
+`HAEJEOK_PROXY_NETWORK`. Custom host ports use `HAEJEOK_PORT`,
+`RUSTFS_API_PORT`, `RUSTFS_CONSOLE_PORT`, `HAEJEOK_HTTP_PORT`, and
+`HAEJEOK_HTTPS_PORT`. The base Compose file requires
+`HAEJEOK_INSTALLATION_ID`, `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, and
 `RUSTFS_SECRET_KEY` and will fail interpolation when any is absent.
 
 For a direct local static deployment, no storage credentials are required:
 
 ```sh
-export RISUAI_INSTALLATION_ID="$(openssl rand -hex 16)"
+export HAEJEOK_INSTALLATION_ID="$(openssl rand -hex 16)"
 docker compose \
-  -f docker-compose.static.yml \
-  -f docker-compose.rustfs.local.yml \
+  -f deploy/rustfs/compose/static.yml \
+  -f deploy/rustfs/compose/local.yml \
   up -d --build
 ```

@@ -9,7 +9,6 @@ import {
   buildNovelListRequestBody,
   type NovelListRequestBody,
 } from "@risuai/chat-core/novelListProvider.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { stringlizeAINChat, unstringlizeAIN } from "../chat/stringlize";
 import { resolveRequestCharacter } from "./requestContext";
 import type {
@@ -17,18 +16,14 @@ import type {
   requestDataResponse,
 } from "./requestContracts";
 import { tryExecuteNodeProviderTransport } from "./nodeProviderExecutor";
+import { stringifyBoundaryResponse } from "../boundaries/request";
 import { applyAdditionalParameters, getAdditionalParameters } from "./shared";
 import { readPresetFields } from "./openAI/shared";
 
-const novelListResponseSchema = z.object({
-  error: z.json().optional(),
-  data: z.json().optional(),
+const novelListResponseSchema = z.strictObject({
+  error: z.string().nullable().optional(),
+  data: z.array(z.string()).nullable().optional(),
 });
-
-function stringifyUnknown(value: unknown): string | undefined {
-  const serialized: unknown = JSON.stringify(value);
-  return typeof serialized === "string" ? serialized : undefined;
-}
 
 async function readNovelListConfig() {
   const sql = await getSqlStorage();
@@ -52,7 +47,7 @@ async function prepareNovelListRequest(
     Authorization: `Bearer ${config.authKey}`,
     "Content-Type": "application/json",
   };
-  const requestBody: NovelListRequestBody & JsonObject = {
+  const requestBody: NovelListRequestBody = {
     ...buildNovelListRequestBody({
       text: await stringlizeAINChat(
         arg.formated,
@@ -78,7 +73,7 @@ async function prepareNovelListRequest(
 async function executeNovelListRequest(
   arg: RequestDataArgumentExtended,
   headers: Record<string, string>,
-  sendBody: NovelListRequestBody & JsonObject,
+  sendBody: NovelListRequestBody,
 ) {
   const url = arg.customURL ?? DEFAULT_NOVELLIST_API_URL;
   const remoteTransport =
@@ -101,43 +96,29 @@ async function executeNovelListRequest(
   );
 }
 
-function parseNovelListError(responseData: unknown): string | null {
-  const parsed = novelListResponseSchema.safeParse(responseData);
-  const error = parsed.success ? parsed.data.error : undefined;
-  if (typeof error === "string" && error) {
-    return error.replace("token", "api key");
-  }
-  return null;
-}
-
-function extractNovelListText(responseData: unknown): string | undefined {
-  const parsed = novelListResponseSchema.safeParse(responseData);
-  const payload = parsed.success ? parsed.data.data : undefined;
-  const result = Array.isArray(payload) ? payload.at(0) : undefined;
-  return typeof result === "string" ? result : undefined;
-}
-
 function parseNovelListResult(
   response: Awaited<ReturnType<typeof executeNovelListRequest>>,
 ): { ok: true; result: string } | { ok: false; result: string } {
-  const responseData: unknown = response.data;
+  const responseData = response.data;
   if (!response.ok) {
     const errorMessage =
       typeof responseData === "string"
         ? responseData
-        : (stringifyUnknown(responseData) ?? "Unknown error");
+        : stringifyBoundaryResponse(responseData) || "Unknown error";
     return { ok: false, result: errorMessage };
   }
 
-  const error = parseNovelListError(responseData);
-  if (error !== null) return { ok: false, result: error };
+  const parsed = novelListResponseSchema.parse(responseData);
+  if (parsed.error) {
+    return { ok: false, result: parsed.error.replace("token", "api key") };
+  }
 
-  const result = extractNovelListText(responseData);
+  const result = parsed.data?.at(0);
   if (result === undefined) {
     return {
       ok: false,
       result:
-        stringifyUnknown(responseData) ?? "Invalid NovelList response",
+        stringifyBoundaryResponse(responseData) || "Invalid NovelList response",
     };
   }
   return { ok: true, result };

@@ -1,3 +1,5 @@
+import { onBoundaryError } from "../boundaries/error.ts";
+
 const DEFAULT_BULK_READ_PREFETCH = 4;
 const MAX_BULK_READ_PREFETCH = 8;
 
@@ -8,12 +10,14 @@ interface PrefetchValue<T, V> {
 
 interface PrefetchError<T> {
   item: T;
-  error: unknown;
+  error: Error;
 }
 
 type PrefetchResult<T, V> = PrefetchValue<T, V> | PrefetchError<T>;
 
-function normalizePrefetchConcurrency(value?: unknown): number {
+function normalizePrefetchConcurrency(
+  value?: string | number | null,
+): number {
   if (value === undefined || value === null || value === "") {
     return DEFAULT_BULK_READ_PREFETCH;
   }
@@ -26,7 +30,7 @@ function normalizePrefetchConcurrency(value?: unknown): number {
 async function* prefetchInOrder<T, V>(
   items: Iterable<T>,
   load: (item: T) => Promise<V>,
-  concurrency?: unknown,
+  concurrency?: string | number | null,
 ): AsyncGenerator<PrefetchResult<T, V>> {
   const values = Array.from(items);
   const limit = normalizePrefetchConcurrency(concurrency);
@@ -39,7 +43,7 @@ async function* prefetchInOrder<T, V>(
       .then(() => load(item))
       .then(
         (value: V) => ({ item, value }),
-        (error: unknown) => ({ item, error }),
+        onBoundaryError((error) => ({ item, error })),
       );
     pending.set(index, result);
   };

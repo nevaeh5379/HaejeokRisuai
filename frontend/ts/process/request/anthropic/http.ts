@@ -1,3 +1,4 @@
+import { stringifyBoundaryResponse } from "../../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   fetchNative,
@@ -5,11 +6,11 @@ import {
   textifyReadableStream,
 } from "src/ts/core/globalApi.svelte";
 import { LLMFormat } from "src/ts/model/modellist";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { DEFAULT_ANTHROPIC_MESSAGES_URL } from "@risuai/chat-core/anthropicProvider.ts";
 import { sleep } from "src/ts/util/util";
 
 import { extractJSON } from "../../templates/jsonSchema";
+import { serializeToolArgs } from "../../mcp/mcpParsing";
 import { callTool, encodeToolCall } from "../../mcp/mcp";
 import type {
   RequestDataArgumentExtended,
@@ -20,7 +21,12 @@ import { resolveRequestToolContext } from "../requestContext";
 import { resolveRequestParserContext } from "../requestContext";
 import { tryExecuteNodeProviderTransport } from "../nodeProviderExecutor";
 import { matchesNodeOllamaCloudEndpoint } from "../ollamaTransport";
-import { anthropicMessageResponseSchema, anthropicStreamEventSchema, type AnthropicStreamEvent } from "./schemas";
+import { parseAnthropicMessageResponse } from "../../boundaries/providerResponses";
+import {
+  anthropicStreamEventSchema,
+  type AnthropicResponseContent,
+  type AnthropicStreamEvent,
+} from "./schemas";
 import {
   formatAnthropicContentText,
   mapAnthropicToolResponseContent,
@@ -186,8 +192,7 @@ function parseAnthropicStreamLine(
   context: AnthropicStreamLineContext,
 ): "overload" | null {
   try {
-    const parsedJson: unknown = JSON.parse(lineData);
-    const parsed = anthropicStreamEventSchema.safeParse(parsedJson);
+    const parsed = anthropicStreamEventSchema.safeParse(JSON.parse(lineData));
     if (!parsed.success) return null;
     return applyAnthropicStreamEvent(
       parsed.data,
@@ -327,7 +332,7 @@ async function requestClaudeStreamingHttp(
 
 type AnthropicNodeTransport = {
   format: LLMFormat;
-  payload: JsonObject;
+  payload: { api?: "anthropic" };
 };
 
 function resolveAnthropicNodeTransport(
@@ -351,13 +356,6 @@ function resolveAnthropicNodeTransport(
   }
   return null;
 }
-
-type ClaudeResponseContentLike = {
-  type: string;
-  id?: string;
-  name?: string;
-  input?: JsonValue;
-};
 
 function ensureClaudeAssistantMessage(
   messages: AnthropicMessage[],
@@ -383,15 +381,16 @@ function ensureClaudeContentArray(
 }
 
 async function processClaudeToolUseContent(
-  content: ClaudeResponseContentLike,
+  content: AnthropicResponseContent,
   arg: RequestDataArgumentExtended,
   responseContent: AnthropicContentBlock[],
 ): Promise<void> {
   const toolName = content.name ?? "";
   const tool = arg.tools?.find((candidate) => candidate.name === toolName);
+  const serializedInput = serializeToolArgs(content.input);
   const used = await callTool(
     toolName,
-    content.input,
+    serializedInput,
     tool?.mcpURL,
     resolveRequestToolContext(arg),
   );
@@ -407,7 +406,7 @@ async function processClaudeToolUseContent(
       call: {
         id: content.id ?? "",
         name: toolName,
-        arg: content.input ?? null,
+        arg: serializedInput ?? "null",
       },
       response: used,
     });
@@ -417,7 +416,7 @@ async function processClaudeToolUseContent(
 async function appendClaudeToolUseMessages(
   body: AnthropicRequestBody,
   arg: RequestDataArgumentExtended,
-  contents: ClaudeResponseContentLike[],
+  contents: AnthropicResponseContent[],
 ): Promise<void> {
   const messages = body.messages;
   const responseContent: AnthropicContentBlock[] = [];
@@ -461,8 +460,7 @@ async function fetchClaudeStandardResponse(
   );
 }
 
-function createClaudeHttpFailure(data: unknown): requestDataResponse {
-  const stringlified = JSON.stringify(data);
+function createClaudeHttpFailure(stringlified: string): requestDataResponse {
   return {
     type: "fail",
     result: stringlified,
@@ -506,13 +504,19 @@ async function handleClaudeStandardResponse(
   },
 ): Promise<requestDataResponse> {
   const { replacerURL, headers, body, arg, config, res } = options;
-  if (!res.ok) return createClaudeHttpFailure(res.data);
-  const parsed = anthropicMessageResponseSchema.safeParse(res.data);
-  const response = parsed.success ? parsed.data : {};
-  if (response.error) return createClaudeHttpFailure(response.error);
+  if (!res.ok) {
+    return createClaudeHttpFailure(stringifyBoundaryResponse(res.data));
+  }
+  const response = parseAnthropicMessageResponse(res.data);
+  if (!response) {
+    return { type: "fail", result: stringifyBoundaryResponse(res.data) };
+  }
+  if (response.error) {
+    return createClaudeHttpFailure(JSON.stringify(response.error));
+  }
   const contents = response.content;
   if (!contents || contents.length === 0) {
-    return { type: "fail", result: JSON.stringify(res.data) };
+    return { type: "fail", result: stringifyBoundaryResponse(res.data) };
   }
 
   const hasToolUse = contents.some((content) => content.type === "tool_use");

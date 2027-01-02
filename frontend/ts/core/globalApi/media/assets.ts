@@ -13,6 +13,7 @@ import { getMimeType } from "../../../media/mimeType";
 import { BoundedCache } from "../../../memory/boundedCache";
 import { getImageCacheLimit } from "../../../memory/imageCacheLimits";
 import { forageStorage } from "../storage";
+import { readForageBytes } from "../../../boundaries/media";
 import {
   isLiveObjectUrl,
   revokeObjectUrl,
@@ -85,8 +86,7 @@ export function setUsingSw(value: boolean) {
 async function getAssetBytes(
   key: string,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  const value: unknown = await forageStorage.getItem(key);
-  return value instanceof Uint8Array ? new Uint8Array(value) : null;
+  return await readForageBytes(key);
 }
 
 /**

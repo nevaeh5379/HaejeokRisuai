@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { z } from "zod";
 import type {
   AssetReadResult,
   CharxExportBody,
@@ -9,10 +10,11 @@ import { keyToHex, type AssetStorageManager } from "../storage/assetStorage.ts";
 import { loadSharp } from "../util/runtimeModules.ts";
 import { streamZip } from "../util/zipStream.ts";
 import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
+import { toServerError } from "../boundaries/error.ts";
 
 /** Encodes a logical asset name to its hex storage key. 논리 자산 이름을 16진수 저장소 키로 인코딩한다. */
 function hexAssetKey(key: string): string {
-  return String(keyToHex(key));
+  return keyToHex(key);
 }
 
 /** Archive member prepared for ZIP streaming. ZIP 스트리밍을 위해 준비된 아카이브 멤버. */
@@ -42,12 +44,12 @@ export interface CharxExportService {
   readonly maxJobs: number;
   readonly jobTtlMs: number;
   pruneJobs(): void;
-  normalizeEntryName(value: unknown): string;
+  normalizeEntryName(value: string | undefined): string;
   validateManifest(body: CharxExportBody): void;
   prepare(body: CharxExportBody): Promise<PreparedCharxExport>;
   stream(
     prepared: PreparedCharxExport,
-    onFinish?: (error?: unknown) => void,
+    onFinish?: (error?: Error) => void,
   ): Response;
 }
 
@@ -105,20 +107,34 @@ function validatePreviewPath(source: string): string {
   return normalized;
 }
 
+const charxEntryNameSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((value) => !value.includes("\0"));
+
+const charxManifestEntrySchema = z.strictObject({
+  name: z.string().optional(),
+  source: z.string().optional(),
+  dataBase64: z.string().optional(),
+});
+
+const charxManifestSchema = z.strictObject({
+  entries: z.array(charxManifestEntrySchema).min(1),
+  filename: z.string().optional(),
+  previewSource: z.string().optional(),
+});
+
 /** Normalizes and validates a CharX entry name. CharX 항목 이름을 정규화하고 검증한다. */
-function normalizeEntryName(value: unknown): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > 4096 ||
-    value.includes("\0")
-  ) {
+function normalizeEntryName(value: string | undefined): string {
+  const parsed = charxEntryNameSchema.safeParse(value);
+  if (!parsed.success) {
     throw new Error("Invalid CharX entry name");
   }
-  const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "");
+  const normalized = parsed.data.replace(/\\/g, "/").replace(/^\/+/, "");
   const parts = normalized.split("/");
   if (parts.some((part) => !part || part === "." || part === "..")) {
-    throw new Error(`Invalid CharX entry path: ${value}`);
+    throw new Error(`Invalid CharX entry path: ${parsed.data}`);
   }
   return parts.join("/");
 }
@@ -136,16 +152,16 @@ function validateEntryForManifest(entry: CharxExportEntry): number {
 
 /** Validates the manifest shape and inline metadata size. 매니페스트 형태와 인라인 메타데이터 크기를 검증한다. */
 function validateManifest(body: CharxExportBody): void {
-  const requestedEntries = body.entries;
-  if (!Array.isArray(requestedEntries) || requestedEntries.length === 0) {
+  const parsed = charxManifestSchema.safeParse(body);
+  if (!parsed.success) {
     throw new Error("CharX entries must contain at least one file");
   }
   let inlineCharacters = 0;
-  for (const entry of requestedEntries) {
+  for (const entry of parsed.data.entries) {
     inlineCharacters += validateEntryForManifest(entry);
   }
-  if (body.previewSource !== undefined) {
-    validatePreviewPath(body.previewSource);
+  if (parsed.data.previewSource !== undefined) {
+    validatePreviewPath(parsed.data.previewSource);
   }
   if (inlineCharacters > 44 * 1024 * 1024) {
     throw new Error("CharX inline metadata exceeds 32MB");
@@ -201,9 +217,11 @@ function prepareEntry(
 }
 
 /** Resolves the download file name. 다운로드 파일 이름을 결정한다. */
-function resolveDownloadName(filename: unknown, isJpeg: boolean): string {
-  const requested =
-    typeof filename === "string" ? filename : "character.charx";
+function resolveDownloadName(
+  filename: string | undefined,
+  isJpeg: boolean,
+): string {
+  const requested = filename ?? "character.charx";
   const safeName =
     requested
       .split(/[\\/]/)
@@ -262,7 +280,7 @@ async function streamPreviewPrefix(
 /** Streams a prepared CharX export as a Web Response. 준비된 CharX 내보내기를 Web Response로 스트리밍한다. */
 function streamPreparedCharxExport(
   prepared: PreparedCharxExport,
-  onFinish?: (error?: unknown) => void,
+  onFinish?: (error?: Error) => void,
 ): Response {
   const { entries, isJpeg, downloadName } = prepared;
   const asciiDownloadName = downloadName.replace(/[^\x20-\x7e]/g, "_");
@@ -280,7 +298,7 @@ function streamPreparedCharxExport(
         await streamZip(sink, entries, { initialOffset: prefixSize });
         onFinish?.();
       } catch (error) {
-        onFinish?.(error);
+        onFinish?.(toServerError(error));
         throw error;
       }
     },
@@ -335,7 +353,7 @@ export function createCharxExportService(
 
   function stream(
     prepared: PreparedCharxExport,
-    onFinish?: (error?: unknown) => void,
+    onFinish?: (error?: Error) => void,
   ): Response {
     return streamPreparedCharxExport(prepared, onFinish);
   }

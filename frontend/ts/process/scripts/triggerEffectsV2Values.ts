@@ -8,7 +8,6 @@ import type { TriggerRuntime } from "./triggerRuntime";
 import {
   getArrayItem,
   getStringItem,
-  optionalString,
   parseJsonArrayText,
 } from "./triggerJson";
 
@@ -236,10 +235,7 @@ function handleGetReplaceGlobalNote(
   effect: EffectLike,
 ): void {
   if (effect.type !== "v2GetReplaceGlobalNote") return;
-  runtime.setVarText(
-    effect.outputVar,
-    optionalString(runtime.char.replaceGlobalNote) ?? "",
-  );
+  runtime.setVarText(effect.outputVar, runtime.char.replaceGlobalNote);
 }
 
 function handleSetReplaceGlobalNote(

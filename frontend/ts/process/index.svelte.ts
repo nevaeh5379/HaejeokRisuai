@@ -9,6 +9,7 @@ import {
   selectCharacter,
   selectChat,
 } from "src/ts/storage/sql/activeSelection.svelte";
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { createLocalChatExecutor } from "./chat/localExecutor";
 import { runWithPresetChainGenerationGate } from "./chat/presetChainGenerationGate";
@@ -223,7 +224,7 @@ export async function sendChat(
     state.lifecycleId = await beginSendLifecycle(state);
     return await executeSend(state, serializeForPresetChain);
   } catch (error) {
-    reportNodeGenerationFailure(state.targetChatId, error);
+    reportNodeGenerationFailure(state.targetChatId, toBoundaryError(error));
     throw error;
   } finally {
     await cleanupSend(state);

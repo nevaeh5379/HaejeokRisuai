@@ -8,57 +8,23 @@ import {
 } from "../storage/helpers/tracedCachedStorage.ts";
 
 /**
- * Builds a wide plain object whose own keys exceed the 32 KiB cache budget.
- * 자체 키 비용만으로 32 KiB 캐시 예산을 초과하는 폭이 넓은 일반 객체를 생성함.
- *
- * @param count - Number of own keys to populate. 채울 자체 키 개수.
- * @returns Wide object record. 폭이 넓은 객체 레코드.
- */
-function buildWideObject(count: number): Record<string, number> {
-  const wide: Record<string, number> = {};
-  for (let i = 0; i < count; i += 1) {
-    wide[`k${i}`] = i;
-  }
-  return wide;
-}
-
-interface NestedTestNode {
-  leaf?: boolean;
-  a?: NestedTestNode;
-}
-
-/**
- * Builds a deeply nested plain object chain of the given depth.
- * 지정된 깊이의 중첩 일반 객체 체인을 생성함.
- *
- * @param depth - Number of nested object wrappers. 중첩 객체 래퍼 깊이.
- * @returns Deeply nested object. 깊게 중첩된 객체.
- */
-function buildNestedObject(depth: number): NestedTestNode {
-  let current: NestedTestNode = { leaf: true };
-  for (let i = 0; i < depth; i += 1) {
-    current = { a: current };
-  }
-  return current;
-}
-
-/**
- * Verifies bounded pluginCustomStorage caching, mutation isolation, invalidation,
- * and oversized-value bypass (including wide arrays and wide objects).
- * 제한된 `pluginCustomStorage` 캐싱, 변이 격리, 무효화, 대용량 값 우회
- * (폭이 넓은 배열·객체 포함)를 검증함.
+ * Verifies bounded pluginCustomStorage caching, invalidation, and
+ * oversized-value bypass.
+ * 제한된 `pluginCustomStorage` 캐싱, 무효화, 대용량 값 우회를 검증함.
  */
 async function verifyPluginStorageCaching(): Promise<void> {
   await withCachedStorage(async (_storage, trace, sql) => {
-    await sql.pluginCustomStorage.set("provider_cfg", { model: "gpt-test" });
+    await sql.pluginCustomStorage.set(
+      "provider_cfg",
+      JSON.stringify({ model: "gpt-test" }),
+    );
     await sql.pluginCustomStorage.set("oversized", "x".repeat(40 * 1024));
 
     resetTrace(trace);
     const first = await sql.pluginCustomStorage.get("provider_cfg");
     const second = await sql.pluginCustomStorage.get("provider_cfg");
-    expect(first).toEqual({ model: "gpt-test" });
-    expect(second).toEqual({ model: "gpt-test" });
-    expect(first).not.toBe(second);
+    expect(first).toBe(JSON.stringify({ model: "gpt-test" }));
+    expect(second).toBe(JSON.stringify({ model: "gpt-test" }));
     expect(countQueries(trace, "system__plugin_custom_storage")).toBe(1);
 
     // Oversized values bypass the cache to protect 4GB Android RAM budgets.
@@ -72,60 +38,36 @@ async function verifyPluginStorageCaching(): Promise<void> {
     );
     expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
 
-    // Oversized nested objects also bypass the cache without serializing the full payload.
-    // 대용량 중첩 객체 역시 전체 직렬화 없이 캐시를 우회함.
-    await sql.pluginCustomStorage.set("oversized_obj", {
-      blob: "y".repeat(40 * 1024),
-    });
-    resetTrace(trace);
-    expect(await sql.pluginCustomStorage.get("oversized_obj")).toBeDefined();
-    expect(await sql.pluginCustomStorage.get("oversized_obj")).toBeDefined();
-    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
-
-    // Concurrent in-flight reads of an oversized object share the load and skip structuredClone for all waiters.
-    // 대용량 객체의 동시 인플라이트 읽기는 로드를 공유하며 모든 대기자에서 structuredClone을 건너뜀.
+    // Concurrent in-flight reads of an oversized string share the load without caching.
+    // 대용량 문자열의 동시 인플라이트 읽기는 캐싱 없이 로드를 공유함.
     resetTrace(trace);
     const [concurrentA, concurrentB] = await Promise.all([
-      sql.pluginCustomStorage.get("oversized_obj"),
-      sql.pluginCustomStorage.get("oversized_obj"),
+      sql.pluginCustomStorage.get("oversized"),
+      sql.pluginCustomStorage.get("oversized"),
     ]);
     expect(concurrentA).toBeDefined();
     expect(concurrentA).toBe(concurrentB);
     expect(countQueries(trace, "system__plugin_custom_storage")).toBe(1);
 
-    // Wide arrays and wide objects bypass the cache on structural budget alone.
-    // 폭이 넓은 배열과 객체도 구조 예산만으로 캐시를 우회함.
-    await sql.pluginCustomStorage.set(
-      "wide_array",
-      Array.from({ length: 20_000 }, (_, i) => i),
-    );
-    resetTrace(trace);
-    expect(await sql.pluginCustomStorage.get("wide_array")).toHaveLength(20_000);
-    expect(await sql.pluginCustomStorage.get("wide_array")).toHaveLength(20_000);
-    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
-
-    await sql.pluginCustomStorage.set("wide_object", buildWideObject(10_000));
-    resetTrace(trace);
-    expect(await sql.pluginCustomStorage.get("wide_object")).toBeDefined();
-    expect(await sql.pluginCustomStorage.get("wide_object")).toBeDefined();
-    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
-
     // Mutations invalidate cached pluginCustomStorage reads immediately.
     // 쓰기 변경 시 캐시된 pluginCustomStorage 읽기가 즉시 무효화됨.
-    await sql.pluginCustomStorage.set("provider_cfg", { model: "gpt-next" });
+    await sql.pluginCustomStorage.set(
+      "provider_cfg",
+      JSON.stringify({ model: "gpt-next" }),
+    );
     resetTrace(trace);
-    expect(await sql.pluginCustomStorage.get("provider_cfg")).toEqual({
-      model: "gpt-next",
-    });
+    expect(await sql.pluginCustomStorage.get("provider_cfg")).toBe(
+      JSON.stringify({ model: "gpt-next" }),
+    );
     expect(countQueries(trace, "system__plugin_custom_storage")).toBe(1);
   }, "risuai-plugin-storage-cache-");
 }
 
 /**
- * Verifies UTF-8 byte accounting, deep-nesting bypass, and `"count"` key
- * namespace isolation in `pluginCustomStorage` caching.
- * `pluginCustomStorage` 캐싱의 UTF-8 바이트 계산, 깊은 중첩 우회, `"count"` 키
- * 네임스페이스 격리를 검증함.
+ * Verifies UTF-8 byte accounting and `"count"` key namespace isolation in
+ * `pluginCustomStorage` caching.
+ * `pluginCustomStorage` 캐싱의 UTF-8 바이트 계산과 `"count"` 키 네임스페이스
+ * 격리를 검증함.
  */
 async function verifyPluginStorageEdgeCases(): Promise<void> {
   await withCachedStorage(async (_storage, trace, sql) => {
@@ -141,21 +83,15 @@ async function verifyPluginStorageEdgeCases(): Promise<void> {
     );
     expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
 
-    // Deeply nested values bypass caching and cloning so reads never hit structuredClone stack overflow.
-    // 깊게 중첩된 값은 캐싱과 복제를 우회해 structuredClone 스택 오버플로 없이 읽히도록 보장함.
-    await sql.pluginCustomStorage.set("deep_obj", buildNestedObject(1_700));
-    resetTrace(trace);
-    expect(await sql.pluginCustomStorage.get("deep_obj")).toBeDefined();
-    expect(await sql.pluginCustomStorage.get("deep_obj")).toBeDefined();
-    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
-
     // Key named "count" must not collide with the cached count() entry in the shared LRU.
     // "count"라는 이름의 키는 공유 LRU의 count() 캐시 항목과 충돌하지 않아야 함.
-    await sql.pluginCustomStorage.set("count", { value: 42 });
+    await sql.pluginCustomStorage.set("count", JSON.stringify({ value: 42 }));
     resetTrace(trace);
     for (let i = 0; i < 3; i += 1) {
       expect(await sql.pluginCustomStorage.count()).toBeGreaterThan(0);
-      expect(await sql.pluginCustomStorage.get("count")).toEqual({ value: 42 });
+      expect(await sql.pluginCustomStorage.get("count")).toBe(
+        JSON.stringify({ value: 42 }),
+      );
     }
     expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
   }, "risuai-plugin-storage-cache-");

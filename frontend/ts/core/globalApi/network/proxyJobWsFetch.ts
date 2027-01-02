@@ -6,7 +6,7 @@ import {
 import { getNodeServerProxyAuth } from "../../../storage/files/nodeStorage";
 import { pipeFetchLog } from "./fetchLog";
 import { defaultProxyJobHeartbeatSec } from "./shared";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
+import { z } from "zod";
 
 type ProxyJobWsArg = {
   body: Uint8Array;
@@ -51,13 +51,13 @@ async function createProxyStreamJob(
     );
   }
 
-  const createdRaw: unknown = await createRes.json();
-  const created = parseJsonObject(createdRaw);
-  const jobId = created?.jobId;
-  if (typeof jobId !== "string" || jobId === "") {
+  const created = z
+    .strictObject({ jobId: z.string().min(1) })
+    .safeParse(await createRes.json());
+  if (!created.success) {
     throw new Error("Proxy stream job creation returned no jobId");
   }
-  return jobId;
+  return created.data.jobId;
 }
 
 /**

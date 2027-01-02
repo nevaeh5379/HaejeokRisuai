@@ -71,12 +71,16 @@ The detailedLoaded variable no longer exists.
 
 All runtime schema validation must be unified on **`zod`** (`import { z } from "zod"`). Do not use `valibot`.
 
+The core purpose of banning untyped catch-alls like `JsonValue` and using concrete domain types is to **prevent scattering runtime validation throughout internal code, improve code readability, and catch type mismatches immediately at compile time**.
+
 ## Boundary-Only Validation
 - Parse untrusted or external data **once at system boundaries** (HTTP/API responses, file/card/backup imports, WebSocket/IPC messages, external provider payloads, DB JSON columns) using concrete, declarative Zod schemas (`z.object`, `z.enum`, `z.discriminatedUnion`, etc.).
 - If an external object does not yet have a defined specification, define a concrete domain Zod schema for it rather than reading fields ad hoc.
-- Once data crosses a boundary, pass concrete typed domain values (`z.infer<typeof ...>` or domain interfaces) through internal code with **zero redundant runtime re-validation**.
+- Once data crosses a boundary, pass concrete typed domain values (`z.infer<typeof ...>`) through internal code with **zero redundant runtime re-validation**. When a Zod schema exists for a shape, derive its TypeScript type via `z.infer<typeof ...>` as the single source of truth instead of declaring a duplicate hand-written `interface` or `type`.
+- **Honest `unknown` for genuinely opaque values**: When a value's structure genuinely cannot be known or read statically (e.g., arbitrary user-authored CBS values or opaque plugin storage values), use plain `unknown` rather than disguising it behind `z.json()`, `JsonValue`, or kitchen-sink multi-type unions.
 - When internal function signatures do not match typed SQL/Kysely rows or internal objects, **align the TypeScript signatures** instead of inserting runtime parsers (e.g., do not re-parse Kysely `SELECT` rows or scatter `objectProperty` / `parseJsonObject` across internal functions).
-- Never replace `parseJsonObject(...) ?? {}` or similar helpers with hand-written runtime guards (`if (!x || typeof x !== "object" || Array.isArray(x))`); validate boundary payloads directly with a declarative Zod schema (e.g., `z.looseObject` / `z.object`) instead, and do not re-validate already-typed SQL columns.
+- Never replace `parseJsonObject(...) ?? {}` or similar helpers with hand-written runtime guards (`if (!x || typeof x !== "object" || Array.isArray(x))`); validate boundary payloads directly with a declarative Zod object schema instead, and do not re-validate already-typed SQL columns.
+- **Avoid `.passthrough()`, `.catchall()`, and speculative `.nullable()`/`.nullish()` padding**: Explicitly declare expected fields (`z.strictObject(...)` for internal contracts, `z.object(...)` when external formats may carry ignored extra keys), and only mark a field `.nullable()` or `.nullish()` when `null` is a genuine domain, DB, or external payload state.
 - Never recursively walk or deep-clone huge JSON payloads (such as local backups) just to satisfy a type check; keep 4GB Android memory and stack limits in mind.
 - Extract shared row-mapping and validation helpers into `drivers/common/` instead of duplicating identical blocks across SQLite and PostgreSQL drivers (SonarCloud requires ≤ 3% duplication on new code).
 
@@ -87,7 +91,7 @@ All runtime schema validation must be unified on **`zod`** (`import { z } from "
 ## Forbidden Type-Bypass Tricks
 Never use workarounds that silence ESLint/TypeScript while providing no real type safety:
 - **No `z.custom<T>(...)` / `v.custom<T>(...)` rubber-stamps** (e.g., `z.custom<T>(() => true)`, `z.custom<T>(isJsonObject)`, `z.custom<T>(isString)`).
-- **No generic untyped JSON catch-all types or helpers**: Do not introduce or use `JsonValue`, `JsonObject`, `parseJsonValue`, `parseJsonObject`, or `asEntries`-style untyped converters to sidestep defining concrete domain schemas.
+- **No generic untyped JSON catch-all types or helpers**: Do not introduce or use `JsonValue`, `JsonObject`, `z.json()`, `parseJsonValue`, `parseJsonObject`, or `asEntries`-style untyped converters to sidestep defining concrete domain schemas (or to disguise `JsonValue` under a new alias).
 - **No `z.unknown()` structural bypasses**: Do not use `z.tuple([z.unknown(), z.unknown()])`, `z.array(z.unknown())`, or `z.record(z.string(), z.unknown())` to rubber-stamp untyped payloads through Zod; define concrete domain schemas instead.
 - **No `Object.assign([], [x])[0]`** or other `Object.assign` / `Object.create` / `Object.defineProperty` / `Reflect.get` / `Reflect.set` tricks to smuggle `any`.
 - **No unchecked overload casts** (`function cast<T>(value: unknown): T; function cast(value: unknown): unknown { return value; }`).

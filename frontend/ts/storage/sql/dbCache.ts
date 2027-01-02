@@ -1,7 +1,5 @@
-import {
-  projectFields,
-  withProperty,
-} from "@risuai/drivers/common/fieldProjection";
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { projectFields } from "@risuai/drivers/common/fieldProjection";
 import { BoundedCache } from "../../memory/boundedCache";
 import { InFlightGroup } from "./inFlight";
 
@@ -73,7 +71,7 @@ interface CacheSlot {
 
 interface PendingFieldWaiter<T extends object> {
   readonly onLoaded: (fetched: Partial<T>) => void;
-  readonly onError: (error: unknown) => void;
+  readonly onError: (error: Error) => void;
 }
 
 interface PendingFieldBatch<T extends object> {
@@ -172,7 +170,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
     let full = base();
     for (const key of keys) {
       if (resolved.has(key)) {
-        full = withProperty(full, String(key), resolved.get(key));
+        full = { ...full, [key]: resolved.get(key) };
       }
     }
     return projectFields(full, keys);
@@ -188,7 +186,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
     for (const key of keys) {
       const value = resolved.get(key);
       if (value !== undefined) {
-        out = withProperty(out, String(key), value);
+        out = { ...out, [key]: value };
       }
     }
     return out;
@@ -205,7 +203,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
   write(id: string, patch: DBCacheFieldPatch<T>): void {
     for (const key in patch) {
       if (!Object.hasOwn(patch, key)) continue;
-      const field = String(key);
+      const field = key;
       const entryKey = buildFieldEntryKey(this.namespace, id, field);
       this.inFlight.delete(entryKey);
       const value = patch[key];
@@ -319,7 +317,8 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
       }
       for (const waiter of batch.waiters) waiter.onLoaded(combined);
     } catch (error) {
-      for (const waiter of batch.waiters) waiter.onError(error);
+      const normalized = toBoundaryError(error);
+      for (const waiter of batch.waiters) waiter.onError(normalized);
     } finally {
       for (const [entryKey, own] of registered) {
         if (this.inFlight.get(entryKey) === own) {
@@ -439,7 +438,7 @@ function createDBCacheView<T>(cache: DBCacheCore): DBCacheView<T> {
  *
  * @typeParam V - Value type for direct `.get()` usage. 직접 `.get()` 호출 시 사용할 값 타입.
  */
-export class DBCache<V = unknown> {
+export class DBCache<V = object> {
   private readonly entries: BoundedCache<string, CacheSlot>;
   private readonly tagVersions = new Map<string, number>();
   private readonly tagKeys = new Map<string, Set<string>>();

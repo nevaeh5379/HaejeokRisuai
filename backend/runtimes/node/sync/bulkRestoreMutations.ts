@@ -1,4 +1,13 @@
 import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/src/realtimeEvents.ts";
+import type {
+  AssetStagingView,
+  SqlStagingView,
+  StorageSyncFinalizeGate,
+} from "./storageSyncFinalize.ts";
+import type {
+  RecoveryAssetStorage,
+  StorageSyncRecoveryStore,
+} from "./storageSyncRecovery.ts";
 
 /**
  * Raised when a bulk restore path needs a driver capability that `ISqlStorage`
@@ -24,11 +33,11 @@ export class StorageSyncFinalizeUnavailableError extends Error {
 /** Input of a storage-sync finalize request. 저장소 동기화 완료 요청 입력. */
 export interface BulkRestoreInput {
   readonly session: { readonly id: string; readonly status: string };
-  readonly sqlStaging: object;
-  readonly assetStaging: object;
-  readonly assetStorage: object;
-  readonly recoveryStore: object;
-  readonly gate: object;
+  readonly sqlStaging: SqlStagingView;
+  readonly assetStaging: AssetStagingView;
+  readonly assetStorage: RecoveryAssetStorage;
+  readonly recoveryStore: StorageSyncRecoveryStore;
+  readonly gate: StorageSyncFinalizeGate;
 }
 
 /** Prepared stream handed over by the local-backup streaming store. 로컬 백업 스트리밍 저장소가 넘기는 준비된 스트림. */

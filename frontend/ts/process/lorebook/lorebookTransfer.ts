@@ -1,74 +1,17 @@
 import { z } from "zod";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
+import {
+  ccLorebookEntriesSchema,
+  externalLorebookFileSchema,
+  type RawCcLorebookEntry,
+  risuLorebookFileSchema,
+} from "@risuai/protocol/domain/lorebookImportSchemas.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { selectSingleFile } from "../../util/util";
 import { alertError, alertNormal } from "../../gui/alert";
 import * as m from "src/paraglide/messages";
 import { downloadFile } from "../../core/globalApi.svelte";
-
-const loreBookSchema = z.looseObject({
-  key: z.string().default(""),
-  secondkey: z.string().default(""),
-  insertorder: z.number().default(0),
-  comment: z.string().default(""),
-  content: z.string().default(""),
-  mode: z
-    .enum(["multiple", "constant", "normal", "child", "folder"])
-    .default("normal"),
-  alwaysActive: z.boolean().default(false),
-  selective: z.boolean().default(false),
-  extentions: z
-    .looseObject({ risu_case_sensitive: z.boolean() })
-    .optional(),
-  activationPercent: z.number().optional(),
-  loreCache: z
-    .looseObject({ key: z.string(), data: z.array(z.string()) })
-    .optional(),
-  useRegex: z.boolean().optional(),
-  bookVersion: z.number().optional(),
-  id: z.string().optional(),
-  folder: z.string().optional(),
-});
-
-const ccContextConfigSchema = z.object({
-  budgetPriority: z.number().optional(),
-  prefix: z.string().optional(),
-  suffix: z.string().optional(),
-});
-
-const ccLorebookEntrySchema = z.object({
-  key: z.array(z.string()).optional(),
-  comment: z.string().optional(),
-  content: z.string().optional(),
-  order: z.number().optional(),
-  constant: z.boolean().optional(),
-  name: z.string().optional(),
-  keywords: z.array(z.string()).optional(),
-  priority: z.number().optional(),
-  entry: z.string().optional(),
-  secondary_keys: z.array(z.string()).optional(),
-  selective: z.boolean().optional(),
-  forceActivation: z.boolean().optional(),
-  keys: z.array(z.string()).optional(),
-  displayName: z.string().optional(),
-  text: z.string().optional(),
-  contextConfig: ccContextConfigSchema.optional(),
-});
-
-const ccLorebookEntriesSchema = z.record(
-  z.string(),
-  ccLorebookEntrySchema,
-);
-
-const risuLorebookFileSchema = z.looseObject({
-  type: z.literal("risu"),
-  data: z.array(loreBookSchema),
-});
-
-const externalLorebookFileSchema = z.looseObject({
-  entries: ccLorebookEntriesSchema,
-});
 
 export interface CCLorebook {
   key: string[];
@@ -93,7 +36,7 @@ export interface CCLorebook {
   };
 }
 
-type ValidatedCCLorebook = z.infer<typeof ccLorebookEntrySchema>;
+type ValidatedCCLorebook = RawCcLorebookEntry;
 
 /**
  * Joins the first available key list into a comma-separated key string.
@@ -204,20 +147,12 @@ export function convertExternalLorebook(entries: {
   return convertValidatedEntries(parsed.data);
 }
 
-/**
- * Parses an imported lorebook file payload at the import boundary.
- * 가져온 로어북 파일 페이로드를 가져오기 경계에서 해석함.
- *
- * @param raw - Parsed JSON payload. 해석된 JSON 페이로드.
- * @returns Imported Risu lorebooks, or null when the shape is unsupported. 가져온 Risu 로어북, 지원되지 않는 형태면 null.
- */
-function parseImportedLorebook(raw: unknown): loreBook[] | null {
-  const risu = risuLorebookFileSchema.safeParse(raw);
-  if (risu.success) return risu.data.data;
-  const external = externalLorebookFileSchema.safeParse(raw);
-  if (external.success) return convertValidatedEntries(external.data.entries);
-  return null;
-}
+const importedLorebookFileSchema = z.union([
+  risuLorebookFileSchema.transform((file) => file.data),
+  externalLorebookFileSchema.transform((file) =>
+    convertValidatedEntries(file.entries),
+  ),
+]);
 
 /**
  * Loads the existing lore list for the requested import/export mode.
@@ -253,10 +188,11 @@ export async function importLoreBook(mode: "global" | "local" | "sglobal") {
   if (!loreFile) return;
 
   try {
-    const raw: unknown = JSON.parse(Buffer.from(loreFile.data).toString("utf-8"));
-    const imported = parseImportedLorebook(raw);
-    if (imported) {
-      for (const data of imported) lore.push(data);
+    const parsed = importedLorebookFileSchema.safeParse(
+      JSON.parse(Buffer.from(loreFile.data).toString("utf-8")),
+    );
+    if (parsed.success) {
+      for (const data of parsed.data) lore.push(data);
     }
     const sql = await getSqlStorage();
     if (mode === "global") {

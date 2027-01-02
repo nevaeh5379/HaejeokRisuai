@@ -1,3 +1,9 @@
+import {
+  replaceGraphs,
+  upsertLinks,
+  type BranchWriteTables,
+} from "../../common/writes/branches.ts";
+import type { BranchGraphWrite, BranchLink } from "../../../shared/protocol/domain/storageWrites.ts";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type {
   SqlChatBranchGraphData,
@@ -6,7 +12,7 @@ import type {
   SqlCreateChatBranchInput,
 } from "../../../shared/storage/src/sqlStorage.ts";
 import * as branchUtils from "../utils/branch.ts";
-import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
+import { writeBatch, type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
 const branchLog = namespaceLogger("branch");
 
@@ -165,4 +171,18 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
     });
   }
 
+
+  /** Replaces branch metadata atomically. 분기 메타데이터를 원자적으로 교체한다. */
+  async replaceGraphs(input: BranchGraphWrite): Promise<void> {
+    if (input.branches.length + input.activeBranches.length === 0) return;
+    await writeBatch(this.ctx, "branch:replaceGraphs", trx =>
+      replaceGraphs(trx.$pickTables<keyof BranchWriteTables>(), input));
+  }
+
+  /** Saves message ancestry atomically. 메시지의 상위 관계를 원자적으로 저장한다. */
+  async upsertLinks(links: readonly BranchLink[]): Promise<void> {
+    if (links.length === 0) return;
+    await writeBatch(this.ctx, "branch:upsertLinks", trx =>
+      upsertLinks(trx.$pickTables<keyof BranchWriteTables>(), links));
+  }
 }

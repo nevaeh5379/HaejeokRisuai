@@ -468,7 +468,7 @@ export const advancedSettingsItems: SettingItem[] = [
     labelKey: "promptTextInfoInsideChat",
     bindKey: "promptTextInfoInsideChat",
     condition: (ctx) =>
-      !!(isNodeServer || isTauri) && !!ctx.db.promptInfoInsideChat,
+      (isNodeServer || isTauri) && !!ctx.db.promptInfoInsideChat,
     classes: "mt-4",
   },
   {

@@ -1,4 +1,14 @@
 import { z } from "zod";
+export {
+  storageSyncAssetChunkResultSchema,
+  storageSyncAssetPlanSchema,
+  storageSyncFinalizePreflightSchema,
+  storageSyncFinalizeResultSchema,
+  storageSyncSessionSchema,
+  storageSyncSqlPlanSchema,
+  storageSyncSqlValidationSchema,
+  storageSyncSummarySchema,
+} from "@risuai/protocol/domain/storageSyncSchemas.ts";
 
 /**
  * The storage API protocol version this client speaks.
@@ -7,13 +17,11 @@ import { z } from "zod";
  */
 export const CLIENT_STORAGE_API_VERSION = 1;
 
-const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-const nonNegativeCount = z.number().int().min(0);
 const optionalBoolean = z.boolean().optional();
 
-export const nodeClientCapabilitiesSchema = z.object({
+export const nodeClientCapabilitiesSchema = z.strictObject({
   apiVersion: z.number(),
-  features: z.object({
+  features: z.strictObject({
     sqlStorage: z.literal(true),
     assetStorage: z.literal(true),
     dataChangeEvents: z.literal(true),
@@ -21,111 +29,4 @@ export const nodeClientCapabilitiesSchema = z.object({
     modelExecution: optionalBoolean,
     vectorSearch: optionalBoolean,
   }),
-});
-
-export const storageSyncSummarySchema = z.object({
-  protocolVersion: z.literal(1),
-  supportsPluginRecords: optionalBoolean,
-  revision: nonNegativeCount,
-  initialized: z.boolean(),
-  records: z.object({
-    settings: nonNegativeCount,
-    characters: nonNegativeCount,
-    chats: nonNegativeCount,
-    messages: nonNegativeCount,
-    total: nonNegativeCount,
-  }),
-  assets: z.object({ count: nonNegativeCount, sizeBytes: nonNegativeCount }),
-});
-
-const sessionStatuses = [
-  "created",
-  "planning-assets",
-  "receiving-assets",
-  "assets-ready",
-  "receiving-sql",
-  "sql-ready",
-  "finalized",
-] as const;
-
-const assetStates = ["skipped", "pending", "receiving", "ready"] as const;
-
-export const storageSyncFinalizeResultSchema = z.object({
-  status: z.literal("completed"),
-  revision: nonNegativeCount,
-  revisionId: z.union([z.string(), nonNegativeCount]),
-  targetRevisionBefore: nonNegativeCount,
-  sourceRevision: nonNegativeCount,
-  recordCount: nonNegativeCount,
-  assetsApplied: nonNegativeCount,
-  recoveryId: z.string().min(1),
-  recoveryPromoted: z.boolean(),
-  recoveryWarning: z.union([z.string(), z.null()]),
-  cleanupWarning: z.union([z.string(), z.null()]).optional(),
-});
-
-export const storageSyncSessionSchema = z.object({
-  id: z.string().min(1),
-  direction: z.enum(["local-to-remote", "remote-to-local"]),
-  role: z.enum(["source", "target"]),
-  status: z.enum(sessionStatuses),
-  serverRevision: nonNegativeCount,
-  peerRevision: nonNegativeCount.nullable(),
-  summary: storageSyncSummarySchema,
-  createdAt: nonNegativeCount,
-  expiresAt: nonNegativeCount,
-  chunkSizeBytes: nonNegativeCount,
-  maxConcurrency: nonNegativeCount,
-  finalizedResult: storageSyncFinalizeResultSchema.optional(),
-});
-
-export const storageSyncAssetPlanSchema = z
-  .object({
-    status: z.enum(["receiving-assets", "assets-ready"]),
-    assets: z.array(
-      z.object({
-        key: z.string().min(1),
-        size: nonNegativeCount,
-        sha256: sha256Hex,
-        id: sha256Hex,
-        offset: nonNegativeCount,
-        state: z.enum(assetStates),
-      }),
-    ),
-    skippedCount: nonNegativeCount,
-    missingCount: nonNegativeCount,
-    totalBytes: nonNegativeCount,
-    remainingBytes: nonNegativeCount,
-  })
-  .refine((plan) => plan.assets.every((asset) => asset.offset <= asset.size));
-
-export const storageSyncAssetChunkResultSchema = z.object({
-  id: sha256Hex,
-  offset: nonNegativeCount,
-  state: z.enum(assetStates),
-  status: z.enum(["receiving-assets", "assets-ready"]),
-});
-
-export const storageSyncSqlPlanSchema = z.object({
-  formatVersion: z.literal(1),
-  size: nonNegativeCount,
-  recordCount: nonNegativeCount,
-  sha256: sha256Hex,
-  offset: nonNegativeCount,
-  state: z.enum(["pending", "receiving", "ready"]),
-  status: z.enum(["receiving-sql", "sql-ready"]),
-});
-
-export const storageSyncSqlValidationSchema = z.object({
-  recordCount: nonNegativeCount,
-  sourceRevision: nonNegativeCount,
-  counts: z.record(z.string(), z.number().int().min(0)),
-});
-
-export const storageSyncFinalizePreflightSchema = z.object({
-  status: z.literal("ready"),
-  targetRevision: nonNegativeCount,
-  sourceRevision: nonNegativeCount,
-  recordCount: nonNegativeCount,
-  skippedAssetsVerified: nonNegativeCount,
 });

@@ -64,7 +64,7 @@ class ThumbnailBatchLoader {
     {
       promise: Promise<string>;
       resolve: (url: string) => void;
-      reject: (err: unknown) => void;
+      reject: (err?: Error | string) => void;
     }
   >();
   private queue = new Set<string>();
@@ -98,7 +98,7 @@ class ThumbnailBatchLoader {
    */
   private enqueue(loc: string): Promise<string> {
     let resolveFn!: (url: string) => void;
-    let rejectFn!: (err: unknown) => void;
+    let rejectFn!: (err?: Error | string) => void;
     const promise = new Promise<string>((resolve, reject) => {
       resolveFn = resolve;
       rejectFn = reject;
@@ -119,7 +119,7 @@ class ThumbnailBatchLoader {
 
     for (const loc of toLoad) {
       let resolveFn!: (url: string) => void;
-      let rejectFn!: (err: unknown) => void;
+      let rejectFn!: (err?: Error | string) => void;
       const promise = new Promise<string>((resolve, reject) => {
         resolveFn = resolve;
         rejectFn = reject;

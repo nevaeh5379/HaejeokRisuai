@@ -1,6 +1,8 @@
-import { type JsonObject, type JsonValue } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import type { DbVendor } from "@risuai/protocol/storageConfig.ts";
+import { z } from "zod";
+import type {
+  DbVendor,
+  SqlVendorConnectionParams,
+} from "@risuai/protocol/storageConfig.ts";
 import type {
   NodeBackupConfig,
   NodeBackupConfigUpdate,
@@ -11,7 +13,7 @@ import type { NodeApiClient } from "./nodeApiClient";
 import {
   errorBodyMessage,
   parseSchema,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import { forEachNdjsonEvent } from "./ndjsonStream";
@@ -21,74 +23,62 @@ import {
   nodeBackupFullSyncResultSchema,
 } from "./storageAdminSchemas";
 
-/**
- * Narrows a JSON value to an optional string field.
- *
- * JSON 값을 선택적 문자열 필드로 좁힘.
- */
-function optionalString(value: JsonValue | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
+const backupProgressEventSchema = z.strictObject({
+  type: z.literal("progress"),
+  stage: z.string(),
+  message: z.string().optional(),
+  percentage: z.number().optional(),
+  current: z.number().optional(),
+  total: z.number().optional(),
+  settingsCount: z.number().optional(),
+  charactersCount: z.number().optional(),
+  chatsCount: z.number().optional(),
+  messagesCount: z.number().optional(),
+  lastFullSyncAt: z.string().optional(),
+  error: z.string().optional(),
+  success: z.boolean().optional(),
+  skipped: z.string().optional(),
+  revision: z.number().optional(),
+  revisionId: z.string().optional(),
+  code: z.string().optional(),
+});
+
+const backupDoneEventSchema = nodeBackupFullSyncResultSchema.extend({
+  type: z.literal("done"),
+});
+
+const backupErrorEventSchema = z.strictObject({
+  type: z.literal("error"),
+  error: z.string().optional(),
+  code: z.string().optional(),
+  success: z.boolean().optional(),
+});
+
+const backupNdjsonEventSchema = z.discriminatedUnion("type", [
+  backupProgressEventSchema,
+  backupDoneEventSchema,
+  backupErrorEventSchema,
+]);
 
 /**
- * Narrows a JSON value to an optional number field.
+ * Converts a validated full-sync result into the client result shape,
+ * defaulting `success` to true when the server omits it.
  *
- * JSON 값을 선택적 숫자 필드로 좁힘.
- */
-function optionalNumber(value: JsonValue | undefined): number | undefined {
-  return typeof value === "number" ? value : undefined;
-}
-
-/**
- * Converts a parsed NDJSON event into a typed {@link NodeBackupProgressEvent},
- * keeping unknown extra keys from the server.
- *
- * 파싱된 NDJSON 이벤트를 타입이 지정된 {@link NodeBackupProgressEvent}로
- * 변환하며, 서버의 알려지지 않은 추가 키는 그대로 유지함.
- */
-function toBackupProgressEvent(event: JsonObject): NodeBackupProgressEvent {
-  const type = event.type;
-  return {
-    ...event,
-    type:
-      type === "progress" || type === "done" || type === "error"
-        ? type
-        : undefined,
-    stage: optionalString(event.stage),
-    message: optionalString(event.message),
-    percentage: optionalNumber(event.percentage),
-    current: optionalNumber(event.current),
-    total: optionalNumber(event.total),
-    settingsCount: optionalNumber(event.settingsCount),
-    charactersCount: optionalNumber(event.charactersCount),
-    chatsCount: optionalNumber(event.chatsCount),
-    messagesCount: optionalNumber(event.messagesCount),
-    lastFullSyncAt: optionalString(event.lastFullSyncAt),
-    error: optionalString(event.error),
-  };
-}
-
-/**
- * Builds a {@link NodeBackupFullSyncResult} from a parsed NDJSON `done`
- * event, defaulting `success` to true when the server omits it.
- *
- * 파싱된 NDJSON `done` 이벤트로부터 {@link NodeBackupFullSyncResult}를
- * 생성하며, 서버가 `success`를 생략하면 true로 기본값을 정함.
+ * 검증된 전체 동기화 결과를 서버가 `success`를 생략하면 true로
+ * 기본값을 정하는 클라이언트 결과 형태로 변환함.
  */
 function toFullSyncResult(
-  event: JsonObject,
-  message: string,
+  result: Omit<NodeBackupFullSyncResult, "success"> & { success?: boolean },
 ): NodeBackupFullSyncResult {
-  const done = parseSchema(nodeBackupFullSyncResultSchema, event, message);
   return {
-    success: done.success !== false,
-    lastFullSyncAt: done.lastFullSyncAt,
-    settingsCount: done.settingsCount,
-    charactersCount: done.charactersCount,
-    chatsCount: done.chatsCount,
-    messagesCount: done.messagesCount,
-    revision: done.revision,
-    changed: done.changed,
+    success: result.success !== false,
+    lastFullSyncAt: result.lastFullSyncAt,
+    settingsCount: result.settingsCount,
+    charactersCount: result.charactersCount,
+    chatsCount: result.chatsCount,
+    messagesCount: result.messagesCount,
+    revision: result.revision,
+    changed: result.changed,
   };
 }
 
@@ -106,7 +96,7 @@ export class RemoteDatabaseBackupClient {
     };
   }
 
-  private async jsonBody(payload: unknown): Promise<{
+  private async jsonBody(payload: object): Promise<{
     body: BodyInit;
     contentEncoding?: string;
   }> {
@@ -125,7 +115,7 @@ export class RemoteDatabaseBackupClient {
   }
 
   private async error(response: Response, fallback: string): Promise<Error> {
-    const body = await readJsonBody(response);
+    const body = await readErrorBody(response);
     return new Error(errorBodyMessage(body, `${fallback} (${response.status})`));
   }
 
@@ -148,7 +138,7 @@ export class RemoteDatabaseBackupClient {
 
   async testConnection(
     vendor: DbVendor,
-    params: JsonObject,
+    params: SqlVendorConnectionParams,
   ): Promise<{ success: boolean; error?: string }> {
     const encoded = await this.jsonBody({ vendor, params });
     const response = await this.apiClient.request("/api/db-backup/test", {
@@ -213,27 +203,29 @@ export class RemoteDatabaseBackupClient {
       },
     });
     if (response.status < 200 || response.status >= 300) {
-      const body = await readJsonBody(response);
+      const body = await readErrorBody(response);
       throw new Error(errorBodyMessage(body, fallback));
     }
     const reader = response.body?.getReader();
     if (!reader) {
-      const body = parseJsonObject(await readRequiredJsonBody(response));
-      if (!body) throw new Error(fallback);
-      return toFullSyncResult(body, fallback);
+      return toFullSyncResult(
+        parseSchema(
+          nodeBackupFullSyncResultSchema,
+          await readRequiredJsonBody(response),
+          fallback,
+        ),
+      );
     }
 
     let finalResult: NodeBackupFullSyncResult = { success: true };
-    await forEachNdjsonEvent(reader, (event) => {
+    await forEachNdjsonEvent(reader, backupNdjsonEventSchema, (event) => {
       if (event.type === "progress") {
-        onProgress?.(toBackupProgressEvent(event));
+        onProgress?.(event);
       } else if (event.type === "done") {
-        finalResult = toFullSyncResult(event, fallback);
-      } else if (event.type === "error") {
+        finalResult = toFullSyncResult(event);
+      } else {
         const error = event.error;
-        throw new Error(
-          typeof error === "string" && error ? error : fallback,
-        );
+        throw new Error(error ? error : fallback);
       }
     });
     return finalResult;

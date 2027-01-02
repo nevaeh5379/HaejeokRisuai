@@ -12,16 +12,16 @@ import {
 import {
   commitTriggeredMessages,
   deleteChatMessages,
-  saveChatMessage,
+  loadChatMessages,
   snapshotTriggeredMessages,
 } from "../../storage/sql/messagePersistence";
+import { v4 } from "uuid";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
 import { GROUP_CHAT_KEYS } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
-import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { findCharacterIndexbyId } from "../../character/lookup";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../../gui/alert";
@@ -29,6 +29,7 @@ import { sayTTS } from "../tts/tts";
 import { risuChatParser } from "../../parser/parser.svelte";
 import { sendChat } from "../index.svelte";
 import { loadLoreBookV3Prompt } from "../lorebook/lorebook.svelte";
+import { parseJsonArrayLength } from "../boundaries/json";
 import { runTrigger } from "../scripts/triggers";
 
 export interface CommandTargetCoordinates {
@@ -170,7 +171,7 @@ type CommandHandler = (
   args: CommandArgs,
 ) => CommandResult | Promise<CommandResult>;
 
-const groupRoomTypeSchema = z.object({ type: z.literal("group") });
+const groupRoomTypeSchema = z.strictObject({ type: z.literal("group") });
 
 async function readCommandRoom(
   sql: ISqlStorage,
@@ -227,7 +228,7 @@ async function resolveCommandContext(
   if (!chatId) return null;
   const currentChat = await sql.chat.read(chatId, ...CHAT_READ_KEYS);
   if (!currentChat.id) return null;
-  const messages = await sql.message.list(currentChat.id, { mode: "full" });
+  const messages = await loadChatMessages(sql, currentChat.id);
   const chatTarget =
     currentChar.chaId && currentChat.id
       ? { characterId: currentChar.chaId, chatId: currentChat.id }
@@ -256,17 +257,6 @@ function collectMessageIds(
   return ids;
 }
 
-function parseStringArray(raw: string): string[] | null {
-  try {
-    const rawParsed: unknown = JSON.parse(raw);
-    const value = parseJsonValue(rawParsed);
-    if (!Array.isArray(value)) return null;
-    return value.map((item) => (typeof item === "string" ? item : String(item)));
-  } catch {
-    return null;
-  }
-}
-
 async function handleBtw(
   context: CommandContext,
   args: CommandArgs,
@@ -286,7 +276,13 @@ async function handleButtons(
 ): Promise<CommandResult> {
   const labels = args.namedArg.labels;
   if (!labels) return args.pipe;
-  const parsedLabels = parseStringArray(labels);
+  let parsedLabels: string[] | null = null;
+  try {
+    const parsed = z.array(z.string()).safeParse(JSON.parse(labels));
+    if (parsed.success) parsedLabels = parsed.data;
+  } catch {
+    return args.pipe;
+  }
   if (!parsedLabels) return args.pipe;
   return await alertSelect(parsedLabels);
 }
@@ -296,9 +292,20 @@ async function handleSend(
   args: CommandArgs,
   role: "user" | "char",
 ): Promise<CommandResult> {
-  await saveChatMessage(context.currentChat.id, {
+  const sql = await getSqlStorage();
+  await sql.message.create(context.currentChat.id, {
+    chatId: v4(),
+    illustrations: [],
     role,
     data: args.arg,
+    saying: "",
+    time: Date.now(),
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
   return args.pipe;
 }
@@ -321,7 +328,8 @@ async function handleComment(
   const last = context.messages.at(-1);
   if (last) {
     last.data += addition;
-    await saveChatMessage(context.currentChat.id, last);
+    const sql = await getSqlStorage();
+    await sql.message.update(last.chatId, { data: last.data });
   }
   return args.pipe;
 }
@@ -368,12 +376,8 @@ function handleLength(
   _context: CommandContext,
   args: CommandArgs,
 ): CommandResult {
-  try {
-    const parsed: unknown = JSON.parse(args.arg);
-    if (Array.isArray(parsed)) return parsed.length.toString();
-  } catch {
-    // Invalid JSON leaves the pipe unchanged.
-  }
+  const length = parseJsonArrayLength(args.arg);
+  if (length !== null) return length.toString();
   return args.pipe;
 }
 
@@ -393,9 +397,20 @@ async function handleMultiSend(
   if (clearMode) splited.shift();
   for (const entry of splited) {
     if (clearMode) await clearAllMessages(context);
-    await saveChatMessage(context.currentChat.id, {
+    const sql = await getSqlStorage();
+    await sql.message.create(context.currentChat.id, {
+      chatId: v4(),
+      illustrations: [],
       role: "user",
       data: entry,
+      saying: "",
+      time: Date.now(),
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
     await sendChat(-1);
   }
@@ -515,7 +530,7 @@ export async function processMultiCommand(
   for (let i = 0; i < command.length; i++) {
     const char = command[i];
     if (char === '"') quoteDepth = !quoteDepth;
-    else if (char === "|" && quoteDepth === false) {
+    else if (char === "|" && !quoteDepth) {
       splited.push(command.slice(lastIndex, i));
       lastIndex = i + 1;
     }

@@ -86,7 +86,7 @@ fi
 
 {
   printf 'BACKUP_CREATED_AT=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-  grep -E '^(POSTGRES_PASSWORD|RUSTFS_ACCESS_KEY|RUSTFS_SECRET_KEY|RISUAI_IMAGE_TAG|RISUAI_PORT|RUSTFS_API_PORT|RUSTFS_CONSOLE_PORT)=' .env || true
+  grep -E '^(POSTGRES_PASSWORD|RUSTFS_ACCESS_KEY|RUSTFS_SECRET_KEY|HAEJEOK_IMAGE_TAG|HAEJEOK_PORT|RUSTFS_API_PORT|RUSTFS_CONSOLE_PORT)=' .env || true
 } > backup/staging/deployment.env
 chmod 600 backup/staging/deployment.env
 

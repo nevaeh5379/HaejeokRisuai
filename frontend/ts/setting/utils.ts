@@ -1,39 +1,12 @@
-import { z } from "zod";
 import type { SettingItem, SettingContext, SettingKey } from "./types";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-
-const BLOCKED_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
-const ARRAY_INDEX_PATTERN = /^(0|[1-9]\d*)$/;
-
-/**
- * Reads a single dynamic property from a runtime object or array while blocking
- * prototype-polluting keys.
- * 프로토타입 오염 키를 차단하며 런타임 객체 또는 배열에서 단일 동적 속성을 읽음.
- *
- * @param target - Object or array to inspect. 검사할 객체 또는 배열.
- * @param key - Property name or array index. 속성 이름 또는 배열 인덱스.
- * @returns Property value, or `undefined` when missing or blocked. 속성 값, 없거나 차단되면 `undefined`.
- */
-function readSafeProperty(target: unknown, key: string): unknown {
-  if (BLOCKED_KEYS.has(key)) return undefined;
-  if (typeof target !== "object" || target === null) return undefined;
-  if (Array.isArray(target)) {
-    if (key === "length") return target.length;
-    if (!ARRAY_INDEX_PATTERN.test(key)) return undefined;
-    const item: unknown = target[Number(key)];
-    return item;
-  }
-  const parsed = z.object({ [key]: z.unknown() }).safeParse(target);
-  return parsed.success ? parsed.data[key] : undefined;
-}
+import {
+  buildNestedBindPathObject,
+  readSettingPathControlValue,
+  readSettingRootControlValue,
+  type SettingControlValue,
+} from "../boundaries/settings";
 import {
   isPresetStoreSettingKey,
   PRESET_STORE_SETTING_KEYS,
@@ -144,13 +117,16 @@ function findObjectSettingKey(candidate: string): SettingKey | undefined {
 
 
 /**
- * Reads a root setting value from an untrusted key string by walking the object.
- * 신뢰할 수 없는 키 문자열로 객체를 순회하며 루트 설정 값을 읽음.
+ * Reads a root setting value from a typed `SettingContext`.
+ * 타입된 `SettingContext`에서 루트 설정 값을 읽음.
  */
-function readSettingValue(key: string, ctx: SettingContext): unknown {
+function readRootObjectValue(
+  key: SettingKey,
+  ctx: SettingContext,
+): SettingFields[SettingKey] | undefined {
   const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
   if (presetKey !== undefined) return ctx.preset[presetKey];
-  return readSafeProperty(ctx.db, key);
+  return ctx.db[key];
 }
 
 /**
@@ -181,29 +157,33 @@ async function setSetting<K extends SettingKey>(
 export function getLabel(item: SettingItem): string {
   if (item.labelKey) {
     const localized = getMessageByKey(item.labelKey);
-    if (localized) return localized;
+    if (localized.length > 0) return localized;
   }
 
   return item.fallbackLabel ?? "";
 }
 
-export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown {
+export function getSettingValue(
+  item: SettingItem,
+  ctx: SettingContext,
+): SettingControlValue {
   if (item.getValue) return item.getValue(ctx);
-
   if (item.bindPath) {
-    const parts = item.bindPath.split(".");
-    const root = parts.shift();
-    // SettingPath checks the root and nested key when the item is defined.
-    let value: unknown =
-      root === undefined ? undefined : readSettingValue(root, ctx);
-    for (const part of parts) {
-      value = readSafeProperty(value, part);
-    }
-
-    return value;
+    return readSettingPathControlValue(
+      ctx.db,
+      ctx.preset,
+      item.bindPath,
+      PRESET_STORE_SETTING_KEYS,
+    );
   }
-  if (item.bindKey) return readSettingValue(item.bindKey, ctx);
-
+  if (item.bindKey) {
+    return readSettingRootControlValue(
+      ctx.db,
+      ctx.preset,
+      item.bindKey,
+      PRESET_STORE_SETTING_KEYS,
+    );
+  }
   return undefined;
 }
 
@@ -224,19 +204,12 @@ async function writeBindPathValue(
   if (root === undefined || leaf === undefined) return;
   const rootKey = findObjectSettingKey(root);
   if (rootKey === undefined) return;
-  const state = parseJsonObject(readSettingValue(root, ctx)) ?? {};
-  let obj: JsonObject = state;
-  for (const part of parts) {
-    const next = obj[part];
-    if (typeof next === "object" && next !== null && !Array.isArray(next)) {
-      obj = next;
-    } else {
-      const created: JsonObject = {};
-      obj[part] = created;
-      obj = created;
-    }
-  }
-  obj[leaf] = parseJsonValue(newValue) ?? null;
+  const state = buildNestedBindPathObject(
+    readRootObjectValue(rootKey, ctx),
+    parts,
+    leaf,
+    newValue ?? null,
+  );
   await setSetting(rootKey, state, ctx.preset.id);
 }
 

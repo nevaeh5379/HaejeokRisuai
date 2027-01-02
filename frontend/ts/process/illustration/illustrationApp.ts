@@ -1,4 +1,8 @@
 import {
+  onBoundaryError,
+  toBoundaryError,
+} from "@risuai/protocol/boundaries/error.ts";
+import {
   applyIllustrationAction,
   buildIllustrationPrompt,
   composeIllustrationPrompts,
@@ -44,10 +48,8 @@ import { LLMFormat } from "../../model/modellist";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
-import {
-  illustrationJobResponseSchema,
-  preparedSubmodelRequestSchema,
-} from "./illustrationSchemas";
+import { illustrationJobResponseSchema } from "./illustrationSchemas";
+import { parsePreparedSubmodelRequestText } from "./boundaries/submodelRequest";
 import {
   illustrationReader,
   readTargetMessage,
@@ -379,7 +381,7 @@ const runner = createIllustrationRunner({
 async function serverRequest(
   storage: NodeStorage,
   path: string,
-  body?: unknown,
+  body?: IllustrationJobRequest,
 ): Promise<IllustrationJobResponse> {
   const response = await storage.apiClient.request(path, {
     method: body ? "POST" : "GET",
@@ -395,21 +397,9 @@ async function serverRequest(
       response.status,
     );
   }
-  const rawResponse: unknown = await response.json();
-  const parsed = illustrationJobResponseSchema.safeParse(rawResponse);
+  const parsed = illustrationJobResponseSchema.safeParse(await response.json());
   if (!parsed.success) {
     throw new Error("Invalid illustration server response");
-  }
-  return parsed.data;
-}
-
-function parsePreparedSubmodelRequest(text: string) {
-  const raw: unknown = JSON.parse(text);
-  const parsed = preparedSubmodelRequestSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new Error(
-      "This submodel cannot prepare a server illustration request",
-    );
   }
   return parsed.data;
 }
@@ -435,12 +425,7 @@ async function prepareTagRequest(
         : "Unable to prepare the submodel request",
     );
   }
-  const prepared = parsePreparedSubmodelRequest(response.result);
-  return {
-    url: prepared.url,
-    headers: prepared.headers ?? {},
-    body: prepared.body,
-  };
+  return parsePreparedSubmodelRequestText(response.result);
 }
 
 async function locateValidSubmissionSlot(
@@ -492,7 +477,7 @@ async function prepareServerSubmission(
 
 async function shouldIgnoreServerDispatchFailure(
   target: IllustrationTarget,
-  error: unknown,
+  error: Error,
 ): Promise<boolean> {
   const recovered = await queryServerIllustration(target);
   if (recovered) return true;
@@ -515,7 +500,9 @@ async function enqueueServerSubmission(
     try {
       await serverRequest(storage, "/api/illustrations/jobs", prepared);
     } catch (error) {
-      if (await shouldIgnoreServerDispatchFailure(target, error)) return;
+      if (await shouldIgnoreServerDispatchFailure(target, toBoundaryError(error))) {
+        return;
+      }
       throw error;
     }
   });
@@ -524,7 +511,7 @@ async function enqueueServerSubmission(
 async function markSubmissionFailed(
   target: IllustrationTarget,
   version: number,
-  error: unknown,
+  error: Error,
 ): Promise<void> {
   await update(target, version, ({ item }) => {
     item.status = "failed";
@@ -571,7 +558,7 @@ async function submit(
       await runner.run(target, item.version);
     }
   } catch (error) {
-    await markSubmissionFailed(target, item.version, error);
+    await markSubmissionFailed(target, item.version, toBoundaryError(error));
   } finally {
     submissions.delete(key);
     contexts.delete(key);
@@ -710,7 +697,7 @@ async function locateActionSlot(
   const message = resolved?.chat.message.find(
     (entry) => entry.chatId === target.messageId,
   );
-  const item = message?.illustrations?.find(
+  const item = message?.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (!resolved || !message || !item || !message.data.includes(item.token)) {
@@ -840,10 +827,12 @@ export async function queryServerIllustration(
     });
     statusQueries.set(key, task);
   }
-  return task.catch((error) => {
-    if (throwOnFailure) throw error;
-    return null;
-  });
+  return task.catch(
+    onBoundaryError((error) => {
+      if (throwOnFailure) throw error;
+      return null;
+    }),
+  );
 }
 
 /** Refreshes only an already resident slot when its server commit notification arrives. */
@@ -861,7 +850,7 @@ export async function refreshServerIllustration(
 ): Promise<void> {
   const storage = await getSqlStorage();
   const located = await readTargetMessage(storage, target);
-  const item = located?.message.illustrations?.find(
+  const item = located?.message.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (item?.executor !== "server") return Promise.resolve();
@@ -903,7 +892,7 @@ async function locateRecoverSlot(
   const storage = await getSqlStorage();
   const located = await readTargetMessage(storage, target);
   const message = located?.message;
-  const item = message?.illustrations?.find(
+  const item = message?.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (!message || !item || !isIllustrationBusy(item.status)) return null;

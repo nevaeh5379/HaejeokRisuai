@@ -3,17 +3,14 @@
   import { JsonView, collapseAllNested } from "@humanspeak/svelte-json-view-lite";
   import * as m from "src/paraglide/messages";
   import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
+  import { parseViewerJsonObject } from "src/ts/boundaries/jsonFormat";
 
   let { workflow = $bindable() }: { workflow: string } = $props();
   let editing = $state(untrack(() => !workflow.trim()));
   let validationError = $state("");
 
   function parseWorkflow(): object {
-    const value: unknown = JSON.parse(workflow);
-    if (value === null || typeof value !== "object") {
-      throw new Error(m.comfyWorkflows_invalidJson());
-    }
-    return value;
+    return parseViewerJsonObject(workflow, m.comfyWorkflows_invalidJson());
   }
 
   // Keep only the selected workflow parsed, and release its tree while editing.

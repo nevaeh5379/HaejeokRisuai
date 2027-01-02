@@ -33,6 +33,8 @@ export async function updateHeightMode(heightMode?: string): Promise<void> {
     case "percent":
       root.style.setProperty("--risu-height-size", "100%");
       break;
+    default:
+      break;
   }
 }
 

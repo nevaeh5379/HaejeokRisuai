@@ -15,8 +15,11 @@ import { basename } from "@tauri-apps/api/path";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isIOS, isTauri } from "src/ts/core/platform";
 import { hasKnownMimeType } from "../media/mimeType";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+import {
+  jsonSchemaDocumentSchema,
+  type JsonSchemaDocument,
+  type JsonSchemaPrimitive,
+} from "@risuai/protocol/domain/jsonSchema.ts";
 
 export { TagList, searchTagList } from "./tagList";
 export { languageCodes } from "./languageCodes";
@@ -86,12 +89,10 @@ export function messageForm(arg: Message[], loadPages: number) {
   for (let i = 0; i < arg.length; i++) {
     const m = arg[i];
     a.unshift({
-      role: m.role,
+      ...m,
       data: reformatContent(m.data),
       index: i,
-      saying: m.saying,
-      chatId: m.chatId ?? "none",
-      generationInfo: m.generationInfo,
+      chatId: m.chatId || "none",
     });
   }
   return a.slice(0, loadPages);
@@ -101,7 +102,9 @@ export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function checkNullish(data: unknown) {
+export function checkNullish(
+  data: object | string | number | boolean | null | undefined,
+): boolean {
   return data === undefined || data === null;
 }
 
@@ -701,7 +704,7 @@ interface SimplifiedSchema {
   properties?: { [key: string]: SimplifiedSchema };
   required?: string[];
   items?: SimplifiedSchema;
-  enum?: JsonValue[];
+  enum?: JsonSchemaPrimitive[];
   format?: string;
   nullable?: boolean;
   maxLength?: number;
@@ -716,58 +719,17 @@ interface SimplifiedSchema {
  * Collapses a ["null", "x"] type union into a single raw type plus nullable.
  * ["null", "x"] 타입 유니언을 단일 원시 타입과 nullable로 접음.
  */
-function resolvedSchemaType(type: JsonValue | undefined): {
+function resolvedSchemaType(type: string | string[] | undefined): {
   type: string | undefined;
   nullable: boolean;
 } {
   if (Array.isArray(type)) {
-    const nullable = type.some((item) => item === "null");
-    for (const item of type) {
-      if (item !== "null" && typeof item === "string") {
-        return { type: item, nullable };
-      }
-    }
-    return { type: undefined, nullable };
+    const nullable = type.includes("null");
+    const nonNull = type.find((item) => item !== "null");
+    return { type: nonNull, nullable };
   }
   if (typeof type === "string") return { type, nullable: false };
   return { type: undefined, nullable: false };
-}
-
-/**
- * Reads an optional number field from a parsed schema object.
- * 파싱된 스키마 객체에서 선택적 숫자 필드를 읽음.
- */
-function numberField(value: JsonValue | undefined): number | undefined {
-  return typeof value === "number" ? value : undefined;
-}
-
-/**
- * Reads a string-array field, returning undefined when an item is not a string.
- * 문자열 배열 필드를 읽되, 문자열이 아닌 항목이 있으면 undefined를 반환함.
- */
-function stringListField(value: JsonValue | undefined): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const items: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") return undefined;
-    items.push(item);
-  }
-  return items;
-}
-
-/**
- * Simplifies one nested schema node, returning undefined for invalid nodes.
- * 하나의 중첩된 스키마 노드를 단순화하며 잘못된 노드는 undefined를 반환함.
- */
-function simplifySchemaChild(
-  value: JsonValue | undefined,
-): SimplifiedSchema | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const parsed = parseJsonObject(value);
-  if (parsed === null) return undefined;
-  return simplifySchemaObjectBody(parsed);
 }
 
 /**
@@ -776,22 +738,13 @@ function simplifySchemaChild(
  */
 function copySimplifiedProperties(
   result: SimplifiedSchema,
-  schema: JsonObject,
+  schema: JsonSchemaDocument,
 ): void {
-  const properties = schema.properties;
-  if (
-    !properties ||
-    typeof properties !== "object" ||
-    Array.isArray(properties)
-  ) {
-    return;
-  }
-  for (const key in properties) {
-    const child = simplifySchemaChild(properties[key]);
-    const target: { [key: string]: SimplifiedSchema } =
-      result.properties ?? {};
-    result.properties = target;
-    if (child) target[key] = child;
+  if (!schema.properties) return;
+  const target: { [key: string]: SimplifiedSchema } = result.properties ?? {};
+  result.properties = target;
+  for (const [key, child] of Object.entries(schema.properties)) {
+    target[key] = simplifySchemaObjectBody(child);
   }
 }
 
@@ -801,14 +754,15 @@ function copySimplifiedProperties(
  */
 function applyObjectFields(
   result: SimplifiedSchema,
-  schema: JsonObject,
+  schema: JsonSchemaDocument,
   rawType: string | undefined,
 ): void {
   if (rawType !== "object") return;
   result.properties = {};
   copySimplifiedProperties(result, schema);
-  const required = stringListField(schema.required);
-  if (required && required.length > 0) result.required = required;
+  if (schema.required && schema.required.length > 0) {
+    result.required = schema.required;
+  }
 }
 
 /**
@@ -817,12 +771,11 @@ function applyObjectFields(
  */
 function applyArrayField(
   result: SimplifiedSchema,
-  schema: JsonObject,
+  schema: JsonSchemaDocument,
   rawType: string | undefined,
 ): void {
   if (rawType !== "array") return;
-  const items = simplifySchemaChild(schema.items);
-  if (items) result.items = items;
+  if (schema.items) result.items = simplifySchemaObjectBody(schema.items);
 }
 
 /**
@@ -831,16 +784,14 @@ function applyArrayField(
  */
 function applyStringFields(
   result: SimplifiedSchema,
-  schema: JsonObject,
+  schema: JsonSchemaDocument,
   rawType: string | undefined,
 ): void {
   if (rawType !== "string") return;
-  const enumValues = schema.enum;
-  if (Array.isArray(enumValues) && enumValues.length > 0) {
-    result.enum = enumValues;
+  if (schema.enum && schema.enum.length > 0) {
+    result.enum = schema.enum;
   }
-  const format = schema.format;
-  if (typeof format === "string" && format) result.format = format;
+  if (schema.format) result.format = schema.format;
 }
 
 /**
@@ -849,21 +800,20 @@ function applyStringFields(
  */
 function applyCommonFields(
   result: SimplifiedSchema,
-  schema: JsonObject,
+  schema: JsonSchemaDocument,
   typeNullable: boolean,
 ): void {
   if (typeNullable || schema.nullable) result.nullable = true;
-  const maxLength = numberField(schema.maxLength);
-  if (maxLength !== undefined) result.maxLength = maxLength;
-  const minLength = numberField(schema.minLength);
-  if (minLength !== undefined) result.minLength = minLength;
-  const minProperties = numberField(schema.minProperties);
-  if (minProperties !== undefined) result.minProperties = minProperties;
-  const maxProperties = numberField(schema.maxProperties);
-  if (maxProperties !== undefined) result.maxProperties = maxProperties;
-  const description = schema.description;
-  if (typeof description === "string" && description) {
-    result.description = description;
+  if (schema.maxLength !== undefined) result.maxLength = schema.maxLength;
+  if (schema.minLength !== undefined) result.minLength = schema.minLength;
+  if (schema.minProperties !== undefined) {
+    result.minProperties = schema.minProperties;
+  }
+  if (schema.maxProperties !== undefined) {
+    result.maxProperties = schema.maxProperties;
+  }
+  if (schema.description) {
+    result.description = schema.description;
   }
 }
 
@@ -871,23 +821,22 @@ function applyCommonFields(
  * Applies anyOf subschemas to the result.
  * anyOf 하위 스키마를 결과에 적용함.
  */
-function applyAnyOfField(result: SimplifiedSchema, schema: JsonObject): void {
-  const anyOf = schema.anyOf;
-  if (!Array.isArray(anyOf) || anyOf.length === 0) return;
-  console.log("anyOf", anyOf);
-  const simplified: SimplifiedSchema[] = [];
-  for (const item of anyOf) {
-    const child = simplifySchemaChild(item);
-    if (child) simplified.push(child);
-  }
-  result.anyOf = simplified;
+function applyAnyOfField(
+  result: SimplifiedSchema,
+  schema: JsonSchemaDocument,
+): void {
+  if (!schema.anyOf || schema.anyOf.length === 0) return;
+  console.log("anyOf", schema.anyOf);
+  result.anyOf = schema.anyOf.map((item) => simplifySchemaObjectBody(item));
 }
 
 /**
  * Simplifies a parsed schema object by applying every field group.
  * 파싱된 스키마 객체에 모든 필드 그룹을 적용해 단순화함.
  */
-function simplifySchemaObjectBody(schema: JsonObject): SimplifiedSchema {
+function simplifySchemaObjectBody(
+  schema: JsonSchemaDocument,
+): SimplifiedSchema {
   const resolved = resolvedSchemaType(schema.type);
   const rawType = resolved.type;
   const result: SimplifiedSchema = {};
@@ -901,25 +850,20 @@ function simplifySchemaObjectBody(schema: JsonObject): SimplifiedSchema {
 }
 
 export function simplifySchema(
-  schema: unknown,
+  schema: object | null | undefined,
   args: {
     upperType?: boolean;
   } = {},
 ) {
   void args; // The legacy options bag is accepted but never read.
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
-    console.error("Schema is not an object", schema);
-    return schema;
-  }
-
-  const parsed = parseJsonObject(schema);
-  if (parsed === null) {
+  const parsed = jsonSchemaDocumentSchema.safeParse(schema);
+  if (!parsed.success) {
     console.error("Schema is not an object", schema);
     return schema;
   }
 
   console.log("schema", schema);
-  return simplifySchemaObjectBody(parsed);
+  return simplifySchemaObjectBody(parsed.data);
 }
 
 export const prebuiltAssetCommand = `

@@ -5,6 +5,21 @@
 import http from "node:http";
 import https from "node:https";
 import type { Readable } from "node:stream";
+import { copyAllowedHeaders } from "../http/headerValues.ts";
+
+const BLOCKED_JOB_HEADERS = new Set([
+  "connection",
+  "content-length",
+  "host",
+  "proxy-authorization",
+  "proxy-authenticate",
+  "risu-auth",
+  "risu-timeout-ms",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_TIMEOUT_MS = 60 * 60 * 1000;
@@ -27,7 +42,7 @@ export interface UpstreamResponse {
 }
 
 /** Clamps the requested job timeout into the allowed range (ms). 요청된 작업 제한 시간을 허용 범위(ms) 안으로 조정한다. */
-export function normalizeTimeout(value: unknown): number {
+export function normalizeTimeout(value: number | string | null | undefined): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_TIMEOUT_MS;
   return Math.min(MAX_TIMEOUT_MS, Math.max(1, Math.floor(parsed)));
@@ -37,28 +52,12 @@ export function normalizeTimeout(value: unknown): number {
  * Copies caller headers, dropping hop-by-hop and proxy-auth headers so secrets are never journaled.
  * 비밀 정보가 저널에 남지 않도록 홉별 및 프록시 인증 헤더를 제거해 복사한다.
  */
-export function normalizeHeaders(input: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!input || typeof input !== "object" || Array.isArray(input)) return out;
-  const blocked = new Set([
-    "connection",
-    "content-length",
-    "host",
-    "proxy-authorization",
-    "proxy-authenticate",
-    "risu-auth",
-    "risu-timeout-ms",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-  ]);
-  for (const [rawKey, rawValue] of Object.entries(input)) {
-    const value = typeof rawValue === "string" ? rawValue : null;
-    if (value === null) continue;
-    const key = rawKey.toLowerCase();
-    if (!blocked.has(key)) out[key] = value;
-  }
+export function normalizeHeaders(
+  input?: Record<string, string>,
+): Record<string, string> {
+  const out = copyAllowedHeaders(input, BLOCKED_JOB_HEADERS, {
+    lowercase: true,
+  });
   out["accept-encoding"] = "identity";
   return out;
 }

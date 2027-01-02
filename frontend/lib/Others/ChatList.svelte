@@ -155,9 +155,17 @@
                         const member = await findCharacterbyId(c)
                         initialMessages.push({
                             chatId: v4(),
+                            illustrations: [],
                             saying: c,
                             role: 'char',
                             data: member.firstMessage,
+                            time: Date.now(),
+                            generationInfo: {},
+                            promptInfo: {},
+                            name: '',
+                            otherUser: false,
+                            disabled: false,
+                            isComment: false,
                         })
                     }
                 }

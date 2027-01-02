@@ -1,100 +1,92 @@
 // @vitest-environment node
 
 import { describe, expect, test } from "vitest";
-import { splitLore as splitSqliteLore } from "../../drivers/sqlite/codecs/relationalCodecLore.ts";
+import { splitLore } from "../../drivers/common/codecs/relationalCodecLore.ts";
 import { storedMessageRelatedSchema } from "../../drivers/common/messageRelationSchemas.ts";
-import { rebuildMessage as rebuildSqliteMessage } from "../../drivers/sqlite/codecs/relationalCodecMessage.ts";
+import { rebuildMessage } from "../../drivers/common/codecs/relationalCodecMessage.ts";
 import {
-  coreBoolean as sqliteCoreBoolean,
-  coreNumber as sqliteCoreNumber,
-  nullableBoolean as sqliteNullableBoolean,
-  nullableNumber as sqliteNullableNumber,
-} from "../../drivers/sqlite/codecs/relationalCodecCore.ts";
-import { splitLore as splitPostgresLore } from "../../drivers/postgres/relationalCodecLore.ts";
-import { rebuildMessage as rebuildPostgresMessage } from "../../drivers/postgres/relationalCodecMessage.ts";
-import {
-  coreBoolean as postgresCoreBoolean,
-  coreNumber as postgresCoreNumber,
-  nullableBoolean as postgresNullableBoolean,
-  nullableNumber as postgresNullableNumber,
-} from "../../drivers/postgres/relationalCodecCore.ts";
+  coreBoolean,
+  coreNumber,
+  nullableBoolean,
+  nullableNumber,
+} from "../../drivers/common/codecs/relationalCodecCore.ts";
+import type { loreBook } from "../../shared/protocol/domain/database.ts";
+import type { Illustration } from "../../shared/protocol/src/illustration.ts";
 
-describe("splitLore numeric and boolean coercion", () => {
-  test("coerces stringified, empty, and non-finite lorebook fields in SQLite and PostgreSQL", () => {
-    const entries = [
-      {
-        key: "hero",
-        secondkey: "",
-        insertorder: "100",
-        comment: "stringified fields",
-        content: "lore body",
-        mode: "normal",
-        alwaysActive: 1,
-        selective: "false",
-        activationPercent: "",
-        bookVersion: "2",
-        useRegex: "true",
-      },
-      {
-        key: "villain",
-        secondkey: "",
-        insertorder: "",
-        comment: "numeric string & non-finite",
-        content: "lore body 2",
-        mode: "normal",
-        alwaysActive: false,
-        selective: false,
-        activationPercent: "75.5",
-        bookVersion: Number.NaN,
-        useRegex: 0,
-      },
-    ];
+const SAMPLE_LORE: loreBook[] = [
+  {
+    key: "hero",
+    secondkey: "",
+    insertorder: 100,
+    comment: "optional fields set",
+    content: "lore body",
+    mode: "normal",
+    alwaysActive: true,
+    selective: false,
+    extentions: { risu_case_sensitive: true },
+    activationPercent: 50,
+    bookVersion: 2,
+    useRegex: true,
+    id: "lore-1",
+    folder: "folder-1",
+    loreCache: { key: "k", data: ["a", "b"] },
+  },
+  {
+    key: "villain",
+    secondkey: "",
+    insertorder: Number.NaN,
+    comment: "non-finite numeric fields",
+    content: "lore body 2",
+    mode: "constant",
+    alwaysActive: false,
+    selective: false,
+    activationPercent: 75.5,
+    bookVersion: Number.NaN,
+    useRegex: false,
+  },
+];
 
-    for (const splitLore of [splitSqliteLore, splitPostgresLore]) {
-      const rows = splitLore({ character_id: "char-1" }, entries);
-      expect(rows[0]).toMatchObject({
-        insert_order: 100,
-        always_active: true,
-        selective: false,
-        activation_percent: null,
-        book_version: 2,
-        use_regex: true,
-      });
-      expect(rows[1]).toMatchObject({
-        insert_order: 0,
-        activation_percent: 75.5,
-        book_version: null,
-        use_regex: false,
-      });
-    }
+describe("splitLore domain contract and sanitization", () => {
+  test("maps typed loreBook entries and handles non-finite numbers", () => {
+    const rows = splitLore({ character_id: "char-1" }, SAMPLE_LORE);
+    expect(rows[0]).toMatchObject({
+      insert_order: 100,
+      always_active: true,
+      selective: false,
+      case_sensitive: true,
+      activation_percent: 50,
+      book_version: 2,
+      use_regex: true,
+      lore_id: "lore-1",
+      folder: "folder-1",
+      cache_payload: { key: "k", data: ["a", "b"] },
+    });
+    expect(rows[1]).toMatchObject({
+      insert_order: 0,
+      case_sensitive: null,
+      activation_percent: 75.5,
+      book_version: null,
+      use_regex: false,
+    });
+  });
+
+  test("rejects NUL bytes in lorebook keys", () => {
+    expect(() =>
+      splitLore({ character_id: "char-1" }, [
+        { ...SAMPLE_LORE[0], key: "bad\0key" },
+      ]),
+    ).toThrow("includes \\0.");
   });
 });
 
 describe("relational codec scalar coercion", () => {
   test("preserves NUL-byte rejection while handling malformed legacy scalar values", () => {
-    const codecs = [
-      {
-        nullableNumber: sqliteNullableNumber,
-        coreNumber: sqliteCoreNumber,
-        nullableBoolean: sqliteNullableBoolean,
-        coreBoolean: sqliteCoreBoolean,
-      },
-      {
-        nullableNumber: postgresNullableNumber,
-        coreNumber: postgresCoreNumber,
-        nullableBoolean: postgresNullableBoolean,
-        coreBoolean: postgresCoreBoolean,
-      },
-    ];
-
-    for (const codec of codecs) {
-      expect(codec.nullableNumber("invalid")).toBeNull();
-      expect(codec.coreNumber("invalid", 42)).toBe(42);
-      expect(codec.nullableBoolean("maybe")).toBeNull();
-      expect(codec.coreBoolean("maybe", true)).toBe(true);
-      expect(() => codec.nullableNumber("12\0")).toThrow("includes \\0.");
-      expect(() => codec.nullableBoolean("true\0")).toThrow("includes \\0.");
-    }
+    expect(nullableNumber("invalid")).toBeNull();
+    expect(coreNumber("invalid", 42)).toBe(42);
+    expect(nullableBoolean("maybe")).toBeNull();
+    expect(coreBoolean("maybe", true)).toBe(true);
+    expect(() => nullableNumber("12\0")).toThrow("includes \\0.");
+    expect(() => nullableBoolean("true\0")).toThrow("includes \\0.");
   });
 });
 
@@ -111,8 +103,18 @@ const BASE_STORED_MESSAGE_ROW = {
   is_comment: null,
 };
 
+const ILLUSTRATION: Illustration = {
+  id: "ill-1",
+  token: "token-1",
+  status: "complete",
+  version: 1,
+  sourceHash: "hash-1",
+  executor: "app",
+  runId: "run-1",
+};
+
 const VALID_STORED_RELATED = {
-  attributes: [{ key: "customFlag", value: true }],
+  attributes: [{ key: "illustrations", value: [ILLUSTRATION] }],
   generation: {
     model: "claude-4",
     generation_id: null,
@@ -160,29 +162,24 @@ describe("storedMessageRelatedSchema and rebuildMessage", () => {
     ).toBe(false);
   });
 
-  test("rebuilds generationInfo, promptInfo, and attributes without leaking undefined as null or NaN", () => {
-    for (const rebuildMessage of [
-      rebuildSqliteMessage,
-      rebuildPostgresMessage,
-    ]) {
-      const rebuilt = rebuildMessage(
-        BASE_STORED_MESSAGE_ROW,
-        VALID_STORED_RELATED,
-      );
-      expect(rebuilt.generationInfo).toEqual({
-        model: "claude-4",
-        inputTokens: 120,
-        stageTiming: { stage1: 12.5, stage4: 4.25 },
-      });
-      expect(rebuilt.promptInfo).toEqual({
-        promptName: "Main Preset",
-        promptToggles: [
-          { key: "cot", value: "1" },
-          { key: "empty", value: null },
-        ],
-        promptText: [{ role: "system", content: "Stay in character." }],
-      });
-      expect(rebuilt.customFlag).toBe(true);
-    }
+  test("rebuilds generationInfo, promptInfo, and illustrations without leaking undefined as null or NaN", () => {
+    const rebuilt = rebuildMessage(
+      BASE_STORED_MESSAGE_ROW,
+      VALID_STORED_RELATED,
+    );
+    expect(rebuilt.generationInfo).toEqual({
+      model: "claude-4",
+      inputTokens: 120,
+      stageTiming: { stage1: 12.5, stage4: 4.25 },
+    });
+    expect(rebuilt.promptInfo).toEqual({
+      promptName: "Main Preset",
+      promptToggles: [
+        { key: "cot", value: "1" },
+        { key: "empty", value: null },
+      ],
+      promptText: [{ role: "system", content: "Stay in character." }],
+    });
+    expect(rebuilt.illustrations).toEqual([ILLUSTRATION]);
   });
 });

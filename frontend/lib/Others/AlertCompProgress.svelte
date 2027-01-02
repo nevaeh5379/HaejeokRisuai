@@ -21,12 +21,12 @@
   const progressSteps = $derived($alertStore.progressSteps ?? []);
   const progressStepIndex = $derived.by(() => {
     if (progressSteps.length === 0) return -1;
-    const current = Number($alertStore.progressStep ?? 0);
+    const current = $alertStore.progressStep ?? 0;
     if (!Number.isFinite(current)) return 0;
     return Math.max(0, Math.min(progressSteps.length - 1, Math.floor(current)));
   });
   const progressStepRatio = $derived.by(() => {
-    const ratio = Number($alertStore.progressStepRatio ?? 0);
+    const ratio = $alertStore.progressStepRatio ?? 0;
     return Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
   });
   const progressStepTravel = $derived.by(() => {

@@ -11,7 +11,9 @@ import { openURL, VirtualWriter } from "../../core/globalApi.svelte";
 import { showRealmInfoStore } from "../../realm/realmStore";
 import { checkCharOrder } from "../order";
 import { exportCharacterCard } from "./export";
-import { importCharacterCardSpec, importCharacterProcess } from "./import";
+import { importCharacterProcess } from "./import";
+import { importCardSpec } from "./importCardSpec";
+import { charaCardV3Schema } from "./importTypes";
 import {
   canAccessRealmCreator,
   fetchRealmInfo,
@@ -20,89 +22,14 @@ import {
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-/**
- * Wraps an optional schema so `null` values in external JSON normalize to `undefined`.
- * 외부 JSON에서 `null`로 전달되는 선택 필드를 `undefined`로 정규화하는 래퍼.
- */
-function nullishOptional<T extends z.ZodType>(schema: T) {
-  return schema.nullish().transform((v) => v ?? undefined);
-}
-
-/** Zod schema for one v3 lorebook entry. v3 loreBook 엔트리 하나의 Zod 스키마. */
-const lorebookEntrySchema = z.object({
-  keys: z.array(z.string()),
-  content: z.string(),
-  extensions: z.record(z.string(), z.unknown()),
-  enabled: z.boolean(),
-  insertion_order: z.number(),
-  use_regex: z.boolean(),
-  case_sensitive: nullishOptional(z.boolean()),
-  name: nullishOptional(z.string()),
-  priority: nullishOptional(z.number()),
-  id: nullishOptional(z.number()),
-  comment: nullishOptional(z.string()),
-  selective: nullishOptional(z.boolean()),
-  secondary_keys: nullishOptional(z.array(z.string())),
-  position: nullishOptional(z.enum(["before_char", "after_char"])),
-  constant: nullishOptional(z.boolean()),
-});
-
-/** Zod schema for a v3 character card. v3 캐릭터 카드의 Zod 스키마. */
-const characterCardV3Schema = z.object({
-  spec: z.literal("chara_card_v3"),
-  spec_version: z.literal("3.0"),
-  data: z.object({
-    name: z.string(),
-    description: z.string(),
-    tags: z.array(z.string()),
-    creator: z.string(),
-    character_version: z.string(),
-    mes_example: z.string(),
-    extensions: z.record(z.string(), z.unknown()),
-    system_prompt: z.string(),
-    post_history_instructions: z.string(),
-    first_mes: z.string(),
-    alternate_greetings: z.array(z.string()),
-    personality: z.string(),
-    scenario: z.string(),
-    creator_notes: z.string(),
-    character_book: nullishOptional(
-      z.object({
-        name: nullishOptional(z.string()),
-        description: nullishOptional(z.string()),
-        scan_depth: nullishOptional(z.number()),
-        token_budget: nullishOptional(z.number()),
-        recursive_scanning: nullishOptional(z.boolean()),
-        extensions: z.record(z.string(), z.unknown()),
-        entries: z.array(lorebookEntrySchema),
-      }),
-    ),
-    assets: nullishOptional(
-      z.array(
-        z.object({
-          type: z.string(),
-          uri: z.string(),
-          name: z.string(),
-          ext: z.string(),
-        }),
-      ),
-    ),
-    nickname: nullishOptional(z.string()),
-    creator_notes_multilingual: nullishOptional(
-      z.record(z.string(), z.string()),
-    ),
-    source: nullishOptional(z.array(z.string())),
-    group_only_greetings: z.array(z.string()).default([]),
-    creation_date: nullishOptional(z.number()),
-    modification_date: nullishOptional(z.number()),
-  }),
-});
-
 /** Zod schema for a hub JSON download response. 허브 JSON 다운로드 응답의 Zod 스키마. */
 const hubDownloadSchema = z.object({
-  card: characterCardV3Schema,
+  card: charaCardV3Schema,
   img: z.string(),
 });
+
+/** Parsed hub JSON download response. 파싱된 허브 JSON 다운로드 응답. */
+type HubDownload = z.infer<typeof hubDownloadSchema>;
 
 export const getRealmInfo = async (realmPath: string) => {
   const url = new URL(location.href);
@@ -225,19 +152,17 @@ async function importBinaryHubCard(
  * JSON 허브 카드 응답을 저장소에 가져옵니다.
  */
 async function importJsonHubCard(
-  parsed: unknown,
+  download: HubDownload,
   id: string,
   forceRedirect?: boolean,
 ): Promise<void> {
-  const download = hubDownloadSchema.parse(parsed);
   const data = download.card;
   data.data.extensions.risuRealmImportId = id;
 
-  await importCharacterCardSpec(
-    data,
-    await getHubResources(download.img),
-    "hub",
-  );
+  await importCardSpec(data, {
+    img: await getHubResources(download.img),
+    mode: "hub",
+  });
   await checkCharOrder();
   const sql = await getSqlStorage();
   const count = await sql.character.count();
@@ -289,8 +214,11 @@ export async function downloadRisuHub(
       return;
     }
 
-    const parsed: unknown = await res.json();
-    await importJsonHubCard(parsed, id, arg.forceRedirect);
+    await importJsonHubCard(
+      hubDownloadSchema.parse(await res.json()),
+      id,
+      arg.forceRedirect,
+    );
   } catch (error) {
     console.error(error);
     if (error instanceof Error) console.log(error.stack);

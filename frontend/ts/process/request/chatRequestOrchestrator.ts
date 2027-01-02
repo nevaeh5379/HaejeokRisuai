@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { openAIChatSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import { executeChatRequestFallbacks } from "@risuai/chat-core/requestLoop.ts";
 import { risuEscape, risuUnescape } from "../../parser/parser.svelte";
 import { pluginV2 } from "../../plugins/plugins.svelte";
@@ -18,6 +19,7 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { getTools } from "../mcp/mcp";
 import { runTrigger } from "../scripts/triggers";
 import { requestChatDataMain } from "./request";
@@ -61,26 +63,7 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "activeBtwSessionId",
 ];
 
-const triggerMultiModalSchema = z.object({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-
-const triggerChatSchema = z.object({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  multimodals: z.array(triggerMultiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
-
-const triggerChatListSchema = z.array(triggerChatSchema);
+const triggerChatListSchema = z.array(openAIChatSchema);
 
 /**
  * Loads all persisted fields of a character directly from SQL storage.
@@ -139,7 +122,7 @@ async function loadChatViewById(
 ): Promise<ChatFields & { message: Message[] }> {
   const [fields, messages] = await Promise.all([
     sql.chat.read(chatId, ...CHAT_READ_KEYS),
-    sql.message.list(chatId, { mode: "full" }),
+    loadChatMessages(sql, chatId),
   ]);
   return { ...fields, message: messages };
 }
@@ -346,10 +329,9 @@ function parseTriggerFormated(
   displayData: string | undefined,
   fallback: OpenAIChat[],
 ): OpenAIChat[] {
-  const parsedJson: unknown = JSON.parse(
-    displayData ?? JSON.stringify(fallback),
+  const parsed = triggerChatListSchema.safeParse(
+    JSON.parse(displayData ?? JSON.stringify(fallback)),
   );
-  const parsed = triggerChatListSchema.safeParse(parsedJson);
   if (!parsed.success) throw new Error("Invalid return");
   return parsed.data;
 }

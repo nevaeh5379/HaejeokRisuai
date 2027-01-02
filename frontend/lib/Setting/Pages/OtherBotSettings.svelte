@@ -186,7 +186,7 @@
             <div class="flex items-center mt-2">
                 <Check bind:check={appSettings.sdConfig.enable_hr} name='Enable Hires'/>
             </div>
-            {#if appSettings.sdConfig.enable_hr === true}
+            {#if appSettings.sdConfig.enable_hr}
                 <span class="text-textcolor">denoising_strength</span>
                 <NumberInput size="sm" marginBottom  min={0} max={10} bind:value={appSettings.sdConfig.denoising_strength}/>
                 <span class="text-textcolor">hr_scale</span>

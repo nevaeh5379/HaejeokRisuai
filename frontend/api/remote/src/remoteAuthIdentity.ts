@@ -1,12 +1,19 @@
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { readJsonBody } from "./jsonBody";
+import {
+  jwkPublicKeyCoreSchema,
+  type AuthJwtHeader,
+  type AuthJwtPayload,
+  type LoginPublicKey,
+} from "@risuai/protocol/domain/auth.ts";
+import { errorBodyMessage, readErrorBody } from "./jsonBody";
 import { getKeypairStore, saveKeypairStore, type StoredKeyPair } from "./keypairStore";
 import type { NodeApiClient } from "./nodeApiClient";
 
 export interface RemoteAuthKeyPair {
   privateKey: Uint8Array;
-  publicKey: JsonWebKey;
+  publicKey: LoginPublicKey;
 }
+
+const storedPublicKeySchema = jwkPublicKeyCoreSchema.pick({ x: true, y: true });
 
 export type RemoteKeyPairLoader = (
   name: string,
@@ -14,7 +21,7 @@ export type RemoteKeyPairLoader = (
 export type RemoteKeyPairSaver = (
   name: string,
   keyPair: RemoteAuthKeyPair,
-) => Promise<unknown>;
+) => Promise<boolean | void>;
 
 /**
  * Converts a stored key-pair record into a {@link RemoteAuthKeyPair},
@@ -23,14 +30,13 @@ export type RemoteKeyPairSaver = (
  * 저장된 키 쌍 레코드를 {@link RemoteAuthKeyPair}로 변환하며, 저장된
  * 구조가 사용 가능한 P-256 키가 아니면 `null`을 반환함.
  */
-function toRemoteAuthKeyPair(
+function parseStoredSigningPair(
   value: StoredKeyPair | null,
 ): RemoteAuthKeyPair | null {
   if (value === null || !(value.privateKey instanceof Uint8Array)) return null;
-  const publicKey = parseJsonObject(value.publicKey);
-  if (publicKey === null) return null;
-  const { x, y } = publicKey;
-  if (typeof x !== "string" || typeof y !== "string" || !x || !y) return null;
+  const parsedPublicKey = storedPublicKeySchema.safeParse(value.publicKey);
+  if (!parsedPublicKey.success) return null;
+  const { x, y } = parsedPublicKey.data;
 
   return {
     privateKey: value.privateKey,
@@ -50,10 +56,10 @@ function toRemoteAuthKeyPair(
  *
  * 저장된 키 쌍을 불러와 {@link RemoteAuthKeyPair}로 좁혀 변환함.
  */
-async function loadRemoteAuthKeyPair(
+async function loadStoredSigningPair(
   name: string,
 ): Promise<RemoteAuthKeyPair | null> {
-  return toRemoteAuthKeyPair(await getKeypairStore(name));
+  return parseStoredSigningPair(await getKeypairStore(name));
 }
 
 export function base64UrlEncode(source: Uint8Array | ArrayBuffer): string {
@@ -64,13 +70,15 @@ export function base64UrlEncode(source: Uint8Array | ArrayBuffer): string {
     .replace(/\//g, "_");
 }
 
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+
 export function remoteAuthKeyStoreName(origin: string): string {
   // Invalidate the former non-extractable CryptoKey cache. The next login
   // registers a new key; no conversion of old keys is needed.
   return `node:noble-p256-v1:${base64UrlEncode(new TextEncoder().encode(origin))}`;
 }
 
-function encodeJson(value: unknown): string {
+function encodeJson(value: object): string {
   return base64UrlEncode(new TextEncoder().encode(JSON.stringify(value)));
 }
 
@@ -79,16 +87,18 @@ export class RemoteAuthIdentity {
 
   constructor(
     private readonly apiClient: NodeApiClient,
-    private readonly loadKeyPair: RemoteKeyPairLoader = loadRemoteAuthKeyPair,
+    private readonly loadKeyPair: RemoteKeyPairLoader = loadStoredSigningPair,
     private readonly saveKeyPair: RemoteKeyPairSaver = saveKeypairStore,
   ) {}
 
   async getKeyPair(): Promise<RemoteAuthKeyPair> {
     if (!this.keyPairPromise) {
-      this.keyPairPromise = this.loadOrCreateKeyPair().catch((error) => {
-        this.keyPairPromise = null;
-        throw error;
-      });
+      this.keyPairPromise = this.loadOrCreateKeyPair().catch(
+        onBoundaryError((error) => {
+          this.keyPairPromise = null;
+          throw error;
+        }),
+      );
     }
 
     return await this.keyPairPromise;
@@ -121,8 +131,8 @@ export class RemoteAuthIdentity {
     nowSeconds = Math.floor(Date.now() / 1000),
   ): Promise<string> {
     const keyPair = await this.getKeyPair();
-    const header = { alg: "ES256", typ: "JWT" };
-    const payload = {
+    const header: AuthJwtHeader = { alg: "ES256", typ: "JWT" };
+    const payload: AuthJwtPayload = {
       iat: nowSeconds,
       exp: nowSeconds + 5 * 60,
       pub: keyPair.publicKey,
@@ -148,15 +158,10 @@ export async function digestRemotePassword(
     method: "POST",
   });
   if (!response.ok) {
-    let errorMessage = `Password crypto failed (${response.status})`;
-    try {
-      const body = parseJsonObject(await readJsonBody(response));
-      const error = body?.error;
-      if (typeof error === "string" && error) errorMessage = error;
-    } catch {
-      // The error body is optional; the status-based message is the fallback.
-      // 에러 본문은 선택 사항이며, 상태 기반 메시지가 대체 값이다.
-    }
+    const errorMessage = errorBodyMessage(
+      await readErrorBody(response),
+      `Password crypto failed (${response.status})`,
+    );
     throw new Error(errorMessage);
   }
   return await response.text();

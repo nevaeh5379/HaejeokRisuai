@@ -1,4 +1,5 @@
 <script lang="ts" module>
+    import { onBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import type { Component } from 'svelte'
     import { SvelteMap } from 'svelte/reactivity'
 
@@ -11,9 +12,9 @@
         if (moduleCache.has(loader)) return
         loader().then((module) => {
             moduleCache.set(loader, module.default)
-        }).catch((err) => {
+        }).catch(onBoundaryError((err) => {
             console.error('Failed to preload component', err)
-        })
+        }))
     }
 </script>
 
@@ -43,9 +44,9 @@
         loader().then((module) => {
             moduleCache.set(loader, module.default)
             if (active) Loaded = module.default
-        }).catch((error) => {
+        }).catch(onBoundaryError((error) => {
             console.error('Failed to load component', error)
-        })
+        }))
         return () => { active = false }
     })
 </script>

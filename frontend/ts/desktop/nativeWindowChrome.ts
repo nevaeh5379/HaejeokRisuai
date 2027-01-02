@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriLinux, isTauriMacOS, isTauriWindows } from "../core/platform";
@@ -63,9 +64,11 @@ function startHeaderWindowDrag(event: MouseEvent, label: string): void {
     event.detail === 2
       ? currentWindow.toggleMaximize()
       : currentWindow.startDragging()
-  ).catch((error) => {
-    console.warn(`[nativeWindowChrome] Failed to handle ${label}`, error);
-  });
+  ).catch(
+    onBoundaryError((error) => {
+      console.warn(`[nativeWindowChrome] Failed to handle ${label}`, error);
+    }),
+  );
 }
 
 export function applyMacOSNativeSidebarBlur(enabled: boolean): Promise<void> {
@@ -170,9 +173,11 @@ export function windowDragRegion(
     event.preventDefault();
     void getCurrentWindow()
       .startDragging()
-      .catch((error) => {
-        console.warn("[nativeWindowChrome] Failed to start window drag", error);
-      });
+      .catch(
+        onBoundaryError((error) => {
+          console.warn("[nativeWindowChrome] Failed to start window drag", error);
+        }),
+      );
   };
 
   if (isTauriWindows) node.addEventListener("pointerdown", onPointerDown);
@@ -196,7 +201,9 @@ export function startWindowResize(
   event.preventDefault();
   void getCurrentWindow()
     .startResizeDragging(direction)
-    .catch((error) => {
-      console.warn(`[nativeWindowChrome] Failed to resize ${direction}`, error);
-    });
+    .catch(
+      onBoundaryError((error) => {
+        console.warn(`[nativeWindowChrome] Failed to resize ${direction}`, error);
+      }),
+    );
 }

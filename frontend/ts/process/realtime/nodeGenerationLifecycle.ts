@@ -86,13 +86,13 @@ export async function beginNodeGenerationLifecycle(
 
 export function reportNodeGenerationFailure(
   chatId: string | undefined,
-  error: unknown,
+  error: Error | string,
 ): void {
   if (!chatId) return;
   const lifecycleId = activeLifecycles.get(chatId);
   if (!lifecycleId || failedLifecycles.has(lifecycleId)) return;
   failedLifecycles.add(lifecycleId);
-  const message = error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : error;
   void publishState(chatId, lifecycleId, "failed", message);
 }
 

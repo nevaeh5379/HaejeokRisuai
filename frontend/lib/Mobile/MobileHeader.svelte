@@ -20,6 +20,7 @@
 import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
     import {
         MobileGUIStack,
@@ -216,7 +217,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
         if (!chatId) return;
         if (await alertConfirm("Clear all messages in current chat?")) {
             const sql = await getSqlStorage();
-            const messages = await sql.message.list(chatId);
+            const messages = await loadChatMessages(sql, chatId);
             await deleteChatMessages(
                 chatId,
                 messages.flatMap((message) =>

@@ -7,7 +7,7 @@ import {
 } from "@logtape/logtape";
 
 /** Environment variable selecting the server log level. 서버 로그 레벨을 선택하는 환경 변수. */
-const LOG_LEVEL_ENV = "RISUAI_LOG_LEVEL";
+const LOG_LEVEL_ENV = "HAEJEOK_LOG_LEVEL";
 
 /** Fallback log level when the env var is absent or invalid. 환경 변수가 없거나 잘못됐을 때 사용하는 기본 로그 레벨. */
 const DEFAULT_LOG_LEVEL: LogLevel = "info";

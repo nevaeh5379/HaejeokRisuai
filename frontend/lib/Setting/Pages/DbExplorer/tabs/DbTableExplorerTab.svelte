@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount, untrack } from 'svelte'
     import {
         CheckIcon,
@@ -9,7 +10,8 @@
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { DbCellValue } from '../dbExplorerHelpers'
+    import type { NodePostgresTableRow } from '../types'
     import { formatClipboardValue } from '../dbExplorerHelpers'
     import type {
         NodePostgresColumnInfo,
@@ -78,7 +80,7 @@
     let visibleColumns = $state<string[] | null>(null)
     let columnsOpen = $state(false)
     let columnFilter = $state('')
-    let detailRow = $state<JsonObject | null>(null)
+    let detailRow = $state<NodePostgresTableRow | null>(null)
     let copiedJson = $state(false)
 
     // Layout & Navigation State
@@ -251,7 +253,7 @@
                 }
             )
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             busy = false
         }
@@ -358,11 +360,11 @@
         void loadRows()
     }
 
-    function searchThisValue(value: unknown) {
+    function searchThisValue(value: DbCellValue | undefined) {
         if (value === null || value === undefined) {
             searchInput = ''
         } else if (typeof value === 'object') {
-            searchInput = JSON.stringify(value)
+            searchInput = value.json
         } else {
             searchInput = String(value)
         }
@@ -372,7 +374,7 @@
         void loadRows()
     }
 
-    function toggleDetail(row: JsonObject) {
+    function toggleDetail(row: NodePostgresTableRow) {
         detailRow = detailRow === row ? null : row
     }
 
@@ -384,7 +386,7 @@
             await navigator.clipboard.writeText(text)
             showToast(notice)
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         }
         closeContextMenu()
     }
@@ -401,15 +403,15 @@
                 copiedJson = false
             }, 1500)
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         }
     }
 
     function openCellContextMenu(
         e: MouseEvent,
         column: NodePostgresColumnInfo,
-        row: JsonObject,
-        value: unknown
+        row: NodePostgresTableRow,
+        value: DbCellValue | undefined
     ) {
         e.preventDefault()
         e.stopPropagation()
@@ -639,7 +641,7 @@
                         {isMobile}
                         onClose={() => detailRow = null}
                         onCopyJson={copyDetailJson}
-                        onCopyValue={(v: unknown) => { void copyToClipboard(formatClipboardValue(v, true)) }}
+                        onCopyValue={(v: DbCellValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
                         onSearchThisValue={searchThisValue}
                         copiedJson={copiedJson}
                     />
@@ -660,9 +662,9 @@
     {visibleNames}
     hasHiddenColumns={visibleColumns !== null}
     onClose={closeContextMenu}
-    onCopyValue={(v: unknown) => { void copyToClipboard(formatClipboardValue(v, true)) }}
-    onCopyRowJson={(row: JsonObject) => { void copyToClipboard(JSON.stringify(row, null, 2)) }}
-    onViewDetail={(row: JsonObject) => {
+    onCopyValue={(v: DbCellValue | undefined) => { void copyToClipboard(formatClipboardValue(v, true)) }}
+    onCopyRowJson={(row: NodePostgresTableRow) => { void copyToClipboard(JSON.stringify(row, null, 2)) }}
+    onViewDetail={(row: NodePostgresTableRow) => {
         toggleDetail(row)
         closeContextMenu()
     }}

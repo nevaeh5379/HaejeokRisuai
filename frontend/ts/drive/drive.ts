@@ -29,11 +29,14 @@ import {
   collectColdStorageBackupPayloads,
   confirmIncompleteColdStorageOperation,
   getColdStorageBackupName,
-  isColdStorageBackupData,
   listColdDataKeys,
-  setColdStorageItem,
 } from "../process/coldstorage/coldstorage.svelte";
 import { z } from "zod";
+import {
+  parseLegacyBackupDatabase,
+  readDriveUploadResponse,
+  restoreDriveColdStorageBytes,
+} from "../boundaries/backup";
 import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import {
   buildPortableLocalBackupDatabase,
@@ -65,10 +68,28 @@ interface DriveImageRestoreContext {
   checkImageExists: (images: string) => Promise<boolean>;
 }
 
-const DriveFileSchema = z.object({
+const DriveFileSchema = z.strictObject({
   mimeType: z.string().optional(),
   name: z.string(),
   id: z.string(),
+  kind: z.string().optional(),
+});
+
+const driveTokenResponseSchema = z.strictObject({
+  access_token: z.string(),
+  refresh_token: z.string().optional(),
+  expires_in: z.number().optional(),
+  scope: z.string().optional(),
+  token_type: z.string().optional(),
+  id_token: z.string().optional(),
+  refresh_token_expires_in: z.number().optional(),
+});
+
+const driveFileListResponseSchema = z.strictObject({
+  files: z.array(DriveFileSchema).optional(),
+  nextPageToken: z.string().optional(),
+  kind: z.string().optional(),
+  incompleteSearch: z.boolean().optional(),
 });
 
 const CLIENT_ID =
@@ -111,7 +132,7 @@ export async function checkDriver(type: DriveAuthType) {
     await runInteractiveDriveAuth(type);
   } catch (error) {
     console.error(error);
-    void alertError(`Backup Error: ${error}`);
+    void alertError(`Backup Error: ${String(error)}`);
   }
 }
 
@@ -137,7 +158,7 @@ export async function checkDriverInit() {
     return await handleDriveRedirectCode(loc, code);
   } catch (error) {
     console.error(error);
-    void alertError(`Backup Error: ${error}`);
+    void alertError(`Backup Error: ${String(error)}`);
     const currentURL = new URL(location.href);
     currentURL.search = "";
     window.history.replaceState({}, "", currentURL.href);
@@ -158,8 +179,8 @@ async function handleDriveRedirectCode(
     return true;
   }
 
-  const json = parseJsonObjectLike(await res.json());
-  const accessToken = readDriveAccessToken(json);
+  const tokenResponse = driveTokenResponseSchema.parse(await res.json());
+  const accessToken = tokenResponse.access_token;
   const da = loc.get("state");
   if (da === "save") await backupDrive(accessToken);
   else if (da === "load") await loadDrive(accessToken, "backup");
@@ -171,28 +192,10 @@ async function handleDriveRedirectCode(
   } else if (da === "accesstauri") {
     alertStore.set({
       type: "wait2",
-      msg: JSON.stringify(json ?? {}),
+      msg: JSON.stringify(tokenResponse),
     });
   }
   return true;
-}
-
-/**
- * Parses an unknown JSON value into a loose JSON object, or `null`.
- * 알 수 없는 JSON 값을 느슨한 JSON 객체로 파싱하고 실패 시 `null`을 반환함.
- */
-function parseJsonObjectLike(value: unknown) {
-  const parsed = z.looseObject({}).safeParse(value);
-  if (!parsed.success) return null;
-  return parsed.data;
-}
-
-type DriveJsonObject = NonNullable<ReturnType<typeof parseJsonObjectLike>>;
-
-function readDriveAccessToken(json: DriveJsonObject | null): string {
-  if (json === null || !("access_token" in json)) return "";
-  const token: unknown = json.access_token;
-  return typeof token === "string" ? token : "";
 }
 
 let lastSaved: number = Number.parseInt(
@@ -496,11 +499,7 @@ function collectDatabaseCandidates(
   return { candidates, noSyncData };
 }
 
-function parseDriveDatabaseSnapshot(value: unknown) {
-  const parsed = legacyDatabaseSchema.safeParse(value);
-  if (!parsed.success) throw new Error("Invalid database backup");
-  return parsed.data;
-}
+const parseDriveDatabaseSnapshot = parseLegacyBackupDatabase;
 
 type DriveDatabaseSnapshot = ReturnType<typeof parseDriveDatabaseSnapshot>;
 
@@ -513,8 +512,7 @@ async function loadSelectedDriveDatabase(
     const text = Buffer.from(
       await getFileData(ACCESS_TOKEN, candidates[0].file.id),
     ).toString("utf-8");
-    const parsed: unknown = JSON.parse(text);
-    return parseDriveDatabaseSnapshot(parsed);
+    return legacyDatabaseSchema.parse(JSON.parse(text));
   }
   return await selectBackupDriveDatabase(ACCESS_TOKEN, candidates);
 }
@@ -535,10 +533,9 @@ async function selectBackupDriveDatabase(
       ? 0
       : Number.parseInt(await alertSelect(selectables));
   const selectedDb = candidates[selectedIndex].file;
-  const decoded: unknown = await decodeRisuSave(
-    await getFileData(ACCESS_TOKEN, selectedDb.id),
+  return parseDriveDatabaseSnapshot(
+    await decodeRisuSave(await getFileData(ACCESS_TOKEN, selectedDb.id)),
   );
-  return parseDriveDatabaseSnapshot(decoded);
 }
 
 async function restoreDriveColdStorage(
@@ -583,14 +580,11 @@ async function restoreDriveColdStorageItem(
   key: string,
 ): Promise<boolean> {
   try {
-    const jsonData: unknown = JSON.parse(
-      new TextDecoder().decode(await getFileData(ACCESS_TOKEN, file.id)),
+    return await restoreDriveColdStorageBytes(
+      await getFileData(ACCESS_TOKEN, file.id),
+      key,
+      file.name,
     );
-    if (!isColdStorageBackupData(jsonData)) {
-      console.warn(`Skipping invalid cold storage Drive item ${file.name}`);
-      return false;
-    }
-    return await setColdStorageItem(key, jsonData);
   } catch (error) {
     console.error(`Failed to restore cold storage item ${key}:`, error);
     return false;
@@ -742,34 +736,19 @@ async function getFilesInFolder(
 
   if (!response.ok) throw new Error(`${response.status}`);
 
-  const data = parseJsonObjectLike(await response.json());
-  const files = parseDriveFileList(data === null ? undefined : data["files"]);
-  const nextToken = data === null ? undefined : data["nextPageToken"];
-  if (typeof nextToken === "string" && nextToken.length > 0) {
+  const data = driveFileListResponseSchema.parse(await response.json());
+  const files: DriveFile[] = (data.files ?? []).map((file) => ({
+    mimeType: file.mimeType ?? "",
+    name: file.name,
+    id: file.id,
+  }));
+  const nextToken = data.nextPageToken;
+  if (nextToken && nextToken.length > 0) {
     return files.concat(
       await getFilesInFolder(ACCESS_TOKEN, `&pageToken=${nextToken}`),
     );
   }
 
-  return files;
-}
-
-/**
- * Parses a Drive file listing payload into concrete DriveFile entries.
- * 드라이브 파일 목록 응답을 구체적인 DriveFile 항목으로 파싱함.
- */
-function parseDriveFileList(value: unknown): DriveFile[] {
-  if (!Array.isArray(value)) return [];
-  const files: DriveFile[] = [];
-  for (const item of value) {
-    const parsed = DriveFileSchema.safeParse(item);
-    if (!parsed.success) continue;
-    files.push({
-      mimeType: parsed.data.mimeType ?? "",
-      name: parsed.data.name,
-      id: parsed.data.id,
-    });
-  }
   return files;
 }
 
@@ -803,27 +782,7 @@ async function createFileInFolder(
     },
   );
 
-  const result: unknown = await response.json();
-
-  if (response.ok) return result;
-  console.error("Error creating file:", result);
-  throw new Error(readDriveApiErrorMessage(result));
-}
-
-/**
- * Extracts the Drive API error message from an unknown response payload.
- * 알 수 없는 응답 페이로드에서 Drive API 오류 메시지를 추출함.
- */
-function readDriveApiErrorMessage(result: unknown): string {
-  const parsed = parseJsonObjectLike(result);
-  const error = parsed === null ? undefined : parsed["error"];
-  const errorObject =
-    typeof error === "object" && error !== null
-      ? parseJsonObjectLike(error)
-      : null;
-  const message =
-    errorObject === null ? undefined : errorObject["message"];
-  return typeof message === "string" ? message : "Drive API error";
+  return await readDriveUploadResponse(response);
 }
 
 const baseNameRegex = /\\/g;

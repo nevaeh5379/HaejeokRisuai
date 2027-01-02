@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseJsonOrFormatFallback } from "src/ts/boundaries/ui";
 import type {
   ProviderModelOverride,
 } from "@risuai/protocol/domain/database.ts";
@@ -8,7 +9,6 @@ import {
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type {
-  PresetFields,
   PresetUpdate,
 } from "@risuai/protocol/domain/preset.ts";
 import {
@@ -116,17 +116,8 @@ export type BotPresetSettings = Omit<PresetSettings, "providerModelOverrides"> &
 /** NanoGPT input mode for a provider role. 프로바이더 역할에 대한 NanoGPT 입력 모드. */
 export type NanoGPTInputMode = "list" | "manual";
 
-/** Preset fields read when loading the active preset. 활성 프리셋을 로드할 때 읽는 프리셋 필드들. */
-export const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
-
 /** Every key that may appear in a preset update patch. 프리셋 업데이트 패치에 나타날 수 있는 모든 키. */
-export const ALL_PRESET_UPDATE_KEYS: ReadonlyArray<keyof PresetUpdate> = [
+export const ALL_PRESET_UPDATE_KEYS: ReadonlyArray<keyof BotPresetSettings> = [
   ...PRESET_SETTING_KEYS,
   "name",
   "image",
@@ -567,10 +558,8 @@ const biasImportSchema = z.array(z.tuple([z.string(), z.number()]));
  * @returns Parsed bias pairs, or `null` when invalid. 파싱된 편향 쌍, 유효하지 않으면 `null`.
  */
 export function parseBiasImport(text: string): [string, number][] | null {
-  const parsed: unknown = JSON.parse(text);
-  const result = biasImportSchema.safeParse(parsed);
-  if (!result.success) return null;
-  return result.data;
+  const result = parseJsonOrFormatFallback(text, biasImportSchema);
+  return result.matched ? result.data : null;
 }
 
 /**
@@ -604,7 +593,7 @@ export function findChangedKeys<T extends object, K extends keyof T>(
  * @param key - Field key to assign. 기록할 필드 키.
  * @param value - Current field value. 현재 필드 값.
  */
-function assignPresetUpdateField<K extends keyof PresetUpdate>(
+function assignPresetUpdateField<K extends keyof BotPresetSettings>(
   patch: PresetUpdate,
   key: K,
   value: BotPresetSettings[K],
@@ -622,7 +611,7 @@ function assignPresetUpdateField<K extends keyof PresetUpdate>(
  */
 export function buildPresetUpdatePatch(
   current: BotPresetSettings,
-  changedKeys: readonly (keyof PresetUpdate)[],
+  changedKeys: readonly (keyof BotPresetSettings)[],
 ): PresetUpdate {
   const patch: PresetUpdate = {};
   for (const key of changedKeys) {

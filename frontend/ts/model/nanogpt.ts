@@ -99,21 +99,21 @@ export type NanoGPTModelProviders = {
   };
 };
 
-const balanceSchema = z.object({
+const balanceSchema = z.strictObject({
   usd_balance: z.string(),
   nano_balance: z.string(),
   nanoDepositAddress: z.string(),
 });
 
-const usageBucketSchema = z.object({
+const usageBucketSchema = z.strictObject({
   used: z.number(),
   remaining: z.number(),
   percentUsed: z.number(),
   resetAt: z.number(),
 });
 
-const priceComparisonSchema = z.object({
-  platformVsOfficial: z.object({
+const priceComparisonSchema = z.strictObject({
+  platformVsOfficial: z.strictObject({
     inputDiscountPct: z.number(),
     outputDiscountPct: z.number(),
     inputDirection: z.union([z.literal("less"), z.literal("more")]),
@@ -122,7 +122,7 @@ const priceComparisonSchema = z.object({
   hasUserDiscount: z.boolean(),
 });
 
-const subscriptionSchema = z.object({
+const subscriptionSchema = z.strictObject({
   active: z.boolean(),
   state: z.union([
     z.literal("active"),
@@ -131,7 +131,7 @@ const subscriptionSchema = z.object({
   ]),
   graceUntil: z.string().nullable(),
   cancelAtPeriodEnd: z.boolean(),
-  limits: z.object({
+  limits: z.strictObject({
     weeklyInputTokens: z.number().nullable(),
     dailyInputTokens: z.number().nullable(),
     dailyImages: z.number().nullable(),
@@ -139,12 +139,12 @@ const subscriptionSchema = z.object({
   weeklyInputTokens: usageBucketSchema.nullable(),
   dailyInputTokens: usageBucketSchema.nullable(),
   dailyImages: usageBucketSchema.nullable(),
-  period: z.object({ currentPeriodEnd: z.string() }),
+  period: z.strictObject({ currentPeriodEnd: z.string() }),
 });
 
-const modelProviderSchema = z.object({
+const modelProviderSchema = z.strictObject({
   provider: z.string(),
-  pricing: z.object({
+  pricing: z.strictObject({
     inputPer1kTokens: z.number(),
     outputPer1kTokens: z.number(),
     cacheReadInputPer1kTokens: z.number().optional(),
@@ -155,11 +155,11 @@ const modelProviderSchema = z.object({
   comparison: priceComparisonSchema.optional(),
 });
 
-const modelProvidersSchema = z.object({
+const modelProvidersSchema = z.strictObject({
   canonicalId: z.string(),
   displayName: z.string(),
   supportsProviderSelection: z.boolean(),
-  defaultPrice: z.object({
+  defaultPrice: z.strictObject({
     inputPer1kTokens: z.number(),
     outputPer1kTokens: z.number(),
   }),
@@ -168,11 +168,11 @@ const modelProvidersSchema = z.object({
   autoTtftMs: z.number().optional(),
   autoComparison: priceComparisonSchema.optional(),
   officialBaseline: z
-    .object({
+    .strictObject({
       provider: z.string(),
       label: z.string(),
       officialModelId: z.string(),
-      pricing: z.object({
+      pricing: z.strictObject({
         inputPer1kTokens: z.number(),
         outputPer1kTokens: z.number(),
       }),
@@ -182,7 +182,7 @@ const modelProvidersSchema = z.object({
 
 const rawPriceSchema = z.union([z.string(), z.number()]).optional();
 
-const rawModelSchema = z.object({
+const rawModelSchema = z.strictObject({
   id: z.string(),
   name: z.string().optional(),
   owned_by: z.string().optional(),
@@ -191,7 +191,7 @@ const rawModelSchema = z.object({
   description: z.string().optional(),
   capabilities: z.record(z.string(), z.boolean()).optional(),
   pricing: z
-    .object({
+    .strictObject({
       prompt: rawPriceSchema,
       completion: rawPriceSchema,
     })
@@ -210,9 +210,10 @@ const rawModelSchema = z.object({
  * @returns Parsed price, or `undefined` when unavailable.
  * 구문 분석된 가격이며, 사용할 수 없으면 `undefined`.
  */
-function parsePrice(raw: unknown): number | undefined {
+function parsePrice(raw: string | number | undefined): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
   const n = Number(raw);
-  return raw != null && raw !== "" && !isNaN(n) ? n : undefined;
+  return !Number.isNaN(n) ? n : undefined;
 }
 
 /**
@@ -238,24 +239,9 @@ function toNanoGPTModelInfo(raw: z.infer<typeof rawModelSchema>): NanoGPTModelIn
   };
 }
 
-/**
- * Validates a parsed JSON payload against a schema and returns the typed
- * result, or `null` when the payload does not match.
- * 구문 분석된 JSON 페이로드를 스키마로 검증해 타입된 결과를 반환하며,
- * 일치하지 않으면 `null`을 반환함.
- *
- * @param schema - Zod schema to validate against. 검증에 사용할 Zod 스키마.
- * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드.
- * @returns Typed payload, or `null` when invalid.
- * 타입된 페이로드이며, 잘못되면 `null`.
- */
-function parseWithSchema<T extends z.ZodType>(
-  schema: T,
-  json: unknown,
-): z.infer<T> | null {
-  const parsed = schema.safeParse(json);
-  return parsed.success ? parsed.data : null;
-}
+const rawModelsResponseSchema = z.strictObject({
+  data: z.array(rawModelSchema).optional(),
+});
 
 export async function getNanoGPTBalance(
   key: string,
@@ -266,8 +252,8 @@ export async function getNanoGPTBalance(
       headers: { "x-api-key": key, "Content-Type": "application/json" },
     });
     if (!res.ok) return null;
-    const json: unknown = await res.json();
-    return parseWithSchema(balanceSchema, json);
+    const parsed = balanceSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -281,8 +267,8 @@ export async function getNanoGPTSubscription(
       headers: { Authorization: "Bearer " + key },
     });
     if (!res.ok) return null;
-    const json: unknown = await res.json();
-    return parseWithSchema(subscriptionSchema, json);
+    const parsed = subscriptionSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -300,29 +286,33 @@ export async function getNanoGPTModelProviders(
       },
     );
     if (!res.ok) return null;
-    const json: unknown = await res.json();
-    return parseWithSchema(modelProvidersSchema, json);
+    const parsed = modelProvidersSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Maps the `data` array of a raw NanoGPT models response into
- * `NanoGPTModelInfo` entries, returning an empty list for invalid payloads.
- * 원시 NanoGPT 모델 응답의 `data` 배열을 `NanoGPTModelInfo` 항목으로
- * 매핑하며, 잘못된 페이로드면 빈 목록을 반환함.
+ * Reads and normalizes a NanoGPT models response into `NanoGPTModelInfo`
+ * entries, returning an empty list for invalid payloads.
+ * NanoGPT 모델 응답을 읽어 `NanoGPTModelInfo` 항목으로 정규화하며,
+ * 잘못된 페이로드면 빈 목록을 반환함.
  *
- * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드.
+ * @param res - Fetch response object. Fetch 응답 객체.
  * @returns Normalized model list. 정규화된 모델 목록.
  */
-function mapRawModels(json: unknown): NanoGPTModelInfo[] {
-  const parsed = z
-    .object({ data: z.array(rawModelSchema).optional() })
-    .safeParse(json);
-  if (!parsed.success) return [];
-  const models = parsed.data.data ?? [];
-  return models.map(toNanoGPTModelInfo);
+async function readNanoGPTModelsResponse(
+  res: Response,
+): Promise<NanoGPTModelInfo[]> {
+  try {
+    const parsed = rawModelsResponseSchema.safeParse(await res.json());
+    if (!parsed.success) return [];
+    const models = parsed.data.data ?? [];
+    return models.map(toNanoGPTModelInfo);
+  } catch {
+    return [];
+  }
 }
 
 export async function getNanoGPTSubscriptionModels(
@@ -337,8 +327,7 @@ export async function getNanoGPTSubscriptionModels(
       },
     );
     if (!res.ok) return [];
-    const json: unknown = await res.json();
-    return mapRawModels(json);
+    return await readNanoGPTModelsResponse(res);
   } catch {
     return [];
   }
@@ -358,8 +347,7 @@ export async function getNanoGPTModels(): Promise<NanoGPTModelInfo[]> {
         ? { "Content-Type": "application/json", Authorization: "Bearer " + key }
         : { "Content-Type": "application/json" },
     });
-    const json: unknown = await res.json();
-    return mapRawModels(json);
+    return await readNanoGPTModelsResponse(res);
   } catch {
     return [];
   }

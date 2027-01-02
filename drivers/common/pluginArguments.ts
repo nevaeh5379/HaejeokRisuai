@@ -1,7 +1,7 @@
 import type { Kysely, Transaction } from "kysely";
 import { z } from "zod";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
-import type { JsonObject } from "../../shared/protocol/json.ts";
+import type { PluginExtension } from "./domainSchemas.ts";
 
 const argumentPatch = z.record(z.string(), z.union([z.number(), z.string()]));
 
@@ -9,8 +9,12 @@ interface PluginArgumentOperations<DB> {
   lockStorageRevision(trx: Transaction<DB>): Promise<number>;
   beginRevision(trx: Transaction<DB>, action: string): Promise<number>;
   loadPlugin(trx: Transaction<DB>, id: string): Promise<PluginMetadata | null>;
-  pluginExtensionData(plugin: PluginMetadata): JsonObject;
-  replacePluginValueRows(trx: Transaction<DB>, id: string, data: JsonObject): Promise<void>;
+  pluginExtensionData(plugin: PluginMetadata): PluginExtension;
+  replacePluginValueRows(
+    trx: Transaction<DB>,
+    id: string,
+    data: PluginExtension,
+  ): Promise<void>;
 }
 
 /**

@@ -2,148 +2,192 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { JsonObject, JsonValue } from "../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import type {
-  StorageSyncDirection,
-  StorageSyncRole,
-  StorageSyncSession,
+import { z } from "zod";
+import {
+  nonNegativeSafeIntegerSchema,
+  syncSessionIdSchema,
+} from "../../../../shared/protocol/domain/primitives.ts";
+import {
+  storageSyncDirectionSchema,
+  storageSyncRoleSchema,
+} from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
+import {
+  storageSyncFinalizedResultSchema,
+  storageSyncFinalizeSummarySchema,
+  storageSyncSummarySchema,
+  type StorageSyncDirection,
+  type StorageSyncFinalizedResult,
+  type StorageSyncFinalizeSummary,
+  type StorageSyncRole,
+  type StorageSyncSession,
 } from "./storageSync.ts";
 
+export type { StorageSyncFinalizedResult } from "./storageSync.ts";
+
 export const STORAGE_SYNC_SESSION_FILE_VERSION = 1;
-const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-export interface StorageSyncFinalizedResult {
-  status: "completed";
-  revision: number;
-  sourceRevision: number;
-  recordCount: number;
-  recoveryId: string;
-  [key: string]: JsonValue;
-}
+const sessionIdSchema = syncSessionIdSchema;
+const directionSchema = storageSyncDirectionSchema;
+const roleSchema = storageSyncRoleSchema;
 
-function isNonNegativeSafeInteger(value: unknown): boolean {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
+const storedSessionFieldsSchema = z.strictObject({
+  version: z.literal(STORAGE_SYNC_SESSION_FILE_VERSION),
+  id: sessionIdSchema,
+  direction: directionSchema,
+  role: roleSchema,
+  serverRevision: nonNegativeSafeIntegerSchema,
+  peerRevision: nonNegativeSafeIntegerSchema.nullable(),
+  summary: storageSyncSummarySchema,
+  createdAt: nonNegativeSafeIntegerSchema,
+  expiresAt: nonNegativeSafeIntegerSchema,
+  chunkSizeBytes: nonNegativeSafeIntegerSchema,
+  maxConcurrency: nonNegativeSafeIntegerSchema,
+});
 
-export function normalizeFinalizedResult(
-  value: unknown,
-): StorageSyncFinalizedResult | null {
-  const raw = parseJsonObject(value);
-  if (!raw || raw.status !== "completed") return null;
-  if (!isNonNegativeSafeInteger(raw.revision)) return null;
-  if (!isNonNegativeSafeInteger(raw.sourceRevision)) return null;
-  if (!isNonNegativeSafeInteger(raw.recordCount)) return null;
-  const recoveryId = raw.recoveryId;
-  if (typeof recoveryId !== "string" || !SESSION_ID_PATTERN.test(recoveryId)) {
-    return null;
-  }
-  return {
-    ...raw,
-    status: "completed",
-    revision: Number(raw.revision),
-    sourceRevision: Number(raw.sourceRevision),
-    recordCount: Number(raw.recordCount),
-    recoveryId,
-  };
-}
-
-function expectedRole(direction: StorageSyncDirection) {
+function expectedRole(direction: StorageSyncDirection): StorageSyncRole {
   return direction === "local-to-remote" ? "target" : "source";
 }
 
-function sessionIdentity(raw: JsonObject): {
-  id: string;
+function hasConsistentSessionFields(data: {
   direction: StorageSyncDirection;
   role: StorageSyncRole;
-} | null {
-  const id = raw.id;
-  const direction = raw.direction;
-  if (typeof id !== "string" || !SESSION_ID_PATTERN.test(id)) return null;
-  if (direction !== "local-to-remote" && direction !== "remote-to-local") {
-    return null;
-  }
-  if (raw.role !== expectedRole(direction)) return null;
-  return { id, direction, role: expectedRole(direction) };
+  serverRevision: number;
+  summary: { revision: number };
+}): boolean {
+  return (
+    data.role === expectedRole(data.direction) &&
+    data.summary.revision === data.serverRevision
+  );
 }
 
-function numericField(raw: JsonObject, key: string): number | null {
-  const value = raw[key];
-  return isNonNegativeSafeInteger(value) ? Number(value) : null;
+const storedSessionBaseSchema = storedSessionFieldsSchema.refine(
+  hasConsistentSessionFields,
+  { message: "Stored storage sync session fields are inconsistent" },
+);
+
+const storedFinalizedSessionSchema = z
+  .strictObject({
+    ...storedSessionFieldsSchema.shape,
+    status: z.literal("finalized"),
+    finalizedResult: storageSyncFinalizedResultSchema,
+  })
+  .refine(hasConsistentSessionFields, {
+    message: "Stored storage sync session fields are inconsistent",
+  });
+
+const storedFinalizedSummarySessionSchema = z
+  .strictObject({
+    ...storedSessionFieldsSchema.shape,
+    status: z.literal("finalized"),
+    finalizedResult: storageSyncFinalizeSummarySchema,
+  })
+  .refine(hasConsistentSessionFields, {
+    message: "Stored storage sync session fields are inconsistent",
+  });
+
+const storedCreatedSessionSchema = z
+  .strictObject({
+    ...storedSessionFieldsSchema.shape,
+    status: z.string().optional(),
+  })
+  .refine(hasConsistentSessionFields, {
+    message: "Stored storage sync session fields are inconsistent",
+  });
+
+type SerializedSessionCore = z.infer<typeof storedSessionFieldsSchema>;
+type SerializedSessionBase =
+  | SerializedSessionCore
+  | (SerializedSessionCore & {
+      status: "finalized";
+      finalizedResult: StorageSyncFinalizedResult | StorageSyncFinalizeSummary;
+    });
+
+/**
+ * Versioned JSON payload persisted atomically to disk.
+ * 디스크에 원자적으로 기록되는 버전 포함 JSON 페이로드.
+ */
+export interface VersionedJsonPayload {
+  readonly version: number;
 }
 
-function sessionNumbers(raw: JsonObject) {
-  const serverRevision = numericField(raw, "serverRevision");
-  const createdAt = numericField(raw, "createdAt");
-  const expiresAt = numericField(raw, "expiresAt");
-  if (serverRevision === null || createdAt === null || expiresAt === null) {
-    return null;
-  }
-  const peerRevision =
-    raw.peerRevision === null
-      ? null
-      : numericField(raw, "peerRevision");
-  if (raw.peerRevision !== null && peerRevision === null) return null;
-  return { serverRevision, createdAt, expiresAt, peerRevision };
+/**
+ * Returns the full finalized result when present, or null for summary-only records.
+ * 전체 완료 결과가 존재하면 그대로 반환하고, 요약 전용 레코드이면 null을 반환한다.
+ */
+export function normalizeFinalizedResult(
+  value: StorageSyncFinalizedResult | StorageSyncFinalizeSummary,
+): StorageSyncFinalizedResult | null {
+  return "status" in value ? value : null;
 }
 
-function sessionLimits(raw: JsonObject) {
-  const chunkSizeBytes = numericField(raw, "chunkSizeBytes");
-  const maxConcurrency = numericField(raw, "maxConcurrency");
-  if (chunkSizeBytes === null || maxConcurrency === null) return null;
-  return { chunkSizeBytes, maxConcurrency };
-}
-
-function normalizeSessionFields(raw: JsonObject): StorageSyncSession | null {
-  const identity = sessionIdentity(raw);
-  const numbers = sessionNumbers(raw);
-  const limits = sessionLimits(raw);
-  const summary = parseJsonObject(raw.summary);
-  if (
-    !identity ||
-    !numbers ||
-    !limits ||
-    !summary ||
-    Number(summary.revision) !== numbers.serverRevision
-  ) {
-    return null;
-  }
+/**
+ * Builds the hydrated created session state from validated base fields.
+ * 검증된 기본 필드에서 하이드레이션이 필요한 생성 상태 세션을 만든다.
+ */
+function buildCreatedSession(data: SerializedSessionCore): StorageSyncSession {
   return {
-    ...identity,
+    id: data.id,
+    direction: data.direction,
+    role: data.role,
     status: "created",
-    serverRevision: numbers.serverRevision,
-    peerRevision: numbers.peerRevision,
-    summary,
-    createdAt: numbers.createdAt,
-    expiresAt: numbers.expiresAt,
-    chunkSizeBytes: limits.chunkSizeBytes,
-    maxConcurrency: limits.maxConcurrency,
+    serverRevision: data.serverRevision,
+    peerRevision: data.peerRevision,
+    summary: data.summary,
+    createdAt: data.createdAt,
+    expiresAt: data.expiresAt,
+    chunkSizeBytes: data.chunkSizeBytes,
+    maxConcurrency: data.maxConcurrency,
+    needsHydration: true,
   };
 }
 
-export function normalizeStoredSession(
-  raw: unknown,
-): StorageSyncSession | null {
-  const parsed = parseJsonObject(raw);
-  if (
-    !parsed ||
-    parsed.version !== STORAGE_SYNC_SESSION_FILE_VERSION
-  ) {
+const storedSessionSchema = z.union([
+  storedFinalizedSessionSchema,
+  storedFinalizedSummarySessionSchema,
+  storedCreatedSessionSchema,
+  storedSessionBaseSchema,
+]);
+
+/**
+ * Parses a persisted storage-sync session JSON string into a typed session state.
+ * 저장된 스토리지 동기화 세션 JSON 문자열을 타입화된 세션 상태로 파싱한다.
+ */
+function parseStoredSessionJson(text: string): StorageSyncSession | null {
+  try {
+    const parsed = storedSessionSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) return null;
+    const data = parsed.data;
+    if (
+      "status" in data &&
+      data.status === "finalized" &&
+      "finalizedResult" in data &&
+      "status" in data.finalizedResult
+    ) {
+      return {
+        id: data.id,
+        direction: data.direction,
+        role: data.role,
+        status: "finalized",
+        serverRevision: data.serverRevision,
+        peerRevision: data.peerRevision,
+        summary: data.summary,
+        createdAt: data.createdAt,
+        expiresAt: data.expiresAt,
+        chunkSizeBytes: data.chunkSizeBytes,
+        maxConcurrency: data.maxConcurrency,
+        finalizedResult: data.finalizedResult,
+      };
+    }
+    return buildCreatedSession(data);
+  } catch {
     return null;
   }
-  const session = normalizeSessionFields(parsed);
-  if (!session) return null;
-  const finalizedResult = normalizeFinalizedResult(parsed.finalizedResult);
-  const finalized = parsed.status === "finalized" && finalizedResult !== null;
-  return {
-    ...session,
-    status: finalized ? "finalized" : "created",
-    ...(finalized ? { finalizedResult } : { needsHydration: true }),
-  };
 }
 
-export function serializeSessionBase(session: StorageSyncSession): JsonObject {
-  const result: JsonObject = {
+export function serializeSessionBase(
+  session: StorageSyncSession,
+): SerializedSessionBase {
+  const core: SerializedSessionCore = {
     version: STORAGE_SYNC_SESSION_FILE_VERSION,
     id: session.id,
     direction: session.direction,
@@ -157,13 +201,19 @@ export function serializeSessionBase(session: StorageSyncSession): JsonObject {
     maxConcurrency: session.maxConcurrency,
   };
   if (session.status === "finalized" && session.finalizedResult) {
-    result.status = "finalized";
-    result.finalizedResult = session.finalizedResult;
+    return {
+      ...core,
+      status: "finalized",
+      finalizedResult: session.finalizedResult,
+    };
   }
-  return result;
+  return core;
 }
 
-export function writeJsonAtomic(filePath: string, value: JsonObject): void {
+export function writeJsonAtomic(
+  filePath: string,
+  value: VersionedJsonPayload,
+): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(tempPath, JSON.stringify(value), "utf8");
@@ -180,7 +230,7 @@ export class StorageSyncSessionPersistence {
   }
 
   sessionDirectory(id: string): string {
-    if (!SESSION_ID_PATTERN.test(id)) {
+    if (!sessionIdSchema.safeParse(id).success) {
       throw new Error("Invalid storage sync session id");
     }
     return path.join(this.rootPath, id);
@@ -208,14 +258,14 @@ export class StorageSyncSessionPersistence {
     for (const entry of fs.readdirSync(this.rootPath, {
       withFileTypes: true,
     })) {
-      if (!entry.isDirectory() || !SESSION_ID_PATTERN.test(entry.name)) {
+      if (!entry.isDirectory() || !sessionIdSchema.safeParse(entry.name).success) {
         continue;
       }
       const metadataPath = this.metadataPath(entry.name);
       let session: StorageSyncSession | null;
       try {
-        session = normalizeStoredSession(
-          JSON.parse(fs.readFileSync(metadataPath, "utf8")),
+        session = parseStoredSessionJson(
+          fs.readFileSync(metadataPath, "utf8"),
         );
       } catch {
         this.cleanup(entry.name);

@@ -217,25 +217,25 @@ Node 런타임에서 PostgreSQL은 `pg_isready` 헬스 체크를, RisuAI는 내�
 기본 파일에는 설치 고유 식별자나 스토리지 인증 정보의 기본값이 의도적으로 지정되어 있지 않습니다. Compose 작업을 직접 수행하기 전에 항상 안정적인 설치 ID와 세 가지 인증 정보를 모두 내보내야(export) 합니다. 아래 값들은 OpenSSL로 생성된 예시입니다. 향후 명령어 실행 및 복구를 위해 안전하게 보관하세요:
 
 ```sh
-export RISUAI_INSTALLATION_ID="$(openssl rand -hex 16)"
+export HAEJEOK_INSTALLATION_ID="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 export RUSTFS_ACCESS_KEY="risuai-$(openssl rand -hex 12)"
 export RUSTFS_SECRET_KEY="$(openssl rand -hex 32)"
 
 docker compose \
-  -f docker-compose.rustfs.yml \
-  -f docker-compose.rustfs.local.yml \
+  -f deploy/rustfs/compose/base.yml \
+  -f deploy/rustfs/compose/local.yml \
   up -d --build
 ```
 
-원하는 모드에 필요한 오버레이만 정확히 선택하세요. DDNS 오버레이에는 공급자 변수와 읽기 가능한 토큰 파일 경로가 필요합니다. Caddy 오버레이에는 `RISUAI_DOMAIN`이 필요하며, Docker 프록시 오버레이에는 `RISUAI_PROXY_NETWORK`가 필요합니다. 커스텀 호스트 포트는 `RISUAI_PORT`, `RUSTFS_API_PORT`, `RUSTFS_CONSOLE_PORT`, `RISUAI_HTTP_PORT`, `RISUAI_HTTPS_PORT`를 사용합니다. 기본 Compose 파일은 `RISUAI_INSTALLATION_ID`, `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`를 필요로 하며, 하나라도 누락되면 변수 치환에 실패합니다.
+원하는 모드에 필요한 오버레이만 정확히 선택하세요. DDNS 오버레이에는 공급자 변수와 읽기 가능한 토큰 파일 경로가 필요합니다. Caddy 오버레이에는 `HAEJEOK_DOMAIN`이 필요하며, Docker 프록시 오버레이에는 `HAEJEOK_PROXY_NETWORK`가 필요합니다. 커스텀 호스트 포트는 `HAEJEOK_PORT`, `RUSTFS_API_PORT`, `RUSTFS_CONSOLE_PORT`, `HAEJEOK_HTTP_PORT`, `HAEJEOK_HTTPS_PORT`를 사용합니다. 기본 Compose 파일은 `HAEJEOK_INSTALLATION_ID`, `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY`를 필요로 하며, 하나라도 누락되면 변수 치환에 실패합니다.
 
 로컬 정적 배포를 직접 실행하는 경우 스토리지 인증 정보가 필요하지 않습니다:
 
 ```sh
-export RISUAI_INSTALLATION_ID="$(openssl rand -hex 16)"
+export HAEJEOK_INSTALLATION_ID="$(openssl rand -hex 16)"
 docker compose \
-  -f docker-compose.static.yml \
-  -f docker-compose.rustfs.local.yml \
+  -f deploy/rustfs/compose/static.yml \
+  -f deploy/rustfs/compose/local.yml \
   up -d --build
 ```

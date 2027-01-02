@@ -2,10 +2,10 @@ import type {
   CompatibilityOptions,
   ColdStorageValueMap,
 } from "./compatibility.ts";
-import type { JsonRecord, JsonValue } from "../../../protocol/json.ts";
 import { makeLegacyCompatibleDatabase } from "./compatibility.ts";
 import { expandPortableDatabaseBranchGraphsForCompatibility } from "./portableBranches.ts";
 import type { LocalBackupMode } from "../protocol/api.ts";
+import { fieldValueSchema, type FieldValue } from "./plainObject.ts";
 
 /** Backup modes that produce a full portable database (never "partial"). */
 export type PortableBackupMode = Exclude<LocalBackupMode, "partial">;
@@ -24,42 +24,54 @@ export interface PortableBackupDatabaseOptions {
  * helpers below. The index signature keeps arbitrary database keys copyable;
  * `characters` is typed narrowly so compatibility expansion stays sound.
  */
-interface PortableBackupDatabaseDraft extends JsonRecord {
-  personas?: Array<{
-    name?: JsonValue;
-    icon?: JsonValue;
-    personaPrompt?: JsonValue;
-    note?: JsonValue;
-    largePortrait?: boolean;
-  }>;
+interface PortableBackupPersonaDraft {
+  name?: string;
+  icon?: string;
+  personaPrompt?: string;
+  note?: string;
+  largePortrait?: boolean;
+}
+
+interface PortableBackupDatabaseDraft {
+  pluginCustomStorage?: object;
+  personas?: PortableBackupPersonaDraft[];
   selectedPersona?: number;
   botPresetsId?: number;
   characters?: Array<{ chats?: Array<{ id?: string }> }>;
 }
 
-function isPortableBackupDatabaseDraft(
-  value: unknown,
-): boolean {
-  return typeof value === "object" && value !== null;
-}
-
 /** Narrow mutable view of a snapshot used by normalizePortableBackupSnapshot. */
 interface PortableBackupSnapshotDraft {
-  pluginCustomStorage?: unknown;
-  personas?: Array<{
-    name?: JsonValue;
-    icon?: JsonValue;
-    personaPrompt?: JsonValue;
-    note?: JsonValue;
-    largePortrait?: boolean;
-  }>;
+  pluginCustomStorage?: object;
+  personas?: PortableBackupPersonaDraft[];
   selectedPersona?: number;
-  botPresets?: JsonValue[];
+  botPresets?: object[];
   botPresetsId?: number;
-  username?: JsonValue;
-  userIcon?: JsonValue;
-  userNote?: JsonValue;
-  personaPrompt?: JsonValue;
+  username?: string;
+  userIcon?: string;
+  userNote?: string;
+  personaPrompt?: string;
+}
+
+/**
+ * Reports whether a top-level database property should be excluded from export.
+ * 최상위 데이터베이스 속성을 내보내기에서 제외해야 하는지 반환한다.
+ *
+ * @param key - Top-level database key. 최상위 데이터베이스 키.
+ * @param isFunction - Whether the property value is a function. 속성 값이 함수인지 여부.
+ * @param mode - Portable backup export mode. 포터블 백업 내보내기 모드.
+ * @returns `true` when the key should be omitted. 키를 생략해야 하면 `true`.
+ */
+function shouldSkipDatabaseKey(
+  key: string,
+  isFunction: boolean,
+  mode: PortableBackupMode,
+): boolean {
+  return (
+    key === "account" ||
+    isFunction ||
+    (mode === "compatible" && key === "moduleFolders")
+  );
 }
 
 /**
@@ -77,17 +89,17 @@ export function buildPortableLocalBackupDatabase(
   coldStorageValues?: ColdStorageValueMap,
   options: PortableBackupDatabaseOptions = {},
 ): PortableBackupDatabaseDraft {
-  const cleanDb: PortableBackupDatabaseDraft = {};
+  const entries = new Map<string, FieldValue>();
   for (const [key, value] of Object.entries(db)) {
-    if (
-      key === "account" ||
-      typeof value === "function" ||
-      (mode === "compatible" && key === "moduleFolders")
-    ) {
+    if (shouldSkipDatabaseKey(key, typeof value === "function", mode)) {
       continue;
     }
-    cleanDb[key] = value;
+    const parsed = fieldValueSchema.optional().safeParse(value);
+    if (parsed.success && parsed.data !== undefined) {
+      entries.set(key, parsed.data);
+    }
   }
+  const cleanDb: PortableBackupDatabaseDraft = Object.fromEntries(entries);
   cleanDb.pluginCustomStorage ??= {};
   if (mode !== "compatible") return cleanDb;
   const expanded = expandPortableDatabaseBranchGraphsForCompatibility(cleanDb);
@@ -152,16 +164,14 @@ function mirrorActiveSnapshotPersona(
  * legacy persona mirror fields from the selected persona and applies
  * required defaults.
  */
-export function normalizePortableBackupSnapshot<T extends object>(db: T): T {
-  if (!isPortableBackupDatabaseDraft(db)) {
-    throw new Error("Portable backup snapshot must be an object");
-  }
-  const draft: PortableBackupSnapshotDraft = db;
-  draft.pluginCustomStorage ??= {};
-  const personas = ensureSnapshotPersonas(draft);
-  clampSnapshotSelectedPersona(draft, personas);
-  mirrorActiveSnapshotPersona(draft, personas);
-  draft.botPresets ??= [];
-  draft.botPresetsId ??= 0;
+export function normalizePortableBackupSnapshot<
+  T extends PortableBackupSnapshotDraft,
+>(db: T): T {
+  db.pluginCustomStorage ??= {};
+  const personas = ensureSnapshotPersonas(db);
+  clampSnapshotSelectedPersona(db, personas);
+  mirrorActiveSnapshotPersona(db, personas);
+  db.botPresets ??= [];
+  db.botPresetsId ??= 0;
   return db;
 }

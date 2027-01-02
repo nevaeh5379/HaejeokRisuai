@@ -32,7 +32,7 @@ function parseByteSize(value: string, fallback: number): number {
  */
 export function createRequestBodyLimitMiddleware(): MiddlewareHandler {
   const postgresLimitLabel =
-    process.env.RISU_POSTGRES_JSON_BODY_LIMIT || DEFAULT_POSTGRES_LIMIT;
+    process.env.HAEJEOK_POSTGRES_JSON_BODY_LIMIT || DEFAULT_POSTGRES_LIMIT;
   const storageLimit = parseByteSize(postgresLimitLabel, 1024 * 1024 * 1024);
 
   const normalLimit = bodyLimit({
@@ -71,8 +71,8 @@ export function createRequestBodyLimitMiddleware(): MiddlewareHandler {
 
     if (
       c.req.method === "POST" &&
-      (requestPath === "/api/v1/storage/rpc" ||
-        requestPath === "/api/v1/storage/rpc/batch")
+      (requestPath === "/api/v1/trpc" ||
+        requestPath.startsWith("/api/v1/trpc/"))
     ) {
       return storageRpcLimit(c, next);
     }

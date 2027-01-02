@@ -1,3 +1,7 @@
+import {
+  createBodyInterceptorBridge,
+  type OpaqueRpcValue,
+} from "../../boundaries/rpc";
 import { type PluginPermission } from "../pluginPermissionCache";
 import DOMPurify from "dompurify";
 import {
@@ -10,8 +14,6 @@ import {
   type MenuDef,
 } from "src/ts/core/stores.svelte";
 import { v4 } from "uuid";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
@@ -222,20 +224,20 @@ async function registerBodyIntercepterEntry(
   getPermission: UiPermissionChecker,
   onUnload: UiUnloadHandler,
   callback: (
-    body: JsonObject,
+    body: OpaqueRpcValue,
     type: string,
-  ) => unknown | Promise<unknown>,
+  ) =>
+    | OpaqueRpcValue
+    | undefined
+    | void
+    | Promise<OpaqueRpcValue | undefined | void>,
 ): Promise<{ id: string } | null> {
   logger.debug("registering body intercepter");
-  if ((await getPermission("replacer")) === false) return null;
+  if (!(await getPermission("replacer"))) return null;
   const id = v4();
   bodyIntercepterStore.push({
     id,
-    callback: async (body, type) => {
-      const jsonBody = parseJsonObject(body);
-      if (!jsonBody) return undefined;
-      return await callback(jsonBody, type);
-    },
+    callback: createBodyInterceptorBridge(callback),
   });
   onUnload(() => {
     const index = bodyIntercepterStore.findIndex((item) => item.id === id);
@@ -346,9 +348,13 @@ export function createPluginUi(
     },
     registerBodyIntercepter: (
       callback: (
-        body: JsonObject,
+        body: OpaqueRpcValue,
         type: string,
-      ) => unknown | Promise<unknown>,
+      ) =>
+        | OpaqueRpcValue
+        | undefined
+        | void
+        | Promise<OpaqueRpcValue | undefined | void>,
     ) => registerBodyIntercepterEntry(getPermission, onUnload, callback),
     unregisterBodyIntercepter: (id: string) => {
       unregisterBodyIntercepterEntry(id);

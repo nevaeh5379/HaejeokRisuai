@@ -1,8 +1,5 @@
-import { z } from "zod";
-import {
-  triggerConditionSchema,
-  triggerEffectSchema,
-} from "../../character/cards/importTriggerSchema";
+import { isBoundaryNullish } from "../boundaries/json";
+import { triggerscriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
@@ -45,7 +42,6 @@ import {
   type TriggerResult,
   type TriggerRunArg,
 } from "./triggerRuntime";
-import { optionalString } from "./triggerJson";
 import type { ScriptParserContext } from "./scriptExecution";
 
 type TriggerStorage = Awaited<ReturnType<typeof getSqlStorage>>;
@@ -65,22 +61,7 @@ type TriggerArg = {
   preloadedModules?: RisuModule[];
 };
 
-const triggerScriptSchema = z.object({
-  comment: z.string(),
-  type: z.enum(["start", "manual", "output", "input", "display", "request"]),
-  conditions: z.array(triggerConditionSchema),
-  effect: z.array(triggerEffectSchema),
-  lowLevelAccess: z.boolean().optional().catch(undefined),
-  subModel: z.string().optional().catch(undefined),
-  sourceModuleId: z.string().optional().catch(undefined),
-  sandboxGroupId: z.string().optional().catch(undefined),
-  sandboxGroupName: z.string().optional().catch(undefined),
-  sandboxInstanceId: z.string().optional().catch(undefined),
-  sandboxOwnerModuleIds: z.array(z.string()).optional().catch(undefined),
-  sandboxModuleIds: z.array(z.string()).optional().catch(undefined),
-});
-
-type ParsedTriggerScript = z.infer<typeof triggerScriptSchema>;
+type ParsedTriggerScript = triggerscript;
 
 /**
  * Copies defined optional metadata fields from a parsed trigger script.
@@ -124,8 +105,10 @@ function applyTriggerSandboxMetadata(
   }
 }
 
-function parseTriggerScriptUnknown(value: unknown): triggerscript | null {
-  const result = triggerScriptSchema.safeParse(value);
+function parseTriggerScriptCandidate(
+  value: triggerscript,
+): triggerscript | null {
+  const result = triggerscriptSchema.safeParse(value);
   if (!result.success) return null;
   const parsed = result.data;
   const trigger: triggerscript = {
@@ -145,18 +128,17 @@ function collectCharacterTriggers(
 ): triggerscript[] {
   const result: triggerscript[] = [];
   for (const raw of char.triggerscript) {
-    let value: unknown = raw;
-    if (typeof value === "string") {
-      try {
-        const parsed: unknown = JSON.parse(value);
-        value = parsed;
-      } catch {
-        continue;
+    try {
+      const parsed = triggerscriptSchema.safeParse(
+        typeof raw === "string" ? JSON.parse(raw) : raw,
+      );
+      if (!parsed.success) continue;
+      const trigger = parseTriggerScriptCandidate(parsed.data);
+      if (trigger) {
+        result.push({ ...trigger, lowLevelAccess });
       }
-    }
-    const trigger = parseTriggerScriptUnknown(value);
-    if (trigger) {
-      result.push({ ...trigger, lowLevelAccess });
+    } catch {
+      continue;
     }
   }
   return result;
@@ -237,7 +219,7 @@ async function loadPresetTemplateVariables(
     targetPresetId,
     "templateDefaultVariables",
   );
-  return optionalString(fields.templateDefaultVariables) ?? "";
+  return fields.templateDefaultVariables;
 }
 
 function updateIndent(effect: triggerEffect, runtime: TriggerRuntime): void {
@@ -371,7 +353,7 @@ async function loadAuthorNoteState(
 }> {
   const noteSource = NoteSource.get(chat);
   let sharedNote: AuthorNote | null = null;
-  let authorNoteContent = optionalString(chat.note) ?? "";
+  let authorNoteContent = chat.note;
   if (noteSource.mode === "global") {
     const cached = await getCachedAuthorNote(noteSource.noteId);
     sharedNote = cached.note;
@@ -407,9 +389,7 @@ async function createRuntime(
   return runtime;
 }
 
-function isNullish(value: unknown): boolean {
-  return value === null || value === undefined;
-}
+const isNullish = isBoundaryNullish;
 
 async function finalizeRuntime(runtime: TriggerRuntime): Promise<TriggerResult> {
   let calculatedTokens = 0;

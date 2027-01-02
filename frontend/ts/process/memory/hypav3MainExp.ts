@@ -1,6 +1,7 @@
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import type { HypaV3Settings } from "@risuai/protocol/domain/hypav3Preset.ts";
@@ -434,7 +435,7 @@ function buildExpQueries(
 async function addExpTexts(
   processor: HypaProcessorV2<Summary>,
   ebdTexts: EmbeddingText<Summary>[],
-): Promise<{ ok: true } | { ok: false; error: unknown }> {
+): Promise<{ ok: true } | { ok: false; error: Error }> {
   try {
     // Start of performance measurement: addTexts
     console.log(
@@ -452,7 +453,7 @@ async function addExpTexts(
     // End of performance measurement: addTexts
     return { ok: true };
   } catch (error) {
-    return { ok: false, error };
+    return { ok: false, error: toBoundaryError(error) };
   } finally {
     hypaV3ProgressStore.set({
       open: false,
@@ -592,7 +593,7 @@ async function selectSimilarExp(options: {
   } catch (error) {
     return {
       selected: [],
-      errorResult: similaritySearchError(tokens, error, context, chats),
+      errorResult: similaritySearchError(tokens, toBoundaryError(error), context, chats),
     };
   } finally {
     hypaV3ProgressStore.set({

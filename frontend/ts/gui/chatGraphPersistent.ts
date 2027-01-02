@@ -1,5 +1,7 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
+import type { Message as LegacyMessage } from "@risuai/protocol/domain/legacy/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
 import type {
@@ -9,7 +11,7 @@ import type {
 import { buildChatMessageGraph } from "./chatGraphBuild";
 
 /** Legacy chat object accepted by {@link getChatBranches}. {@link getChatBranches}가 받는 레거시 채팅 객체. */
-type Chat = { message?: Message[] };
+type Chat = { message?: Array<Message | LegacyMessage> };
 
 /**
  * Builds a chat branch graph from a persisted SQL branch graph snapshot.
@@ -72,10 +74,24 @@ export async function getChatBranches(
     const chatId = activeSelection.chatId;
     if (!chatId) return buildChatMessageGraph([], options);
     const sql = await getSqlStorage();
-    messages = await sql.message.list(chatId, { mode: "full" });
+    messages = await loadChatMessages(sql, chatId);
   } else {
     if (!targetChat) return buildChatMessageGraph([], options);
-    messages = targetChat.message ?? [];
+    const defaults = {
+      illustrations: [],
+      saying: "",
+      chatId: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
+    };
+    messages = (targetChat.message ?? []).map((m) =>
+      "illustrations" in m ? m : { ...defaults, ...m },
+    );
   }
   return buildChatMessageGraph(
     [

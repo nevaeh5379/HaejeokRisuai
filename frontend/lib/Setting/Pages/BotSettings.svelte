@@ -6,7 +6,7 @@
     import * as m from "src/paraglide/messages";
     import Help from "src/lib/Others/Help.svelte";
     import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-    import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
     import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -17,7 +17,6 @@
     import BotSettingsProviderPanel from "./BotSettingsProviderPanel.svelte";
     import BotSettingsParametersSection from "./BotSettingsParametersSection.svelte";
     import {
-        ALL_PRESET_READ_KEYS,
         ALL_PRESET_UPDATE_KEYS,
         FEATURE_ROLES,
         botSettingKeys,
@@ -138,24 +137,29 @@
                     id: "",
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
-    let activePreset = $state<BotPresetSettings>(normalizePresetSettings(createPresetSettings()));
+    let activePreset = $state<BotPresetSettings>(normalizePresetSettings(presetSchema.parse({})));
     let presetInitialized = $state(false);
     let lastPresetSnapshot: BotPresetSettings | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingPresetTargetId = "";
-    const pendingPresetKeys = new SvelteSet<keyof PresetUpdate>();
+    const pendingPresetKeys = new SvelteSet<keyof BotPresetSettings>();
 
     $effect(() => {
         const data = activePresetQuery.data;

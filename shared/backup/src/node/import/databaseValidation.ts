@@ -20,7 +20,7 @@ function requireManifestCountMatches(
     const stateCount = Object.hasOwn(state.counts, type)
       ? state.counts[type]
       : 0;
-    if (stateCount !== Number(count)) {
+    if (stateCount !== count) {
       throw new Error(
         `Portable database stream ${type} count does not match`,
       );

@@ -19,7 +19,7 @@ export interface ContainerStyleInput {
  * 유효한 HTML 스케일 배율을 계산함.
  */
 function resolveScale(settings: LogExporterSettings): number {
-  return Number(settings.htmlScaleFactor) || 1;
+  return settings.htmlScaleFactor || 1;
 }
 
 /**
@@ -87,7 +87,7 @@ function resolveShadow(isLogTheme: boolean, palette: ColorPalette): string {
  */
 export function buildContainerStyle(input: ContainerStyleInput): string {
   const { containerWidth, settings, fontSize, palette, isLogTheme, isForImageExport } = input;
-  const baseWidth = containerWidth ? Number(containerWidth) : 900;
+  const baseWidth = containerWidth || 900;
   const scale = resolveScale(settings);
   const isFull = settings.htmlScaleMode === "full";
   const fontPx = effectiveFontSize(fontSize, settings.htmlScaleMode, settings.htmlScaleFactor);

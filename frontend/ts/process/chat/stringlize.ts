@@ -37,10 +37,6 @@ function appendWhitespace(prefix: string, seperator: string = " ") {
   return result;
 }
 
-function stringOr(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
-}
-
 interface ObaFormatting {
   systemPrefix: string;
   userPrefix: string;
@@ -131,10 +127,10 @@ export async function stringlizeChatOba(
   const ooba = presetFields?.ooba ?? defaultOoba;
   const autoSuggestPrefix = presetFields?.autoSuggestPrefix ?? "";
   const formatting: ObaFormatting = {
-    systemPrefix: stringOr(ooba.formating.systemPrefix, ""),
-    userPrefix: stringOr(ooba.formating.userPrefix, ""),
-    assistantPrefix: stringOr(ooba.formating.assistantPrefix, ""),
-    seperator: stringOr(ooba.formating.seperator, "\n"),
+    systemPrefix: ooba.formating.systemPrefix,
+    userPrefix: ooba.formating.userPrefix,
+    assistantPrefix: ooba.formating.assistantPrefix,
+    seperator: ooba.formating.seperator,
     useName: ooba.formating.useName,
   };
   const context: ObaLineContext = {

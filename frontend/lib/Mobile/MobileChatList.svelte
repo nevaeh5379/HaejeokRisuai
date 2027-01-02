@@ -221,9 +221,17 @@
             );
             const initialMessages = memberIds.map((c) => ({
                 chatId: v4(),
+                illustrations: [],
                 saying: c,
                 role: "char" as const,
                 data: firstMessages.get(c) ?? "",
+                time: Date.now(),
+                generationInfo: {},
+                promptInfo: {},
+                name: "",
+                otherUser: false,
+                disabled: false,
+                isComment: false,
             }));
             if (chat.id) {
                 await persistNewChatMessages(chaId, chat.id, initialMessages);

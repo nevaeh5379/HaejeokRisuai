@@ -1,13 +1,22 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import {
+  sqliteV1CharacterDataSchema,
+  sqliteV1ChatDataSchema,
+  sqliteV1MessageDataSchema,
+} from "./legacyV1RecordSchemas.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
 import {
   splitCharacter,
   splitChat,
   splitMessage,
 } from "../codecs/relationalCodec.ts";
+import {
+  parseCharacterDocument,
+  parseChatDocument,
+  parseMessageDocument,
+} from "./splitDocumentSchemas.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
-import { asJsonObject } from "./extensionNodes.ts";
 import {
   legacyCharacterBaseSchema,
   legacyChatBaseSchema,
@@ -51,20 +60,22 @@ const messageRowSchema = legacyMessageBaseSchema.extend({
 function buildCharacterDocument(
   row: z.infer<typeof characterRowSchema>,
   tags: string[],
-): JsonObject {
-  const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
-  const merged: JsonObject = {
+): SqlRow {
+  const parsedResult = sqliteV1CharacterDataSchema.safeParse(
+    parseJsonText(row.data_json),
+  );
+  const parsed = parsedResult.success ? parsedResult.data : {};
+  return {
     ...parsed,
     type: row.kind === "group" ? "group" : "character",
     name: row.name,
+    ...(row.image !== null ? { image: row.image } : {}),
+    ...(row.last_interaction_time !== null
+      ? { lastInteraction: row.last_interaction_time }
+      : {}),
+    ...(row.trash_time !== null ? { trashTime: row.trash_time } : {}),
+    ...(tags.length > 0 || !Array.isArray(parsed.tags) ? { tags } : {}),
   };
-  if (row.image !== null) merged.image = row.image;
-  if (row.last_interaction_time !== null) {
-    merged.lastInteraction = row.last_interaction_time;
-  }
-  if (row.trash_time !== null) merged.trashTime = row.trash_time;
-  if (tags.length > 0 || !Array.isArray(parsed.tags)) merged.tags = tags;
-  return merged;
 }
 
 /**
@@ -120,7 +131,10 @@ export async function migrateSqliteV1Characters(
     const split = splitCharacter({
       id: row.id,
       position: normalizeLegacyPosition(row.position),
-      data: buildCharacterDocument(row, tags),
+      data: parseCharacterDocument(
+        buildCharacterDocument(row, tags),
+        row.kind === "group" ? "group" : "character",
+      ),
     });
     await writeCharacterSplit(trx, row.id, split);
     migratedIds.add(row.id);
@@ -171,16 +185,22 @@ export async function migrateSqliteV1Chats(
     const row = chatRowSchema.parse(firstRow);
     if (!migratedCharacterIds.has(row.character_id)) continue;
 
-    const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
-    const merged: JsonObject = { ...parsed, name: row.name };
-    if (row.folder_id !== null) merged.folderId = row.folder_id;
-    if (row.last_message_time !== null) merged.lastDate = row.last_message_time;
+    const parsedResult = sqliteV1ChatDataSchema.safeParse(
+      parseJsonText(row.data_json),
+    );
+    const parsed = parsedResult.success ? parsedResult.data : {};
+    const merged: SqlRow = {
+      ...parsed,
+      name: row.name,
+      ...(row.folder_id !== null ? { folderId: row.folder_id } : {}),
+      ...(row.last_message_time !== null ? { lastDate: row.last_message_time } : {}),
+    };
 
     const split = splitChat({
       id: row.id,
       characterId: row.character_id,
       position: normalizeLegacyPosition(row.position),
-      data: merged,
+      data: parseChatDocument(merged),
     });
     await writeChatSplit(trx, row.id, split);
     migratedChatIds.add(row.id);
@@ -195,22 +215,23 @@ export async function migrateSqliteV1Chats(
  * @param row - Validated message row. 검증된 메시지 행.
  * @returns Combined message object ready for `splitMessage`. `splitMessage`에 전달할 병합된 메시지 객체.
  */
-function buildMessageDocument(row: z.infer<typeof messageRowSchema>): JsonObject {
-  const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
-  const merged: JsonObject = {
+function buildMessageDocument(row: z.infer<typeof messageRowSchema>): SqlRow {
+  const parsedResult = sqliteV1MessageDataSchema.safeParse(
+    parseJsonText(row.data_json),
+  );
+  const parsed = parsedResult.success ? parsedResult.data : {};
+  const merged: SqlRow = {
     ...parsed,
     role: row.role === "char" ? "char" : "user",
-    data:
-      typeof parsed.data === "string" ? parsed.data : (row.content_text ?? ""),
+    data: typeof parsed.data === "string" ? parsed.data : (row.content_text ?? ""),
+    ...(row.sender_name !== null ? { name: row.sender_name } : {}),
+    ...(row.sent_time !== null ? { time: row.sent_time } : {}),
   };
-  if (row.sender_name !== null) merged.name = row.sender_name;
-  if (row.sent_time !== null) merged.time = row.sent_time;
-  applyGenerationInfo(merged, parsed.generationInfo, {
+  return applyGenerationInfo(merged, parsed.generationInfo, {
     model: row.model,
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
   });
-  return merged;
 }
 
 interface MessageCursor {
@@ -265,7 +286,7 @@ async function migrateMessagePage(
       id: message.id,
       chatId,
       position: normalizeLegacyPosition(message.position),
-      data: buildMessageDocument(message),
+      data: parseMessageDocument(buildMessageDocument(message)),
     });
     pushSplitMessageRows(buffers, chatId, split, nowIso);
     await flushMessageBatchBuffersIfLarge(trx, buffers);

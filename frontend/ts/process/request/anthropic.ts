@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
 import { resolveClaudeThinkingType } from "src/ts/model/types";
@@ -169,7 +168,8 @@ async function decodeAnthropicToolCallBlocks(
       type: "tool_use",
       id: parsed.call.id,
       name: parsed.call.name,
-      input: parsed.call.arg,
+      input:
+        typeof parsed.call.arg === "object" ? parsed.call.arg : null,
     };
     const toolResponse: AnthropicToolResponseBlock = {
       type: "tool_result",
@@ -358,7 +358,7 @@ function applyClaudeTools(
   body.tools = arg.tools.map((tool) => ({
     name: tool.name,
     description: tool.description,
-    input_schema: z.json().parse(simplifySchema(tool.inputSchema)),
+    input_schema: simplifySchema(tool.inputSchema),
   }));
 }
 
@@ -413,7 +413,7 @@ async function prepareClaudeRequest(
   const preparedConversation = prepareAnthropicConversation(arg.formated, {
     oneHourCaching: config.claude1HourCaching,
   });
-  if (preparedConversation.ok === false) {
+  if (!preparedConversation.ok) {
     return {
       ok: false,
       response: { type: "fail", result: preparedConversation.error },

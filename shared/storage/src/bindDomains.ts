@@ -15,6 +15,7 @@ export function bindSettingDomain(
   return {
     get: (key) => domain.get(key),
     set: (key, value) => domain.set(key, value),
+    setMany: (patch) => domain.setMany(patch),
     delete: (key) => domain.delete(key),
     keys: () => domain.keys(),
     getMany: (keys) => domain.getMany(keys),
@@ -29,7 +30,7 @@ interface ActiveOrderedDomain<TEntity, TPatch> {
   ref(id: string): TEntity;
   load(id: string): Promise<TEntity>;
   update(id: string, patch: TPatch): Promise<void>;
-  create(name: string): Promise<TEntity>;
+  create(name: string, initial?: TPatch): Promise<TEntity>;
   delete(id: string): Promise<void>;
   count(): Promise<number>;
   move(id: string, position: number): Promise<void>;
@@ -53,7 +54,7 @@ function bindActiveOrderedDomain<TEntity, TPatch>(
     ref: (id) => domain.ref(id),
     load: (id) => domain.load(id),
     update: (id, patch) => domain.update(id, patch),
-    create: (name) => domain.create(name),
+    create: (name, initial) => domain.create(name, initial),
     delete: (id) => domain.delete(id),
     count: () => domain.count(),
     move: (id, position) => domain.move(id, position),
@@ -77,6 +78,7 @@ export function bindPresetDomain(
   domain: ISqlStorage["preset"],
 ): ISqlStorage["preset"] {
   return {
+    createMany: (...args) => domain.createMany(...args),
     ...bindActiveOrderedDomain(domain),
     read: (id, ...keys) => domain.read(id, ...keys),
     list: (options, ...keys) => domain.list(options, ...keys),
@@ -96,6 +98,7 @@ export function bindCharacterDomain(
   domain: ISqlStorage["character"],
 ): ISqlStorage["character"] {
   return {
+    createMany: (...args) => domain.createMany(...args),
     count: () => domain.count(),
     list: (options) => domain.list(options),
     searchByTag: (tag, limit) => domain.searchByTag(tag, limit),
@@ -126,6 +129,7 @@ export function bindGroupDomain(
   domain: ISqlStorage["group"],
 ): ISqlStorage["group"] {
   return {
+    createMany: (...args) => domain.createMany(...args),
     ref: (id) => domain.ref(id),
     load: (id) => domain.load(id),
     create: (name, chaId) => domain.create(name, chaId),
@@ -149,6 +153,7 @@ export function bindChatDomain(
   domain: ISqlStorage["chat"],
 ): ISqlStorage["chat"] {
   return {
+    createMany: (...args) => domain.createMany(...args),
     ref: (id) => domain.ref(id),
     load: (id) => domain.load(id),
     read: (id, ...keys) => domain.read(id, ...keys),
@@ -192,12 +197,13 @@ export function bindModuleDomain(
   domain: ISqlStorage["module"],
 ): ISqlStorage["module"] {
   return {
+    createMany: (...args) => domain.createMany(...args),
     ref: (id) => domain.ref(id),
     load: (id) => domain.load(id),
     read: (id) => domain.read(id),
     readMany: (ids) => domain.readMany(ids),
     update: (id, patch) => domain.update(id, patch),
-    create: (name) => domain.create(name),
+    create: (name, initial) => domain.create(name, initial),
     delete: (id) => domain.delete(id),
     count: () => domain.count(),
     list: (options, ...keys) => domain.list(options, ...keys),
@@ -237,10 +243,13 @@ export function bindMessageDomain(
   domain: ISqlStorage["message"],
 ): ISqlStorage["message"] {
   return {
-    save: (chatId, message) => domain.save(chatId, message),
-    delete: (chatId, messageId) => domain.delete(chatId, messageId),
-    list: (chatId, options) => domain.list(chatId, options),
-    listMany: (chatIds, options) => domain.listMany(chatIds, options),
+    createMany: (...args) => domain.createMany(...args),
+    create: (chatId, message) => domain.create(chatId, message),
+    delete: (id) => domain.delete(id),
+    list: (chatId) => domain.list(chatId),
+    read: (id, ...keys) => domain.read(id, ...keys),
+    readMany: (ids, keys) => domain.readMany(ids, keys),
+    update: (id, patch, revision) => domain.update(id, patch, revision),
     page: (chatId, before, limit) => domain.page(chatId, before, limit),
     search: (query, scope, limit) => domain.search(query, scope, limit),
   };

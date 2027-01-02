@@ -99,7 +99,7 @@ export function trackSettingKeys(keys: readonly string[]): void {
 
 export type StorageChangeListener = (
   changedKey?: string,
-) => void | Promise<unknown>;
+) => void | Promise<void>;
 
 const domainListeners = new SvelteMap<StorageDomain, SvelteSet<StorageChangeListener>>();
 let batchDepth = 0;

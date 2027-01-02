@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type {
   groupChat,
   Message,
@@ -57,23 +58,6 @@ function getResponses(req: NonStreamingRequest): readonly ResponseTuple[] {
   return req.result;
 }
 
-/**
- * Persists one generated response message directly through SQL storage.
- * 생성된 응답 메시지를 SQL 저장소에 직접 저장함.
- *
- * @param chatId - Owning chat identifier. 소유 채팅 ID.
- * @param message - Message payload to save. 저장할 메시지 데이터.
- * @param position - Zero-based message position. 0 기반 메시지 위치.
- */
-async function persistResponseMessage(
-  chatId: string,
-  message: Message,
-  position: number,
-) {
-  const sql = await getSqlStorage();
-  await sql.message.save(chatId, { ...message, position });
-}
-
 interface ResponseContentInput {
   options: NonStreamingOptions;
   content: string;
@@ -115,13 +99,18 @@ function createGeneratedMessage(
   data: string,
 ): Message {
   return {
+    chatId: options.generationId,
+    illustrations: [],
     role,
     data,
     saying: options.currentChar.chaId,
     time: Date.now(),
     generationInfo: options.generationInfo,
     promptInfo: options.promptInfo,
-    chatId: options.generationId,
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
 }
 
@@ -133,12 +122,16 @@ async function storeFirstResponse(
 ) {
   const messages = options.currentChat.message;
   const chatId = options.currentChat.id;
+  const sql = await getSqlStorage();
   if (options.continueGeneration) {
     const index = messages.length - 1;
+    const prevId = messages[index]?.chatId;
     const message = createGeneratedMessage(options, "char", result);
+    if (prevId) message.chatId = prevId;
     messages[index] = message;
     if (inlayPromise) message.data = await inlayPromise;
-    await persistResponseMessage(chatId, message, index);
+    const { chatId: id, ...patch } = message;
+    await sql.message.update(id, patch);
     return message.chatId;
   }
 
@@ -146,7 +139,7 @@ async function storeFirstResponse(
   const index = messages.length - 1;
   const message = messages[index];
   if (inlayPromise) message.data = await inlayPromise;
-  await persistResponseMessage(chatId, message, index);
+  await sql.message.create(chatId, message);
   return message.chatId;
 }
 
@@ -263,9 +256,11 @@ export async function processNonStreamingResponse(
       listenerChatId,
       messageSnapshot,
       triggered.currentChat.message,
-    ).catch((error) => {
-      console.error("[nonStreaming] Failed to persist listener rewrites:", error);
-    });
+    ).catch(
+      onBoundaryError((error) => {
+        console.error("[nonStreaming] Failed to persist listener rewrites:", error);
+      }),
+    );
   }
   return {
     ok: true as const,

@@ -21,7 +21,7 @@
     iconsize,
     name,
     rounded = false,
-    styleFix = undefined,
+    styleFix,
   }: Props = $props();
 
   let iconSize = $derived(

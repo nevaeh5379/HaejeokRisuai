@@ -1,50 +1,24 @@
-import { z } from "zod";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonValue } from "../../../../../shared/protocol/json.ts";
 import type {
   HypaAction,
+  HypaActionReply,
   HypaChatMessage,
   HypaConfig,
   HypaExecutionContext,
   HypaRunResult,
   HypaStartRequest,
+  HypaTokenizerMessage,
+  HypaV2Input,
+  LegacyV2Target,
+  V2Chunk,
+  V2Data,
+  V2MainChunk,
 } from "./types.ts";
-import {
-  coerceNumberWithDefault,
-  parseMemoList,
-  readJson,
-  readJsonList,
-  readProperty,
-  toText,
-} from "./parsing.ts";
 import { rankDocuments } from "./vectorRanking.ts";
 import { summarizeV2 } from "./summarize.ts";
 import { tokenize } from "./tokenize.ts";
 import { isSubset } from "./legacyFlow.ts";
 
-/** One indexed chunk of a v2 summary. v2 요약의 인덱싱된 청크 하나. */
-export interface V2Chunk {
-  [key: string]: JsonValue;
-  mainChunkID: number;
-  text: string;
-}
-
-/** One main summary chunk of a v2 memory. v2 메모리의 메인 요약 청크 하나. */
-export interface V2MainChunk {
-  [key: string]: JsonValue;
-  id: number;
-  text: string;
-  chatMemos: string[];
-  lastChatMemo: JsonValue;
-}
-
-/** Normalized v2 memory payload. 정규화된 v2 메모리 페이로드. */
-export interface V2Data {
-  [key: string]: JsonValue;
-  lastMainChunkID: number;
-  chunks: V2Chunk[];
-  mainChunks: V2MainChunk[];
-}
+export type { V2Chunk, V2Data, V2MainChunk };
 
 /** Mutable state threaded through the v2 run. v2 실행 전체에 스레드되는 가변 상태. */
 interface V2RunState {
@@ -61,28 +35,13 @@ interface V2RunState {
   chunkSize: number;
 }
 
-/** Parses a raw v2 main chunk during migration. 마이그레이션 중 원시 v2 메인 청크를 파싱한다. */
-function parseMigrationMainChunk(
-  item: unknown,
-): { targetId: string; text: string } | null {
-  const targetId = readProperty(item, "targetId");
-  if (typeof targetId !== "string") return null;
-  return { targetId, text: toText(readProperty(item, "text")) };
-}
-
 /** Migrates legacy mainChunks/chunks shapes into the current shape. 레거시 mainChunks/chunks 형태를 현재 형태로 마이그레이션한다. */
 function migrateV2Data(
-  rawMainChunks: JsonValue[],
-  rawChunks: JsonValue[],
+  rawMainChunks: LegacyV2Target[],
+  rawChunks: LegacyV2Target[],
   chats: HypaChatMessage[],
 ): V2Data {
-  const oldMainChunks: { targetId: string; text: string }[] = [];
-  for (const item of rawMainChunks) {
-    const parsed = parseMigrationMainChunk(item);
-    if (parsed === null) continue;
-    oldMainChunks.push(parsed);
-  }
-  oldMainChunks.reverse();
+  const oldMainChunks = [...rawMainChunks].reverse();
   const data: V2Data = { lastMainChunkID: 0, chunks: [], mainChunks: [] };
   let previousTarget: string | null = null;
   for (const old of oldMainChunks) {
@@ -111,67 +70,29 @@ function appendMatchingChunks(
   data: V2Data,
   id: number,
   targetId: string,
-  rawChunks: JsonValue[],
+  rawChunks: LegacyV2Target[],
 ): void {
   for (const chunk of rawChunks) {
-    if (readProperty(chunk, "targetId") !== targetId) continue;
-    data.chunks.push({
-      mainChunkID: id,
-      text: toText(readProperty(chunk, "text")),
-    });
+    if (chunk.targetId !== targetId) continue;
+    data.chunks.push({ mainChunkID: id, text: chunk.text });
   }
 }
 
-const v2DataEnvelopeSchema = z.object({
-  lastMainChunkID: z.unknown().optional(),
-});
-
-/** Clones the current v2 data shape and coerces fields. 현재 v2 데이터 형태를 복제하고 필드를 변환한다. */
-function cloneV2Data(raw: object): V2Data {
-  const envelope = v2DataEnvelopeSchema.safeParse(raw);
-  const rawChunks = readJsonList(raw, "chunks");
-  const rawMainChunks = readJsonList(raw, "mainChunks");
-  return {
-    lastMainChunkID: coerceNumberWithDefault(
-      envelope.success ? envelope.data.lastMainChunkID : undefined,
-      0,
-    ),
-    chunks: rawChunks.map((chunk) => ({
-      ...(parseJsonObject(chunk) ?? {}),
-      mainChunkID: coerceNumberWithDefault(
-        readProperty(chunk, "mainChunkID"),
-        0,
-      ),
-      text: toText(readProperty(chunk, "text")),
-    })),
-    mainChunks: rawMainChunks.map((chunk) => ({
-      ...(parseJsonObject(chunk) ?? {}),
-      id: coerceNumberWithDefault(readProperty(chunk, "id"), 0),
-      text: toText(readProperty(chunk, "text")),
-      chatMemos: parseMemoList(readProperty(chunk, "chatMemos")),
-      lastChatMemo: readJson(chunk, "lastChatMemo"),
-    })),
-  };
-}
-
-/** Normalizes an untrusted v2 room payload. 외부 v2 방 페이로드를 정규화한다. */
+/**
+ * Normalizes a boundary-validated v2 room payload into current `V2Data`.
+ * 경계 검증된 v2 방 페이로드를 현재 `V2Data` 형태로 정규화한다.
+ */
 export function normalizeV2Data(
-  raw: unknown,
+  raw: HypaV2Input | null | undefined,
   chats: HypaChatMessage[],
 ): V2Data {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  if (raw === undefined || raw === null) {
     return { lastMainChunkID: 0, chunks: [], mainChunks: [] };
   }
-  const rawMainChunks = readJsonList(raw, "mainChunks");
-  const hasMigrationShape =
-    Array.isArray(readProperty(raw, "mainChunks")) &&
-    rawMainChunks.every(
-      (chunk) => typeof readProperty(chunk, "targetId") === "string",
-    );
-  if (hasMigrationShape) {
-    return migrateV2Data(rawMainChunks, readJsonList(raw, "chunks"), chats);
+  if (!("lastMainChunkID" in raw)) {
+    return migrateV2Data(raw.mainChunks, raw.chunks, chats);
   }
-  return cloneV2Data(raw);
+  return raw;
 }
 
 /** Drops chunks whose chat memos disappeared. 채팅 메모가 사라진 청크를 제거한다. */
@@ -214,7 +135,7 @@ function v2BatchErrorMessage(state: V2RunState): string {
 async function* summarizeV2Batch(
   state: V2RunState,
   batch: HypaChatMessage[],
-): AsyncGenerator<HypaAction, void, unknown> {
+): AsyncGenerator<HypaAction, void, HypaActionReply | undefined> {
   await Promise.resolve();
   const summary = yield* summarizeV2(
     batch.map((chat) => `${chat.role}: ${chat.content}`).join("\n"),
@@ -265,7 +186,7 @@ function collectV2Batch(state: V2RunState): V2BatchScan {
 /** Loops v2 batch summarization until the context fits. 컨텍스트 한도에 맞을 때까지 v2 배치 요약을 반복한다. */
 async function* summarizeV2Batches(
   state: V2RunState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   let failures = 0;
   while (state.currentTokens > state.maxContextTokens) {
@@ -289,7 +210,7 @@ async function* summarizeV2Batches(
 async function* buildV2FinalResult(
   state: V2RunState,
   lastTwoChats: HypaChatMessage[],
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const prompt = yield* selectV2MainPrompt(state);
   const candidateTexts = await buildV2Candidates(state);
@@ -327,12 +248,11 @@ async function* buildV2FinalResult(
 /** Selects main-chunk text within half the allocated budget. 할당 예산 절반 이내로 메인 청크 텍스트를 선택한다. */
 async function* selectV2MainPrompt(
   state: V2RunState,
-): AsyncGenerator<HypaAction, { text: string; tokens: number }, unknown> {
+): AsyncGenerator<HypaAction, { text: string; tokens: number }, HypaActionReply | undefined> {
   await Promise.resolve();
-  const mainCandidates: JsonValue[] = state.data.mainChunks.map((chunk) => ({
-    role: "system",
-    content: chunk.text,
-  }));
+  const mainCandidates: HypaTokenizerMessage[] = state.data.mainChunks.map(
+    (chunk) => ({ role: "system", content: chunk.text }),
+  );
   const mainCounts = yield* tokenize(mainCandidates);
   let mainPrompt = "";
   let mainPromptTokens = 0;
@@ -402,7 +322,7 @@ function selectV2Details(
 export async function* runV2(
   request: HypaStartRequest,
   context: HypaExecutionContext,
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const chats = request.chats.map((chat) => ({ ...chat }));
   const config = request.config;

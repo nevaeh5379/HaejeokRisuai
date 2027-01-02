@@ -36,7 +36,7 @@ const OPENAI_EMBEDDING_MODELS: Record<
   openai3large: "text-embedding-3-large",
 };
 
-export function normalizeHypaModel(model: unknown): HypaModel {
+export function normalizeHypaModel(model: string | null | undefined): HypaModel {
   if (typeof model === "string") {
     const found = SUPPORTED_HYPA_MODELS.find(
       (candidate) => candidate === model,
@@ -197,7 +197,7 @@ export class HypaProcesser {
       },
     };
 
-    return await globalFetch(replaceUrl.toString(), fetchArgs);
+    return await globalFetch(replaceUrl, fetchArgs);
   }
 
   private async fetchOpenAIEmbeddings(

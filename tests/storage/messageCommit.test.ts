@@ -3,7 +3,11 @@
 import { expect, test } from "vitest";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { Message } from "../../shared/protocol/domain/database.ts";
-import { commitChatMessages } from "../../frontend/ts/storage/sql/messagePersistence.ts";
+import { fromLegacyChat } from "../../frontend/ts/plugins/legacyObjects.ts";
+import {
+  commitChatMessages,
+  loadChatMessages,
+} from "../../frontend/ts/storage/sql/messagePersistence.ts";
 import { setSqlStorageForTesting } from "../../frontend/ts/storage/sql/sqlStorageFactory.ts";
 import {
   describeSqlStorage,
@@ -15,17 +19,33 @@ const SECOND_ID = "msg-2";
 const THIRD_ID = "msg-3";
 
 const FIRST_MESSAGE: Message = {
+  illustrations: [],
   role: "user",
   data: "hello",
+  saying: "",
   chatId: FIRST_ID,
   time: 1_700_000_000_000,
+  generationInfo: {},
+  promptInfo: {},
+  name: "",
+  otherUser: false,
+  disabled: false,
+  isComment: false,
 };
 
 const SECOND_MESSAGE: Message = {
+  illustrations: [],
   role: "char",
   data: "world",
+  saying: "",
   chatId: SECOND_ID,
   time: 1_700_000_001_000,
+  generationInfo: {},
+  promptInfo: {},
+  name: "",
+  otherUser: false,
+  disabled: false,
+  isComment: false,
 };
 
 /**
@@ -38,8 +58,8 @@ const SECOND_MESSAGE: Message = {
 async function seedChat(storage: ISqlStorage): Promise<string> {
   const character = await storage.character.create("Commit Bot");
   const chat = await storage.chat.create(character.id, "Commit Chat", 0);
-  await storage.message.save(chat.id, { ...FIRST_MESSAGE, position: 0 });
-  await storage.message.save(chat.id, { ...SECOND_MESSAGE, position: 1 });
+  await storage.message.create(chat.id, FIRST_MESSAGE);
+  await storage.message.create(chat.id, SECOND_MESSAGE);
   return chat.id;
 }
 
@@ -83,7 +103,7 @@ async function verifyUnchangedSkip(
 
   expect(persisted).toBe(false);
   expect(storage.getRevision()).toBe(beforeRevision);
-  const listed = await storage.message.list(chatId, { mode: "full" });
+  const listed = await loadChatMessages(storage, chatId);
   expect(listed.map((message) => message.data)).toEqual(["hello", "world"]);
 }
 
@@ -101,10 +121,18 @@ async function verifyBatchedCommit(
   const beforeUpdate = storage.getRevision();
   const edited: Message = { ...SECOND_MESSAGE, data: "world edited" };
   const appended: Message = {
+    illustrations: [],
     role: "char",
     data: "new message",
+    saying: "",
     chatId: THIRD_ID,
     time: 1_700_000_002_000,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
 
   const persisted = await commitChatMessages(
@@ -115,7 +143,7 @@ async function verifyBatchedCommit(
 
   expect(persisted).toBe(true);
   expect(storage.getRevision()).toBe(beforeUpdate + 1);
-  const listed = await storage.message.list(chatId, { mode: "full" });
+  const listed = await loadChatMessages(storage, chatId);
   expect(listed.map((message) => message.chatId)).toEqual([
     FIRST_ID,
     SECOND_ID,
@@ -136,10 +164,56 @@ async function verifyBatchedCommit(
 
   expect(deleted).toBe(true);
   expect(storage.getRevision()).toBe(beforeDelete + 1);
-  const remaining = await storage.message.list(chatId, { mode: "full" });
+  const remaining = await loadChatMessages(storage, chatId);
   expect(remaining.map((message) => message.chatId)).toEqual([
     FIRST_ID,
     THIRD_ID,
+  ]);
+}
+
+/**
+ * Verifies creating messages whose optional fields are omitted or explicitly `undefined`.
+ * 선택 필드가 생략되었거나 명시적으로 `undefined`인 메시지 생성이 실패하지 않는지 검증함.
+ *
+ * @param storage - Real SQL storage under test. 테스트 대상 실제 SQL 저장소.
+ */
+async function verifyCreateWithUndefinedFields(
+  storage: ISqlStorage,
+): Promise<void> {
+  const character = await storage.character.create("Legacy Bot");
+  const chat = await storage.chat.create(character.id, "Legacy Chat", 0);
+  const converted = fromLegacyChat({
+    message: [
+      {
+        role: "char",
+        data: "ANDROID_E2E_PROMPT_MODULE_MARKER",
+        chatId: "legacy-msg-1",
+      },
+    ],
+    note: "",
+    name: "Legacy Chat",
+    localLore: [],
+  });
+  await storage.message.create(chat.id, converted.message[0]);
+  await storage.message.create(chat.id, {
+    role: "user",
+    data: "explicit undefined fields",
+    chatId: "legacy-msg-2",
+    generationInfo: undefined,
+    promptInfo: undefined,
+    illustrations: undefined,
+    saying: undefined,
+    time: undefined,
+    name: undefined,
+    otherUser: undefined,
+    disabled: undefined,
+    isComment: undefined,
+  });
+
+  const loaded = await loadChatMessages(storage, chat.id);
+  expect(loaded.map((msg) => [msg.chatId, msg.data])).toEqual([
+    ["legacy-msg-1", "ANDROID_E2E_PROMPT_MODULE_MARKER"],
+    ["legacy-msg-2", "explicit undefined fields"],
   ]);
 }
 
@@ -163,6 +237,14 @@ describeSqlStorage("commitChatMessages batching", (driver) => {
           verifyBatchedCommit(storage, chatId),
         ),
       "risuai-message-commit-",
+    );
+  });
+
+  test("creates messages with omitted or explicit-undefined optional fields", async () => {
+    await withSqlStorage(
+      driver,
+      verifyCreateWithUndefinedFields,
+      "risuai-message-create-undefined-",
     );
   });
 });

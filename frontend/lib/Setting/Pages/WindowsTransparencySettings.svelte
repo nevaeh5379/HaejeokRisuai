@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { z } from "zod";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import * as m from "src/paraglide/messages";
@@ -12,10 +11,10 @@
         getWindowsTransparencyPreferences,
         applyWindowsTransparencyToDocument,
         setWindowsTransparencyPreferences,
+        windowsBackdropEffectSchema,
         type WindowsTransparencyPreferences,
     } from "src/ts/desktop/windowsTransparency";
 
-    const backdropEffectSchema = z.enum(["acrylic", "mica", "tabbed"]);
     const settingsKeys = ["colorSchemeName"] as const;
     const settingsDefaults = { colorSchemeName: "" };
     const settingsQuery = createSqlQuery({
@@ -54,7 +53,7 @@
     function handleBackdropEffectChange(
         event: Event & { currentTarget: EventTarget & HTMLSelectElement },
     ) {
-        const parsed = backdropEffectSchema.safeParse(event.currentTarget.value);
+        const parsed = windowsBackdropEffectSchema.safeParse(event.currentTarget.value);
         if (parsed.success) {
             updatePreferences({ effect: parsed.data });
         }

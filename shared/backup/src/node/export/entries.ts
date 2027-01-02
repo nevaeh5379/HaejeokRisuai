@@ -1,16 +1,14 @@
 import type { LocalBackupProgress } from "../../protocol/api.ts";
+import type { LoadColdStorageExportValueResult } from "../../boundaries/nodeBackup.ts";
 import {
   getColdStorageBackupKey,
   getColdStorageBackupName,
 } from "../../format/coldStorage.ts";
 import type { BackupEntrySource } from "./stream.ts";
 
-const SHARED_TEXT_ENCODER = new TextEncoder();
+export type { LoadColdStorageExportValueResult };
 
-export interface LoadColdStorageExportValueResult {
-  exists: boolean;
-  value?: unknown;
-}
+const SHARED_TEXT_ENCODER = new TextEncoder();
 
 export interface OpenBackupStorageEntryResult {
   exists: boolean;

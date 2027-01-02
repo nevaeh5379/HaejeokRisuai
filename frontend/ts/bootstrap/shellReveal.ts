@@ -15,7 +15,7 @@ export function createShellRevealer(
   forceDeferred = false,
   lowSpecMode = false,
 ): () => void {
-  const deferShellUntilRuntimeReady = forceDeferred || lowSpecMode === true;
+  const deferShellUntilRuntimeReady = forceDeferred || lowSpecMode;
   let shellReady = false;
   const revealShell = () => {
     if (shellReady) return;

@@ -1,20 +1,12 @@
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import { safeStructuredClone } from "../../util/polyfill";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
 } from "@risuai/protocol/domain/presetSchema.ts";
-
-const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
+import { legacyDatabaseSchema } from "./legacyDatabaseSchema";
 
 /**
  * Builds a detached legacy aggregate snapshot only at serialization and
@@ -41,17 +33,20 @@ async function loadActivePreset(sql: SqlStorage) {
       id: null,
       name: "",
       image: "",
-      settings: createPresetSettings(),
+      settings: presetSchema.parse({}),
     };
   }
-  const raw = await sql.preset.read(presetId, ...ALL_PRESET_READ_KEYS);
-  const rawName = raw.name;
-  const rawImage = raw.image;
+  const { name, image, ...settings } = await sql.preset.read(
+    presetId,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
     id: presetId,
-    name: typeof rawName === "string" ? rawName : "",
-    image: typeof rawImage === "string" ? rawImage : "",
-    settings: createPresetSettings(raw),
+    name: typeof name === "string" ? name : "",
+    image: typeof image === "string" ? image : "",
+    settings,
   };
 }
 
@@ -77,8 +72,8 @@ async function loadSnapshotModules(sql: SqlStorage): Promise<RisuModule[]> {
   const modules: RisuModule[] = [];
   for (const id of moduleIds) {
     try {
-      const module = { ...(await sql.module.read(id)) };
-      Reflect.deleteProperty(module, "position");
+      const { position, ...module } = await sql.module.read(id);
+      void position;
       modules.push(module);
     } catch {
       // Missing module IDs are omitted from the snapshot.
@@ -92,8 +87,7 @@ async function loadSnapshotModules(sql: SqlStorage): Promise<RisuModule[]> {
  * external API boundaries. For full character/chat data, use
  * `ISqlStorage.exportSnapshot()`.
  */
-export async function createDatabaseSnapshot(): Promise<Database>;
-export async function createDatabaseSnapshot(): Promise<unknown> {
+export async function createDatabaseSnapshot(): Promise<Database> {
   const sql = await getSqlStorage();
   const settings = await loadSnapshotSettings(sql);
   const activePreset = await loadActivePreset(sql);
@@ -133,5 +127,5 @@ export async function createDatabaseSnapshot(): Promise<unknown> {
     modules,
     enabledModules,
   };
-  return safeStructuredClone(target);
+  return safeStructuredClone(legacyDatabaseSchema.parse(target));
 }

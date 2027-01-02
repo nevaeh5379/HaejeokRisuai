@@ -48,7 +48,7 @@ on the same network to connect:
 haejeok lan on
 ```
 
-This changes `RISU_HOST` to `0.0.0.0`. Restore localhost-only access with:
+This changes `HAEJEOK_HOST` to `0.0.0.0`. Restore localhost-only access with:
 
 ```sh
 haejeok lan off

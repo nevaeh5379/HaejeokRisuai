@@ -1,8 +1,14 @@
 import { z } from "zod";
+import { hypaV3RuntimeSettingsSchema } from "@risuai/protocol/domain/hypaMemory.ts";
+import {
+    imageLoraSchema,
+    naiVibeDataSchema,
+    naiVibeEncodingSchema,
+} from "@risuai/protocol/src/imageGeneration.ts";
+import { createWaveSpeedPayloadParser } from "src/ts/boundaries/ui";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { HypaV3Settings } from "@risuai/protocol/domain/hypav3Preset.ts";
-import { normalizeSettingsDefaults } from "src/ts/storage/database/databaseDefaults";
-import { createHypaV3Preset } from "src/ts/process/memory/hypav3Preset";
+import { createDefaultDatabaseSettings } from "src/ts/storage/database/databaseSettingsSchema";
 
 export const memorySettingKeys = [
     "loreBookToken", "hideApiKey", "hypaV3", "hypav2",
@@ -23,28 +29,28 @@ export type MemorySettingsState = Pick<SettingFields, MemorySettingKey>;
  * @returns Default values for the memory settings subset. 장기 기억 설정 부분집합의 기본값.
  */
 export function createMemorySettingsDefaults(): MemorySettingsState {
-    const defaults = normalizeSettingsDefaults({});
+    const defaults = createDefaultDatabaseSettings();
     return {
-        loreBookToken: structuredClone(defaults.loreBookToken),
-        hideApiKey: structuredClone(defaults.hideApiKey),
-        hypaV3: false,
-        hypav2: false,
-        supaModelType: structuredClone(defaults.supaModelType),
-        hanuraiEnable: structuredClone(defaults.hanuraiEnable),
-        memoryAlgorithmType: "none",
-        hanuraiTokens: structuredClone(defaults.hanuraiTokens),
-        hanuraiSplit: structuredClone(defaults.hanuraiSplit),
-        supaMemoryKey: structuredClone(defaults.supaMemoryKey),
-        supaMemoryPrompt: structuredClone(defaults.supaMemoryPrompt),
-        hypaChunkSize: structuredClone(defaults.hypaChunkSize),
-        hypaAllocatedTokens: structuredClone(defaults.hypaAllocatedTokens),
-        hypaV3Presets: [createHypaV3Preset("Default")],
-        hypaV3PresetId: structuredClone(defaults.hypaV3PresetId),
-        maxSupaChunkSize: structuredClone(defaults.maxSupaChunkSize),
-        hypaMemory: false,
-        hypaModel: structuredClone(defaults.hypaModel),
-        hypaCustomSettings: structuredClone(defaults.hypaCustomSettings),
-        voyageApiKey: structuredClone(defaults.voyageApiKey),
+        loreBookToken: defaults.loreBookToken,
+        hideApiKey: defaults.hideApiKey,
+        hypaV3: defaults.hypaV3,
+        hypav2: defaults.hypav2,
+        supaModelType: defaults.supaModelType,
+        hanuraiEnable: defaults.hanuraiEnable,
+        memoryAlgorithmType: defaults.memoryAlgorithmType,
+        hanuraiTokens: defaults.hanuraiTokens,
+        hanuraiSplit: defaults.hanuraiSplit,
+        supaMemoryKey: defaults.supaMemoryKey,
+        supaMemoryPrompt: defaults.supaMemoryPrompt,
+        hypaChunkSize: defaults.hypaChunkSize,
+        hypaAllocatedTokens: defaults.hypaAllocatedTokens,
+        hypaV3Presets: defaults.hypaV3Presets,
+        hypaV3PresetId: defaults.hypaV3PresetId,
+        maxSupaChunkSize: defaults.maxSupaChunkSize,
+        hypaMemory: defaults.hypaMemory,
+        hypaModel: defaults.hypaModel,
+        hypaCustomSettings: defaults.hypaCustomSettings,
+        voyageApiKey: defaults.voyageApiKey,
     };
 }
 
@@ -72,55 +78,45 @@ export type OtherBotSettingsState = Pick<SettingFields, OtherBotSettingKey>;
  * @returns Default values for the other-bot settings subset. 기타 봇 설정 부분집합의 기본값.
  */
 export function createOtherBotSettingsDefaults(): OtherBotSettingsState {
-    const otherSettingsDefaults = normalizeSettingsDefaults({});
-    const naiImageConfig: OtherBotSettingsState["NAIImgConfig"] = {
-        width: 1024,
-        height: 1024,
-        sampler: "k_euler_ancestral",
-        noise_schedule: "karras",
-        steps: 28,
-        scale: 5,
-        cfg_rescale: 0,
-        sm: true,
-        sm_dyn: false,
-        noise: 0.0,
-        strength: 0.6,
-        image: "",
-        base64image: "",
-        InfoExtracted: 1,
-        autoSmea: false,
-        legacy_uc: false,
-        use_coords: false,
-        v4_prompt: {
-            caption: { base_caption: "", char_captions: [] },
-            use_coords: false,
-            use_order: true,
-        },
-        v4_negative_prompt: {
-            caption: { base_caption: "", char_captions: [] },
-            legacy_uc: false,
-        },
-        variety_plus: false,
-        decrisp: false,
-        reference_mode: "",
-        character_image: "",
-        character_base64image: "",
-        style_aware: false,
-    };
+    const defaults = createDefaultDatabaseSettings();
     return {
-        useLegacyGUI: false, useChatIllustrations: structuredClone(otherSettingsDefaults.useChatIllustrations),
-        sdProvider: "", webUiUrl: structuredClone(otherSettingsDefaults.webUiUrl), sdSteps: structuredClone(otherSettingsDefaults.sdSteps),
-        sdCFG: structuredClone(otherSettingsDefaults.sdCFG), sdConfig: structuredClone(otherSettingsDefaults.sdConfig), NAIImgUrl: structuredClone(otherSettingsDefaults.NAIImgUrl),
-        NAIApiKey: structuredClone(otherSettingsDefaults.NAIApiKey), NAIImgModel: structuredClone(otherSettingsDefaults.NAIImgModel), NAII2I: structuredClone(otherSettingsDefaults.NAII2I),
-        NAIImgConfig: structuredClone(naiImageConfig), openAIKey: structuredClone(otherSettingsDefaults.openAIKey), dallEQuality: structuredClone(otherSettingsDefaults.dallEQuality),
-        stabilityKey: "", stabilityModel: structuredClone(otherSettingsDefaults.stabilityModel), stabllityStyle: structuredClone(otherSettingsDefaults.stabllityStyle),
-        comfyUiUrl: structuredClone(otherSettingsDefaults.comfyUiUrl), comfyConfig: structuredClone(otherSettingsDefaults.comfyConfig), falToken: "",
-        falModel: structuredClone(otherSettingsDefaults.falModel), falLora: "", falLoraScale: structuredClone(otherSettingsDefaults.falLoraScale),
-        ImagenModel: structuredClone(otherSettingsDefaults.ImagenModel), ImagenImageSize: structuredClone(otherSettingsDefaults.ImagenImageSize), ImagenAspectRatio: structuredClone(otherSettingsDefaults.ImagenAspectRatio),
-        ImagenPersonGeneration: structuredClone(otherSettingsDefaults.ImagenPersonGeneration), google: structuredClone(otherSettingsDefaults.google), openaiCompatImage: structuredClone(otherSettingsDefaults.openaiCompatImage),
-        wavespeedImage: structuredClone(otherSettingsDefaults.wavespeedImage), hideApiKey: structuredClone(otherSettingsDefaults.hideApiKey), ttsAutoSpeech: structuredClone(otherSettingsDefaults.ttsAutoSpeech),
-        elevenLabKey: structuredClone(otherSettingsDefaults.elevenLabKey), voicevoxUrl: structuredClone(otherSettingsDefaults.voicevoxUrl), huggingfaceKey: structuredClone(otherSettingsDefaults.huggingfaceKey),
-        fishSpeechKey: structuredClone(otherSettingsDefaults.fishSpeechKey), emotionProcesser: structuredClone(otherSettingsDefaults.emotionProcesser),
+        useLegacyGUI: defaults.useLegacyGUI,
+        useChatIllustrations: defaults.useChatIllustrations,
+        sdProvider: defaults.sdProvider,
+        webUiUrl: defaults.webUiUrl,
+        sdSteps: defaults.sdSteps,
+        sdCFG: defaults.sdCFG,
+        sdConfig: defaults.sdConfig,
+        NAIImgUrl: defaults.NAIImgUrl,
+        NAIApiKey: defaults.NAIApiKey,
+        NAIImgModel: defaults.NAIImgModel,
+        NAII2I: defaults.NAII2I,
+        NAIImgConfig: defaults.NAIImgConfig,
+        openAIKey: defaults.openAIKey,
+        dallEQuality: defaults.dallEQuality,
+        stabilityKey: defaults.stabilityKey,
+        stabilityModel: defaults.stabilityModel,
+        stabllityStyle: defaults.stabllityStyle,
+        comfyUiUrl: defaults.comfyUiUrl,
+        comfyConfig: defaults.comfyConfig,
+        falToken: defaults.falToken,
+        falModel: defaults.falModel,
+        falLora: defaults.falLora,
+        falLoraScale: defaults.falLoraScale,
+        ImagenModel: defaults.ImagenModel,
+        ImagenImageSize: defaults.ImagenImageSize,
+        ImagenAspectRatio: defaults.ImagenAspectRatio,
+        ImagenPersonGeneration: defaults.ImagenPersonGeneration,
+        google: defaults.google,
+        openaiCompatImage: defaults.openaiCompatImage,
+        wavespeedImage: defaults.wavespeedImage,
+        hideApiKey: defaults.hideApiKey,
+        ttsAutoSpeech: defaults.ttsAutoSpeech,
+        elevenLabKey: defaults.elevenLabKey,
+        voicevoxUrl: defaults.voicevoxUrl,
+        huggingfaceKey: defaults.huggingfaceKey,
+        fishSpeechKey: defaults.fishSpeechKey,
+        emotionProcesser: defaults.emotionProcesser,
     };
 }
 
@@ -133,24 +129,37 @@ export interface WavespeedModel {
     supportsLoras: boolean;
 }
 
-const wavespeedResponseSchema = z.object({
+const wavespeedPropertySchema = z.strictObject({
+    type: z.string().optional(),
+});
+
+const wavespeedModelsResponseSchema = z.strictObject({
     code: z.number(),
     data: z.array(
-        z.object({
+        z.strictObject({
             model_id: z.string(),
             name: z.string(),
             base_price: z.number(),
             type: z.string(),
             api_schema: z
-                .object({
+                .strictObject({
                     api_schemas: z
                         .array(
-                            z.object({
+                            z.strictObject({
                                 request_schema: z
-                                    .object({
+                                    .strictObject({
                                         properties: z
-                                            .object({
-                                                loras: z.json().optional(),
+                                            .strictObject({
+                                                loras: z
+                                                    .union([
+                                                        wavespeedPropertySchema,
+                                                        z.array(imageLoraSchema),
+                                                        z.string(),
+                                                        z.number(),
+                                                        z.boolean(),
+                                                        z.null(),
+                                                    ])
+                                                    .optional(),
                                             })
                                             .optional(),
                                     })
@@ -171,32 +180,35 @@ const wavespeedResponseSchema = z.object({
  * @param payload - Raw decoded API response. 디코딩된 원본 API 응답.
  * @returns Normalized model list, or null when the response is invalid. 정규화된 모델 목록, 응답이 유효하지 않을 시 null.
  */
-export function parseWavespeedModels(payload: unknown): WavespeedModel[] | null {
-    const parsed = wavespeedResponseSchema.safeParse(payload);
-    if (!parsed.success || parsed.data.code !== 200) return null;
-    return parsed.data.data
-        .filter(
-            (model) =>
-                model.type === "text-to-image" ||
-                model.type === "image-to-image",
-        )
-        .map((model) => {
-            const supportsLoras =
-                model.api_schema?.api_schemas?.some(
-                    (schema) =>
-                        schema.request_schema?.properties?.loras !== undefined,
-                ) ?? false;
-            return {
-                model_id: model.model_id,
-                name: model.name,
-                base_price: model.base_price,
-                type: model.type,
-                supportsImageInput: model.type === "image-to-image",
-                supportsLoras,
-            };
-        })
-        .sort((a, b) => a.name.localeCompare(b.model_id));
-}
+export const parseWavespeedModels = createWaveSpeedPayloadParser(
+    wavespeedModelsResponseSchema,
+    (parsed) => {
+        if (parsed.code !== 200) return null;
+        return parsed.data
+            .filter(
+                (model) =>
+                    model.type === "text-to-image" ||
+                    model.type === "image-to-image",
+            )
+            .map((model) => {
+                const supportsLoras =
+                    model.api_schema?.api_schemas?.some(
+                        (schema) =>
+                            schema.request_schema?.properties?.loras !==
+                            undefined,
+                    ) ?? false;
+                return {
+                    model_id: model.model_id,
+                    name: model.name,
+                    base_price: model.base_price,
+                    type: model.type,
+                    supportsImageInput: model.type === "image-to-image",
+                    supportsLoras,
+                };
+            })
+            .sort((a, b) => a.name.localeCompare(b.model_id));
+    },
+);
 
 /**
  * Builds the display label for one WaveSpeed model.
@@ -231,35 +243,8 @@ export function filterWavespeedModels(
     });
 }
 
-export type NaiVibeData = NonNullable<SettingFields["NAIImgConfig"]["vibe_data"]>;
-export type NaiVibeEncoding = NaiVibeData["encodings"][string][string];
-
-const naiVibeEncodingSchema = z.object({
-    encoding: z.string(),
-    params: z.object({
-        information_extracted: z.number(),
-    }),
-});
-
-const naiVibeDataSchema = z.object({
-    identifier: z.string(),
-    version: z.number(),
-    type: z.string(),
-    image: z.string(),
-    id: z.string(),
-    encodings: z.record(
-        z.string(),
-        z.record(z.string(), naiVibeEncodingSchema),
-    ),
-    name: z.string(),
-    thumbnail: z.string(),
-    createdAt: z.number(),
-    importInfo: z.object({
-        model: z.string(),
-        information_extracted: z.number(),
-        strength: z.number(),
-    }),
-});
+export type NaiVibeData = z.infer<typeof naiVibeDataSchema>;
+export type NaiVibeEncoding = z.infer<typeof naiVibeEncodingSchema>;
 
 /**
  * Parses and validates a NovelAI vibe transfer JSON file.
@@ -269,8 +254,7 @@ const naiVibeDataSchema = z.object({
  * @returns Validated vibe data. 검증된 바이브 데이터.
  */
 export function parseNaiVibeData(source: string): NaiVibeData {
-    const raw: unknown = JSON.parse(source);
-    return naiVibeDataSchema.parse(raw);
+    return naiVibeDataSchema.parse(JSON.parse(source));
 }
 
 /**
@@ -305,7 +289,7 @@ export function getNaiVibeInfoExtracted(
     }
     const firstEncoding = Object.values(vibeData.encodings[model]).at(0);
     if (!firstEncoding) return undefined;
-    return Number(firstEncoding.params.information_extracted);
+    return firstEncoding.params.information_extracted;
 }
 
 /**
@@ -339,33 +323,16 @@ export function hasNaiVibeEncoding(vibeData: NaiVibeData, model: string): boolea
     return Object.hasOwn(vibeData.encodings, model);
 }
 
-const hypaV3SettingsImportSchema = z.object({
-    summarizationPrompt: z.string().optional().catch(undefined),
-    reSummarizationPrompt: z.string().optional().catch(undefined),
-    memoryTokensRatio: z.number().optional().catch(undefined),
-    extraSummarizationRatio: z.number().optional().catch(undefined),
-    maxChatsPerSummary: z.number().optional().catch(undefined),
-    recentMemoryRatio: z.number().optional().catch(undefined),
-    similarMemoryRatio: z.number().optional().catch(undefined),
-    enableSimilarityCorrection: z.boolean().optional().catch(undefined),
-    preserveOrphanedMemory: z.boolean().optional().catch(undefined),
-    processRegexScript: z.boolean().optional().catch(undefined),
-    doNotSummarizeUserMessage: z.boolean().optional().catch(undefined),
-    summaryChunkSeparator: z.string().optional().catch(undefined),
-    useExperimentalImpl: z.boolean().optional().catch(undefined),
-    summarizationRequestsPerMinute: z.number().optional().catch(undefined),
-    summarizationMaxConcurrent: z.number().optional().catch(undefined),
-    embeddingRequestsPerMinute: z.number().optional().catch(undefined),
-    embeddingMaxConcurrent: z.number().optional().catch(undefined),
-    alwaysToggleOn: z.boolean().optional().catch(undefined),
-    queryChatCount: z.number().optional().catch(undefined),
-});
+const hypaV3SettingsImportSchema = z
+    .object(hypaV3RuntimeSettingsSchema.shape)
+    .partial();
 
 const hypaV3ImportSchema = z.object({
     type: z.literal("risu"),
+    ver: z.number().optional(),
     data: z.object({
-        name: z.string().optional().catch(undefined),
-        settings: hypaV3SettingsImportSchema.optional().catch(undefined),
+        name: z.string().optional(),
+        settings: hypaV3SettingsImportSchema.optional(),
     }),
 });
 
@@ -379,11 +346,14 @@ const hypaV3ImportSchema = z.object({
 export function parseHypaV3Import(
     source: string,
 ): { name: string; settings: Partial<HypaV3Settings> } | null {
-    const raw: unknown = JSON.parse(source);
-    const parsed = hypaV3ImportSchema.safeParse(raw);
-    if (!parsed.success) return null;
-    return {
-        name: parsed.data.data.name || "Imported Preset",
-        settings: parsed.data.data.settings ?? {},
-    };
+    try {
+        const parsed = hypaV3ImportSchema.safeParse(JSON.parse(source));
+        if (!parsed.success) return null;
+        return {
+            name: parsed.data.data.name || "Imported Preset",
+            settings: parsed.data.data.settings ?? {},
+        };
+    } catch {
+        return null;
+    }
 }

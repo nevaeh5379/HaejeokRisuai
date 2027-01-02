@@ -1,5 +1,15 @@
-import type { JsonObject, JsonValue } from "./json.ts";
-import type { DbVendor } from "./storageConfig.ts";
+import type { Selectable } from "kysely";
+import type { DbVendor, SqlVendorConnectionParams } from "./storageConfig.ts";
+import type { CharacterTables } from "./tables/character.ts";
+import type { ChatTables } from "./tables/chat.ts";
+import type { ColdTables } from "./tables/cold.ts";
+import type { SystemTables } from "./tables/system.ts";
+
+type DatabaseTables = CharacterTables & ChatTables & ColdTables & SystemTables;
+
+export type NodePostgresTableRow = Selectable<
+  DatabaseTables[keyof DatabaseTables]
+>;
 
 export interface NodePostgresRevision {
   id: number;
@@ -17,10 +27,8 @@ export interface NodePostgresAuditLogItem {
   revisionId?: number;
   tableName: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  /** Serialized pre-image row; arbitrary column values, kept as raw JSON. */
-  beforeRow: JsonObject | null;
-  /** Serialized post-image row; arbitrary column values, kept as raw JSON. */
-  afterRow: JsonObject | null;
+  beforeRow: NodePostgresTableRow | null;
+  afterRow: NodePostgresTableRow | null;
   recordedAt: string;
 }
 
@@ -125,8 +133,7 @@ export interface NodePostgresTableData {
   table: string;
   columns: NodePostgresColumnInfo[];
   allColumns?: NodePostgresColumnInfo[];
-  /** Raw DB Explorer rows: arbitrary column names and scalar cell values. */
-  rows: JsonObject[];
+  rows: NodePostgresTableRow[];
   offset: number;
   limit: number;
   total: number;
@@ -148,7 +155,7 @@ export interface NodeBackupConfig {
   managedByEnvironment: boolean;
   mirroring: NodeBackupMirroringConfig;
   snapshot: NodeBackupSnapshotConfig;
-  params: JsonObject;
+  params: SqlVendorConnectionParams;
   primaryRevision: number | null;
   backupRevision: number | null;
   lag: number | null;
@@ -164,7 +171,7 @@ export interface NodeBackupConfig {
 
 export interface NodeBackupConfigUpdate {
   vendor: DbVendor;
-  params: JsonObject;
+  params: SqlVendorConnectionParams;
   mirroring: NodeBackupMirroringConfig;
   snapshot: NodeBackupSnapshotConfig;
 }
@@ -181,7 +188,7 @@ export interface NodeBackupProgressEvent {
     | "messages"
     | "finalizing"
     | "done"
-    | string;
+    | (string & {});
   message?: string;
   percentage?: number;
   current?: number;
@@ -192,8 +199,11 @@ export interface NodeBackupProgressEvent {
   messagesCount?: number;
   lastFullSyncAt?: string;
   error?: string;
-  /** Server-side progress extras; keys are not fixed by the protocol. */
-  [key: string]: JsonValue | undefined;
+  success?: boolean;
+  skipped?: string;
+  revision?: number;
+  revisionId?: string;
+  code?: string;
 }
 
 export interface NodeBackupFullSyncResult {

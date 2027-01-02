@@ -16,6 +16,7 @@ import type {
   ParserModules,
 } from "../../parser/parserState.svelte";
 import type { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "../../storage/sql/messagePersistence";
 import type { RegexCompileCache } from "./regexCompileCache";
 
 /**
@@ -174,14 +175,10 @@ function handleEmotion(script: customscript, state: ScriptRunState): void {
 
 async function handleInject(reg: RegExp, state: ScriptRunState): Promise<void> {
   if (state.selectedChatId) {
-    const messages = await state.sql.message.list(state.selectedChatId);
-    const message = getArrayItem(messages, state.chatID);
-    if (message) {
-      await state.sql.message.save(state.selectedChatId, {
-        ...message,
-        data: state.data,
-        position: state.chatID,
-      });
+    const messageIds = await state.sql.message.list(state.selectedChatId);
+    const messageId = getArrayItem(messageIds, state.chatID);
+    if (messageId) {
+      await state.sql.message.update(messageId, { data: state.data });
     }
   }
   state.data = state.data.replace(reg, "");
@@ -294,7 +291,7 @@ async function handleRepeatBack(
   const [selchar, chatFields, messages] = await Promise.all([
     sql.character.read(selectedChaId, "firstMessage", "alternateGreetings"),
     sql.chat.read(selectedChatId, "fmIndex"),
-    sql.message.list(selectedChatId),
+    loadChatMessages(sql, selectedChatId),
   ]);
   const current = getArrayItem(messages, state.chatID);
   if (!current) return;

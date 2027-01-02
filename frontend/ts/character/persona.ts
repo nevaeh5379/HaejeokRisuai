@@ -7,7 +7,7 @@ import * as m from "src/paraglide/messages";
 import { reencodeImage } from "../process/files/inlays";
 import { PngChunk } from "../media/pngChunk";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
 
 export async function selectUserImg() {
   const selected = await selectSingleFile(["png"]);
@@ -32,11 +32,20 @@ export async function changeUserPersona(idOrIndex: string | number) {
   }
 }
 
-interface PersonaCard {
-  name: string;
-  personaPrompt: string;
-  note?: string;
-}
+/** Zod schema for an exported persona card payload. 내보낸 페르소나 카드 페이로드의 Zod 스키마. */
+const personaCardSchema = z.strictObject({
+  name: z.string(),
+  personaPrompt: z.string(),
+  note: z.optional(
+    z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  ),
+});
+
+/** Persona card payload. 페르소나 카드 페이로드. */
+type PersonaCard = z.infer<typeof personaCardSchema>;
 
 export async function exportUserPersona() {
   const storage = await getSqlStorage();
@@ -130,19 +139,23 @@ async function savePersonaCard(
   decoded: string,
   imageData: Uint8Array,
 ): Promise<void> {
-  const decodedJson: unknown = JSON.parse(
-    Buffer.from(decoded, "base64").toString("utf-8"),
-  );
-  const parsedCard = parseJsonObject(decodedJson);
-  const name = parsedCard?.name;
-  const personaPrompt = parsedCard?.personaPrompt;
-  const note = parsedCard?.note;
-  if (
-    typeof name !== "string" ||
-    name === "" ||
-    typeof personaPrompt !== "string" ||
-    personaPrompt === ""
-  ) {
+  let name: string;
+  let note: string | undefined;
+  let personaPrompt: string;
+  try {
+    const parsed = personaCardSchema.safeParse(
+      JSON.parse(Buffer.from(decoded, "base64").toString("utf-8")),
+    );
+    if (!parsed.success) {
+      void alertError(m.errors_noData());
+      return;
+    }
+    ({ name, note, personaPrompt } = parsed.data);
+  } catch {
+    void alertError(m.errors_noData());
+    return;
+  }
+  if (name === "" || personaPrompt === "") {
     void alertError(m.errors_noData());
     return;
   }
@@ -152,7 +165,7 @@ async function savePersonaCard(
   await created.update({
     icon: await saveImage(await reencodeImage(imageData)),
     personaPrompt,
-    note: typeof note === "string" ? note : undefined,
+    note,
   });
   alertNormal(m.successImport());
 }

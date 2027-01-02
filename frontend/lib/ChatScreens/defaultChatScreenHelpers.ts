@@ -4,6 +4,7 @@ import {
   type CachedUserPersona,
 } from "src/ts/storage/sql/chatScreenQueryCaches";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { preLoadChat } from "src/ts/process/coldstorage/coldstorage.svelte";
 import { onboardingModalStore } from "src/ts/core/stores.svelte";
 import type {
@@ -235,7 +236,7 @@ export async function readActiveChatMessagePage(
   if (!chatId) return EMPTY_MESSAGE_PAGE;
   const sql = await getSqlStorage();
   if (needsFullHistory) {
-    const messages = await sql.message.list(chatId, { mode: "full" });
+    const messages = await loadChatMessages(sql, chatId);
     return { messages, offset: 0, total: messages.length, hasMore: false };
   }
   return sql.message.page(chatId, undefined, pageLimit);
@@ -282,7 +283,7 @@ export async function loadFullMessagesIfPaged(
 ): Promise<Message[]> {
   if (!hasOlderMessages) return loadedMessages;
   const sql = await getSqlStorage();
-  return sql.message.list(chatId, { mode: "full" });
+  return loadChatMessages(sql, chatId);
 }
 
 /**

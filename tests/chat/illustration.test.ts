@@ -52,26 +52,9 @@ async function seedIllustrationChat(
   chatId: string,
   targetMessage: IllustrationMessage,
 ): Promise<void> {
-  await storage.commit({
-    baseRevision: 0,
-    root: { upserts: [], deletes: [] },
-    characters: [
-      {
-        id: "char-1",
-        position: 0,
-        data: { type: "character", name: "Lady", firstMessage: "Welcome" },
-      },
-    ],
-    chats: [
-      {
-        id: chatId,
-        characterId: "char-1",
-        position: 0,
-        data: { name: "Tea Chat", note: "" },
-      },
-    ],
-    chatManifests: [{ characterId: "char-1", ids: [chatId] }],
-    messages: [
+  await storage.character.create("Lady", { chaId: "char-1", firstMessage: "Welcome" });
+  await storage.chat.create("char-1", "Tea Chat", { id: chatId, note: "" });
+  await storage.message.createMany([
       {
         id: "msg-1",
         chatId,
@@ -89,9 +72,7 @@ async function seedIllustrationChat(
           time: 2000,
         },
       },
-    ],
-    messageManifests: [{ chatId, ids: ["msg-1", "msg-2"] }],
-  });
+  ]);
 }
 
 test("consolidates recent chat history and current scene into a single user turn", async () => {

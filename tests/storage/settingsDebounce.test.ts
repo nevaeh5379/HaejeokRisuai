@@ -2,7 +2,7 @@ import { displayOtherSettingsItems } from "src/ts/setting/displaySettingsDataOth
 import { setSettingValue } from "src/ts/setting/utils";
 import { flushSync, mount, unmount } from "svelte";
 import { expect, test, vi } from "vitest";
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import SettingText from "src/lib/Setting/Wrappers/SettingText.svelte";
 import { getModelInfo } from "src/ts/model/modellist";
 import { setSqlStorageForTesting } from "src/ts/storage/sql/sqlStorageFactory";
@@ -26,7 +26,7 @@ describeSqlStorage("settings input debounce", (driver) => {
       setSqlStorageForTesting(storage);
       const target = document.createElement("div");
       const saved: string[] = [];
-      const defaults = createPresetSettings();
+      const defaults = presetSchema.parse({});
       const component = mount(SettingText, {
         target,
         props: {
@@ -78,7 +78,7 @@ describeSqlStorage("custom setting saves", (driver) => {
       const left = displayOtherSettingsItems.find((item) => item.id === "display.leadingDoubleQuote");
       const right = displayOtherSettingsItems.find((item) => item.id === "display.trailingDoubleQuote");
       if (!left || !right) throw new Error("Missing quote settings");
-      const defaults = createPresetSettings();
+      const defaults = presetSchema.parse({});
       const original: [string, string, string, string] = ["a", "b", "c", "d"];
       await storage.setting.set("customQuotesData", original);
       const ctx = {

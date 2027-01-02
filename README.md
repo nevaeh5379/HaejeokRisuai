@@ -68,24 +68,35 @@ This will also install Node.js and PostgreSQL.
 
 Your browser will open automatically.
 
-### Installation via cloning (git clone)
+### Running with Docker
 
-Currently, support is available only for Linux and macOS. There is no dedicated script for Windows yet.
+See the [Docker Deployment Guide](./docs/docker.md) for setup options, `.env` configuration, image channels, backups, and the full `HAEJEOK_*` environment variable reference.
 
-**Docker** or **podman** is required.
+Quickest one-line install (no repository clone needed):
 
-1. Clone the repository
+```sh
+curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/install.sh | sh
+```
 
-`git clone https://github.com/nevaeh5379/HaejeokRisuai.git`
+Or clone the repository to run `docker compose` directly or use the guided installer (HTTPS/DDNS/reverse proxy):
 
-2. Install using `risuai.sh`
-`./risuai.sh install`
+```sh
+git clone https://github.com/nevaeh5379/HaejeokRisuai.git
+cd HaejeokRisuai
 
-The server will start automatically once installation is complete.
+# Option A: Direct docker compose
+cp .env.example .env   # set required passwords first
+docker compose up -d
+
+# Option B: Guided installer (Linux/macOS, Docker or Podman)
+./risuai.sh install
+```
 
 ### Other (WIP)
 
-Documentation is currently in progress. ## Compatibility
+Documentation is currently in progress.
+
+## Compatibility
 
 It is compatible with databases backed up from the original [Risu](https://github.com/kwaroran/Risuai) and supports Plugin API V3.
 

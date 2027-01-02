@@ -26,20 +26,19 @@ export interface LocalBackupPerformanceSettings {
 }
 
 export interface LocalBackupPerformanceInput {
-  localBackupDatabasePageRecords?: unknown;
-  localBackupFragmentRecords?: unknown;
-  localBackupWriterBufferKiB?: unknown;
-  localBackupProgressUpdateMs?: unknown;
+  localBackupDatabasePageRecords?: number;
+  localBackupFragmentRecords?: number;
+  localBackupWriterBufferKiB?: number;
+  localBackupProgressUpdateMs?: number;
 }
 
 function boundedInteger(
-  value: unknown,
+  value: number | undefined,
   fallback: number,
   limits: { readonly min: number; readonly max: number },
 ): number {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return fallback;
-  return Math.max(limits.min, Math.min(limits.max, Math.round(numeric)));
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(limits.min, Math.min(limits.max, Math.round(value)));
 }
 
 export function normalizeLocalBackupPerformance(

@@ -1,11 +1,11 @@
 import { Buffer } from "buffer";
 import { z } from "zod";
+import type { PreparedComfyWorkflowGraph } from "../boundaries/comfyWorkflow.ts";
+import { toBoundaryError } from "../boundaries/error.ts";
 import {
   describeIllustrationError,
   IllustrationRequestError,
 } from "./illustration.ts";
-import type { JsonObject, JsonValue } from "../json.ts";
-import { parseJsonObject } from "../jsonValue.ts";
 import {
   generateWithComfyUi,
   generateWithDallE,
@@ -22,8 +22,582 @@ import {
 import { generateWithFal } from "./imageGenerationProviders.ts";
 export { createComfyUrlBuilder } from "./imageGenerationProviders.ts";
 
-export type ImageGenerationRequestBody = JsonObject;
-export type ImageGenerationResponseData = JsonValue | Uint8Array;
+/**
+ * Every provider ID whose handler is registered in `IMAGE_PROVIDER_HANDLERS`.
+ *
+ * 한국어: `IMAGE_PROVIDER_HANDLERS`에 처리 함수가 등록된 모든 제공자 ID 배열.
+ */
+const IMAGE_PROVIDER_ID_VALUES = [
+  "webui",
+  "novelai",
+  "dalle",
+  "stability",
+  "comfy",
+  "comfyui",
+  "kei",
+  "fal",
+  "Imagen",
+  "openai-compat",
+  "wavespeed",
+] as const;
+const imageProviderIdSchema = z.enum(IMAGE_PROVIDER_ID_VALUES);
+
+/**
+ * Union of every provider ID accepted by `imageProviderIdSchema`.
+ *
+ * 한국어: `imageProviderIdSchema`가 허용하는 모든 제공자 ID 유니온 타입.
+ */
+export type ImageProviderId = z.infer<typeof imageProviderIdSchema>;
+
+export const IMAGE_PROVIDER_HANDLERS = {
+  webui: generateWithWebUi,
+  novelai: generateWithNovelAI,
+  dalle: generateWithDallE,
+  stability: generateWithStability,
+  comfy: generateWithComfyUi,
+  comfyui: generateWithComfyUi,
+  kei: rejectKeiProvider,
+  fal: generateWithFal,
+  Imagen: generateWithImagen,
+  "openai-compat": generateWithOpenAICompatible,
+  wavespeed: generateWithWavespeed,
+} as const satisfies Record<ImageProviderId, ImageProviderHandler>;
+
+export const IMAGE_PROVIDER_IDS: readonly ImageProviderId[] = Object.freeze([
+  ...IMAGE_PROVIDER_ID_VALUES,
+]);
+
+/**
+ * Describes WebUI dimensions, sampling and high-resolution generation options.
+ *
+ * 한국어: WebUI의 크기·샘플링·고해상도 생성 옵션.
+ */
+export const sdConfigSchema = z.strictObject({
+  width: z.number(),
+  height: z.number(),
+  sampler_name: z.string(),
+  script_name: z.string(),
+  denoising_strength: z.number(),
+  enable_hr: z.boolean(),
+  hr_scale: z.number(),
+  hr_upscaler: z.string(),
+});
+export type sdConfig = z.infer<typeof sdConfigSchema>;
+
+/**
+ * Associates a NovelAI character caption with its normalized image coordinates.
+ *
+ * 한국어: NovelAI 캐릭터 캡션과 정규화한 이미지 좌표 정보.
+ */
+export const naiImgConfigV4CharCaptionSchema = z.strictObject({
+  char_caption: z.string(),
+  centers: z.array(z.strictObject({ x: z.number(), y: z.number() })),
+});
+export type NAIImgConfigV4CharCaption = z.infer<
+  typeof naiImgConfigV4CharCaptionSchema
+>;
+
+/**
+ * Groups the overall caption and per-character captions for NovelAI V4.
+ *
+ * 한국어: NovelAI V4의 전체 캡션과 캐릭터별 캡션 묶음.
+ */
+export const naiImgConfigV4CaptionSchema = z.strictObject({
+  base_caption: z.string(),
+  char_captions: z.array(naiImgConfigV4CharCaptionSchema),
+});
+export type NAIImgConfigV4Caption = z.infer<
+  typeof naiImgConfigV4CaptionSchema
+>;
+
+/**
+ * Defines the NovelAI V4 positive caption and ordering options.
+ *
+ * 한국어: NovelAI V4의 긍정 캡션·좌표·순서 옵션.
+ */
+export const naiImgConfigV4PromptSchema = z.strictObject({
+  caption: naiImgConfigV4CaptionSchema,
+  use_coords: z.boolean(),
+  use_order: z.boolean(),
+});
+export type NAIImgConfigV4Prompt = z.infer<
+  typeof naiImgConfigV4PromptSchema
+>;
+
+/**
+ * Defines the NovelAI V4 negative caption and legacy undesired-content mode.
+ *
+ * 한국어: NovelAI V4 네거티브 캡션·기존 원하지 않는 내용 처리 옵션.
+ */
+export const naiImgConfigV4NegativePromptSchema = z.strictObject({
+  caption: naiImgConfigV4CaptionSchema,
+  legacy_uc: z.boolean(),
+});
+export type NAIImgConfigV4NegativePrompt = z.infer<
+  typeof naiImgConfigV4NegativePromptSchema
+>;
+
+/**
+ * Stores a NovelAI vibe encoding and its extracted-information setting.
+ *
+ * 한국어: NovelAI vibe 인코딩과 정보 추출 설정.
+ */
+export const naiVibeEncodingSchema = z.strictObject({
+  encoding: z.string(),
+  params: z.strictObject({ information_extracted: z.number() }),
+});
+export type NAIVibeEncoding = z.infer<typeof naiVibeEncodingSchema>;
+
+/**
+ * Describes an imported NovelAI vibe reference with model-specific cached encodings.
+ *
+ * 한국어: 모델별 캐시 인코딩과 가져오기 정보를 포함한 NovelAI vibe 참조 데이터.
+ */
+export const naiVibeDataSchema = z.strictObject({
+  identifier: z.string(),
+  version: z.number(),
+  type: z.string(),
+  image: z.string(),
+  id: z.string(),
+  encodings: z.record(
+    z.string(),
+    z.record(z.string(), naiVibeEncodingSchema),
+  ),
+  name: z.string(),
+  thumbnail: z.string(),
+  createdAt: z.number(),
+  importInfo: z.strictObject({
+    model: z.string(),
+    information_extracted: z.number(),
+    strength: z.number(),
+  }),
+});
+export type NAIVibeData = z.infer<typeof naiVibeDataSchema>;
+
+/**
+ * Preserves NovelAI sampling, image-to-image, vibe and character-reference options.
+ *
+ * 한국어: NovelAI 샘플링·이미지 변환·vibe·캐릭터 참조 기능을 유지하는 설정.
+ */
+export const naiImgConfigSchema = z.strictObject({
+  width: z.number(),
+  height: z.number(),
+  sampler: z.string(),
+  noise_schedule: z.string(),
+  steps: z.number(),
+  scale: z.number(),
+  cfg_rescale: z.number(),
+  sm: z.boolean(),
+  sm_dyn: z.boolean(),
+  noise: z.number(),
+  strength: z.number(),
+  image: z.string(),
+  base64image: z.string(),
+  InfoExtracted: z.number(),
+  autoSmea: z.boolean(),
+  use_coords: z.boolean(),
+  legacy_uc: z.boolean(),
+  v4_prompt: naiImgConfigV4PromptSchema,
+  v4_negative_prompt: naiImgConfigV4NegativePromptSchema,
+  reference_image_multiple: z.array(z.string()).optional(),
+  reference_strength_multiple: z.array(z.number()).optional(),
+  vibe_data: naiVibeDataSchema.optional(),
+  vibe_model_selection: z.string().optional(),
+  variety_plus: z.boolean(),
+  decrisp: z.boolean(),
+  reference_mode: z.string(),
+  character_image: z.string(),
+  character_base64image: z.string(),
+  style_aware: z.boolean(),
+});
+export type NAIImgConfig = z.infer<typeof naiImgConfigSchema>;
+
+/**
+ * Configures a ComfyUI workflow, legacy prompt input nodes and polling timeout.
+ *
+ * 한국어: ComfyUI 워크플로·기존 방식의 프롬프트 입력 노드·결과 대기 시간 설정.
+ */
+export const comfyWorkflowSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  workflow: z.string(),
+});
+export type ComfyWorkflow = z.infer<typeof comfyWorkflowSchema>;
+
+/**
+ * Configures a ComfyUI workflow, legacy prompt input nodes and polling timeout.
+ *
+ * 한국어: ComfyUI 워크플로·기존 방식의 프롬프트 입력 노드·결과 대기 시간 설정.
+ */
+export const comfyConfigSchema = z.strictObject({
+  workflow: z.string(),
+  workflows: z.array(comfyWorkflowSchema).optional(),
+  selectedWorkflowId: z.string().optional(),
+  posNodeID: z.string(),
+  posInputName: z.string(),
+  negNodeID: z.string(),
+  negInputName: z.string(),
+  timeout: z.number(),
+});
+export type ComfyConfig = z.infer<typeof comfyConfigSchema>;
+
+export const imageLoraSchema = z.strictObject({
+  path: z.string(),
+  scale: z.number(),
+});
+export type ImageLora = z.infer<typeof imageLoraSchema>;
+
+/**
+ * Collects existing image-provider configuration independently of illustration instructions.
+ *
+ * 한국어: 삽화 지침과 분리해 기존 이미지 제공자 연결·생성 설정을 모은 계약.
+ *
+ * @remarks
+ * May include API keys; use transiently and do not copy into illustration metadata.
+ * 한국어: API 키가 포함될 수 있으므로 임시 사용하며 삽화 메타데이터에 복사 금지.
+ */
+export const imageGenerationSettingsSchema = z.strictObject({
+  openAIKey: z.string(),
+  sdProvider: imageProviderIdSchema,
+  webUiUrl: z.string(),
+  sdSteps: z.number(),
+  sdCFG: z.number(),
+  sdConfig: sdConfigSchema,
+  NAIImgUrl: z.string(),
+  NAIApiKey: z.string(),
+  NAIImgModel: z.string(),
+  NAII2I: z.boolean(),
+  NAIImgConfig: naiImgConfigSchema,
+  google: z.strictObject({
+    accessToken: z.string(),
+    projectId: z.string(),
+  }),
+  dallEQuality: z.string(),
+  stabilityModel: z.string(),
+  stabilityKey: z.string(),
+  stabllityStyle: z.string(),
+  comfyConfig: comfyConfigSchema,
+  comfyUiUrl: z.string(),
+  falToken: z.string(),
+  falModel: z.string(),
+  falLora: z.string(),
+  falLoraScale: z.number(),
+  ImagenModel: z.string(),
+  ImagenImageSize: z.string(),
+  ImagenAspectRatio: z.string(),
+  ImagenPersonGeneration: z.string(),
+  openaiCompatImage: z.strictObject({
+    url: z.string(),
+    key: z.string(),
+    model: z.string(),
+    size: z.string(),
+    quality: z.string(),
+  }),
+  wavespeedImage: z.strictObject({
+    key: z.string(),
+    model: z.string(),
+    loras: z.array(imageLoraSchema),
+    reference_mode: z.string(),
+    reference_image: z.string(),
+    reference_base64image: z.string(),
+  }),
+});
+export type ImageGenerationSettings = z.infer<
+  typeof imageGenerationSettingsSchema
+>;
+
+/**
+ * Character fields read by reference-image modes.
+ *
+ * 한국어: 참조 이미지 모드에서 읽는 캐릭터 필드.
+ */
+export const imageGenerationCharacterSchema = z.strictObject({
+  image: z.string().optional(),
+});
+export type ImageGenerationCharacter = z.infer<
+  typeof imageGenerationCharacterSchema
+>;
+
+export const webUiTxt2ImgRequestBodySchema = z.strictObject({
+  width: z.number(),
+  height: z.number(),
+  seed: z.number(),
+  steps: z.number(),
+  cfg_scale: z.number(),
+  prompt: z.string(),
+  negative_prompt: z.string(),
+  sampler_name: z.string(),
+  enable_hr: z.boolean(),
+  denoising_strength: z.number(),
+  hr_scale: z.number(),
+  hr_upscaler: z.string(),
+});
+export type WebUiTxt2ImgRequestBody = z.infer<
+  typeof webUiTxt2ImgRequestBodySchema
+>;
+
+const novelAIDirectorReferenceSchema = z.strictObject({
+  caption: z.strictObject({
+    base_caption: z.string(),
+    char_captions: z.array(naiImgConfigV4CharCaptionSchema),
+  }),
+  legacy_uc: z.boolean(),
+});
+export type NovelAIDirectorReference = z.infer<
+  typeof novelAIDirectorReferenceSchema
+>;
+
+export const novelAIParametersSchema = z.strictObject({
+  params_version: z.number(),
+  add_original_image: z.boolean(),
+  cfg_rescale: z.number(),
+  controlnet_strength: z.number(),
+  dynamic_thresholding: z.boolean(),
+  n_samples: z.number(),
+  width: z.number(),
+  height: z.number(),
+  sampler: z.string(),
+  steps: z.number(),
+  scale: z.number(),
+  negative_prompt: z.string(),
+  sm: z.boolean().optional(),
+  sm_dyn: z.boolean().optional(),
+  noise_schedule: z.string(),
+  normalize_reference_strength_multiple: z.boolean(),
+  ucPreset: z.number(),
+  uncond_scale: z.number(),
+  qualityToggle: z.boolean(),
+  legacy_v3_extend: z.boolean(),
+  legacy: z.boolean(),
+  autoSmea: z.boolean(),
+  use_coords: z.boolean(),
+  legacy_uc: z.boolean(),
+  v4_prompt: naiImgConfigV4PromptSchema,
+  v4_negative_prompt: naiImgConfigV4NegativePromptSchema,
+  reference_image_multiple: z.array(z.string()),
+  reference_strength_multiple: z.array(z.number()),
+  image: z.string().optional(),
+  strength: z.number().optional(),
+  noise: z.number().optional(),
+  seed: z.number(),
+  extra_noise_seed: z.number(),
+  prefer_brownian: z.boolean(),
+  deliberate_euler_ancestral_bug: z.boolean(),
+  skip_cfg_above_sigma: z.number().nullable(),
+  director_reference_images: z.array(z.string()),
+  director_reference_descriptions: z.array(novelAIDirectorReferenceSchema),
+  director_reference_information_extracted: z.array(z.number()),
+  director_reference_strength_values: z.array(z.number()),
+});
+export type NovelAIParameters = z.infer<typeof novelAIParametersSchema>;
+
+export const novelAIImageRequestBodySchema = z.strictObject({
+  input: z.string(),
+  model: z.string(),
+  action: z.string().optional(),
+  parameters: novelAIParametersSchema,
+});
+export type NovelAIImageRequestBody = z.infer<
+  typeof novelAIImageRequestBodySchema
+>;
+
+export const novelAIRequestSchema = z.strictObject({
+  body: novelAIImageRequestBodySchema,
+  headers: z.record(z.string(), z.string()),
+  rawResponse: z.boolean(),
+});
+export type NovelAIRequest = z.infer<typeof novelAIRequestSchema>;
+
+export const dallEImageRequestBodySchema = z.strictObject({
+  prompt: z.string(),
+  model: z.literal("dall-e-3"),
+  response_format: z.literal("b64_json"),
+  style: z.literal("natural"),
+  quality: z.string(),
+});
+export type DallEImageRequestBody = z.infer<
+  typeof dallEImageRequestBodySchema
+>;
+
+export const openAICompatibleImageRequestBodySchema = z.strictObject({
+  prompt: z.string(),
+  response_format: z.literal("b64_json"),
+  size: z.string(),
+  quality: z.string(),
+  model: z.string().optional(),
+});
+export type OpenAICompatibleImageRequestBody = z.infer<
+  typeof openAICompatibleImageRequestBodySchema
+>;
+
+export const imagenRequestBodySchema = z.strictObject({
+  instances: z.array(z.strictObject({ prompt: z.string() })),
+  parameters: z.strictObject({
+    sampleCount: z.number(),
+    aspectRatio: z.string(),
+    personGeneration: z.string(),
+    sampleImageSize: z.string().optional(),
+  }),
+});
+export type ImagenRequestBody = z.infer<typeof imagenRequestBodySchema>;
+
+export const wavespeedRequestBodySchema = z.strictObject({
+  prompt: z.string(),
+  images: z.array(z.string()).optional(),
+  loras: z.array(imageLoraSchema).optional(),
+});
+export type WavespeedRequestBody = z.infer<
+  typeof wavespeedRequestBodySchema
+>;
+
+export const falRequestBodySchema = z.strictObject({
+  prompt: z.string(),
+  enable_safety_checker: z.boolean().optional(),
+  sync_mode: z.boolean(),
+  image_size: z.strictObject({
+    width: z.number(),
+    height: z.number(),
+  }),
+  loras: z.array(imageLoraSchema).optional(),
+});
+export type FalRequestBody = z.infer<typeof falRequestBodySchema>;
+
+export type ComfyWorkflowGraph = PreparedComfyWorkflowGraph;
+
+export type ComfyPromptRequestBody = {
+  prompt: ComfyWorkflowGraph;
+};
+
+export type ImageGenerationRequestBody =
+  | WebUiTxt2ImgRequestBody
+  | NovelAIImageRequestBody
+  | DallEImageRequestBody
+  | OpenAICompatibleImageRequestBody
+  | ComfyPromptRequestBody
+  | FalRequestBody
+  | ImagenRequestBody
+  | WavespeedRequestBody;
+
+export const webUiImageResponseSchema = z.strictObject({
+  images: z.array(z.string()),
+});
+export type WebUiImageResponse = z.infer<typeof webUiImageResponseSchema>;
+
+export const openAIImageResponseSchema = z.strictObject({
+  data: z.array(z.strictObject({ b64_json: z.string().optional() })),
+});
+export type OpenAIImageResponse = z.infer<typeof openAIImageResponseSchema>;
+
+const imagenPredictionSchema = z.strictObject({
+  bytesBase64Encoded: z.string().optional(),
+  mimeType: z.string().optional(),
+});
+export type ImagenPrediction = z.infer<typeof imagenPredictionSchema>;
+
+export const imagenImageResponseSchema = z.strictObject({
+  predictions: z.array(imagenPredictionSchema),
+});
+export type ImagenImageResponse = z.infer<typeof imagenImageResponseSchema>;
+
+const wavespeedTaskDataSchema = z.strictObject({
+  id: z.string().optional(),
+  status: z.string().optional(),
+  outputs: z.array(z.string()).optional(),
+});
+export type WavespeedTaskData = z.infer<typeof wavespeedTaskDataSchema>;
+
+export const wavespeedResponseSchema = z.object({
+  data: wavespeedTaskDataSchema,
+});
+export type WavespeedResponse = z.infer<typeof wavespeedResponseSchema>;
+
+export const comfyPromptResponseSchema = z.object({
+  prompt_id: z.string(),
+});
+export type ComfyPromptResponse = z.infer<typeof comfyPromptResponseSchema>;
+
+export const comfyErrorDetailSchema = z.object({
+  type: z.string().optional(),
+  extra_info: z.object({ input_name: z.string().optional() }).optional(),
+});
+export type ComfyErrorDetail = z.infer<typeof comfyErrorDetailSchema>;
+
+export const comfyNodeErrorSchema = z.object({
+  errors: z.array(comfyErrorDetailSchema).optional(),
+});
+export type ComfyNodeError = z.infer<typeof comfyNodeErrorSchema>;
+
+export const comfyErrorResponseSchema = z.union([
+  z.object({
+    error: comfyErrorDetailSchema,
+    node_errors: z.record(z.string(), comfyNodeErrorSchema).optional(),
+  }),
+  z.object({
+    node_errors: z.record(z.string(), comfyNodeErrorSchema),
+  }),
+]);
+export type ComfyErrorResponse = z.infer<typeof comfyErrorResponseSchema>;
+
+export const falImageResponseSchema = z.object({
+  images: z.array(z.object({ url: z.string().optional() })),
+});
+export type FalImageResponse = z.infer<typeof falImageResponseSchema>;
+
+const comfyOutputImageSchema = z.object({
+  filename: z.string(),
+  subfolder: z.string(),
+  type: z.string(),
+});
+
+const comfyHistoryOutputSchema = z.object({
+  images: z.array(comfyOutputImageSchema).optional(),
+});
+
+const comfyHistoryItemSchema = z.object({
+  outputs: z.record(z.string(), comfyHistoryOutputSchema),
+});
+export type ComfyHistoryItem = z.infer<typeof comfyHistoryItemSchema>;
+
+export const comfyHistoryResponseSchema = z.record(
+  z.string(),
+  comfyHistoryItemSchema,
+);
+
+/**
+ * Provider response payload, parsed by each provider's own concrete schema.
+ *
+ * 한국어: 각 제공자의 구체적인 스키마로 파싱하는 제공자 응답 본문.
+ */
+export type ImageGenerationResponseData =
+  | Uint8Array
+  | string
+  | number
+  | boolean
+  | null
+  | WebUiImageResponse
+  | OpenAIImageResponse
+  | ImagenImageResponse
+  | WavespeedResponse
+  | ComfyPromptResponse
+  | ComfyErrorResponse
+  | FalImageResponse
+  | Record<string, ComfyHistoryItem>
+  | object
+  | undefined;
+
+export interface ImageGenerationRequestOptions {
+  body?: ImageGenerationRequestBody;
+  headers?: Record<string, string>;
+  method?: string;
+  rawResponse?: boolean;
+}
+
+export interface ImageGenerationFetchResponse {
+  ok: boolean;
+  data: ImageGenerationResponseData;
+  status?: number;
+  headers?: Record<string, string>;
+}
 
 /**
  * Supplies platform-specific HTTP, reference-image and ZIP processing to the provider core.
@@ -38,18 +612,8 @@ export interface ImageGenerationRuntime {
    */
   fetchJson(
     url: string,
-    options: {
-      body?: ImageGenerationRequestBody;
-      headers?: Record<string, string>;
-      method?: string;
-      rawResponse?: boolean;
-    },
-  ): Promise<{
-    ok: boolean;
-    data: ImageGenerationResponseData;
-    status?: number;
-    headers?: Record<string, string>;
-  }>;
+    options: ImageGenerationRequestOptions,
+  ): Promise<ImageGenerationFetchResponse>;
   /**
    * Sends a native/raw request, including multipart bodies and image downloads.
    *
@@ -74,62 +638,6 @@ export interface ImageGenerationRuntime {
    * 한국어: 제공자의 ZIP 응답에서 이미지 데이터를 추출하는 함수.
    */
   unzipImage(data: Uint8Array): Promise<string>;
-}
-
-/**
- * Collects existing image-provider configuration independently of illustration instructions.
- *
- * 한국어: 삽화 지침과 분리해 기존 이미지 제공자 연결·생성 설정을 모은 계약.
- *
- * @remarks
- * May include API keys; use transiently and do not copy into illustration metadata.
- * 한국어: API 키가 포함될 수 있으므로 임시 사용하며 삽화 메타데이터에 복사 금지.
- */
-export interface ImageGenerationSettings {
-  openAIKey: string;
-  sdProvider: ImageProviderId;
-  webUiUrl: string;
-  sdSteps: number;
-  sdCFG: number;
-  sdConfig: sdConfig;
-  NAIImgUrl: string;
-  NAIApiKey: string;
-  NAIImgModel: string;
-  NAII2I: boolean;
-  NAIImgConfig: NAIImgConfig;
-  google: {
-    accessToken: string;
-    projectId: string;
-  };
-  dallEQuality: string;
-  stabilityModel: string;
-  stabilityKey: string;
-  stabllityStyle: string;
-  comfyConfig: ComfyConfig;
-  comfyUiUrl: string;
-  falToken: string;
-  falModel: string;
-  falLora: string;
-  falLoraScale: number;
-  ImagenModel: string;
-  ImagenImageSize: string;
-  ImagenAspectRatio: string;
-  ImagenPersonGeneration: string;
-  openaiCompatImage: {
-    url: string;
-    key: string;
-    model: string;
-    size: string;
-    quality: string;
-  };
-  wavespeedImage: {
-    key: string;
-    model: string;
-    loras: Array<{ path: string; scale: number }>;
-    reference_mode: string;
-    reference_image: string;
-    reference_base64image: string;
-  };
 }
 
 /**
@@ -168,167 +676,6 @@ export const IMAGE_GENERATION_SETTING_KEYS = [
   "wavespeedImage",
 ] as const;
 
-/**
- * Describes WebUI dimensions, sampling and high-resolution generation options.
- *
- * 한국어: WebUI의 크기·샘플링·고해상도 생성 옵션.
- */
-interface sdConfig {
-  width: number;
-  height: number;
-  sampler_name: string;
-  script_name: string;
-  denoising_strength: number;
-  enable_hr: boolean;
-  hr_scale: number;
-  hr_upscaler: string;
-}
-
-/**
- * Preserves NovelAI sampling, image-to-image, vibe and character-reference options.
- *
- * 한국어: NovelAI 샘플링·이미지 변환·vibe·캐릭터 참조 기능을 유지하는 설정.
- */
-export interface NAIImgConfig {
-  width: number;
-  height: number;
-  sampler: string;
-  noise_schedule: string;
-  steps: number;
-  scale: number;
-  cfg_rescale: number;
-  sm: boolean;
-  sm_dyn: boolean;
-  noise: number;
-  strength: number;
-  image: string;
-  base64image: string;
-  InfoExtracted: number;
-  //add 4
-  autoSmea: boolean;
-  use_coords: boolean;
-  legacy_uc: boolean;
-  v4_prompt: NAIImgConfigV4Prompt;
-  v4_negative_prompt: NAIImgConfigV4NegativePrompt;
-  //add vibe
-  reference_image_multiple?: string[];
-  reference_strength_multiple?: number[];
-  vibe_data?: NAIVibeData;
-  vibe_model_selection?: string;
-  //add variety+ and decrisp options
-  variety_plus: boolean;
-  decrisp: boolean;
-  //add character reference
-  reference_mode: string;
-  character_image: string;
-  character_base64image: string;
-  style_aware: boolean;
-}
-
-/**
- * Defines the NovelAI V4 positive caption and ordering options.
- *
- * 한국어: NovelAI V4의 긍정 캡션·좌표·순서 옵션.
- */
-export type NAIImgConfigV4Prompt = {
-  caption: NAIImgConfigV4Caption;
-  use_coords: boolean;
-  use_order: boolean;
-};
-
-/**
- * Groups the overall caption and per-character captions for NovelAI V4.
- *
- * 한국어: NovelAI V4의 전체 캡션과 캐릭터별 캡션 묶음.
- */
-export type NAIImgConfigV4Caption = {
-  base_caption: string;
-  char_captions: NAIImgConfigV4CharCaption[];
-};
-
-/**
- * Associates a NovelAI character caption with its normalized image coordinates.
- *
- * 한국어: NovelAI 캐릭터 캡션과 정규화한 이미지 좌표 정보.
- */
-export type NAIImgConfigV4CharCaption = {
-  char_caption: string;
-  centers: {
-    x: number;
-    y: number;
-  }[];
-};
-
-/**
- * Defines the NovelAI V4 negative caption and legacy undesired-content mode.
- *
- * 한국어: NovelAI V4 네거티브 캡션·기존 원하지 않는 내용 처리 옵션.
- */
-export type NAIImgConfigV4NegativePrompt = {
-  caption: NAIImgConfigV4Caption;
-  legacy_uc: boolean;
-};
-
-/**
- * Describes an imported NovelAI vibe reference with model-specific cached encodings.
- *
- * 한국어: 모델별 캐시 인코딩과 가져오기 정보를 포함한 NovelAI vibe 참조 데이터.
- */
-interface NAIVibeData {
-  identifier: string;
-  version: number;
-  type: string;
-  image: string;
-  id: string;
-  encodings: {
-    [key: string]: {
-      [key: string]: NAIVibeEncoding;
-    };
-  };
-  name: string;
-  thumbnail: string;
-  createdAt: number;
-  importInfo: {
-    model: string;
-    information_extracted: number;
-    strength: number;
-  };
-}
-
-/**
- * Stores a NovelAI vibe encoding and its extracted-information setting.
- *
- * 한국어: NovelAI vibe 인코딩과 정보 추출 설정.
- */
-export interface NAIVibeEncoding {
-  encoding: string;
-  params: {
-    information_extracted: number;
-  };
-}
-
-/**
- * Configures a ComfyUI workflow, legacy prompt input nodes and polling timeout.
- *
- * 한국어: ComfyUI 워크플로·기존 방식의 프롬프트 입력 노드·결과 대기 시간 설정.
- */
-export interface ComfyWorkflow {
-  id: string;
-  name: string;
-  workflow: string;
-}
-
-export interface ComfyConfig {
-  workflow: string;
-  workflows?: ComfyWorkflow[];
-  selectedWorkflowId?: string;
-  posNodeID: string;
-  posInputName: string;
-  negNodeID: string;
-  negInputName: string;
-  timeout: number;
-}
-
 /** Snapshot only the active workflow so image jobs do not copy the entire library. */
 export function getComfyGenerationConfig(config: ComfyConfig): ComfyConfig {
   const selected =
@@ -338,15 +685,6 @@ export function getComfyGenerationConfig(config: ComfyConfig): ComfyConfig {
   delete settings.workflows;
   delete settings.selectedWorkflowId;
   return { ...settings, workflow: selected?.workflow ?? config.workflow };
-}
-
-/**
- * Character fields read by reference-image modes.
- *
- * 한국어: 참조 이미지 모드에서 읽는 캐릭터 필드.
- */
-export interface ImageGenerationCharacter {
-  image?: string;
 }
 
 /**
@@ -430,28 +768,27 @@ function createStatusPreservingFetchJson(
 }
 
 /** Retain validation identifiers only; details/extra_info can contain prompt values. */
-function parseIdentifier(value: unknown): string | null {
-  return typeof value === "string" &&
+function parseIdentifier(value: string | undefined): string | null {
+  return value !== undefined &&
     /^[a-zA-Z_][a-zA-Z0-9_]{0,79}$/.test(value)
     ? value
     : null;
 }
 
-function comfyNodeErrorLine(id: string, candidate: unknown): string | null {
-  const error = responseObject(candidate);
-  const type = error ? parseIdentifier(error.type) : null;
+function comfyNodeErrorLine(
+  id: string,
+  candidate: ComfyErrorDetail,
+): string | null {
+  const type = parseIdentifier(candidate.type);
   if (!type) return null;
-  const input = error
-    ? parseIdentifier(responseObject(error.extra_info)?.input_name)
-    : null;
+  const input = parseIdentifier(candidate.extra_info?.input_name);
   return `Node ${id}: ${type}${input ? ` (${input})` : ""}`;
 }
 
-function comfyNodeDiagnostics(id: string, value: unknown): string[] {
+function comfyNodeDiagnostics(id: string, node: ComfyNodeError): string[] {
   if (!/^\d+(?::\d+)*$/.test(id) || id.length > 80) return [];
-  const node = responseObject(value);
-  const errors = node ? responseObject(node.errors)?.errors : undefined;
-  if (!Array.isArray(errors)) return [];
+  const errors = node.errors;
+  if (!errors) return [];
   const lines: string[] = [];
   for (const candidate of errors.slice(0, 3)) {
     const line = comfyNodeErrorLine(id, candidate);
@@ -460,29 +797,32 @@ function comfyNodeDiagnostics(id: string, value: unknown): string[] {
   return lines;
 }
 
-function comfyValidationDiagnostic(data: unknown): string | undefined {
-  let parsed: unknown = data;
-  if (typeof data === "string") {
-    try {
-      parsed = JSON.parse(data);
-    } catch {
-      return undefined;
+function comfyValidationDiagnostic(
+  data: ImageGenerationResponseData,
+): string | undefined {
+  try {
+    const response = comfyErrorResponseSchema.safeParse(
+      typeof data === "string" ? JSON.parse(data) : data,
+    );
+    if (!response.success) return undefined;
+    const lines: string[] = [];
+    const responseError =
+      "error" in response.data ? response.data.error : undefined;
+    const errorType = parseIdentifier(responseError?.type);
+    if (errorType) lines.push(`ComfyUI: ${errorType}`);
+    if (response.data.node_errors) {
+      for (const [id, value] of Object.entries(response.data.node_errors).slice(
+        0,
+        8,
+      )) {
+        lines.push(...comfyNodeDiagnostics(id, value));
+      }
     }
-  }
 
-  const response = responseObject(parsed);
-  if (!response) return undefined;
-  const lines: string[] = [];
-  const errorType = parseIdentifier(responseObject(response.error)?.type);
-  if (errorType) lines.push(`ComfyUI: ${errorType}`);
-  const nodeErrors = responseObject(response.node_errors);
-  if (nodeErrors) {
-    for (const [id, value] of Object.entries(nodeErrors).slice(0, 8)) {
-      lines.push(...comfyNodeDiagnostics(id, value));
-    }
+    return lines.length ? lines.join("\n").slice(0, 1024) : undefined;
+  } catch {
+    return undefined;
   }
-
-  return lines.length ? lines.join("\n").slice(0, 1024) : undefined;
 }
 
 /**
@@ -520,12 +860,8 @@ export function randomInt(min: number, max: number): number {
  *
  * 한국어: 앱 알림 모듈에 의존하지 않고 제공자 실패를 예외로 전달하는 함수.
  */
-export function throwProviderError(error: unknown): never {
-  throw error instanceof Error
-    ? error
-    : new Error(
-        typeof error === "string" ? error : "Image provider request failed",
-      );
+export function throwProviderError(error: string | Error): never {
+  throw toBoundaryError(error, "Image provider request failed");
 }
 
 /**
@@ -541,7 +877,7 @@ export async function rethrowAsError<T>(task: () => Promise<T>): Promise<T> {
   try {
     return await task();
   } catch (error) {
-    return throwProviderError(error);
+    throw toBoundaryError(error, "Image provider request failed");
   }
 }
 
@@ -552,63 +888,6 @@ export async function rethrowAsError<T>(task: () => Promise<T>): Promise<T> {
  */
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export function responseObject(value: unknown): JsonObject | null {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    value instanceof Uint8Array
-  ) {
-    return null;
-  }
-  return parseJsonObject(value);
-}
-
-interface ComfyOutputImage {
-  filename: string;
-  subfolder: string;
-  type: string;
-}
-
-interface ComfyHistoryOutput {
-  images?: ComfyOutputImage[];
-}
-
-export interface ComfyHistoryItem {
-  outputs: Record<string, ComfyHistoryOutput>;
-}
-
-function parseComfyOutputImage(value: unknown): ComfyOutputImage | null {
-  const image = responseObject(value);
-  if (
-    !image ||
-    typeof image.filename !== "string" ||
-    typeof image.subfolder !== "string" ||
-    typeof image.type !== "string"
-  ) {
-    return null;
-  }
-  return { filename: image.filename, subfolder: image.subfolder, type: image.type };
-}
-
-export function parseComfyHistoryItem(
-  value: unknown,
-): ComfyHistoryItem | null {
-  const outputs = responseObject(responseObject(value)?.outputs);
-  if (!outputs) return null;
-  const result: ComfyHistoryItem["outputs"] = {};
-  for (const [key, item] of Object.entries(outputs)) {
-    const output = responseObject(item);
-    const images = output?.images;
-    result[key] = {
-      images: Array.isArray(images)
-        ? images.map(parseComfyOutputImage).filter((image) => image !== null)
-        : undefined,
-    };
-  }
-  return { outputs: result };
 }
 
 /**
@@ -633,49 +912,6 @@ export async function readCharacterImageBase64(
   return image ? Buffer.from(image).toString("base64") : "";
 }
 
-export const IMAGE_PROVIDER_HANDLERS = {
-  webui: generateWithWebUi,
-  novelai: generateWithNovelAI,
-  dalle: generateWithDallE,
-  stability: generateWithStability,
-  comfy: generateWithComfyUi,
-  comfyui: generateWithComfyUi,
-  kei: rejectKeiProvider,
-  fal: generateWithFal,
-  Imagen: generateWithImagen,
-  "openai-compat": generateWithOpenAICompatible,
-  wavespeed: generateWithWavespeed,
-} as const satisfies Record<string, ImageProviderHandler>;
-
-/**
- * Union of every provider ID that has a registered handler, derived directly from `IMAGE_PROVIDER_HANDLERS`.
- *
- * 한국어: `IMAGE_PROVIDER_HANDLERS`에서 직접 도출한 등록된 제공자 ID 유니온 타입.
- */
-export type ImageProviderId = keyof typeof IMAGE_PROVIDER_HANDLERS;
-
-/**
- * Array of every registered provider ID, derived directly from `IMAGE_PROVIDER_HANDLERS` keys.
- *
- * 한국어: `IMAGE_PROVIDER_HANDLERS`의 키로부터 직접 도출한 등록된 제공자 ID 배열.
- */
-const IMAGE_PROVIDER_ID_VALUES = [
-  "webui",
-  "novelai",
-  "dalle",
-  "stability",
-  "comfy",
-  "comfyui",
-  "kei",
-  "fal",
-  "Imagen",
-  "openai-compat",
-  "wavespeed",
-] as const satisfies readonly ImageProviderId[];
-const imageProviderIdSchema = z.enum(IMAGE_PROVIDER_ID_VALUES);
-export const IMAGE_PROVIDER_IDS: readonly ImageProviderId[] = Object.freeze([
-  ...IMAGE_PROVIDER_ID_VALUES,
-]);
 
 /**
  * Narrows a stored `sdProvider` string to a provider that has a registered handler.

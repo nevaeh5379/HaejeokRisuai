@@ -1,552 +1,307 @@
-import type {
-  NodePostgresBotChatStats,
-  NodePostgresMessageSearchResult,
-  NodePostgresRevision,
-  NodePostgresRevisionDetails,
-  NodePostgresRevisionDiff,
-  NodePostgresRestorePreview,
-  NodePostgresTableData,
-  NodePostgresTableInfo,
-  NodePostgresTokenUsage,
-} from "../../../shared/protocol/databaseApi.ts";
-import type {
-  customscript,
-  Message,
-} from "../../../shared/protocol/domain/database.ts";
-import type {
-  LorebookFields,
-  LorebookUpdate,
-} from "../../../shared/protocol/domain/lorebook.ts";
-import type {
-  PluginMetadata,
-  PluginRecordWithScript,
-  PluginScript,
-  PluginStorageValue,
-} from "../../../shared/protocol/domain/pluginTypes.ts";
-import type {
-  IPluginStorage,
-  PluginLoadOptions,
-} from "../../../shared/protocol/domain/pluginStorage.ts";
-import type {
-  PromptFields,
-  PromptUpdate,
-} from "../../../shared/protocol/domain/prompt.ts";
-import type {
-  SqlMessagePage,
-  RestoreApplyResult,
-  RestoreRecord,
-  RestoreStagingStatus,
-  AssetCatalogInput,
-  AssetCatalogPage,
-  AssetCatalogState,
-  AssetCatalogStats,
-  SqlChatBranchGraphData,
-  SqlChatBranchGraphPage,
-  SqlChatBranchSummary,
-  SqlCreateChatBranchInput,
-} from "../../../shared/storage/src/sqlStorageTypes.ts";
-import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
+import type { MessageFields } from "../../../shared/protocol/domain/message.ts";
+import type { IPluginStorage } from "../../../shared/protocol/domain/pluginStorage.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
-import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
-import type { RpcDomainContext } from "./domainContext.ts";
-import {
-  assetCatalogPageSchema,
-  assetCatalogStateSchema,
-  assetCatalogStatsSchema,
-  botChatStatsListSchema,
-  branchGraphPageSchema,
-  branchGraphSchema,
-  branchSummaryListSchema,
-  branchSummarySchema,
-  decodePromptFields,
-  lorebookFieldsSchema,
-  lorebookListSchema,
-  messageListManySchema,
-  messageListSchema,
-  messagePageSchema,
-  messageSearchListSchema,
-  numberSchema,
-  pluginMetadataListSchema,
-  pluginMetadataNullableSchema,
-  pluginRecordWithScriptListSchema,
-  pluginScriptSchema,
-  restoreApplyResultSchema,
-  restorePreviewSchema,
-  restoreRevisionSchema,
-  restoreStagingStatusSchema,
-  revisionDetailsSchema,
-  revisionDiffSchema,
-  revisionListSchema,
-  scriptListSchema,
-  singleCustomScriptSchema,
-  sqlCommitResultSchema,
-  stringArraySchema,
-  tableDataSchema,
-  tableInfoListSchema,
-  tokenUsageListSchema,
-} from "./wireSchemas.ts";
+import { projectRuntimeFields } from "../../../drivers/common/fieldProjection.ts";
+import type { StorageTrpcClient } from "./trpcClient.ts";
 
 /**
- * Validates that a caller-supplied value can be serialized as a storage RPC
- * wire argument.
- * 호출자가 전달한 값이 저장소 RPC 와이어 인수로 직렬화될 수 있는지 검증함.
+ * Returns a fresh default `MessageFields` base for projecting partial reads.
+ * 부분 읽기를 투영하기 위한 새 기본 `MessageFields` 객체를 반환함.
  */
-function toWireArg(value: unknown): StorageRpcWireArg {
-  if (
-    value === undefined ||
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean" ||
-    typeof value === "object"
-  ) {
-    return value;
-  }
-  throw new TypeError(
-    `Unsupported storage RPC wire argument type: ${typeof value}`,
-  );
+function messageFieldsBase(): MessageFields {
+  return {
+    illustrations: [],
+    role: "user",
+    data: "",
+    saying: "",
+    chatId: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  };
 }
 
 /**
- * Creates the `table` domain (raw table listing and paged data).
- * `table` 도메인(원시 테이블 목록과 페이지 단위 데이터)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The table domain. 테이블 도메인.
+ * Creates the `table` domain backed by tRPC.
+ * tRPC에 기반한 `table` 도메인을 생성함.
  */
 export function createTableDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
 ): ISqlStorage["table"] {
   return {
-    list: (): Promise<NodePostgresTableInfo[]> =>
-      ctx.rpc("table", "list", tableInfoListSchema),
-    data: (
-      table: string,
-      options?: {
-        offset?: number;
-        limit?: number;
-        sortColumn?: string;
-        sortOrder?: "asc" | "desc";
-        search?: string;
-        columns?: string[];
-      },
-    ): Promise<NodePostgresTableData> =>
-      ctx.rpc("table", "data", tableDataSchema, [table, options]),
+    list: () => trpc.table.list.query(),
+    data: (table, options) => trpc.table.data.query({ table, options }),
   };
 }
 
 /**
- * Creates the `stats` domain (token usage and bot chat statistics).
- * `stats` 도메인(토큰 사용량과 봇 채팅 통계)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The stats domain. 통계 도메인.
+ * Creates the `stats` domain backed by tRPC.
+ * tRPC에 기반한 `stats` 도메인을 생성함.
  */
-export function createStatsDomain(ctx: RpcDomainContext): ISqlStorage["stats"] {
+export function createStatsDomain(
+  trpc: StorageTrpcClient,
+): ISqlStorage["stats"] {
   return {
-    tokenUsage: (): Promise<NodePostgresTokenUsage[]> =>
-      ctx.rpc("stats", "tokenUsage", tokenUsageListSchema),
-    botChats: (): Promise<NodePostgresBotChatStats[]> =>
-      ctx.rpc("stats", "botChats", botChatStatsListSchema),
+    tokenUsage: () => trpc.stats.tokenUsage.query(),
+    botChats: () => trpc.stats.botChats.query(),
   };
 }
 
 /**
- * Creates the `revision` domain (revision history, diffs, and restore
- * previews) and records revisions reported by successful restores.
- * `revision` 도메인(리비전 이력, 차이, 복원 미리보기)을 생성하며, 성공한
- * 복원이 보고한 리비전을 기록함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The revision domain. 리비전 도메인.
+ * Creates the `revision` domain backed by tRPC.
+ * tRPC에 기반한 `revision` 도메인을 생성함.
  */
 export function createRevisionDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
+  noteRevision: (revision: number) => void,
 ): ISqlStorage["revision"] {
   return {
-    list: (limit?: number): Promise<NodePostgresRevision[]> =>
-      ctx.rpc("revision", "list", revisionListSchema, [limit]),
-    details: (
-      revisionId: number,
-    ): Promise<NodePostgresRevisionDetails | null> =>
-      ctx.rpc("revision", "details", revisionDetailsSchema, [revisionId]),
-    diff: (
-      baseId: number,
-      targetId: number,
-    ): Promise<NodePostgresRevisionDiff | null> =>
-      ctx.rpc("revision", "diff", revisionDiffSchema, [baseId, targetId]),
-    previewRestore: (
-      revisionId: number,
-    ): Promise<NodePostgresRestorePreview | null> =>
-      ctx.rpc("revision", "previewRestore", restorePreviewSchema, [revisionId]),
-    restore: async (
-      revisionId: number,
-    ): Promise<{ revision: number; revisionId: number }> => {
-      const res = await ctx.rpc("revision", "restore", restoreRevisionSchema, [
-        revisionId,
-      ]);
-      ctx.noteRevision(res.revision);
+    list: (limit) => trpc.revision.list.query({ limit }),
+    details: (revisionId) => trpc.revision.details.query({ revisionId }),
+    diff: (baseId, targetId) => trpc.revision.diff.query({ baseId, targetId }),
+    previewRestore: (revisionId) =>
+      trpc.revision.previewRestore.query({ revisionId }),
+    restore: async (revisionId) => {
+      const res = await trpc.revision.restore.mutate({ revisionId });
+      noteRevision(res.revision);
       return res;
     },
   };
 }
 
 /**
- * Creates the `branch` domain (chat branch listing, graphs, and activation).
- * `branch` 도메인(채팅 브랜치 목록, 그래프, 활성화)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The branch domain. 브랜치 도메인.
- */
-export function createBranchDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["branch"] {
-  return {
-    list: (chatId: string): Promise<SqlChatBranchSummary[]> =>
-      ctx.rpc("branch", "list", branchSummaryListSchema, [chatId]),
-    graph: (chatId: string): Promise<SqlChatBranchGraphData> =>
-      ctx.rpc("branch", "graph", branchGraphSchema, [chatId]),
-    graphPage: (
-      chatId: string,
-      offset: number,
-      limit: number,
-    ): Promise<SqlChatBranchGraphPage> =>
-      ctx.rpc("branch", "graphPage", branchGraphPageSchema, [
-        chatId,
-        offset,
-        limit,
-      ]),
-    messages: (
-      chatId: string,
-      branchId: string,
-      options?: {
-        messageLimit?: number;
-        mode?: "full" | "generation" | "graph";
-      },
-    ): Promise<Message[]> =>
-      ctx.rpc("branch", "messages", messageListSchema, [
-        chatId,
-        branchId,
-        options,
-      ]),
-    create: (input: SqlCreateChatBranchInput): Promise<SqlChatBranchSummary> =>
-      ctx.rpc("branch", "create", branchSummarySchema, [input]),
-    activate: (chatId: string, branchId: string): Promise<void> =>
-      ctx.rpcVoid("branch", "activate", [chatId, branchId]),
-  };
-}
-
-/**
- * Creates the `message` domain (save, delete, list, page, and search) and
- * records revisions reported by commit-backed mutations.
- * `message` 도메인(저장, 삭제, 목록, 페이지, 검색)을 생성하며, 커밋 기반
- * 변이가 보고한 리비전을 기록함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The message domain. 메시지 도메인.
+ * Creates the `message` domain backed by tRPC.
+ * tRPC에 기반한 `message` 도메인을 생성함.
  */
 export function createMessageDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
 ): ISqlStorage["message"] {
   return {
-    save: async (
-      chatId: string,
-      message: Message & { position: number },
-    ): Promise<SqlCommitResult> => {
-      const res = await ctx.rpc("message", "save", sqlCommitResultSchema, [
-        chatId,
-        message,
-      ]);
-      ctx.noteRevision(res.revision);
-      return res;
+    createMany: (rows, removals = []) =>
+      trpc.message.createMany.mutate({
+        rows: [...rows],
+        removals: [...removals],
+      }),
+    create: (chatId, message) =>
+      trpc.message.create.mutate({ chatId, message }),
+    delete: (id) => trpc.message.delete.mutate({ id }),
+    list: (chatId) => trpc.message.list.query({ chatId }),
+    read: async <K extends keyof MessageFields>(
+      id: string,
+      ...keys: [K, ...K[]]
+    ) => {
+      const row = await trpc.message.read.query({
+        id,
+        keys: [keys[0], ...keys.slice(1)],
+      });
+      return projectRuntimeFields(messageFieldsBase(), row, keys);
     },
-    delete: async (
-      chatId: string,
-      messageId: string,
-    ): Promise<SqlCommitResult> => {
-      const res = await ctx.rpc("message", "delete", sqlCommitResultSchema, [
-        chatId,
-        messageId,
-      ]);
-      ctx.noteRevision(res.revision);
-      return res;
+    readMany: async <K extends keyof MessageFields>(
+      ids: readonly string[],
+      keys: readonly [K, ...K[]],
+    ) => {
+      if (ids.length === 0) return [];
+      const rows = await trpc.message.readMany.query({
+        ids: [...ids],
+        keys: [keys[0], ...keys.slice(1)],
+      });
+      return rows.map((row) =>
+        projectRuntimeFields(messageFieldsBase(), row, keys),
+      );
     },
-    list: (
-      chatId: string,
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Message[]> =>
-      ctx.rpc("message", "list", messageListSchema, [chatId, options]),
-    listMany: (
-      chatIds: readonly string[],
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Record<string, Message[]>> =>
-      ctx.rpc("message", "listMany", messageListManySchema, [chatIds, options]),
-    page: (
-      chatId: string,
-      before: number | undefined,
-      limit: number,
-    ): Promise<SqlMessagePage> =>
-      ctx.rpc("message", "page", messagePageSchema, [chatId, before, limit]),
-    search: (
-      query: string,
-      scope?: "all" | "active" | "cold",
-      limit?: number,
-    ): Promise<NodePostgresMessageSearchResult[]> =>
-      ctx.rpc("message", "search", messageSearchListSchema, [
-        query,
-        scope,
-        limit,
-      ]),
+    update: (id, patch, expectedRevision) =>
+      trpc.message.update.mutate({ id, patch, expectedRevision }),
+    page: (chatId, before, limit) =>
+      trpc.message.page.query({ chatId, before, limit }),
+    search: (query, scope, limit) =>
+      trpc.message.search.query({ query, scope, limit }),
   };
 }
 
 /**
- * Creates the `plugin` metadata and script storage domain.
- * `plugin` 메타데이터 및 스크립트 저장 도메인을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The plugin domain. 플러그인 도메인.
+ * Creates the `branch` domain backed by tRPC.
+ * tRPC에 기반한 `branch` 도메인을 생성함.
  */
-export function createPluginDomain(ctx: RpcDomainContext): IPluginStorage {
+export function createBranchDomain(
+  trpc: StorageTrpcClient,
+): ISqlStorage["branch"] {
+  return {
+    list: (chatId) => trpc.branch.list.query({ chatId }),
+    graph: (chatId) => trpc.branch.graph.query({ chatId }),
+    graphPage: (chatId, offset, limit) =>
+      trpc.branch.graphPage.query({ chatId, offset, limit }),
+    messages: (chatId, branchId, options) =>
+      trpc.branch.messages.query({ chatId, branchId, options }),
+    replaceGraphs: (input) => trpc.branch.replaceGraphs.mutate(input),
+    upsertLinks: (links) => trpc.branch.upsertLinks.mutate([...links]),
+    create: (input) => trpc.branch.create.mutate(input),
+    activate: (chatId, branchId) =>
+      trpc.branch.activate.mutate({ chatId, branchId }),
+  };
+}
+
+/**
+ * Creates the `plugin` domain backed by tRPC.
+ * tRPC에 기반한 `plugin` 도메인을 생성함.
+ */
+export function createPluginDomain(trpc: StorageTrpcClient): IPluginStorage {
   return {
     script: {
-      load: (pluginId: string): Promise<PluginScript | null> =>
-        ctx.rpc("plugin.script", "load", pluginScriptSchema, [pluginId]),
-      upsert: (script: PluginScript): Promise<void> =>
-        ctx.rpcVoid("plugin.script", "upsert", [script]),
-      upsertMany: (scripts: readonly PluginScript[]): Promise<void> =>
-        ctx.rpcVoid("plugin.script", "upsertMany", [scripts]),
+      load: (pluginId) => trpc.plugin.script.load.query({ pluginId }),
+      upsert: (script) => trpc.plugin.script.upsert.mutate(script),
+      upsertMany: (scripts) =>
+        trpc.plugin.script.upsertMany.mutate({ scripts: [...scripts] }),
     },
-    load: (pluginId: string): Promise<PluginMetadata | null> =>
-      ctx.rpc("plugin", "load", pluginMetadataNullableSchema, [pluginId]),
-    loadAll: (options?: PluginLoadOptions): Promise<PluginMetadata[]> =>
-      ctx.rpc("plugin", "loadAll", pluginMetadataListSchema, [options]),
-    loadAllWithScripts: (
-      options?: PluginLoadOptions,
-    ): Promise<PluginRecordWithScript[]> =>
-      ctx.rpc("plugin", "loadAllWithScripts", pluginRecordWithScriptListSchema, [
-        options,
-      ]),
-    upsert: (plugin: PluginMetadata): Promise<void> =>
-      ctx.rpcVoid("plugin", "upsert", [plugin]),
-    upsertMany: (plugins: readonly PluginMetadata[]): Promise<void> =>
-      ctx.rpcVoid("plugin", "upsertMany", [plugins]),
-    delete: (pluginId: string): Promise<void> =>
-      ctx.rpcVoid("plugin", "delete", [pluginId]),
-    deleteMany: (pluginIds: readonly string[]): Promise<void> =>
-      ctx.rpcVoid("plugin", "deleteMany", [pluginIds]),
-    patchArguments: (id, patch) => ctx.rpcVoid("plugin", "patchArguments", [id, patch]),
-    setEnabled: (pluginId: string, enabled: boolean): Promise<void> =>
-      ctx.rpcVoid("plugin", "setEnabled", [pluginId, enabled]),
-    reorder: (pluginIds: readonly string[]): Promise<void> =>
-      ctx.rpcVoid("plugin", "reorder", [pluginIds]),
+    load: (pluginId) => trpc.plugin.load.query({ pluginId }),
+    loadAll: (options) => trpc.plugin.loadAll.query({ options }),
+    loadAllWithScripts: (options) =>
+      trpc.plugin.loadAllWithScripts.query({ options }),
+    upsert: (plugin) => trpc.plugin.upsert.mutate(plugin),
+    upsertMany: (plugins) =>
+      trpc.plugin.upsertMany.mutate({ plugins: [...plugins] }),
+    delete: (pluginId) => trpc.plugin.delete.mutate({ pluginId }),
+    deleteMany: (pluginIds) =>
+      trpc.plugin.deleteMany.mutate({ pluginIds: [...pluginIds] }),
+    patchArguments: (id, patch) =>
+      trpc.plugin.patchArguments.mutate({ id, patch }),
+    setEnabled: (pluginId, enabled) =>
+      trpc.plugin.setEnabled.mutate({ pluginId, enabled }),
+    reorder: (pluginIds) =>
+      trpc.plugin.reorder.mutate({ pluginIds: [...pluginIds] }),
   };
 }
 
 /**
- * Creates the `prompt` domain (root prompt settings view).
- * `prompt` 도메인(루트 프롬프트 설정 뷰)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The prompt domain. 프롬프트 도메인.
- */
-export function createPromptDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["prompt"] {
-  return {
-    read: async (): Promise<PromptFields> =>
-      decodePromptFields(await ctx.rpcRaw("prompt", "read")),
-    update: (patch: PromptUpdate): Promise<void> =>
-      ctx.rpcVoid("prompt", "update", [patch]),
-  };
-}
-
-/**
- * Creates the `lorebook` domain (positional global books).
- * `lorebook` 도메인(위치 기반 전역 북)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The lorebook domain. 로북 도메인.
+ * Creates the `lorebook` domain backed by tRPC.
+ * tRPC에 기반한 `lorebook` 도메인을 생성함.
  */
 export function createLorebookDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
 ): ISqlStorage["lorebook"] {
   return {
-    count: (): Promise<number> => ctx.rpc("lorebook", "count", numberSchema),
-    list: (options: {
-      offset: number;
-      limit: number;
-    }): Promise<Array<Pick<LorebookFields, "position" | "name">>> =>
-      ctx.rpc("lorebook", "list", lorebookListSchema, [options]),
-    read: (position: number): Promise<LorebookFields> =>
-      ctx.rpc("lorebook", "read", lorebookFieldsSchema, [position]),
-    update: (position: number, patch: LorebookUpdate): Promise<void> =>
-      ctx.rpcVoid("lorebook", "update", [position, patch]),
-    create: (name: string): Promise<number> =>
-      ctx.rpc("lorebook", "create", numberSchema, [name]),
-    delete: (position: number): Promise<void> =>
-      ctx.rpcVoid("lorebook", "delete", [position]),
-    move: (position: number, to: number): Promise<void> =>
-      ctx.rpcVoid("lorebook", "move", [position, to]),
+    count: () => trpc.lorebook.count.query(),
+    list: (options) => trpc.lorebook.list.query(options),
+    read: (position) => trpc.lorebook.read.query({ position }),
+    update: (position, patch) =>
+      trpc.lorebook.update.mutate({ position, patch }),
+    create: (name) => trpc.lorebook.create.mutate({ name }),
+    delete: (position) => trpc.lorebook.delete.mutate({ position }),
+    move: (position, to) => trpc.lorebook.move.mutate({ position, to }),
   };
 }
 
 /**
- * Creates the `script` domain (global regex rules).
- * `script` 도메인(전역 정규식 규칙)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The script domain. 스크립트 도메인.
+ * Creates the `prompt` domain backed by tRPC.
+ * tRPC에 기반한 `prompt` 도메인을 생성함.
+ */
+export function createPromptDomain(
+  trpc: StorageTrpcClient,
+): ISqlStorage["prompt"] {
+  return {
+    read: () => trpc.prompt.read.query(),
+    update: (patch) => trpc.prompt.update.mutate(patch),
+  };
+}
+
+/**
+ * Creates the `script` domain backed by tRPC.
+ * tRPC에 기반한 `script` 도메인을 생성함.
  */
 export function createScriptDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
 ): ISqlStorage["script"] {
   return {
-    count: (): Promise<number> => ctx.rpc("script", "count", numberSchema),
-    list: (options: {
-      offset: number;
-      limit: number;
-    }): Promise<
-      Array<
-        Pick<customscript, "comment" | "type" | "ableFlag"> & {
-          position: number;
-        }
-      >
-    > => ctx.rpc("script", "list", scriptListSchema, [options]),
-    read: (position: number): Promise<customscript> =>
-      ctx.rpc("script", "read", singleCustomScriptSchema, [position]),
-    update: (position: number, patch: Partial<customscript>): Promise<void> =>
-      ctx.rpcVoid("script", "update", [position, patch]),
-    create: (value: customscript, position?: number): Promise<number> =>
-      ctx.rpc("script", "create", numberSchema, [value, position]),
-    delete: (position: number): Promise<void> =>
-      ctx.rpcVoid("script", "delete", [position]),
-    move: (position: number, to: number): Promise<void> =>
-      ctx.rpcVoid("script", "move", [position, to]),
+    count: () => trpc.script.count.query(),
+    list: (options) => trpc.script.list.query(options),
+    read: (position) => trpc.script.read.query({ position }),
+    update: (position, patch) => trpc.script.update.mutate({ position, patch }),
+    create: (value, position) => trpc.script.create.mutate({ value, position }),
+    delete: (position) => trpc.script.delete.mutate({ position }),
+    move: (position, to) => trpc.script.move.mutate({ position, to }),
   };
 }
 
 /**
- * Creates the `pluginCustomStorage` domain, validating unknown plugin values
- * as wire arguments.
- * 알 수 없는 플러그인 값을 와이어 인수로 검증하는 `pluginCustomStorage`
- * 도메인을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The plugin custom storage domain. 플러그인 사용자 지정 저장 도메인.
+ * Creates the `pluginCustomStorage` domain backed by tRPC.
+ * tRPC에 기반한 `pluginCustomStorage` 도메인을 생성함.
  */
 export function createPluginCustomStorageDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
 ): ISqlStorage["pluginCustomStorage"] {
   return {
-    count: (): Promise<number> =>
-      ctx.rpc("pluginCustomStorage", "count", numberSchema),
-    keys: (options: { offset: number; limit: number }): Promise<string[]> =>
-      ctx.rpc("pluginCustomStorage", "keys", stringArraySchema, [options]),
-    get: (key: string): Promise<PluginStorageValue> =>
-      ctx.rpcRaw("pluginCustomStorage", "get", [key]),
-    set: (key: string, value: PluginStorageValue): Promise<void> =>
-      ctx.rpcVoid("pluginCustomStorage", "set", [key, toWireArg(value)]),
-    delete: (key: string): Promise<void> =>
-      ctx.rpcVoid("pluginCustomStorage", "delete", [key]),
-    clear: (): Promise<void> => ctx.rpcVoid("pluginCustomStorage", "clear"),
+    count: () => trpc.pluginCustomStorage.count.query(),
+    keys: (options) => trpc.pluginCustomStorage.keys.query(options),
+    get: (key) => trpc.pluginCustomStorage.get.query({ key }),
+    setMany: (entries) => trpc.pluginCustomStorage.setMany.mutate([...entries]),
+    set: (key, value) => trpc.pluginCustomStorage.set.mutate({ key, value }),
+    delete: (key) => trpc.pluginCustomStorage.delete.mutate({ key }),
+    clear: () => trpc.pluginCustomStorage.clear.mutate(),
   };
 }
 
 /**
- * Creates the `coldStorage` domain, validating unknown archive values as wire
- * arguments.
- * 알 수 없는 아카이브 값을 와이어 인수로 검증하는 `coldStorage` 도메인을
- * 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The cold storage domain. 콜드 스토리지 도메인.
+ * Creates the `coldStorage` domain backed by tRPC.
+ * tRPC에 기반한 `coldStorage` 도메인을 생성함.
  */
 export function createColdStorageDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
 ): ISqlStorage["coldStorage"] {
   return {
-    count: (): Promise<number> => ctx.rpc("coldStorage", "count", numberSchema),
-    keys: (options: { offset: number; limit: number }): Promise<string[]> =>
-      ctx.rpc("coldStorage", "keys", stringArraySchema, [options]),
-    get: (key: string): Promise<unknown | null> =>
-      ctx.rpcRaw("coldStorage", "get", [key]),
-    set: (key: string, value: unknown): Promise<void> =>
-      ctx.rpcVoid("coldStorage", "set", [key, toWireArg(value)]),
-    delete: (keys: readonly string[]): Promise<number> =>
-      ctx.rpc("coldStorage", "delete", numberSchema, [keys]),
-    prune: (retainedKeys: readonly string[]): Promise<number> =>
-      ctx.rpc("coldStorage", "prune", numberSchema, [retainedKeys]),
+    count: () => trpc.coldStorage.count.query(),
+    keys: (options) => trpc.coldStorage.keys.query(options),
+    get: (key) => trpc.coldStorage.get.query({ key }),
+    setMany: (entries) => trpc.coldStorage.setMany.mutate([...entries]),
+    set: (key, value) => trpc.coldStorage.set.mutate({ key, value }),
+    delete: (keys) => trpc.coldStorage.delete.mutate({ keys: [...keys] }),
+    prune: (retainedKeys) =>
+      trpc.coldStorage.prune.mutate({ retainedKeys: [...retainedKeys] }),
   };
 }
 
 /**
- * Creates the `restore` domain (staged portable-backup restore queue).
- * `restore` 도메인(스테이징된 이동식 백업 복원 큐)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The restore domain. 복원 도메인.
+ * Creates the `restore` domain backed by tRPC.
+ * tRPC에 기반한 `restore` 도메인을 생성함.
  */
 export function createRestoreDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
+  noteRevision: (revision: number) => void,
 ): ISqlStorage["restore"] {
   return {
-    begin: (input: {
-      sourceRevision: number;
-      recordCount: number;
-    }): Promise<void> => ctx.rpcVoid("restore", "begin", [input]),
-    append: (records: readonly RestoreRecord[]): Promise<void> =>
-      ctx.rpcVoid("restore", "append", [records]),
-    // Progress is reported by the server through the realtime hub, so the RPC
-    // call only resolves with the final result and the callback is ignored.
-    // 진행률은 서버가 실시간 허브로 보고하므로, RPC 호출은 최종 결과만 반환하며
-    // 콜백은 사용하지 않음.
-    apply: (): Promise<RestoreApplyResult> =>
-      ctx.rpc("restore", "apply", restoreApplyResultSchema, [{}]),
-    abort: (): Promise<void> => ctx.rpcVoid("restore", "abort"),
-    status: (): Promise<RestoreStagingStatus | null> =>
-      ctx.rpc("restore", "status", restoreStagingStatusSchema),
+    begin: (input) => trpc.restore.begin.mutate(input),
+    append: (records) => trpc.restore.append.mutate({ records: [...records] }),
+    apply: async () => {
+      const res = await trpc.restore.applyStaged.mutate();
+      noteRevision(res.revision);
+      return res;
+    },
+    abort: () => trpc.restore.abort.mutate(),
+    status: () => trpc.restore.status.query(),
   };
 }
 
 /**
- * Creates the `assetCatalog` domain (SQL index of the external blob store).
- * `assetCatalog` 도메인(외부 블롭 저장소의 SQL 색인)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The asset catalog domain. 자산 카탈로그 도메인.
+ * Creates the `assetCatalog` domain backed by tRPC.
+ * tRPC에 기반한 `assetCatalog` 도메인을 생성함.
  */
 export function createAssetCatalogDomain(
-  ctx: RpcDomainContext,
+  trpc: StorageTrpcClient,
 ): ISqlStorage["assetCatalog"] {
   return {
-    state: (): Promise<AssetCatalogState> =>
-      ctx.rpc("assetCatalog", "state", assetCatalogStateSchema),
-    page: (
-      prefix: string,
-      options: { offset: number; limit: number },
-    ): Promise<AssetCatalogPage> =>
-      ctx.rpc("assetCatalog", "page", assetCatalogPageSchema, [
-        prefix,
-        options,
-      ]),
-    count: (prefix?: string): Promise<number> =>
-      ctx.rpc("assetCatalog", "count", numberSchema, [prefix]),
-    stats: (): Promise<AssetCatalogStats> =>
-      ctx.rpc("assetCatalog", "stats", assetCatalogStatsSchema),
-    upsert: (entries: readonly AssetCatalogInput[]): Promise<number> =>
-      ctx.rpc("assetCatalog", "upsert", numberSchema, [entries]),
-    remove: (keys: readonly string[]): Promise<number> =>
-      ctx.rpc("assetCatalog", "remove", numberSchema, [keys]),
-    replace: (
-      prefix: string,
-      entries: readonly AssetCatalogInput[],
-    ): Promise<number> =>
-      ctx.rpc("assetCatalog", "replace", numberSchema, [prefix, entries]),
-    replaceAll: (
-      entries: readonly AssetCatalogInput[],
-      sourceId?: string | null,
-    ): Promise<number> =>
-      ctx.rpc("assetCatalog", "replaceAll", numberSchema, [entries, sourceId]),
+    state: () => trpc.assetCatalog.state.query(),
+    page: (prefix, options) =>
+      trpc.assetCatalog.page.query({ prefix, options }),
+    count: (prefix) => trpc.assetCatalog.count.query({ prefix }),
+    stats: () => trpc.assetCatalog.stats.query(),
+    upsert: (entries) =>
+      trpc.assetCatalog.upsert.mutate({ entries: [...entries] }),
+    remove: (keys) => trpc.assetCatalog.remove.mutate({ keys: [...keys] }),
+    replace: (prefix, entries) =>
+      trpc.assetCatalog.replace.mutate({ prefix, entries: [...entries] }),
+    replaceAll: (entries, sourceId) =>
+      trpc.assetCatalog.replaceAll.mutate({ entries: [...entries], sourceId }),
   };
 }

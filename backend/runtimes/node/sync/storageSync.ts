@@ -1,29 +1,65 @@
 import { randomBytes } from "node:crypto";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import { z } from "zod";
+import {
+  nonNegativeSafeIntegerSchema,
+  syncSessionIdSchema,
+} from "../../../../shared/protocol/domain/primitives.ts";
+import {
+  storageSyncDirectionSchema,
+  storageSyncRecordsCountSchema,
+  storageSyncRoleSchema,
+  storageSyncSummarySchema,
+} from "../../../../shared/protocol/domain/storageSyncSchemas.ts";
+import type { SqlStorageSyncSummary } from "../../../../shared/storage/src/sqlStorage.ts";
+import type { StagedAsset } from "./storageSyncStaging.ts";
+import type { SqlStreamState } from "./storageSyncSqlStaging.ts";
 
-export const STORAGE_SYNC_PROTOCOL_VERSION = 1;
+export const STORAGE_SYNC_PROTOCOL_VERSION = 1 as const;
 
-export type StorageSyncDirection = "local-to-remote" | "remote-to-local";
-export type StorageSyncRole = "target" | "source";
+export type StorageSyncDirection = z.infer<typeof storageSyncDirectionSchema>;
+export type StorageSyncRole = z.infer<typeof storageSyncRoleSchema>;
 
-export interface StorageSyncSummary {
-  readonly protocolVersion: number;
-  readonly supportsPluginRecords: boolean;
-  readonly revision: number;
-  readonly initialized: boolean;
-  readonly records: {
-    readonly settings: number;
-    readonly characters: number;
-    readonly chats: number;
-    readonly messages: number;
-    readonly total: number;
-  };
-  readonly assets: {
-    readonly count: number;
-    readonly sizeBytes: number;
-  };
-}
+export { storageSyncSummarySchema };
+export type StorageSyncSummary = z.infer<typeof storageSyncSummarySchema>;
+
+const storageSyncDatabaseSummarySchema: z.ZodType<SqlStorageSyncSummary> =
+  z.strictObject({
+    revision: nonNegativeSafeIntegerSchema,
+    initialized: z.boolean(),
+    records: storageSyncRecordsCountSchema,
+  });
+
+const assetStorageStatsSchema = z.strictObject({
+  totalObjects: nonNegativeSafeIntegerSchema,
+  totalSizeBytes: nonNegativeSafeIntegerSchema,
+});
+export type StorageSyncAssetStats = z.infer<typeof assetStorageStatsSchema>;
+
+export const storageSyncFinalizedResultSchema = z.strictObject({
+  status: z.literal("completed"),
+  revision: nonNegativeSafeIntegerSchema,
+  sourceRevision: nonNegativeSafeIntegerSchema,
+  recordCount: nonNegativeSafeIntegerSchema,
+  recoveryId: syncSessionIdSchema,
+  revisionId: nonNegativeSafeIntegerSchema.optional(),
+  cleanupWarning: z.string().optional(),
+  targetRevisionBefore: nonNegativeSafeIntegerSchema.optional(),
+  assetsApplied: nonNegativeSafeIntegerSchema.optional(),
+  recoveryPromoted: z.boolean().optional(),
+  recoveryWarning: z.string().nullable().optional(),
+});
+export type StorageSyncFinalizedResult = z.infer<
+  typeof storageSyncFinalizedResultSchema
+>;
+
+export const storageSyncFinalizeSummarySchema = z.strictObject({
+  revision: nonNegativeSafeIntegerSchema,
+  revisionId: nonNegativeSafeIntegerSchema.optional(),
+  cleanupWarning: z.string().optional(),
+});
+export type StorageSyncFinalizeSummary = z.infer<
+  typeof storageSyncFinalizeSummarySchema
+>;
 
 export interface StorageSyncSession {
   id: string;
@@ -32,33 +68,61 @@ export interface StorageSyncSession {
   status: string;
   serverRevision: number;
   peerRevision: number | null;
-  summary: JsonObject;
+  summary: StorageSyncSummary;
   createdAt: number;
   expiresAt: number;
   chunkSizeBytes: number;
   maxConcurrency: number;
-  finalizedResult?: JsonObject;
+  finalizedResult?: StorageSyncFinalizedResult | StorageSyncFinalizeSummary;
   needsHydration?: boolean;
   hydrationPromise?: Promise<void>;
-  assets?: Record<string, JsonObject>;
+  assets?: Record<string, StagedAsset>;
   activeUploads?: number;
-  sql?: JsonObject;
+  sql?: SqlStreamState;
   sqlUploadInProgress?: boolean;
 }
 
 export interface StorageSyncSessionInput {
-  direction: unknown;
-  expectedRevision: unknown;
-  peerRevision?: unknown;
-  summary: unknown;
+  direction: StorageSyncDirection;
+  expectedRevision: number;
+  peerRevision?: number | null;
+  summary: StorageSyncSummary;
 }
 
 interface SummarySqlStorage {
-  getStorageSyncSummary?: () => Promise<unknown>;
+  getStorageSyncSummary?: () => Promise<SqlStorageSyncSummary | null>;
 }
 
 interface SummaryAssetStorage {
-  getStats?: () => Promise<unknown>;
+  getStats?: () => Promise<StorageSyncAssetStats>;
+}
+
+type ParsedDatabaseSummary = z.infer<
+  typeof storageSyncDatabaseSummarySchema
+>;
+type ParsedAssetStorageStats = z.infer<typeof assetStorageStatsSchema>;
+
+function buildStorageSyncSummary(
+  databaseSummary: ParsedDatabaseSummary | null,
+  assetStats: ParsedAssetStorageStats,
+): StorageSyncSummary {
+  return {
+    protocolVersion: STORAGE_SYNC_PROTOCOL_VERSION,
+    supportsPluginRecords: true,
+    revision: databaseSummary?.revision ?? 0,
+    initialized: databaseSummary?.initialized ?? false,
+    records: databaseSummary?.records ?? {
+      settings: 0,
+      characters: 0,
+      chats: 0,
+      messages: 0,
+      total: 0,
+    },
+    assets: {
+      count: assetStats.totalObjects,
+      sizeBytes: assetStats.totalSizeBytes,
+    },
+  };
 }
 
 interface StorageSyncSessionManagerOptions {
@@ -69,29 +133,8 @@ interface StorageSyncSessionManagerOptions {
   initialSessions?: readonly StorageSyncSession[];
 }
 
-function normalizeNonNegativeInteger(value: unknown): number {
-  const numeric = Number(value);
-  return Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : 0;
-}
-
-function isNonNegativeInteger(value: unknown): boolean {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0
-  );
-}
-
-function normalizedRecords(value: unknown) {
-  const parsed = parseJsonObject(value);
-  const records = parseJsonObject(parsed?.records) ?? {};
-  return {
-    settings: normalizeNonNegativeInteger(records.settings),
-    characters: normalizeNonNegativeInteger(records.characters),
-    chats: normalizeNonNegativeInteger(records.chats),
-    messages: normalizeNonNegativeInteger(records.messages),
-    total: normalizeNonNegativeInteger(records.total),
-  };
+function isNonNegativeInteger(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
 }
 
 export async function createStorageSyncSummary(
@@ -106,23 +149,15 @@ export async function createStorageSyncSummary(
     throw new Error("Asset storage does not support storage sync summaries");
   }
 
-  const [database, assetStats] = await Promise.all([
+  const [rawDatabase, rawAssetStats] = await Promise.all([
     sqlStorage.getStorageSyncSummary(),
     assetStorage.getStats(),
   ]);
-  const stats = parseJsonObject(assetStats) ?? {};
-  const dbSummary = parseJsonObject(database) ?? {};
-  return {
-    protocolVersion: STORAGE_SYNC_PROTOCOL_VERSION,
-    supportsPluginRecords: true,
-    revision: normalizeNonNegativeInteger(dbSummary.revision),
-    initialized: Boolean(dbSummary.initialized),
-    records: normalizedRecords(database),
-    assets: {
-      count: normalizeNonNegativeInteger(stats.totalObjects),
-      sizeBytes: normalizeNonNegativeInteger(stats.totalSizeBytes),
-    },
-  };
+  const databaseSummary = storageSyncDatabaseSummarySchema
+    .nullable()
+    .parse(rawDatabase);
+  const assetStats = assetStorageStatsSchema.parse(rawAssetStats);
+  return buildStorageSyncSummary(databaseSummary, assetStats);
 }
 
 export const STORAGE_SYNC_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -185,10 +220,8 @@ export class StorageSyncSessionManager {
   }
 
   private validateCreateInput(input: StorageSyncSessionInput): StorageSyncDirection {
-    if (
-      input.direction !== "local-to-remote" &&
-      input.direction !== "remote-to-local"
-    ) {
+    const direction = storageSyncDirectionSchema.safeParse(input.direction);
+    if (!direction.success) {
       throw new StorageSyncValidationError("Invalid storage sync direction");
     }
     if (!isNonNegativeInteger(input.expectedRevision)) {
@@ -205,22 +238,22 @@ export class StorageSyncSessionManager {
         "peerRevision must be null or a non-negative integer",
       );
     }
-    return input.direction;
+    return direction.data;
   }
 
   create(input: StorageSyncSessionInput): StorageSyncSession {
     this.prune();
     const direction = this.validateCreateInput(input);
-    const summary = parseJsonObject(input.summary);
+    const parsedSummary = storageSyncSummarySchema.safeParse(input.summary);
     if (
-      !summary ||
-      normalizeNonNegativeInteger(summary.revision) !==
-        Number(input.expectedRevision)
+      !parsedSummary.success ||
+      parsedSummary.data.revision !== input.expectedRevision
     ) {
       throw new StorageSyncRevisionConflictError(
-        normalizeNonNegativeInteger(summary?.revision),
+        parsedSummary.success ? parsedSummary.data.revision : 0,
       );
     }
+    const summary = parsedSummary.data;
 
     const id = this.randomId();
     const createdAt = this.now();
@@ -229,11 +262,8 @@ export class StorageSyncSessionManager {
       direction,
       role: direction === "local-to-remote" ? "target" : "source",
       status: "created",
-      serverRevision: Number(input.expectedRevision),
-      peerRevision:
-        input.peerRevision === undefined
-          ? null
-          : Number(input.peerRevision),
+      serverRevision: input.expectedRevision,
+      peerRevision: input.peerRevision ?? null,
       summary,
       createdAt,
       expiresAt: createdAt + STORAGE_SYNC_SESSION_TTL_MS,

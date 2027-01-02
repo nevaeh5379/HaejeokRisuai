@@ -1,7 +1,12 @@
+import { z } from "zod";
+import { serializeRecordEntry } from "../../boundaries/value";
+import {
+  serializeOpaqueStorageValue,
+  type OpaqueRpcValue,
+} from "../../boundaries/rpc";
 import {
   allowedDbKeys,
   type PluginDatabase,
-  type PluginDatabaseKey,
 } from "./databaseTypes";
 import {
   loadBatchedPluginDatabaseFields,
@@ -34,7 +39,6 @@ import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   PluginMetadata,
   PluginScript,
-  PluginStorageValue,
 } from "@risuai/protocol/domain/pluginTypes.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
@@ -294,27 +298,7 @@ export async function getPluginDatabase(
   });
 }
 
-/**
- * Validates that a runtime value is an array of strings.
- * 런타임 값이 문자열 배열인지 검증함.
- *
- * @param value - Runtime value to validate. 검증할 런타임 값.
- * @param key - Database key, for error messages. 오류 메시지에 사용할 데이터베이스 키.
- * @returns Validated string array. 검증된 문자열 배열.
- */
-function parseStringArray(value: unknown, key: PluginDatabaseKey): string[] {
-  if (!Array.isArray(value)) {
-    throw new TypeError(`Plugin database ${key} must be an array`);
-  }
-  const result: string[] = [];
-  for (const entry of value) {
-    if (typeof entry !== "string") {
-      throw new TypeError("Module IDs must be strings");
-    }
-    result.push(entry);
-  }
-  return result;
-}
+const stringArraySchema = z.array(z.string());
 
 /**
  * Applies one preset database field, skipping absent values.
@@ -508,7 +492,7 @@ async function applyEnabledModulesDatabaseField(
   value: PluginDatabase,
   storage: ISqlStorage,
 ): Promise<void> {
-  const modules = parseStringArray(value.enabledModules, "enabledModules");
+  const modules = stringArraySchema.parse(value.enabledModules);
   await storage.setting.set("enabledModules", [...new Set(modules)]);
 }
 
@@ -578,7 +562,13 @@ async function applyPluginCustomStorageDatabaseField(
   for (const [customKey, customValue] of Object.entries(
     value.pluginCustomStorage,
   )) {
-    await storage.pluginCustomStorage.set(customKey, customValue);
+    if (customValue === undefined) continue;
+    await storage.pluginCustomStorage.set(
+      customKey,
+      typeof customValue === "string"
+        ? customValue
+        : JSON.stringify(customValue),
+    );
   }
 }
 
@@ -621,8 +611,14 @@ async function applyOtherDatabaseField(
     case "pluginCustomStorage":
       await applyPluginCustomStorageDatabaseField(value, storage);
       break;
-    default:
-      await storage.pluginCustomStorage.set(key, value[key]);
+    default: {
+      const serialized = serializeRecordEntry(value, key);
+      if (serialized === undefined) {
+        await storage.pluginCustomStorage.delete(key);
+      } else {
+        await storage.pluginCustomStorage.set(key, serialized);
+      }
+    }
   }
 }
 
@@ -630,8 +626,6 @@ export async function setPluginDatabase(
   value: PluginDatabase,
   lite = false,
 ): Promise<void> {
-  const untypedValue: unknown = value;
-  if (!untypedValue || typeof untypedValue !== "object") return;
   logger.debug("setting plugin database: {keys}", {
     keys: Object.keys(value).join(", "),
   });
@@ -654,16 +648,20 @@ export async function setPluginDatabase(
 }
 
 export const pluginStorage = {
-  getItem: async (key: string): Promise<PluginStorageValue> => {
+  getItem: async (key: string): Promise<string | null> => {
     logger.debug("pluginStorage.getItem: {key}", { key });
     const sql = await getSqlStorage();
     const value = await sql.pluginCustomStorage.get(key);
     return value === undefined ? null : value;
   },
-  setItem: async (key: string, value: PluginStorageValue) => {
+  setItem: async (key: string, value: OpaqueRpcValue | undefined) => {
     logger.debug("pluginStorage.setItem: {key}", { key });
     const sql = await getSqlStorage();
-    return sql.pluginCustomStorage.set(key, value);
+    const serialized = serializeOpaqueStorageValue(value);
+    if (serialized === undefined) {
+      return sql.pluginCustomStorage.delete(key);
+    }
+    return sql.pluginCustomStorage.set(key, serialized);
   },
   removeItem: async (key: string) => {
     logger.debug("pluginStorage.removeItem: {key}", { key });

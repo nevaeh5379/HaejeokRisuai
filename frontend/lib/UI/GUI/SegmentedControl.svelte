@@ -15,7 +15,7 @@
 
     let {
         value = $bindable(),
-        options = [],
+        options,
         size = 'md',
         className = '',
         onchange,

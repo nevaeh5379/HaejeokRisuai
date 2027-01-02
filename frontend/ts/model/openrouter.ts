@@ -32,18 +32,18 @@ export type OpenRouterModelInfo = {
   internalReasoningPrice1M: PriceEntry;
 };
 
-const providerSchema = z.object({
-  data: z.array(z.object({ name: z.string(), slug: z.string() })),
+const providerSchema = z.strictObject({
+  data: z.array(z.strictObject({ name: z.string(), slug: z.string() })),
 });
 
 const rawPriceSchema = z.union([z.string(), z.number()]).optional();
 
-const rawModelSchema = z.object({
+const rawModelSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   context_length: z.number(),
   description: z.string().optional(),
-  pricing: z.object({
+  pricing: z.strictObject({
     prompt: rawPriceSchema,
     completion: rawPriceSchema,
     input_cache_read: rawPriceSchema,
@@ -52,7 +52,7 @@ const rawModelSchema = z.object({
   }),
 });
 
-const modelsSchema = z.object({ data: z.array(rawModelSchema) });
+const modelsSchema = z.strictObject({ data: z.array(rawModelSchema) });
 
 type RawOpenRouterModel = z.infer<typeof rawModelSchema>;
 
@@ -132,8 +132,7 @@ export async function getOpenRouterProviders(): Promise<
     const response = await fetch("https://openrouter.ai/api/v1/providers", {
       headers,
     });
-    const json: unknown = await response.json();
-    const parsed = providerSchema.safeParse(json);
+    const parsed = providerSchema.safeParse(await response.json());
     if (!parsed.success) return [];
 
     return parsed.data.data
@@ -155,8 +154,7 @@ export async function getOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
     const response = await fetch("https://openrouter.ai/api/v1/models", {
       headers,
     });
-    const json: unknown = await response.json();
-    const parsed = modelsSchema.safeParse(json);
+    const parsed = modelsSchema.safeParse(await response.json());
     if (!parsed.success) return [];
 
     return parsed.data.data

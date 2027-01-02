@@ -1,19 +1,24 @@
+import type { ChatBranchInfo } from "../../../protocol/domain/databaseRecords.ts";
+import type { StreamingDisplayOptimizationMode } from "../../../protocol/domain/legacy/chat.ts";
+import type { LegacyBranchStateLike } from "./compatibility.ts";
+
 export interface PortableBranchGraph {
   branches: Array<{
     id: string;
-    chatId: string;
-    parentBranchId?: string;
-    forkMessageId?: string;
-    headMessageId?: string;
+    chatId?: string;
+    parentBranchId?: string | null;
+    forkMessageId?: string | null;
+    headMessageId?: string | null;
     reason: "root" | "manual" | "reroll";
     createdAt: number;
   }>;
-  activeBranchId?: string;
+  activeBranchId?: string | null;
   messages: Array<{ chatId?: string }>;
   links: Array<{
     messageId: string;
-    parentMessageId?: string;
+    parentMessageId?: string | null;
     originBranchId: string;
+    position?: number;
   }>;
 }
 
@@ -34,11 +39,11 @@ interface PortableChatLike {
   message?: PortableMessageLike[];
   bookmarks?: Array<string | PortableBookmarkLike>;
   bookmarkNames?: Record<string, string>;
-  branch?: unknown;
-  branchState?: unknown;
-  activeBranchId?: unknown;
+  branch?: ChatBranchInfo;
+  branchState?: LegacyBranchStateLike;
+  activeBranchId?: string;
   isStreaming?: boolean;
-  activeStreamingDisplayOptimizationMode?: unknown;
+  activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
   preventMessageCompaction?: boolean;
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
@@ -111,7 +116,10 @@ function portableBranchPath(
   if (!branch || !graph) return [];
   const messageById = messageIndexById(graph);
   const parentById = new Map<string, string | undefined>(
-    graph.links.map((link) => [link.messageId, link.parentMessageId]),
+    graph.links.map((link) => [
+      link.messageId,
+      link.parentMessageId ?? undefined,
+    ]),
   );
   const reversed: PortableMessageLike[] = [];
   const seen = new Set<string>();
@@ -219,8 +227,7 @@ function extractPortableDatabaseBranchGraphs<T extends PortableDatabaseLike>(
 ): { database: T; branchGraphs: PortableBranchGraphMap } {
   const database = cloneValue(source);
   const raw = database[NATIVE_BRANCH_GRAPHS_KEY];
-  const branchGraphs: PortableBranchGraphMap =
-    raw && typeof raw === "object" ? cloneValue(raw) : {};
+  const branchGraphs: PortableBranchGraphMap = raw ? cloneValue(raw) : {};
   delete database[NATIVE_BRANCH_GRAPHS_KEY];
   return { database, branchGraphs };
 }
@@ -249,8 +256,7 @@ function preparePortableDatabaseForBranchRestore<T extends PortableDatabaseLike>
   // This avoids retaining several complete copies of large chat histories.
   const database = source;
   const raw = database[NATIVE_BRANCH_GRAPHS_KEY];
-  const branchGraphs: PortableBranchGraphMap =
-    raw && typeof raw === "object" ? raw : {};
+  const branchGraphs: PortableBranchGraphMap = raw ?? {};
   delete database[NATIVE_BRANCH_GRAPHS_KEY];
   for (const character of database.characters || []) {
     const chats = character.chats;
@@ -292,10 +298,7 @@ function resolveBookmarkTarget(
 
 function remapBookmarks(chat: PortableChatLike, idMap: Map<string, string>) {
   if (!Array.isArray(chat.bookmarks)) return;
-  const names =
-    chat.bookmarkNames && typeof chat.bookmarkNames === "object"
-      ? chat.bookmarkNames
-      : {};
+  const names = chat.bookmarkNames ?? {};
 
   const next: PortableBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {
@@ -347,7 +350,7 @@ function expandChatBranchGraphForCompatibility(
   const ordered = branches.sort((left, right) => {
     if (left.id === root?.id) return -1;
     if (right.id === root?.id) return 1;
-    return Number(left.createdAt || 0) - Number(right.createdAt || 0);
+    return (left.createdAt || 0) - (right.createdAt || 0);
   });
   let branchIndex = 0;
   let rerollIndex = 0;
@@ -422,7 +425,7 @@ function expandCharacterChatsForCompatibility(
           chats: [stripLegacyBranchFields(cloneValue(chat))],
           activeIndex: 0,
         };
-    if (index === Number(character.chatPage || 0)) {
+    if (index === (character.chatPage || 0)) {
       nextChatPage = nextChats.length + expanded.activeIndex;
     }
 

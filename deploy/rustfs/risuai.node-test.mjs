@@ -22,15 +22,15 @@ const checkoutFiles = [
   "risuai.sh",
   "Dockerfile",
   "Dockerfile.static",
-  "docker-compose.static.yml",
-  "docker-compose.rustfs.yml",
-  "docker-compose.rustfs.postgres.yml",
-  "docker-compose.rustfs.local.yml",
-  "docker-compose.rustfs.lan.yml",
-  "docker-compose.rustfs.caddy.yml",
-  "docker-compose.rustfs.cloudflare.yml",
-  "docker-compose.rustfs.dynv6.yml",
-  "docker-compose.rustfs.proxy-docker.yml",
+  "deploy/rustfs/compose/static.yml",
+  "deploy/rustfs/compose/base.yml",
+  "deploy/rustfs/compose/postgres-port.yml",
+  "deploy/rustfs/compose/local.yml",
+  "deploy/rustfs/compose/lan.yml",
+  "deploy/rustfs/compose/caddy.yml",
+  "deploy/rustfs/compose/cloudflare.yml",
+  "deploy/rustfs/compose/dynv6.yml",
+  "deploy/rustfs/compose/proxy-docker.yml",
   "deploy/rustfs/Caddyfile",
   "deploy/rustfs/Caddyfile.static",
   "deploy/rustfs/update-cloudflare.mjs",
@@ -48,24 +48,24 @@ const capturedDockerEnvironment = [
   "COMPOSE_FILE",
   "COMPOSE_PROFILES",
   "COMPOSE_ENV_FILES",
-  "RISUAI_MODE",
-  "RISUAI_RUNTIME",
-  "RISUAI_CONTAINER_ENGINE",
-  "RISUAI_DNS_PROVIDER",
-  "RISUAI_PROXY_TYPE",
-  "RISUAI_PROXY_NETWORK",
-  "RISUAI_INSTALLATION_ID",
-  "RISUAI_PORT",
-  "RISUAI_HTTP_PORT",
-  "RISUAI_HTTPS_PORT",
-  "RISUAI_MIGRATE_CONCURRENCY",
+  "HAEJEOK_MODE",
+  "HAEJEOK_RUNTIME",
+  "HAEJEOK_CONTAINER_ENGINE",
+  "HAEJEOK_DNS_PROVIDER",
+  "HAEJEOK_PROXY_TYPE",
+  "HAEJEOK_PROXY_NETWORK",
+  "HAEJEOK_INSTALLATION_ID",
+  "HAEJEOK_PORT",
+  "HAEJEOK_HTTP_PORT",
+  "HAEJEOK_HTTPS_PORT",
+  "HAEJEOK_MIGRATE_CONCURRENCY",
   "POSTGRES_PASSWORD",
   "RUSTFS_ACCESS_KEY",
   "RUSTFS_SECRET_KEY",
   "RUSTFS_BIND_ADDRESS",
   "RUSTFS_API_PORT",
   "RUSTFS_CONSOLE_PORT",
-  "RISUAI_DOMAIN",
+  "HAEJEOK_DOMAIN",
   "DYNV6_ZONE",
   "DYNV6_TOKEN",
   "DYNV6_IPV6",
@@ -101,10 +101,10 @@ function exit(code, output = "") {
 }
 
 function services() {
-    const result = process.env.RISUAI_RUNTIME === "static" ? ["risuai"] : ["rustfs", "postgres", "risuai"];
-    if (process.env.RISUAI_MODE === "domain" || process.env.RISUAI_MODE === "dynv6") result.push("caddy");
-    if (process.env.RISUAI_MODE === "dynv6") result.push("dynv6");
-    if (process.env.RISUAI_MODE === "domain" && process.env.RISUAI_DNS_PROVIDER === "cloudflare") {
+    const result = process.env.HAEJEOK_RUNTIME === "static" ? ["risuai"] : ["rustfs", "postgres", "risuai"];
+    if (process.env.HAEJEOK_MODE === "domain" || process.env.HAEJEOK_MODE === "dynv6") result.push("caddy");
+    if (process.env.HAEJEOK_MODE === "dynv6") result.push("dynv6");
+    if (process.env.HAEJEOK_MODE === "domain" && process.env.HAEJEOK_DNS_PROVIDER === "cloudflare") {
         result.push("cloudflare-ddns");
     }
     return result;
@@ -141,7 +141,7 @@ if (composeIndex !== -1) {
     if (command === "build") exit(process.env.FAKE_COMPOSE_BUILD_FAIL === "1" ? 1 : 0);
     if (command === "run") exit(process.env.FAKE_COMPOSE_RUN_FAIL === "1" ? 1 : 0);
     if (command === "up") {
-        if (process.env.RISUAI_RUNTIME !== "static") setVolumesCreated();
+        if (process.env.HAEJEOK_RUNTIME !== "static") setVolumesCreated();
         if (process.env.FAKE_COMPOSE_UP_FAIL === "1") exit(1);
         setRunning(true);
         exit(0);
@@ -272,7 +272,7 @@ async function createFixture(t) {
       key === "POSTGRES_PASSWORD" ||
       key === "NO_COLOR" ||
       key.startsWith("COMPOSE_") ||
-      key.startsWith("RISUAI_") ||
+      key.startsWith("HAEJEOK_") ||
       key.startsWith("RUSTFS_") ||
       key.startsWith("DYNV6_") ||
       key.startsWith("CLOUDFLARE_") ||
@@ -439,15 +439,14 @@ async function assertNoTransactionDebris(fixture) {
 test("managed Compose deployments keep PostgreSQL credentials environment-managed", async () => {
   for (const name of [
     "docker-compose.yml",
-    "docker-compose.postgres.yml",
-    "docker-compose.rustfs.yml",
+    "deploy/rustfs/compose/base.yml",
   ]) {
     const contents = await readFile(join(repositoryRoot, name), "utf8");
     assert.match(
       contents,
       /DATABASE_URL: postgresql:\/\/risuai:\$\{POSTGRES_PASSWORD\}@postgres:5432\/risuai/,
     );
-    assert.doesNotMatch(contents, /RISU_POSTGRES_BOOTSTRAP_URL:/);
+    assert.doesNotMatch(contents, /HAEJEOK_POSTGRES_BOOTSTRAP_URL:/);
   }
 });
 
@@ -457,7 +456,7 @@ test("help and version are side-effect free and do not require Docker", async (t
     [["help"], /Deployment modes:/],
     [["--help"], /Usage:/],
     [["recovery"], /Recovery options, safest first:[\s\S]*--adopt-existing/],
-    [["version"], /^risuai\.sh 2\.3\.0 \(configuration schema 3\)$/m],
+    [["version"], /^risuai\.sh 2\.4\.0 \(configuration schema 3\)$/m],
   ]) {
     const result = await fixture.run(arguments_);
     assert.equal(result.code, 0, result.stderr);
@@ -636,7 +635,7 @@ test("Podman is selected explicitly, persisted, and reused by lifecycle commands
   assert.equal(install.code, 0, install.stderr);
 
   const saved = await readSavedEnvironment(fixture);
-  assert.equal(saved.RISUAI_CONTAINER_ENGINE, "podman");
+  assert.equal(saved.HAEJEOK_CONTAINER_ENGINE, "podman");
   let calls = await fixture.dockerCalls();
   assert.ok(calls.length > 0);
   assert.equal(
@@ -646,7 +645,7 @@ test("Podman is selected explicitly, persisted, and reused by lifecycle commands
   assert.equal(
     calls
       .filter((call) => call.compose && call.args.includes("--project-name"))
-      .every((call) => call.env.RISUAI_CONTAINER_ENGINE === "podman"),
+      .every((call) => call.env.HAEJEOK_CONTAINER_ENGINE === "podman"),
     true,
   );
 
@@ -686,7 +685,7 @@ test("automatic engine selection falls back to a usable Podman when Docker is un
   );
   assert.equal(install.code, 0, install.stderr);
   const saved = await readSavedEnvironment(fixture);
-  assert.equal(saved.RISUAI_CONTAINER_ENGINE, "podman");
+  assert.equal(saved.HAEJEOK_CONTAINER_ENGINE, "podman");
   const calls = await fixture.dockerCalls();
   assert.equal(
     calls.some((call) => call.engine === "docker" && call.args[0] === "info"),
@@ -705,24 +704,24 @@ test("all deployment variants save isolated, protected no-start configurations",
       name: "local",
       arguments: ["--mode", "local"],
       overlays: [
-        "docker-compose.rustfs.yml",
-        "docker-compose.rustfs.local.yml",
+        "base.yml",
+        "local.yml",
       ],
       saved: {
-        RISUAI_MODE: "local",
-        RISUAI_DNS_PROVIDER: "none",
-        RISUAI_PROXY_TYPE: "none",
+        HAEJEOK_MODE: "local",
+        HAEJEOK_DNS_PROVIDER: "none",
+        HAEJEOK_PROXY_TYPE: "none",
       },
     },
     {
       name: "lan",
       arguments: ["--mode", "lan", "--app-port", "7000"],
-      overlays: ["docker-compose.rustfs.yml", "docker-compose.rustfs.lan.yml"],
+      overlays: ["base.yml", "lan.yml"],
       saved: {
-        RISUAI_MODE: "lan",
-        RISUAI_DNS_PROVIDER: "none",
-        RISUAI_PROXY_TYPE: "none",
-        RISUAI_PORT: "7000",
+        HAEJEOK_MODE: "lan",
+        HAEJEOK_DNS_PROVIDER: "none",
+        HAEJEOK_PROXY_TYPE: "none",
+        HAEJEOK_PORT: "7000",
       },
     },
     {
@@ -736,14 +735,14 @@ test("all deployment variants save isolated, protected no-start configurations",
         "manual",
       ],
       overlays: [
-        "docker-compose.rustfs.yml",
-        "docker-compose.rustfs.caddy.yml",
+        "base.yml",
+        "caddy.yml",
       ],
       saved: {
-        RISUAI_MODE: "domain",
-        RISUAI_DNS_PROVIDER: "manual",
-        RISUAI_PROXY_TYPE: "none",
-        RISUAI_DOMAIN: "chat.example.com",
+        HAEJEOK_MODE: "domain",
+        HAEJEOK_DNS_PROVIDER: "manual",
+        HAEJEOK_PROXY_TYPE: "none",
+        HAEJEOK_DOMAIN: "chat.example.com",
       },
     },
     ...[false, true].map((ipv6) => ({
@@ -762,15 +761,15 @@ test("all deployment variants save isolated, protected no-start configurations",
       tokenKind: "cloudflare",
       token: `cloudflare-token-${ipv6 ? "v6" : "v4"}`,
       overlays: [
-        "docker-compose.rustfs.yml",
-        "docker-compose.rustfs.caddy.yml",
-        "docker-compose.rustfs.cloudflare.yml",
+        "base.yml",
+        "caddy.yml",
+        "cloudflare.yml",
       ],
       saved: {
-        RISUAI_MODE: "domain",
-        RISUAI_DNS_PROVIDER: "cloudflare",
-        RISUAI_PROXY_TYPE: "none",
-        RISUAI_DOMAIN: "cf.example.com",
+        HAEJEOK_MODE: "domain",
+        HAEJEOK_DNS_PROVIDER: "cloudflare",
+        HAEJEOK_PROXY_TYPE: "none",
+        HAEJEOK_DOMAIN: "cf.example.com",
         CLOUDFLARE_ZONE_ID: zoneId,
         DYNV6_IPV6: String(ipv6),
         CLOUDFLARE_IPV6: String(ipv6),
@@ -788,15 +787,15 @@ test("all deployment variants save isolated, protected no-start configurations",
       tokenKind: "dynv6",
       token: `dynv6-token-${ipv6 ? "v6" : "v4"}`,
       overlays: [
-        "docker-compose.rustfs.yml",
-        "docker-compose.rustfs.caddy.yml",
-        "docker-compose.rustfs.dynv6.yml",
+        "base.yml",
+        "caddy.yml",
+        "dynv6.yml",
       ],
       saved: {
-        RISUAI_MODE: "dynv6",
-        RISUAI_DNS_PROVIDER: "none",
-        RISUAI_PROXY_TYPE: "none",
-        RISUAI_DOMAIN: "chat.dynv6.net",
+        HAEJEOK_MODE: "dynv6",
+        HAEJEOK_DNS_PROVIDER: "none",
+        HAEJEOK_PROXY_TYPE: "none",
+        HAEJEOK_DOMAIN: "chat.dynv6.net",
         DYNV6_IPV6: String(ipv6),
         CLOUDFLARE_IPV6: String(ipv6),
       },
@@ -812,14 +811,14 @@ test("all deployment variants save isolated, protected no-start configurations",
         "6100",
       ],
       overlays: [
-        "docker-compose.rustfs.yml",
-        "docker-compose.rustfs.local.yml",
+        "base.yml",
+        "local.yml",
       ],
       saved: {
-        RISUAI_MODE: "proxy",
-        RISUAI_DNS_PROVIDER: "none",
-        RISUAI_PROXY_TYPE: "host",
-        RISUAI_PORT: "6100",
+        HAEJEOK_MODE: "proxy",
+        HAEJEOK_DNS_PROVIDER: "none",
+        HAEJEOK_PROXY_TYPE: "host",
+        HAEJEOK_PORT: "6100",
       },
     },
     {
@@ -833,14 +832,14 @@ test("all deployment variants save isolated, protected no-start configurations",
         "reverse_proxy",
       ],
       overlays: [
-        "docker-compose.rustfs.yml",
-        "docker-compose.rustfs.proxy-docker.yml",
+        "base.yml",
+        "proxy-docker.yml",
       ],
       saved: {
-        RISUAI_MODE: "proxy",
-        RISUAI_DNS_PROVIDER: "none",
-        RISUAI_PROXY_TYPE: "docker",
-        RISUAI_PROXY_NETWORK: "reverse_proxy",
+        HAEJEOK_MODE: "proxy",
+        HAEJEOK_DNS_PROVIDER: "none",
+        HAEJEOK_PROXY_TYPE: "docker",
+        HAEJEOK_PROXY_NETWORK: "reverse_proxy",
       },
     },
   ];
@@ -865,19 +864,19 @@ test("all deployment variants save isolated, protected no-start configurations",
       const envPath = join(fixture.checkout, ".risuai/rustfs.env");
       const envText = await readFile(envPath, "utf8");
       const saved = parseEnv(envText);
-      assert.equal(saved.RISUAI_CONFIG_VERSION, "3");
-      assert.equal(saved.RISUAI_RUNTIME, "node");
-      assert.equal(saved.RISUAI_CONTAINER_ENGINE, "docker");
+      assert.equal(saved.HAEJEOK_CONFIG_VERSION, "3");
+      assert.equal(saved.HAEJEOK_RUNTIME, "node");
+      assert.equal(saved.HAEJEOK_CONTAINER_ENGINE, "docker");
       assert.equal(saved.COMPOSE_PROJECT_NAME, "risuai-rustfs");
-      assert.match(saved.RISUAI_INSTALLATION_ID, /^[0-9a-f]{32}$/);
+      assert.match(saved.HAEJEOK_INSTALLATION_ID, /^[0-9a-f]{32}$/);
       assert.equal(saved.POSTGRES_PASSWORD, fixedCredentials.POSTGRES_PASSWORD);
       assert.equal(saved.RUSTFS_ACCESS_KEY, fixedCredentials.RUSTFS_ACCESS_KEY);
       assert.equal(saved.RUSTFS_SECRET_KEY, fixedCredentials.RUSTFS_SECRET_KEY);
       assert.equal(saved.RUSTFS_BIND_ADDRESS, "127.0.0.1");
       assert.equal(saved.RUSTFS_API_PORT, "9000");
       assert.equal(saved.RUSTFS_CONSOLE_PORT, "9001");
-      assert.equal(saved.RISUAI_HTTP_PORT, "80");
-      assert.equal(saved.RISUAI_HTTPS_PORT, "443");
+      assert.equal(saved.HAEJEOK_HTTP_PORT, "80");
+      assert.equal(saved.HAEJEOK_HTTPS_PORT, "443");
       assert.equal(saved.DYNV6_UPDATE_INTERVAL, "300");
       for (const [key, value] of Object.entries(variant.saved)) {
         assert.equal(saved[key], value, key);
@@ -941,14 +940,14 @@ test("static runtime serves only the browser build across exposure modes", async
       name: "local static Caddy",
       arguments: ["--runtime", "static", "--mode", "local"],
       overlays: [
-        "docker-compose.static.yml",
-        "docker-compose.rustfs.local.yml",
+        "static.yml",
+        "local.yml",
       ],
     },
     {
       name: "LAN static Caddy",
       arguments: ["--runtime", "static", "--mode", "lan", "--app-port", "7000"],
-      overlays: ["docker-compose.static.yml", "docker-compose.rustfs.lan.yml"],
+      overlays: ["static.yml", "lan.yml"],
     },
     {
       name: "HTTPS static Caddy",
@@ -963,8 +962,8 @@ test("static runtime serves only the browser build across exposure modes", async
         "manual",
       ],
       overlays: [
-        "docker-compose.static.yml",
-        "docker-compose.rustfs.caddy.yml",
+        "static.yml",
+        "caddy.yml",
       ],
     },
     {
@@ -980,8 +979,8 @@ test("static runtime serves only the browser build across exposure modes", async
         "reverse_proxy",
       ],
       overlays: [
-        "docker-compose.static.yml",
-        "docker-compose.rustfs.proxy-docker.yml",
+        "static.yml",
+        "proxy-docker.yml",
       ],
     },
   ];
@@ -996,8 +995,8 @@ test("static runtime serves only the browser build across exposure modes", async
       );
       assert.equal(result.code, 0, result.stderr);
       const saved = await readSavedEnvironment(fixture);
-      assert.equal(saved.RISUAI_CONFIG_VERSION, "3");
-      assert.equal(saved.RISUAI_RUNTIME, "static");
+      assert.equal(saved.HAEJEOK_CONFIG_VERSION, "3");
+      assert.equal(saved.HAEJEOK_RUNTIME, "static");
       assert.equal(saved.POSTGRES_PASSWORD, "");
       assert.equal(saved.RUSTFS_ACCESS_KEY, "");
       assert.equal(saved.RUSTFS_SECRET_KEY, "");
@@ -1007,7 +1006,7 @@ test("static runtime serves only the browser build across exposure modes", async
       );
       assert.ok(configCall);
       assert.deepEqual(composeFiles(configCall), variant.overlays);
-      assert.equal(configCall.env.RISUAI_RUNTIME, "static");
+      assert.equal(configCall.env.HAEJEOK_RUNTIME, "static");
     });
   }
 });
@@ -1039,7 +1038,7 @@ test("static lifecycle uses the Caddy image and rejects database management", as
     true,
   );
   assert.equal(
-    calls.every((call) => call.env.RISUAI_RUNTIME !== "node"),
+    calls.every((call) => call.env.HAEJEOK_RUNTIME !== "node"),
     true,
   );
 
@@ -1070,7 +1069,7 @@ test("runtime switches preserve Node credentials and can initialize storage afte
       );
       assert.equal(staticInstall.code, 0, staticInstall.stderr);
       const after = await readSavedEnvironment(fixture);
-      assert.equal(after.RISUAI_RUNTIME, "static");
+      assert.equal(after.HAEJEOK_RUNTIME, "static");
       assert.equal(after.POSTGRES_PASSWORD, before.POSTGRES_PASSWORD);
       assert.equal(after.RUSTFS_ACCESS_KEY, before.RUSTFS_ACCESS_KEY);
       assert.equal(after.RUSTFS_SECRET_KEY, before.RUSTFS_SECRET_KEY);
@@ -1095,7 +1094,7 @@ test("runtime switches preserve Node credentials and can initialize storage afte
       );
       assert.equal(nodeInstall.code, 0, nodeInstall.stderr);
       const saved = await readSavedEnvironment(fixture);
-      assert.equal(saved.RISUAI_RUNTIME, "node");
+      assert.equal(saved.HAEJEOK_RUNTIME, "node");
       assert.equal(saved.POSTGRES_PASSWORD, fixedCredentials.POSTGRES_PASSWORD);
       assert.equal(saved.RUSTFS_ACCESS_KEY, fixedCredentials.RUSTFS_ACCESS_KEY);
       assert.equal(saved.RUSTFS_SECRET_KEY, fixedCredentials.RUSTFS_SECRET_KEY);
@@ -1133,17 +1132,17 @@ test("saved deployment values override hostile ambient Compose and deployment va
     COMPOSE_PROJECT_NAME: "attacker-project",
     COMPOSE_PROFILES: "attacker-profile",
     COMPOSE_ENV_FILES: "/tmp/attacker.env",
-    RISUAI_MODE: "lan",
-    RISUAI_CONTAINER_ENGINE: "podman",
-    RISUAI_DOMAIN: "attacker.example.com",
-    RISUAI_DNS_PROVIDER: "cloudflare",
-    RISUAI_PROXY_TYPE: "docker",
-    RISUAI_PROXY_NETWORK: "attacker-network",
-    RISUAI_INSTALLATION_ID: "attacker-id",
-    RISUAI_PORT: "6200",
-    RISUAI_HTTP_PORT: "8080",
-    RISUAI_HTTPS_PORT: "8443",
-    RISUAI_MIGRATE_CONCURRENCY: "999",
+    HAEJEOK_MODE: "lan",
+    HAEJEOK_CONTAINER_ENGINE: "podman",
+    HAEJEOK_DOMAIN: "attacker.example.com",
+    HAEJEOK_DNS_PROVIDER: "cloudflare",
+    HAEJEOK_PROXY_TYPE: "docker",
+    HAEJEOK_PROXY_NETWORK: "attacker-network",
+    HAEJEOK_INSTALLATION_ID: "attacker-id",
+    HAEJEOK_PORT: "6200",
+    HAEJEOK_HTTP_PORT: "8080",
+    HAEJEOK_HTTPS_PORT: "8443",
+    HAEJEOK_MIGRATE_CONCURRENCY: "999",
     RUSTFS_BIND_ADDRESS: "0.0.0.0",
     RUSTFS_API_PORT: "9200",
     RUSTFS_CONSOLE_PORT: "9201",
@@ -1160,7 +1159,7 @@ test("saved deployment values override hostile ambient Compose and deployment va
     CLOUDFLARE_TOKEN_FILE: "/tmp/attacker-cloudflare-token",
     CLOUDFLARE_IPV6: "true",
     CLOUDFLARE_UPDATE_INTERVAL: "60",
-    RISUAI_WAIT_TIMEOUT: "10",
+    HAEJEOK_WAIT_TIMEOUT: "10",
   };
   const result = await fixture.run(["start"], poison);
   assert.equal(result.code, 0, result.stderr);
@@ -1174,13 +1173,13 @@ test("saved deployment values override hostile ambient Compose and deployment va
     assert.equal(call.env.COMPOSE_FILE, null);
     assert.equal(call.env.COMPOSE_PROFILES, null);
     assert.equal(call.env.COMPOSE_ENV_FILES, null);
-    assert.equal(call.env.RISUAI_MODE, "local");
-    assert.equal(call.env.RISUAI_CONTAINER_ENGINE, "docker");
-    assert.equal(call.env.RISUAI_DNS_PROVIDER, "none");
-    assert.equal(call.env.RISUAI_PROXY_TYPE, "none");
-    assert.equal(call.env.RISUAI_PROXY_NETWORK, "");
-    assert.equal(call.env.RISUAI_INSTALLATION_ID, saved.RISUAI_INSTALLATION_ID);
-    assert.equal(call.env.RISUAI_PORT, "6101");
+    assert.equal(call.env.HAEJEOK_MODE, "local");
+    assert.equal(call.env.HAEJEOK_CONTAINER_ENGINE, "docker");
+    assert.equal(call.env.HAEJEOK_DNS_PROVIDER, "none");
+    assert.equal(call.env.HAEJEOK_PROXY_TYPE, "none");
+    assert.equal(call.env.HAEJEOK_PROXY_NETWORK, "");
+    assert.equal(call.env.HAEJEOK_INSTALLATION_ID, saved.HAEJEOK_INSTALLATION_ID);
+    assert.equal(call.env.HAEJEOK_PORT, "6101");
     assert.equal(call.env.RUSTFS_API_PORT, "9100");
     assert.equal(call.env.RUSTFS_CONSOLE_PORT, "9101");
     assert.equal(
@@ -1200,7 +1199,7 @@ test("saved deployment values override hostile ambient Compose and deployment va
     assert.equal(call.env.DYNV6_TOKEN, null);
     assert.equal(call.env.DYNV6_UPDATE_INTERVAL, "300");
     assert.equal(call.env.CLOUDFLARE_TOKEN, null);
-    assert.equal(call.env.RISUAI_MIGRATE_CONCURRENCY, "4");
+    assert.equal(call.env.HAEJEOK_MIGRATE_CONCURRENCY, "4");
   }
 });
 

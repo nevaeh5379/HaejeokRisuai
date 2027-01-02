@@ -1,3 +1,4 @@
+import { toBoundaryError } from "../../../../protocol/boundaries/error.ts";
 import { decodeInlayAssetBackup } from "../../format/inlayCodec.ts";
 import type { EntryWriter } from "./stagingStore.ts";
 
@@ -74,7 +75,7 @@ export class ValidatingInlayWriter implements EntryWriter {
     this.inspect();
   }
 
-  private async fail(error: unknown): Promise<never> {
+  private async fail(error: Error): Promise<never> {
     this.failed = true;
     await this.destination.abort().catch(() => {});
     throw error;
@@ -85,8 +86,8 @@ export class ValidatingInlayWriter implements EntryWriter {
     try {
       if (!this.validated) this.captureUnvalidated(chunk);
       await this.destination.write(chunk);
-    } catch (error: unknown) {
-      await this.fail(error);
+    } catch (error) {
+      await this.fail(toBoundaryError(error));
     }
   }
 
@@ -95,8 +96,8 @@ export class ValidatingInlayWriter implements EntryWriter {
       this.inspect();
       if (!this.validated) throw new Error("Incomplete inlay backup metadata");
       await this.destination.close();
-    } catch (error: unknown) {
-      await this.fail(error);
+    } catch (error) {
+      await this.fail(toBoundaryError(error));
     }
   }
 

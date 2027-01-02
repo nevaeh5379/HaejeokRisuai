@@ -1,8 +1,10 @@
-import { z } from "zod";
 import { alertError } from "../gui/alert";
 import { isCapacitor, isNodeServer, isTauri } from "../core/platform";
 import { LoadingStatusState, sqlConfiguredStore } from "../core/stores.svelte";
-import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import {
+  getSqlStorage,
+  type SqlStorageWithInitError,
+} from "../storage/sql/sqlStorageFactory";
 import { setSqlRuntime } from "../storage/sql/sqlRuntime";
 import type { NodeSqlStorage } from "../storage/sql/nodeSqlAdmin";
 import {
@@ -11,29 +13,9 @@ import {
 } from "@risuai/storage-core/sqlStorage";
 import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
 
-/** Runtime check for a storage backend exposing `getLastInitError`. */
-const errorReaderHostSchema = z.object({
-  getLastInitError: z.function(),
-});
-
-/**
- * Reads the last native SQLite initialization error when the storage
- * backend exposes a `getLastInitError` method.
- * 저장소 백엔드가 `getLastInitError` 메서드를 노출하는 경우 마지막 네이티브
- * SQLite 초기화 오류를 읽음.
- *
- * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
- * @returns The native error text, or `null` when unavailable. 네이티브 오류
- *   텍스트, 사용할 수 없으면 `null`.
- */
-function readNativeSqlInitError(storage: ISqlStorage): string | null {
-  const parsed = errorReaderHostSchema.safeParse(storage);
-  if (!parsed.success) return null;
-  const error: unknown = Reflect.apply(
-    parsed.data.getLastInitError,
-    storage,
-    [],
-  );
+function readNativeSqlInitError(storage: SqlStorageWithInitError): string | null {
+  if (typeof storage.getLastInitError !== "function") return null;
+  const error = storage.getLastInitError();
   if (!error) return null;
   return String(error);
 }
@@ -141,23 +123,19 @@ function alertSqlInitFailure(storage: ISqlStorage): void {
 }
 
 /**
- * Handles an exception thrown by `storage.init()` for a Node SQL backend.
- * Remote clients rethrow unreachable/auth failures unless the server reports
- * an unconfigured or degraded SQL runtime.
- * 노드 SQL 백엔드에서 `storage.init()`이 던진 예외를 처리함. 원격 클라이언트는
- * 서버가 미구성 또는 열화 상태를 보고한 경우가 아니면 연결 불가/인증 실패를
- * 다시 던짐.
+ * Reports whether an exception thrown by `storage.init()` for a Node SQL
+ * backend must be rethrown so remote clients open the storage recovery UI.
+ * 노드 SQL 백엔드에서 `storage.init()`이 던진 예외를 다시 던져야 하는지 반환함.
  *
  * @param nodeAdmin - Optional Node SQL admin handle. 선택적 노드 SQL 관리자 핸들.
- * @param error - Thrown initialization error. 발생한 초기화 오류.
+ * @returns `true` when the caller should rethrow the original error. 원래 오류를 다시 던져야 하면 `true`.
  */
-async function handleNodeSqlInitError(
+async function shouldRethrowNodeSqlInitError(
   nodeAdmin: NodeSqlStorage | null,
-  error: unknown,
-): Promise<void> {
-  if (isNodeServer) return;
-  if (nodeAdmin && (await shouldGateNodeSql(nodeAdmin))) return;
-  throw error;
+): Promise<boolean> {
+  if (isNodeServer) return false;
+  if (nodeAdmin && (await shouldGateNodeSql(nodeAdmin))) return false;
+  return true;
 }
 
 /**
@@ -194,7 +172,7 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
     // 예기치 않은 실패가 아니라 상태 보고임. 원격 클라이언트는 연결 불가/인증
     // 실패를 다시 던져 저장소 복구 UI가 열리도록 함.
     if (!isNodeBackend) throw error;
-    await handleNodeSqlInitError(nodeAdmin, error);
+    if (await shouldRethrowNodeSqlInitError(nodeAdmin)) throw error;
   }
   if (ok) return storage;
 
