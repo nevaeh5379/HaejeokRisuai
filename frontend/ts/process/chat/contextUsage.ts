@@ -49,6 +49,7 @@ export interface ContextUsageSegment {
 export interface LiveContextUsageResult {
   breakdown: ContextTokenBreakdown;
   maxContext: number;
+  reservedOutputTokens?: number;
   source: "exact" | "estimated";
 }
 
@@ -406,8 +407,14 @@ export async function estimateFromLatestBreakdownAnchor(options: {
   const { messages, maxContext, maxResponse, tokenizeText, signal } = options;
   const anchor = findLatestBreakdownAnchor(messages, maxContext);
   if (!anchor) return null;
+  const reservedOutputTokens = Math.max(0, Math.round(maxResponse));
   if (anchor.index === messages.length - 1) {
-    return { breakdown: anchor.breakdown, maxContext, source: "exact" };
+    return {
+      breakdown: anchor.breakdown,
+      maxContext,
+      reservedOutputTokens,
+      source: "exact",
+    };
   }
 
   const addedTokens = await sumMessageTokensFrom(
@@ -434,6 +441,7 @@ export async function estimateFromLatestBreakdownAnchor(options: {
   return {
     breakdown: { ...breakdown, chat: Math.round(nextChat) },
     maxContext,
+    reservedOutputTokens,
     source: "estimated",
   };
 }
@@ -656,6 +664,7 @@ export async function estimateLiveContextUsage(
       chat: Math.round(chatTokens),
     },
     maxContext,
+    reservedOutputTokens: Math.max(0, Math.round(maxResponse)),
     source: "estimated",
   };
 }

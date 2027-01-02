@@ -21,6 +21,8 @@
     refresh: string;
     inputTokens: string;
     outputTokens: string;
+    reservedOutput: string;
+    nearLimitHint: string;
   }
 
   const LABELS: Record<string, ContextUsageLabels> = {
@@ -36,6 +38,8 @@
       refresh: "Refresh context usage",
       inputTokens: "Input Tokens",
       outputTokens: "Output Tokens",
+      reservedOutput: "Output Reserve",
+      nearLimitHint: "Near input limit — enable Hypa memory or start a new chat",
     },
     ko: {
       title: "컨텍스트 사용량",
@@ -49,6 +53,8 @@
       refresh: "컨텍스트 사용량 새로고침",
       inputTokens: "입력 토큰",
       outputTokens: "출력 토큰",
+      reservedOutput: "출력 예약",
+      nearLimitHint: "입력 한도 근접 — 하이파 메모리 활성화 또는 새 채팅을 권장합니다",
     },
     de: {
       title: "Kontextnutzung",
@@ -62,6 +68,8 @@
       refresh: "Kontextnutzung aktualisieren",
       inputTokens: "Input Tokens",
       outputTokens: "Output Tokens",
+      reservedOutput: "Ausgabereserve",
+      nearLimitHint: "Nahe Eingabelimit — Hypa-Speicher oder neuen Chat nutzen",
     },
     es: {
       title: "Uso de contexto",
@@ -75,6 +83,8 @@
       refresh: "Actualizar uso de contexto",
       inputTokens: "Input Tokens",
       outputTokens: "Output Tokens",
+      reservedOutput: "Reserva de salida",
+      nearLimitHint: "Cerca del límite — activa Hypa o inicia un nuevo chat",
     },
     vi: {
       title: "Mức dùng ngữ cảnh",
@@ -88,6 +98,8 @@
       refresh: "Làm mới mức dùng ngữ cảnh",
       inputTokens: "Input Tokens",
       outputTokens: "Output Tokens",
+      reservedOutput: "Dự trữ đầu ra",
+      nearLimitHint: "Gần giới hạn nhập — bật Hypa hoặc tạo đoạn chat mới",
     },
     "zh-Hans": {
       title: "上下文使用量",
@@ -101,6 +113,8 @@
       refresh: "刷新上下文使用量",
       inputTokens: "输入令牌",
       outputTokens: "输出令牌",
+      reservedOutput: "输出预留",
+      nearLimitHint: "接近输入上限 — 建议开启 Hypa 记忆或新开对话",
     },
     "zh-Hant": {
       title: "上下文使用量",
@@ -114,6 +128,8 @@
       refresh: "重新整理上下文使用量",
       inputTokens: "輸入權杖",
       outputTokens: "輸出權杖",
+      reservedOutput: "輸出預留",
+      nearLimitHint: "接近輸入上限 — 建議開啟 Hypa 記憶或開新對話",
     },
   };
 
@@ -124,6 +140,7 @@
     maxContext: number;
     fallbackInputTokens?: number;
     outputTokens?: number;
+    reservedOutputTokens?: number;
     compact?: boolean;
     loading?: boolean;
     onRefresh?: () => void;
@@ -134,6 +151,7 @@
     maxContext,
     fallbackInputTokens = 0,
     outputTokens,
+    reservedOutputTokens,
     compact = false,
     loading = false,
     onRefresh,
@@ -170,8 +188,34 @@
       ? Math.round(outputTokens)
       : 0,
   );
-  let remainingTokens = $derived(Math.max(0, safeMaxContext - usedTokens));
-  let isOverLimit = $derived(usedTokens > safeMaxContext);
+  let safeReservedOutput = $derived(
+    reservedOutputTokens !== undefined && reservedOutputTokens > 0
+      ? Math.round(reservedOutputTokens)
+      : 0,
+  );
+  let remainingTokens = $derived(
+    Math.max(0, safeMaxContext - usedTokens - safeReservedOutput),
+  );
+  let isOverLimit = $derived(usedTokens + safeReservedOutput > safeMaxContext);
+  let inputSegmentTotalPct = $derived(
+    segments.reduce((sum, seg) => sum + seg.percent, 0),
+  );
+  let reservedBarPct = $derived(
+    safeReservedOutput > 0
+      ? Math.min(
+          Math.max(0, 100 - inputSegmentTotalPct),
+          (safeReservedOutput / safeMaxContext) * 100,
+        )
+      : 0,
+  );
+  let usableInputBudget = $derived(
+    Math.max(0, safeMaxContext - safeReservedOutput),
+  );
+  let isNearInputLimit = $derived(
+    safeReservedOutput > 0 &&
+      usableInputBudget > 0 &&
+      remainingTokens <= Math.max(1000, Math.round(usableInputBudget * 0.08)),
+  );
 
   let legacyInputPct = $derived(
     Math.min(
@@ -248,6 +292,14 @@
           ></div>
         {/if}
       {/each}
+      {#if reservedBarPct > 0}
+        <div class="flex-1 min-w-0"></div>
+        <div
+          class="h-full shrink-0 transition-[width] duration-300 bg-emerald-500/20 border-l border-dashed border-emerald-400/60"
+          style:width={`${reservedBarPct}%`}
+          title={`${labels.reservedOutput}: ${safeReservedOutput.toLocaleString()} (${((safeReservedOutput / safeMaxContext) * 100).toFixed(1)}%)`}
+        ></div>
+      {/if}
     {:else}
       {#if legacyInputPct > 0}
         <div
@@ -305,10 +357,27 @@
               : 'w-2.5 h-2.5'}"
           ></span>
           <span class="text-textcolor2">{labels.remaining}</span>
-          <span class="text-textcolor font-medium tabular-nums">
+          <span
+            class="font-medium tabular-nums {isNearInputLimit
+              ? 'text-amber-400'
+              : 'text-textcolor'}"
+          >
             {formatCompactTokenCount(remainingTokens)}
           </span>
         </span>
+        {#if safeReservedOutput > 0}
+          <span class="inline-flex items-center gap-1.5">
+            <span
+              class="rounded-full border border-dashed border-emerald-400/80 bg-emerald-500/20 shrink-0 {compact
+                ? 'w-2 h-2'
+                : 'w-2.5 h-2.5'}"
+            ></span>
+            <span class="text-textcolor2">{labels.reservedOutput}</span>
+            <span class="text-textcolor font-medium tabular-nums">
+              {safeReservedOutput.toLocaleString()}
+            </span>
+          </span>
+        {/if}
         {#if safeOutputTokens > 0}
           <span class="inline-flex items-center gap-1.5">
             <span
@@ -323,6 +392,11 @@
           </span>
         {/if}
       </div>
+      {#if isNearInputLimit}
+        <p class="text-[10px] leading-snug text-amber-400/90">
+          {labels.nearLimitHint}
+        </p>
+      {/if}
     {:else}
       <div
         class="flex flex-wrap items-center {compact

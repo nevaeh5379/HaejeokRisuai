@@ -53,21 +53,28 @@
       activeController = controller;
       loading = true;
 
-      void estimateLiveContextUsage(chaId, chatId, controller.signal)
-        .then((result) => {
+      void (async () => {
+        try {
+          const result = await estimateLiveContextUsage(
+            chaId,
+            chatId,
+            controller.signal,
+          );
           if (controller.signal.aborted) return;
           usage = result;
-        })
-        .catch((error: unknown) => {
+        } catch (error) {
           if (controller.signal.aborted) return;
-          console.error("[SideChatContextUsage] Failed to estimate context usage:", error);
-        })
-        .finally(() => {
+          console.error(
+            "[SideChatContextUsage] Failed to estimate context usage:",
+            error,
+          );
+        } finally {
           if (activeController === controller) {
             activeController = null;
             loading = false;
           }
-        });
+        }
+      })();
     }, 350);
 
     return () => {
@@ -91,6 +98,7 @@
     <ContextUsageBar
       breakdown={usage.breakdown}
       maxContext={usage.maxContext}
+      reservedOutputTokens={usage.reservedOutputTokens}
       compact
       {loading}
       onRefresh={handleRefresh}

@@ -239,6 +239,7 @@ describe("contextUsage anchored live estimation", () => {
     });
 
     expect(result?.source).toBe("estimated");
+    expect(result?.reservedOutputTokens).toBe(33000);
     expect(result?.breakdown.prompt).toBe(8123);
     expect(result?.breakdown.lorebook).toBe(16435);
     expect(result?.breakdown.chat).toBeGreaterThan(13422);
