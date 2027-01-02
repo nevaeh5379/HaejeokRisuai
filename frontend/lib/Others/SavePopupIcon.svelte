@@ -25,26 +25,41 @@
   let savedVisible = $state(false);
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSeenCompletedSeq = saving.completedSeq;
+  let lastSeenFailedSeq = saving.failedSeq;
 
   $effect(() => {
     const isSaving = saving.state;
     const completedSeq = saving.completedSeq;
+    const failedSeq = saving.failedSeq;
+    const shouldShow = showSavingIcon;
+
     if (isSaving) {
       if (hideTimer) {
         clearTimeout(hideTimer);
         hideTimer = null;
       }
       savedVisible = false;
-    } else if (completedSeq !== lastSeenCompletedSeq) {
-      lastSeenCompletedSeq = completedSeq;
-      if (showSavingIcon) {
-        savedVisible = true;
-        if (hideTimer) clearTimeout(hideTimer);
-        hideTimer = setTimeout(() => {
-          savedVisible = false;
-          hideTimer = null;
-        }, 2500);
+      return;
+    }
+
+    const hadFailure = failedSeq !== lastSeenFailedSeq;
+    const hadCompletion = completedSeq !== lastSeenCompletedSeq;
+    lastSeenFailedSeq = failedSeq;
+    lastSeenCompletedSeq = completedSeq;
+
+    if (!shouldShow || hadFailure) {
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
       }
+      savedVisible = false;
+    } else if (hadCompletion) {
+      savedVisible = true;
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => {
+        savedVisible = false;
+        hideTimer = null;
+      }, 2500);
     }
 
     return () => {
