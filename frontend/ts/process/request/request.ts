@@ -1,4 +1,7 @@
-import { formatProviderMessages } from "@risuai/chat-core/providerPrompt.ts";
+import {
+  formatProviderMessages,
+  requiresUserTurnOnContinue,
+} from "@risuai/chat-core/providerPrompt.ts";
 import { executeBrowserProvider } from "./browserProviderRegistry";
 import { prepareBrowserProviderContext } from "./providerContextAdapter";
 import { notifyModelRequest, trackModelResponse } from "./modelRequestNotices";
@@ -51,7 +54,12 @@ export async function requestChatDataMain(
   targ.formated = formatProviderMessages(
     targ.formated,
     targ.modelInfo.flags,
-    messageFormatting,
+    {
+      ...messageFormatting,
+      ensureUserEndOnContinue:
+        Boolean(targ.continue) &&
+        requiresUserTurnOnContinue(format, targ.modelInfo.flags),
+    },
   );
 
   if (targ.previewBody) return executeBrowserProvider(format, targ);

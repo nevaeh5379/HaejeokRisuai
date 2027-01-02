@@ -24,7 +24,13 @@ import {
   type PromptRuntimeSettings,
   type PromptSections,
 } from "./promptSections";
+import {
+  CONTINUE_PROMPT_CONTENT,
+  buildContinuePromptContent,
+  requiresUserTurnOnContinue,
+} from "@risuai/chat-core/providerPrompt.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
+import { getModelInfo } from "../../model/modellist";
 
 interface RenderContext {
   currentChar: character;
@@ -475,7 +481,20 @@ function applyCachePoint(
   }
 }
 
-function shouldAppendContinuePrompt(continued?: boolean, aiModel = "") {
+function resolveEffectiveModelInfo(options: FormatPromptOptions) {
+  const preset = options.context.runtime.preset;
+  const aiModel = preset.aiModel;
+  const modelInfo = getModelInfo(aiModel);
+  if (aiModel === "reverse_proxy") {
+    return {
+      ...modelInfo,
+      format: preset.customAPIFormat ?? modelInfo.format,
+    };
+  }
+  return modelInfo;
+}
+
+function shouldAppendLegacyContinuePrompt(continued?: boolean, aiModel = "") {
   if (!continued) return false;
   const model = aiModel;
   return (
@@ -496,18 +515,34 @@ interface FormatPromptOptions {
 }
 
 function appendContinuePrompt(options: FormatPromptOptions) {
+  if (!options.continued) return false;
+  const modelInfo = resolveEffectiveModelInfo(options);
+  if (requiresUserTurnOnContinue(modelInfo.format, modelInfo.flags)) {
+    return true;
+  }
   if (
-    !shouldAppendContinuePrompt(
+    !shouldAppendLegacyContinuePrompt(
       options.continued,
       options.context.runtime.preset.aiModel,
     )
   ) {
-    return;
+    return false;
   }
   options.context.unformated.postEverything.push({
     role: "system",
-    content: "[Continue the last response]",
+    content: CONTINUE_PROMPT_CONTENT,
   });
+  return false;
+}
+
+function appendUserContinuePrompt(formated: OpenAIChat[]) {
+  if (formated.length === 0) return;
+  if (formated[formated.length - 1].role !== "user") {
+    formated.push({
+      role: "user",
+      content: buildContinuePromptContent(formated),
+    });
+  }
 }
 
 function renderTemplateCards(
@@ -609,7 +644,7 @@ async function runPromptEditTriggers(
 }
 
 export async function formatPromptForRequest(options: FormatPromptOptions) {
-  appendContinuePrompt(options);
+  const shouldAppendUserContinue = appendContinuePrompt(options);
   const formated: OpenAIChat[] = [];
   const promptInfoBody: OpenAIChat[] = [];
   const capturePromptInfo =
@@ -623,6 +658,9 @@ export async function formatPromptForRequest(options: FormatPromptOptions) {
   trimPromptContents(formated);
   if (capturePromptInfo) trimPromptContents(promptInfoBody);
   insertCharacterDepthPrompt(options, formated);
+  if (shouldAppendUserContinue) {
+    appendUserContinuePrompt(formated);
+  }
   return runPromptEditTriggers(
     options,
     formated,
