@@ -53,6 +53,8 @@ export const DEFAULT_CHAT_SETTINGS_KEYS = [
   "sideMenuRerollButton",
   "chatLoadInitialPages",
   "chatLoadAdditionalPages",
+  "hotkeys",
+  "longPressToPopupEditor",
 ] as const;
 
 /** Default values for chat-screen settings. */
@@ -64,6 +66,7 @@ export const DEFAULT_CHAT_SETTINGS = {
   fixedChatTextarea: false,
   useChatSticker: false,
   sendWithEnter: false,
+  longPressToPopupEditor: false,
   useAutoSuggestions: false,
   showMenuHypaMemoryModal: false,
   supaModelType: "none",
