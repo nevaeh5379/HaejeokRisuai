@@ -14,6 +14,7 @@ import {
   type WasmSqliteModule,
 } from "../../../drivers/sqlite/adapters/wasmAdapter.ts";
 import { SQLITE_SCHEMA_SQL } from "../../../drivers/sqlite/schemaSql.ts";
+import { createSqliteDriver } from "../../../drivers/sqlite/driver.ts";
 
 let realSqlite3: Sqlite3Static;
 
@@ -57,6 +58,7 @@ interface SahHarnessState {
     directory?: string;
     initialCapacity?: number;
     preserveOnInitFailure?: boolean;
+    forceReinitIfPreviouslyFailed?: boolean;
   }>;
   reserveCalls: number[];
   importCalls: string[];
@@ -288,6 +290,7 @@ function createRealSqliteSahHarness(
               directory: opts.directory,
               initialCapacity: opts.initialCapacity,
               preserveOnInitFailure: opts.preserveOnInitFailure,
+              forceReinitIfPreviouslyFailed: opts.forceReinitIfPreviouslyFailed,
             });
             return options.failInstallWith
               ? Promise.reject(options.failInstallWith)
@@ -334,6 +337,7 @@ describe("createWasmSqliteExecutorFromModule — SAH pool persistence", () => {
           directory: SAH_POOL_DIRECTORY,
           initialCapacity: SAH_POOL_CAPACITY,
           preserveOnInitFailure: true,
+          forceReinitIfPreviouslyFailed: true,
         },
       ]);
       expect(harness.state.reserveCalls).toEqual([SAH_POOL_CAPACITY]);
@@ -482,5 +486,37 @@ describe("createWasmSqliteExecutorFromModule — lock errors and fallbacks", () 
     } finally {
       await executor.close();
     }
+  });
+});
+
+describe("createSqliteDriver — init failure cleanup", () => {
+  test("closes the executor and pauses the SAH pool when storage.init() throws", async () => {
+    const unsupportedBytes = createSeededSqliteBytes(
+      realSqlite3,
+      `
+        ${SQLITE_SCHEMA_SQL}
+        INSERT OR REPLACE INTO system__storage_meta (singleton, schema_version, schema_layout)
+        VALUES (1, 999, 'unsupported-layout');
+      `,
+    );
+    const harness = createRealSqliteSahHarness(realSqlite3, {
+      sahFiles: new Map([["/risuai-local.sqlite3", unsupportedBytes]]),
+    });
+    const driver = createSqliteDriver({
+      platform: "web",
+      backendKind: "web-sqlite",
+      createExecutor: () =>
+        createWasmSqliteExecutorFromModule(
+          harness.module,
+          "risuai-local.sqlite3",
+          harness.env,
+        ),
+    });
+
+    await expect(driver.createStorage({})).rejects.toThrow(
+      /Unsupported SQLite schema metadata/,
+    );
+    expect(harness.state.pauseCalls).toBe(1);
+    expect(harness.state.paused).toBe(true);
   });
 });

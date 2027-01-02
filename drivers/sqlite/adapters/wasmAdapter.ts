@@ -74,6 +74,7 @@ export interface WasmSqliteModule {
     directory?: string;
     initialCapacity?: number;
     preserveOnInitFailure?: boolean;
+    forceReinitIfPreviouslyFailed?: boolean;
     clearOnInit?: boolean;
     name?: string;
   }) => Promise<WasmSahPoolUtil>;
@@ -279,6 +280,7 @@ async function acquireSahPool(
       directory: SAH_POOL_DIRECTORY,
       initialCapacity: SAH_POOL_CAPACITY,
       preserveOnInitFailure: true,
+      forceReinitIfPreviouslyFailed: true,
     });
     if (pool.isPaused()) {
       await pool.unpauseVfs();
@@ -593,6 +595,33 @@ export async function createWasmSqliteExecutorFromModule(
   };
 }
 
+let cachedSqliteModulePromise: Promise<Sqlite3Static> | null = null;
+
+/**
+ * Loads and caches the `@sqlite.org/sqlite-wasm` module within the current
+ * worker so worker-local executors share one SQLite WASM instance and SAH pool.
+ * Clears the cached promise if initialization rejects so subsequent retries can
+ * recover cleanly.
+ * 현재 워커 안에서 `@sqlite.org/sqlite-wasm` 모듈을 로드하고 캐시하여 워커 내부
+ * 실행기들이 하나의 SQLite WASM 인스턴스와 SAH 풀을 공유하게 한다. 초기화가 실패하면
+ * 캐시된 프로미스를 비워 이후 재시도가 정상적으로 복구되도록 한다.
+ *
+ * @returns Shared initialized {@link Sqlite3Static} module. 공유되는 초기화된 {@link Sqlite3Static} 모듈.
+ */
+async function loadSqliteWasmModule(): Promise<Sqlite3Static> {
+  if (!cachedSqliteModulePromise) {
+    cachedSqliteModulePromise = import("@sqlite.org/sqlite-wasm").then((mod) =>
+      mod.default(),
+    );
+  }
+  try {
+    return await cachedSqliteModulePromise;
+  } catch (error) {
+    cachedSqliteModulePromise = null;
+    throw error;
+  }
+}
+
 /**
  * Creates a Web SQLite executor backed by `@sqlite.org/sqlite-wasm` using the
  * `opfs-sahpool` VFS (`/.risuai-sahpool-v1`) when available inside a Dedicated
@@ -609,7 +638,6 @@ export async function createWasmSqliteExecutorFromModule(
 export async function createWasmSqliteExecutor(
   filename = DEFAULT_WASM_SQLITE_FILENAME,
 ): Promise<ISqliteExecutor> {
-  const mod = await import("@sqlite.org/sqlite-wasm");
-  const sqlite3 = await mod.default();
+  const sqlite3 = await loadSqliteWasmModule();
   return createWasmSqliteExecutorFromModule(sqlite3, filename);
 }

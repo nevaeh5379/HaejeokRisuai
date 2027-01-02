@@ -81,7 +81,12 @@ export function createSqliteDriver(options: {
     async createStorage(config: DriverConfig) {
       const executor = await options.createExecutor(config);
       const storage = new SqliteStorage(executor, options.backendKind);
-      await storage.init();
+      try {
+        await storage.init();
+      } catch (error) {
+        await executor.close().catch(() => {});
+        throw error;
+      }
       return storage;
     },
   };
