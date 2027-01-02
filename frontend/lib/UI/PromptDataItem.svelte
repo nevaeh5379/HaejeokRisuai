@@ -15,6 +15,7 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
     import { SvelteSet } from "svelte/reactivity";
     
     import { RISU_PROMPT_DRAG_TYPE } from "src/ts/gui/dragTypes";
+    import { textAreaSize } from "src/ts/gui/guisize";
 
     interface Props {
         promptItem: PromptItem;
@@ -52,6 +53,14 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
     // displayIndex는 부모의 재정렬 뷰에서만 사용되며 여기의 드래그 상태는 currentIndex를 기준으로 함.
     // 동작을 변경하지 않으면서 선언된 prop이 계속 사용되도록 참조함.
     void untrack(() => displayIndex)
+
+    let promptEditorSizeClass = $derived(
+        $textAreaSize >= 5
+            ? 'h-80 min-h-80 @2xl:h-auto'
+            : $textAreaSize === 4
+              ? 'h-72 min-h-72 @2xl:h-auto'
+              : 'h-64 min-h-64 @2xl:h-auto'
+    )
 
     const promptSettingsQuery = createSqlQuery({
         domains: ["preset"],
@@ -217,12 +226,9 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
 {/if}
 <div
     role="group"
-    class="flex flex-col border border-selected rounded-md bg-darkbg transition-all duration-200"
+    class="@container flex flex-col border border-selected rounded-md bg-darkbg transition-all duration-200 {isOpened ? 'p-3 sm:p-4' : 'py-1.5 px-2'}"
     class:opacity-50={isDragging}
     class:scale-95={isDragging}
-    class:p-4={isOpened}
-    class:py-1.5={!isOpened}
-    class:px-2={!isOpened}
 
     ondragover={(e) => {
         if(!isPromptDrag(e)){
@@ -299,7 +305,7 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
                 openedItemIndices = newIndices
             }}
         >
-            <span class="font-medium truncate shrink-0">{getName(promptItem)}</span>
+            <span class="font-medium truncate {isOpened || !(getTypeBadge(promptItem) || getPreviewText(promptItem)) ? 'min-w-0' : 'shrink-0 max-w-[65%] sm:max-w-none'}">{getName(promptItem)}</span>
             {#if !isOpened}
                 {#if getTypeBadge(promptItem)}
                     <span class="text-[10px] px-1.5 py-0.5 rounded bg-selected text-textcolor2 font-medium shrink-0">{getTypeBadge(promptItem)}</span>
@@ -326,21 +332,21 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
         </div>
     </div>
     {#if isOpened}
-        <!-- Responsive 2-column layout: desktop = side-by-side, mobile = stacked -->
-        <div class="flex flex-col md:flex-row md:gap-4 mt-3">
+        <!-- Responsive 2-column layout based on card width: wide card = side-by-side, compact/mobile/tablet = stacked -->
+        <div class="flex flex-col @2xl:flex-row @2xl:items-stretch gap-3 @2xl:gap-4 mt-3">
             <!-- LEFT: Main content area (textarea / detail settings) - takes priority space -->
-            <div class="flex flex-col flex-1 min-w-0 order-2 md:order-1 self-stretch">
+            <div class="flex flex-col w-full @2xl:w-auto @2xl:flex-1 min-w-0 order-2 @2xl:order-1">
                 {#if promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'}
                     <span class="text-xs text-textcolor2 mb-1">{m.prompt()}</span>
-                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="full" className="flex-1 min-h-52" />
+                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorSizeClass}" />
                 {/if}
                 {#if promptItem.type === 'chatML'}
                     <span class="text-xs text-textcolor2 mb-1">{m.prompt()}</span>
-                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="full" className="flex-1 min-h-52" />
+                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorSizeClass}" />
                 {/if}
                 {#if promptItem.type === 'authornote'}
-                    <div class="flex flex-col gap-3 flex-1 self-stretch">
-                        <div class="flex flex-col flex-1">
+                    <div class="flex flex-col gap-3 w-full @2xl:grow">
+                        <div class="flex flex-col w-full @2xl:grow">
                             <span class="text-xs text-textcolor2 mb-1">{m.defaultPrompt()}</span>
                             <TextAreaInput
                                 highlight
@@ -350,14 +356,14 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
                                     }
                                 }}
                                 fullwidth
-                                height="full"
-                                className="flex-1 min-h-36"
+                                height="auto"
+                                className="w-full @2xl:grow h-48 min-h-48 @2xl:h-auto"
                             />
                         </div>
                         {#if promptItem.innerFormat}
-                            <div class="flex flex-col flex-1">
+                            <div class="flex flex-col w-full @2xl:grow">
                                 <span class="text-xs text-textcolor2 mb-1">{m.innerFormat()}</span>
-                                <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="full" className="flex-1 min-h-28" />
+                                <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow h-40 min-h-40 @2xl:h-auto" />
                             </div>
                         {/if}
                     </div>
@@ -380,7 +386,7 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
                         </div>
                     {:else}
                         <span class="text-xs text-textcolor2 mb-1">{m.innerFormat()}</span>
-                        <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="full" className="flex-1 min-h-52" />
+                        <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow {promptEditorSizeClass}" />
                     {/if}
                 {/if}
                 {#if promptItem.type === 'lorebook' || promptItem.type === 'postEverything'}
@@ -440,18 +446,18 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
 
             <!-- RIGHT: Metadata sidebar - compact controls -->
             <!-- Mobile: 2-col grid to save vertical space / Desktop: single-col sidebar -->
-            <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 order-1 md:order-2 md:flex md:flex-col md:gap-2.5 md:w-60 md:shrink-0 mb-3 md:mb-0">
+            <div class="grid grid-cols-1 @xs:grid-cols-2 gap-x-3 gap-y-2 order-1 @2xl:order-2 @2xl:flex @2xl:flex-col @2xl:gap-2.5 @2xl:w-60 @2xl:shrink-0">
                 <!-- Name -->
-                <div class="flex flex-col gap-0.5">
+                <div class="flex flex-col gap-0.5 min-w-0">
                     <span class="text-xs text-textcolor2">{m.name()}</span>
-                    <TextInput bind:value={() => promptItem.name ?? "", (value: string) => {
+                    <TextInput fullwidth className="min-w-0" bind:value={() => promptItem.name ?? "", (value: string) => {
                         promptItem.name = value
                     }} />
                 </div>
                 <!-- Type -->
-                <div class="flex flex-col gap-0.5">
+                <div class="flex flex-col gap-0.5 min-w-0">
                     <span class="text-xs text-textcolor2">{m.type()}</span>
-                    <SelectInput bind:value={promptItem.type} onchange={() => {
+                    <SelectInput className="w-full min-w-0" bind:value={promptItem.type} onchange={() => {
                         if(promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'){
                             promptItem.text = ""
                             promptItem.role = "system"
@@ -484,17 +490,17 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
                 </div>
                 <!-- Special Type (plain/jailbreak/cot only) -->
                 {#if promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'}
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{m.specialType()}</span>
-                        <SelectInput bind:value={promptItem.type2}>
+                        <SelectInput className="w-full min-w-0" bind:value={promptItem.type2}>
                             <OptionInput value="normal">{m.noSpecialType()}</OptionInput>
                             <OptionInput value="main">{m.mainPrompt()}</OptionInput>
                             <OptionInput value="globalNote">{m.globalNote()}</OptionInput>
                         </SelectInput>
                     </div>
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{m.role()}</span>
-                        <SelectInput bind:value={promptItem.role}>
+                        <SelectInput className="w-full min-w-0" bind:value={promptItem.role}>
                             <OptionInput value="user">{m.user()}</OptionInput>
                             <OptionInput value="bot">{m.character()}</OptionInput>
                             <OptionInput value="system">{m.systemPrompt()}</OptionInput>
@@ -503,9 +509,9 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
                 {/if}
                 <!-- Role for block types (persona/description/authornote/memory) -->
                 {#if promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'}
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{m.role()}</span>
-                        <SelectInput value={promptItem.role2 ?? 'system'} onchange={(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => {
+                        <SelectInput className="w-full min-w-0" value={promptItem.role2 ?? 'system'} onchange={(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => {
                             if(promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'){
                                 const role = event.currentTarget.value
                                 if(role === 'user' || role === 'bot' || role === 'system'){
@@ -521,7 +527,7 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
                 {/if}
                 <!-- Custom inner format toggle for block types & authornote -->
                 {#if promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'}
-                    <div class="col-span-2 md:col-span-1 pt-1">
+                    <div class="@xs:col-span-2 @2xl:col-span-1 pt-1">
                         <CheckInput
                             name={m.customInnerFormat()}
                             check={!!promptItem.innerFormat}
@@ -535,9 +541,9 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
                 {/if}
                 <!-- Cache role -->
                 {#if promptItem.type === 'cache'}
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{m.role()}</span>
-                        <SelectInput bind:value={promptItem.role}>
+                        <SelectInput className="w-full min-w-0" bind:value={promptItem.role}>
                             <OptionInput value="all">{m.all()}</OptionInput>
                             <OptionInput value="user">{m.user()}</OptionInput>
                             <OptionInput value="assistant">{m.character()}</OptionInput>
