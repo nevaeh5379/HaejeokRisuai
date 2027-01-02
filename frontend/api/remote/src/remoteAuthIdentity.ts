@@ -1,9 +1,10 @@
 import {
-  jwkPublicKeyCoreSchema,
+  storedJwkPublicKeySchema,
   type AuthJwtHeader,
   type AuthJwtPayload,
   type LoginPublicKey,
 } from "@risuai/protocol/domain/auth.ts";
+import { z } from "zod";
 import { errorBodyMessage, readErrorBody } from "./jsonBody";
 import { getKeypairStore, saveKeypairStore, type StoredKeyPair } from "./keypairStore";
 import type { NodeApiClient } from "./nodeApiClient";
@@ -13,7 +14,10 @@ export interface RemoteAuthKeyPair {
   publicKey: LoginPublicKey;
 }
 
-const storedPublicKeySchema = jwkPublicKeyCoreSchema.pick({ x: true, y: true });
+const storedPublicKeySchema = storedJwkPublicKeySchema.extend({
+  x: z.string().min(1),
+  y: z.string().min(1),
+});
 
 export type RemoteKeyPairLoader = (
   name: string,
@@ -30,7 +34,7 @@ export type RemoteKeyPairSaver = (
  * 저장된 키 쌍 레코드를 {@link RemoteAuthKeyPair}로 변환하며, 저장된
  * 구조가 사용 가능한 P-256 키가 아니면 `null`을 반환함.
  */
-function parseStoredSigningPair(
+export function parseStoredSigningPair(
   value: StoredKeyPair | null,
 ): RemoteAuthKeyPair | null {
   if (value === null || !(value.privateKey instanceof Uint8Array)) return null;
