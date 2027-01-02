@@ -33,9 +33,13 @@ import { SandboxHost } from "./factory";
 import {
   createPluginScriptHashGetter,
   getPluginPermissionKey,
-  PluginPermissionSessionCache,
   type PluginPermission,
 } from "./pluginPermissionCache";
+import {
+  getPermissionLastGrantTimeKey,
+  permissionForage,
+  permissionSessionCache,
+} from "./pluginPermissionStore";
 import { SafeLocalPluginStorage } from "../pluginSafeClass";
 import { sleep } from "src/ts/util/util";
 import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
@@ -50,7 +54,6 @@ import {
 import { getInlayAsset } from "src/ts/process/files/inlays";
 import { getLLMCache, searchLLMCache } from "src/ts/translator/translator";
 import { hasher } from "src/ts/util/hash";
-import localforage from "localforage";
 import type { ModelModeExtended } from "src/ts/process/request/shared";
 import { requestChatDataMain } from "src/ts/process/request/request";
 import {
@@ -137,12 +140,6 @@ const unloadV3Plugin = async (pluginName: string) => {
   }
 };
 
-const permissionSessionCache = new PluginPermissionSessionCache();
-const permissionForage = localforage.createInstance({
-  name: "plugin_permissions",
-  storeName: "plugin_permissions",
-});
-
 /**
  * Returns the consent prompt title for a permission, or null when the
  * permission has no prompt.
@@ -195,7 +192,7 @@ async function isPeriodicPermissionExpired(
   permissionDesc: PluginPermission,
 ): Promise<boolean> {
   const lastGrantTime: number | null = await permissionForage.getItem(
-    pluginName + "_" + permissionDesc + "_lastGrantTime",
+    getPermissionLastGrantTimeKey(pluginName, permissionDesc),
   );
   return !lastGrantTime || Date.now() - lastGrantTime > 3 * 24 * 60 * 60 * 1000;
 }
@@ -223,7 +220,12 @@ const getPluginPermission = async (
     requiresReconfirm = true;
   }
 
-  if (!requiresReconfirm && (await permissionForage.getItem(permissionKey))) {
+  const storedPermission = await permissionForage.getItem<boolean>(permissionKey);
+  if (storedPermission === false) {
+    permissionSessionCache.set(scriptHash, permissionDesc, false);
+    return false;
+  }
+  if (!requiresReconfirm && storedPermission === true) {
     permissionSessionCache.set(scriptHash, permissionDesc, true);
     return true;
   }
