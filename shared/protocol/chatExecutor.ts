@@ -70,9 +70,9 @@ const planSchema = z.strictObject({
   maxResponseTokens: integer(0, 10_000_000),
   chatAdditionalTokens: integer(0, 1024),
   encoding: encodingSchema,
-  useName: z.literal(true).optional(),
-  countThoughts: z.literal(true).optional(),
-  supportsInlayImage: z.literal(true).optional(),
+  useName: z.boolean().optional(),
+  countThoughts: z.boolean().optional(),
+  supportsInlayImage: z.boolean().optional(),
   visionQuality: z.string().optional(),
   model: z
     .string()
@@ -84,7 +84,7 @@ const continuationSchema = z.strictObject({
   encoding: encodingSchema,
   usedContinueTokens: integer(0, 10_000_000),
   minimumTokens: integer(0, 10_000_000),
-  continueIncomplete: z.literal(true).optional(),
+  continueIncomplete: z.boolean().optional(),
 });
 
 export type NodeChatPlanRequestInput = z.input<typeof planSchema>;

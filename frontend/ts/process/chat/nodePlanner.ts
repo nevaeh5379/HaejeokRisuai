@@ -28,6 +28,14 @@ export async function tryCreateNodeChatGenerationPlan(
     return null;
   }
 
+  if (
+    await options.tokenizer.hasCachedChatTokenCounts(options.formated, {
+      countThoughts: false,
+    })
+  ) {
+    return null;
+  }
+
   const encoding = await getServerTiktokenEncoding();
   if (!encoding) return null;
 

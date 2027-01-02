@@ -102,11 +102,14 @@ async function buildHistoryStage(
     chatTarget,
     options.generation,
   );
-  const estimate = await estimatePromptTemplateTokens({
-    promptTemplate: sections.promptTemplate,
-    context: renderContext,
-    tokenizer: options.tokenizer,
-  });
+  const [estimate, appendedTokens] = await Promise.all([
+    estimatePromptTemplateTokens({
+      promptTemplate: sections.promptTemplate,
+      context: renderContext,
+      tokenizer: options.tokenizer,
+    }),
+    options.tokenizer.tokenizeChats(appendedInstructions),
+  ]);
   const history = await buildChatHistory({
     currentChar: options.currentChar,
     nowChatroom: options.nowChatroom,
@@ -117,7 +120,7 @@ async function buildHistoryStage(
       sections.runtime.preset.maxResponse +
       50 +
       estimate.tokens +
-      (await options.tokenizer.tokenizeChats(appendedInstructions)),
+      appendedTokens,
     lorePrompt: sections.lorepmt,
     resolvePosition: sections.resolvePosition,
     findCharacter: options.findCharacter,
