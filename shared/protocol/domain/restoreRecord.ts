@@ -59,7 +59,7 @@ export const messagePresetInfoSchema = z.object({
     .array(
       z.object({
         key: z.string(),
-        value: z.string().nullable().transform((value) => value ?? ""),
+        value: z.string().nullish().transform((value) => value ?? ""),
       }),
     )
     .optional(),
