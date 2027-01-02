@@ -106,11 +106,6 @@ const CreatedJobIdSchema = createModelJobResponseSchema.extend({
   jobId: z.string().min(1),
 });
 
-const JobSnapshotSchema = durableModelJobRecordSchema.pick({
-  status: true,
-  error: true,
-});
-
 /**
  * Checks whether a JSON request body string matches the given Zod schema,
  * returning false when parsing or validation fails.
@@ -256,9 +251,6 @@ async function parseCreatedJobId(created: Response): Promise<string> {
   return result.data.jobId;
 }
 
-/** Minimal job snapshot used to decide how the durable stream should end. */
-type JobSnapshot = z.infer<typeof JobSnapshotSchema>;
-
 /**
  * Owns one durable model job stream: attaches to the upstream stream, pumps
  * chunks into a ReadableStream, and reattaches after transient disconnects.
@@ -312,7 +304,7 @@ class DurableJobStreamPump {
     })().catch(() => {});
   }
 
-  private async getJob(): Promise<JobSnapshot | null> {
+  private async getJob(): Promise<DurableModelJobRecord | null> {
     try {
       const response = await fetch(
         `/api/model-jobs/${encodeURIComponent(this.jobId)}`,
@@ -321,7 +313,9 @@ class DurableJobStreamPump {
         },
       );
       if (!response.ok) return null;
-      const parsed = JobSnapshotSchema.safeParse(await response.json());
+      const parsed = durableModelJobRecordSchema.safeParse(
+        await response.json(),
+      );
       return parsed.success ? parsed.data : null;
     } catch {
       return null;
