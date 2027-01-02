@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import {
   SAH_POOL_CAPACITY,
   SAH_POOL_DIRECTORY,
-  createWebSqliteExecutorFromModule,
+  createWebSqliteExecutor,
   openOpfsFileHandle,
   type OpfsDirectoryLike,
   type OpfsFileLike,
@@ -389,7 +389,7 @@ function createRealSqliteSahHarness(
   return { module, env, state };
 }
 
-describe("createWebSqliteExecutorFromModule — SAH pool persistence", () => {
+describe("createWebSqliteExecutor — SAH pool persistence", () => {
   test("opens an existing b7870 database in /.risuai-sahpool-v1 without resetting it", async () => {
     const existingBytes = createSeededSqliteBytes(
       realSqlite3,
@@ -403,11 +403,7 @@ describe("createWebSqliteExecutorFromModule — SAH pool persistence", () => {
       sahMarkerExists: true,
     });
 
-    const executor = await createWebSqliteExecutorFromModule(
-      harness.module,
-      "risuai-local.sqlite3",
-      harness.env,
-    );
+    const executor = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
     try {
       expect(harness.state.installCalls).toEqual([
         {
@@ -436,7 +432,7 @@ describe("createWebSqliteExecutorFromModule — SAH pool persistence", () => {
   });
 });
 
-describe("createWebSqliteExecutorFromModule — SAH pool migration", () => {
+describe("createWebSqliteExecutor — SAH pool migration", () => {
   test("migrates a legacy OPFS root database into SAH pool when SAH pool has no copy", async () => {
     const legacyBytes = createSeededSqliteBytes(
       realSqlite3,
@@ -449,11 +445,7 @@ describe("createWebSqliteExecutorFromModule — SAH pool migration", () => {
       opfsRootFiles: new Map([["/risuai-local.sqlite3", legacyBytes]]),
     });
 
-    const executor = await createWebSqliteExecutorFromModule(
-      harness.module,
-      "risuai-local.sqlite3",
-      harness.env,
-    );
+    const executor = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
     try {
       expect(harness.state.opfsDbOpens).toEqual(["/risuai-local.sqlite3"]);
       expect(harness.state.importCalls).toEqual(["/risuai-local.sqlite3"]);
@@ -470,7 +462,7 @@ describe("createWebSqliteExecutorFromModule — SAH pool migration", () => {
   });
 });
 
-describe("createWebSqliteExecutorFromModule — streamed chunk migration", () => {
+describe("createWebSqliteExecutor — streamed chunk migration", () => {
   test("streams legacy OPFS migration in chunks without calling sqlite3_js_db_export", async () => {
     const legacyBytes = createSeededSqliteBytes(
       realSqlite3,
@@ -484,11 +476,7 @@ describe("createWebSqliteExecutorFromModule — streamed chunk migration", () =>
       streamOpfsChunkBytes: 4096,
     });
 
-    const executor = await createWebSqliteExecutorFromModule(
-      harness.module,
-      "risuai-local.sqlite3",
-      harness.env,
-    );
+    const executor = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
     try {
       expect(harness.state.exportCalls).toBe(0);
       expect(harness.state.importChunkCounts[0]).toBeGreaterThan(1);
@@ -504,14 +492,10 @@ describe("createWebSqliteExecutorFromModule — streamed chunk migration", () =>
   });
 });
 
-describe("createWebSqliteExecutorFromModule — SAH pool pause/unpause", () => {
+describe("createWebSqliteExecutor — SAH pool pause/unpause", () => {
   test("unpauses a previously paused SAH pool when reopening in the same worker", async () => {
     const harness = createRealSqliteSahHarness(realSqlite3);
-    const first = await createWebSqliteExecutorFromModule(
-      harness.module,
-      "risuai-local.sqlite3",
-      harness.env,
-    );
+    const first = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
     await first.execBatch(SQLITE_SCHEMA_SQL);
     await first.execute(
       "INSERT INTO system__settings (key, text_val) VALUES (?, ?)",
@@ -520,11 +504,7 @@ describe("createWebSqliteExecutorFromModule — SAH pool pause/unpause", () => {
     await first.close();
     expect(harness.state.paused).toBe(true);
 
-    const second = await createWebSqliteExecutorFromModule(
-      harness.module,
-      "risuai-local.sqlite3",
-      harness.env,
-    );
+    const second = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
     try {
       expect(harness.state.unpauseCalls).toBe(1);
       expect(harness.state.paused).toBe(false);
@@ -540,18 +520,14 @@ describe("createWebSqliteExecutorFromModule — SAH pool pause/unpause", () => {
   });
 });
 
-describe("createWebSqliteExecutorFromModule — lock errors and fallbacks", () => {
+describe("createWebSqliteExecutor — lock errors and fallbacks", () => {
   test("does not silently fall back to legacy OPFS or :memory: when SAH pool lock fails", async () => {
     const harness = createRealSqliteSahHarness(realSqlite3, {
       failInstallWith: new Error("NoModificationAllowedError: handle locked"),
     });
 
     await expect(
-      createWebSqliteExecutorFromModule(
-        harness.module,
-        "risuai-local.sqlite3",
-        harness.env,
-      ),
+      createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env }),
     ).rejects.toThrow(/Failed to acquire SQLite SAH pool/);
     expect(harness.state.opfsDbOpens).toEqual([]);
   });
@@ -565,16 +541,12 @@ describe("createWebSqliteExecutorFromModule — lock errors and fallbacks", () =
     });
 
     await expect(
-      createWebSqliteExecutorFromModule(
-        harness.module,
-        "risuai-local.sqlite3",
-        harness.env,
-      ),
+      createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env }),
     ).rejects.toThrow(/OPFS is unavailable/);
   });
 });
 
-describe("createWebSqliteExecutorFromModule — opt-in in-memory mode", () => {
+describe("createWebSqliteExecutor — opt-in in-memory mode", () => {
   test("falls back to in-memory SQLite only when allowMemoryFallback is explicitly enabled", async () => {
     const harness = createRealSqliteSahHarness(realSqlite3, {
       exposeInstallOpfsSAHPoolVfs: false,
@@ -583,11 +555,7 @@ describe("createWebSqliteExecutorFromModule — opt-in in-memory mode", () => {
       allowMemoryFallback: true,
     });
 
-    const executor = await createWebSqliteExecutorFromModule(
-      harness.module,
-      "risuai-local.sqlite3",
-      harness.env,
-    );
+    const executor = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
     try {
       await executor.transaction(async (tx) => {
         await tx.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
@@ -605,11 +573,7 @@ describe("createWebSqliteExecutorFromModule — opt-in in-memory mode", () => {
 
   test("opens :memory: directly without invoking SAH pool installer", async () => {
     const harness = createRealSqliteSahHarness(realSqlite3);
-    const executor = await createWebSqliteExecutorFromModule(
-      harness.module,
-      ":memory:",
-      harness.env,
-    );
+    const executor = await createWebSqliteExecutor(":memory:", { sqlite3: harness.module, env: harness.env });
     try {
       expect(harness.state.installCalls).toEqual([]);
       const rows = await executor.query("SELECT 1 AS ok");
@@ -638,11 +602,7 @@ describe("createSqliteDriver — init failure cleanup", () => {
       platform: "web",
       backendKind: "web-sqlite",
       createExecutor: () =>
-        createWebSqliteExecutorFromModule(
-          harness.module,
-          "risuai-local.sqlite3",
-          harness.env,
-        ),
+        createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env }),
     });
 
     await expect(driver.createStorage({})).rejects.toThrow(
@@ -721,7 +681,7 @@ describe("openOpfsFileHandle — nested OPFS directory traversal", () => {
   });
 });
 
-describe("createWebSqliteExecutorFromModule — partial migration recovery", () => {
+describe("createWebSqliteExecutor — partial migration recovery", () => {
   test("unlinks a corrupted unmarked SAH file and re-migrates from legacy OPFS", async () => {
     const legacyBytes = createSeededSqliteBytes(
       realSqlite3,
@@ -737,11 +697,7 @@ describe("createWebSqliteExecutorFromModule — partial migration recovery", () 
       sahMarkerExists: false,
     });
 
-    const executor = await createWebSqliteExecutorFromModule(
-      harness.module,
-      "risuai-local.sqlite3",
-      harness.env,
-    );
+    const executor = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
     try {
       expect(harness.state.unlinkCalls).toEqual(["/risuai-local.sqlite3"]);
       expect(harness.state.importCalls).toEqual(["/risuai-local.sqlite3"]);

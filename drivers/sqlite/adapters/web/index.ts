@@ -88,21 +88,34 @@ function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
 }
 
 /**
- * Creates a Web SQLite executor from an already-initialized SQLite WASM module
- * and OPFS environment hooks. Exported for driver-specific unit tests.
- * 이미 초기화된 SQLite WASM 모듈과 OPFS 환경 훅으로부터 웹 SQLite 실행기를 생성한다.
- * 드라이버 전용 단위 테스트를 위해 내보낸다.
+ * Optional overrides for {@link createWebSqliteExecutor} (primarily for tests).
+ * {@link createWebSqliteExecutor}의 선택적 재정의 옵션(주로 테스트용).
+ */
+export interface WebSqliteExecutorOptions {
+  readonly sqlite3?: WebSqliteModule;
+  readonly env?: WebOpfsEnvironment;
+}
+
+/**
+ * Creates a Web SQLite executor backed by `@sqlite.org/sqlite-wasm` using the
+ * `opfs-sahpool` VFS (`/.risuai-sahpool-v1`) when available inside a Dedicated
+ * Web Worker, migrating legacy OPFS root databases in bounded chunks, and
+ * falling back to legacy `OpfsDb` when SAH pool APIs are unavailable.
+ * Dedicated Web Worker에서 사용 가능한 경우 `opfs-sahpool` VFS(`/.risuai-sahpool-v1`)를
+ * 사용하는 `@sqlite.org/sqlite-wasm` 기반 웹 SQLite 실행기를 생성한다. 레거시 OPFS 루트
+ * 데이터베이스를 제한된 청크로 마이그레이션하며, SAH 풀 API를 사용할 수 없으면 레거시
+ * `OpfsDb`로 폴백한다.
  *
- * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
  * @param filename - Database file name inside OPFS (default `"risuai-local.sqlite3"`). OPFS 내부 데이터베이스 파일 이름(기본값 `"risuai-local.sqlite3"`).
- * @param env - Optional OPFS environment hooks. 선택적 OPFS 환경 훅.
+ * @param options - Optional pre-initialized module and OPFS environment hooks. 선택적 사전 초기화 모듈 및 OPFS 환경 훅.
  * @returns An initialized {@link ISqliteExecutor}. 초기화된 {@link ISqliteExecutor}.
  */
-export async function createWebSqliteExecutorFromModule(
-  sqlite3: WebSqliteModule,
+export async function createWebSqliteExecutor(
   filename = DEFAULT_WEB_SQLITE_FILENAME,
-  env: WebOpfsEnvironment = defaultOpfsEnvironment,
+  options?: WebSqliteExecutorOptions,
 ): Promise<ISqliteExecutor> {
+  const sqlite3 = options?.sqlite3 ?? (await loadSqliteWasmModule());
+  const env = options?.env ?? defaultOpfsEnvironment;
   const { db, vfs, sahPool } = await openWebDatabase(sqlite3, filename, env);
 
   try {
@@ -158,24 +171,4 @@ export async function createWebSqliteExecutorFromModule(
         }
       }),
   };
-}
-
-/**
- * Creates a Web SQLite executor backed by `@sqlite.org/sqlite-wasm` using the
- * `opfs-sahpool` VFS (`/.risuai-sahpool-v1`) when available inside a Dedicated
- * Web Worker, migrating legacy OPFS root databases in bounded chunks, and
- * falling back to legacy `OpfsDb` when SAH pool APIs are unavailable.
- * Dedicated Web Worker에서 사용 가능한 경우 `opfs-sahpool` VFS(`/.risuai-sahpool-v1`)를
- * 사용하는 `@sqlite.org/sqlite-wasm` 기반 웹 SQLite 실행기를 생성한다. 레거시 OPFS 루트
- * 데이터베이스를 제한된 청크로 마이그레이션하며, SAH 풀 API를 사용할 수 없으면 레거시
- * `OpfsDb`로 폴백한다.
- *
- * @param filename - Database file name inside OPFS (default `"risuai-local.sqlite3"`). OPFS 내부 데이터베이스 파일 이름(기본값 `"risuai-local.sqlite3"`).
- * @returns An initialized {@link ISqliteExecutor}. 초기화된 {@link ISqliteExecutor}.
- */
-export async function createWebSqliteExecutor(
-  filename = DEFAULT_WEB_SQLITE_FILENAME,
-): Promise<ISqliteExecutor> {
-  const sqlite3 = await loadSqliteWasmModule();
-  return createWebSqliteExecutorFromModule(sqlite3, filename);
 }
