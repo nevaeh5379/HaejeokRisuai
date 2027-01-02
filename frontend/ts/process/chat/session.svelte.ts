@@ -305,7 +305,7 @@ function buildPromptInfo(
       return [{ key: toggleValue, value: selected ?? "" }];
     }
     if (toggle.type === "text") {
-      return [{ key: toggleValue, value: raw }];
+      return [{ key: toggleValue, value: typeof raw === "string" ? raw : "" }];
     }
 
     return raw === "1" ? [{ key: toggleValue, value: "ON" }] : [];
