@@ -212,18 +212,22 @@
       list = list.filter(m => m.recommended === true || m.id.startsWith('pluginmodel:::'));
     }
 
-    // Custom models are separated out of the regular provider flow
+    // Custom models and plugin models are separated out of the regular provider flow
     const customModelsDisplayed = (selectedProvider === 'all' || selectedProvider === 'custom')
       ? list.filter(m => m.id.startsWith('xcustom:::'))
       : [];
-    list = list.filter(m => !m.id.startsWith('xcustom:::'));
+    const pluginModelsDisplayed = (selectedProvider === 'all' || selectedProvider === 'Plugins')
+      ? list.filter(m => m.id.startsWith('plugin'))
+      : [];
+    list = list.filter(m => !m.id.startsWith('xcustom:::') && !m.id.startsWith('plugin'));
 
-    return { main: list, custom: customModelsDisplayed };
+    return { main: list, custom: customModelsDisplayed, plugin: pluginModelsDisplayed };
   });
 
   let displayedCustomModels = $derived(displayedFilterResult.custom);
-  // Custom models form their own section, listed ahead of other providers
-  let displayedModels = $derived([...displayedCustomModels, ...displayedFilterResult.main]);
+  let displayedPluginModels = $derived(displayedFilterResult.plugin);
+  // Custom models and plugin models form their own sections, listed ahead of other providers
+  let displayedModels = $derived([...displayedCustomModels, ...displayedPluginModels, ...displayedFilterResult.main]);
 
   function getProviderDisplayName(model: LLMModel): string {
     if (model.id.startsWith('plugin')) return 'Plugin';
