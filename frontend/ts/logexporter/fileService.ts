@@ -24,14 +24,16 @@ export function sanitizeFilename(name: string, replacement = "-"): string {
 export async function saveAsFile(
   filename: string,
   content: string | Blob,
-): Promise<void> {
+): Promise<boolean> {
   try {
     if (content instanceof Blob) {
       await downloadFile(filename, await content.arrayBuffer());
     } else await downloadFile(filename, content);
+    return true;
   } catch (err) {
     console.error(`[logexporter] File save failed (${filename}):`, err);
     void alertError(`파일 저장에 실패했습니다: ${filename}`);
+    return false;
   }
 }
 
