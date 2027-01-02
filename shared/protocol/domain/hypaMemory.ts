@@ -280,28 +280,28 @@ export type HypaMemorySessionResponse = z.infer<
 >;
 
 /** Single embedding vector item schema. 단일 임베딩 벡터 항목 스키마. */
-export const embeddingItemSchema = z.strictObject({
+export const embeddingItemSchema = z.object({
   embedding: z.array(z.number().finite()),
 });
 /** Single embedding vector item type. 단일 임베딩 벡터 항목 타입. */
 export type EmbeddingItem = z.infer<typeof embeddingItemSchema>;
 
 /** OpenAI-shaped embeddings response schema. OpenAI 형식의 임베딩 응답 스키마. */
-export const embeddingsResponseSchema = z.strictObject({
+export const embeddingsResponseSchema = z.object({
   data: z.array(embeddingItemSchema),
 });
 /** OpenAI-shaped embeddings response type. OpenAI 형식의 임베딩 응답 타입. */
 export type EmbeddingsResponse = z.infer<typeof embeddingsResponseSchema>;
 
 /** One contextualized embedding group returned by Voyage. Voyage가 반환하는 컨텍스트 임베딩 그룹 하나. */
-export const voyageEmbeddingGroupSchema = z.strictObject({
+export const voyageEmbeddingGroupSchema = z.object({
   data: z.array(embeddingItemSchema),
 });
 /** Voyage contextualized embedding group type. Voyage 컨텍스트 임베딩 그룹 타입. */
 export type VoyageEmbeddingGroup = z.infer<typeof voyageEmbeddingGroupSchema>;
 
 /** Voyage contextualized embeddings response schema. Voyage 컨텍스트 임베딩 응답 스키마. */
-export const voyageEmbeddingResponseSchema = z.strictObject({
+export const voyageEmbeddingResponseSchema = z.object({
   data: z.array(voyageEmbeddingGroupSchema),
 });
 /** Voyage contextualized embeddings response type. Voyage 컨텍스트 임베딩 응답 타입. */
@@ -310,8 +310,8 @@ export type VoyageEmbeddingResponse = z.infer<
 >;
 
 /** OpenAI-shaped text completion choice response schema. OpenAI 형식의 텍스트 완료 선택 응답 스키마. */
-export const completionChoiceTextSchema = z.strictObject({
-  choices: z.array(z.strictObject({ text: z.string() })),
+export const completionChoiceTextSchema = z.object({
+  choices: z.array(z.object({ text: z.string() })),
 });
 /** OpenAI-shaped text completion choice response type. OpenAI 형식의 텍스트 완료 선택 응답 타입. */
 export type CompletionChoiceText = z.infer<typeof completionChoiceTextSchema>;
