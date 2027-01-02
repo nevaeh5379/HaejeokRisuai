@@ -81,7 +81,12 @@ export function createSqliteDriver(options: {
     async createStorage(config: DriverConfig) {
       const executor = await options.createExecutor(config);
       const storage = new SqliteStorage(executor, options.backendKind);
-      await storage.init();
+      try {
+        await storage.init();
+      } catch (error) {
+        await executor.close().catch(() => {});
+        throw error;
+      }
       return storage;
     },
   };
@@ -105,10 +110,10 @@ function configuredFilename(
 }
 
 async function createWebExecutor(config: DriverConfig) {
-  const { createWasmSqliteExecutor } = await import(
-    "./adapters/wasmAdapter.ts"
+  const { createWebSqliteExecutor } = await import(
+    "./adapters/web/index.ts"
   );
-  return createWasmSqliteExecutor(
+  return createWebSqliteExecutor(
     configuredFilename(config, "risuai-local.sqlite3"),
   );
 }
