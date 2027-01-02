@@ -58,8 +58,9 @@
           if (controller.signal.aborted) return;
           usage = result;
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (controller.signal.aborted) return;
+          console.error("[SideChatContextUsage] Failed to estimate context usage:", error);
         })
         .finally(() => {
           if (activeController === controller) {
