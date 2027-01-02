@@ -12,26 +12,15 @@
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
     import { PlusIcon, TrashIcon, ArrowUp, ArrowDown } from "@lucide/svelte";
+    import {
+        llmFormatValueSchema,
+        llmTokenizerValueSchema,
+    } from "@risuai/protocol/domain/databaseValueSchemas.ts";
     import type { LLMFlags, LLMFormat, LLMTokenizer } from "src/ts/model/types";
     import { v4 } from "uuid";
     import { SvelteSet } from "svelte/reactivity";
-    import { z } from "zod";
 
     let openedModels = new SvelteSet<string>();
-
-    const tokenizerSchema = z.union([
-        z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4),
-        z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9),
-        z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14),
-        z.literal(15), z.literal(16),
-    ]);
-    const formatSchema = z.union([
-        z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4),
-        z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9),
-        z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14),
-        z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19),
-        z.literal(20), z.literal(21), z.literal(22), z.literal(23),
-    ]);
 
     type ButtonClickHandler = (event: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) => void;
     type SelectChangeHandler = (event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => void;
@@ -44,7 +33,7 @@
      * @returns Parsed tokenizer, or `null` for an unknown value. 파싱한 토크나이저이며, 알 수 없는 값이면 `null`.
      */
     function parseTokenizerValue(value: string): LLMTokenizer | null {
-        const parsed = tokenizerSchema.safeParse(Number(value));
+        const parsed = llmTokenizerValueSchema.safeParse(Number(value));
         return parsed.success ? parsed.data : null;
     }
 
@@ -56,7 +45,7 @@
      * @returns Parsed format, or `null` for an unknown value. 파싱한 포맷이며, 알 수 없는 값이면 `null`.
      */
     function parseFormatValue(value: string): LLMFormat | null {
-        const parsed = formatSchema.safeParse(Number(value));
+        const parsed = llmFormatValueSchema.safeParse(Number(value));
         return parsed.success ? parsed.data : null;
     }
 

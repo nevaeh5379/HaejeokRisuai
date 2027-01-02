@@ -9,18 +9,19 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { DbCellValue } from '../dbExplorerHelpers'
+    import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableData: NodePostgresTableData
-        detailRow: JsonObject | null
-        onSelectRow: (row: JsonObject) => void
+        detailRow: NodePostgresTableRow | null
+        onSelectRow: (row: NodePostgresTableRow) => void
         onCellContextMenu: (
             e: MouseEvent,
             column: NodePostgresColumnInfo,
-            row: JsonObject,
-            value: unknown
+            row: NodePostgresTableRow,
+            value: DbCellValue | undefined
         ) => void
     }
 
@@ -48,7 +49,7 @@
                         #{tableData.offset + index + 1}
                     </span>
                     {#if firstCol}
-                        <span class="font-mono text-xs font-bold text-textcolor truncate" title={String(firstColVal)}>
+                        <span class="font-mono text-xs font-bold text-textcolor truncate" title={formatRawValue(firstColVal)}>
                             {firstCol.name}: <span class="text-blue-400 font-semibold">{formatRawValue(firstColVal)}</span>
                         </span>
                     {/if}
@@ -84,7 +85,7 @@
                                 <span class="inline-flex px-1 rounded text-[9px] font-semibold {val ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}">
                                     {val ? 'true' : 'false'}
                                 </span>
-                            {:else if Array.isArray(val)}
+                            {:else if typeof val === 'object' && val.kind === 'array'}
                                 <span class="inline-flex items-center gap-0.5 text-[10px] font-mono text-violet-300">
                                     <BracesIcon size={9} />
                                     <span>[{val.length}]</span>

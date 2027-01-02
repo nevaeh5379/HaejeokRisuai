@@ -10,13 +10,17 @@ import { tryExecuteNodeProviderTransport } from "../nodeProviderExecutor";
 import { matchesNodeOllamaCloudEndpoint } from "../ollamaTransport";
 import { interpretOpenAINonStreamingResponse } from "./nonStreamingResponse";
 import type { LocalNetworkRequestOptions } from "./shared";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import type { OpenAIRequestBody } from "./types";
+
+type OpenAINonStreamingNodeTransportPayload = {
+  api?: "chat" | "openai-chat";
+  subscription?: boolean;
+};
 
 function resolveNodeOpenAINonStreamingTransport(
   replacerURL: string,
   format: LLMFormat,
-): { format: LLMFormat; payload: JsonObject } | null {
+): { format: LLMFormat; payload: OpenAINonStreamingNodeTransportPayload } | null {
   if (
     replacerURL === DEFAULT_OPENAI_CHAT_COMPLETIONS_URL &&
     format === LLMFormat.OpenAICompatible

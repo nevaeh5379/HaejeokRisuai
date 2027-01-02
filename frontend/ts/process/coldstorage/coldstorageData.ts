@@ -4,11 +4,7 @@ import {
   getColdStorageBackupName,
   isColdStorageBackupData,
 } from "@risuai/backup-core/format/coldStorage";
-import { safeStructuredClone } from "../../util/polyfill";
-import {
-  coldStorageCharacterPayloadSchema,
-  coldStorageCharacterResourceSchema,
-} from "./coldStorageSchemas";
+import { replaceColdStoragePayloadResources } from "../boundaries/coldStorage";
 
 export interface ColdStorageCharacterReference {
   chaId: string;
@@ -29,62 +25,8 @@ export {
   getColdStorageBackupKey,
   getColdStorageBackupName,
   isColdStorageBackupData,
+  replaceColdStoragePayloadResources,
 };
-
-type ColdStorageCharacterResource = ReturnType<
-  typeof coldStorageCharacterResourceSchema.parse
->;
-
-function replaceData(
-  data: string,
-  replacer: { [key: string]: string },
-): string;
-function replaceData(
-  data: string | undefined,
-  replacer: { [key: string]: string },
-): string | undefined;
-function replaceData(
-  data: string | undefined,
-  replacer: { [key: string]: string },
-) {
-  if (!data) return data;
-
-  return replacer[data] ?? data;
-}
-
-function replaceCharacterResources(
-  cha: ColdStorageCharacterResource,
-  replacer: { [key: string]: string },
-) {
-  cha.image = replaceData(cha.image, replacer);
-
-  if (cha.emotionImages) {
-    for (let i = 0; i < cha.emotionImages.length; i++) {
-      cha.emotionImages[i][1] = replaceData(cha.emotionImages[i][1], replacer);
-    }
-  }
-
-  if (cha.type !== "group" && cha.additionalAssets) {
-    for (let i = 0; i < cha.additionalAssets.length; i++) {
-      cha.additionalAssets[i][1] = replaceData(
-        cha.additionalAssets[i][1],
-        replacer,
-      );
-    }
-  }
-}
-
-export function replaceColdStoragePayloadResources(
-  data: unknown,
-  replacer: { [key: string]: string },
-): unknown {
-  const parsed = coldStorageCharacterPayloadSchema.safeParse(data);
-  if (!parsed.success) return data;
-
-  const cloned = safeStructuredClone(parsed.data);
-  replaceCharacterResources(cloned.character, replacer);
-  return cloned;
-}
 
 function listColdDataKeysFromCharacter(
   character: ColdStorageCharacterReference,

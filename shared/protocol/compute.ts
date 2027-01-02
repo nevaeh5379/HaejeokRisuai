@@ -1,5 +1,3 @@
-import type { JsonObject } from "./json.ts";
-
 export type TokenizerEncoding = (typeof TOKENIZER_ENCODINGS)[number];
 
 export type VectorSearchMetric = (typeof VECTOR_SEARCH_METRICS)[number];
@@ -50,10 +48,44 @@ export interface LoreMatchBatchResponse {
   results: LoreMatchResult[];
 }
 
+export interface LoreResolveQuery {
+  keys: string[];
+  negative: boolean;
+  all?: boolean;
+}
+
+export interface LoreResolveInjection {
+  operation: "append" | "prepend" | "replace";
+  location: string;
+  param: string;
+  lore: boolean;
+}
+
+export interface LoreResolveEntry {
+  index: number;
+  activated: boolean;
+  alwaysActive: boolean;
+  forceState: "none" | "activate" | "deactivate";
+  recursive: boolean;
+  content: string;
+  source: string;
+  regex: boolean;
+  scanDepth: number;
+  fullWordMatching: boolean;
+  dontSearchWhenRecursive: boolean;
+  searchQueries: LoreResolveQuery[];
+  depth: number;
+  pos: string;
+  role: "system" | "user" | "assistant";
+  order: number;
+  priority: number;
+  inject: LoreResolveInjection | null;
+}
+
 export interface LoreResolveRequest {
   messages: LoreMessage[];
   /** Prepared lore entries as prepared by the client; crossed as a JSON wire body. */
-  entries: JsonObject[];
+  entries: LoreResolveEntry[];
   username: string;
   charName: string;
 }

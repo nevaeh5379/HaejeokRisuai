@@ -1,6 +1,14 @@
-import { type JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { readJsonBody, readRequiredJsonBody } from "./jsonBody";
+import {
+  authStatusResponseSchema,
+  type AuthStatus,
+  type LoginRequest,
+} from "@risuai/protocol/domain/auth.ts";
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import {
+  parseSchema,
+  readErrorBody,
+  readRequiredJsonBody,
+} from "./jsonBody";
 import type { NodeApiClient, NodeApiRequestInit } from "./nodeApiClient";
 import {
   digestRemotePassword,
@@ -28,7 +36,7 @@ const AUTH_CHECK_TIMEOUT_MS = 15_000;
  * 정규화한 결과.
  */
 type AuthCheckOutcome =
-  | { kind: "transport-error"; error: unknown }
+  | { kind: "transport-error"; error: Error }
   | { kind: "http-error"; status: number }
   | { kind: "invalid-json" }
   | { kind: "needs-password"; status: "unset" | "incorrect" }
@@ -122,17 +130,20 @@ export class RemoteAuthController {
 
   async authorizeKey(passwordDigest: string): Promise<void> {
     const keyPair = await this.identity.getKeyPair();
-    const publicKey = keyPair.publicKey;
+    const loginBody: LoginRequest = {
+      password: passwordDigest,
+      publicKey: keyPair.publicKey,
+    };
     const response = await this.requestWithTimeout("/api/login", {
       method: "POST",
-      body: JSON.stringify({ password: passwordDigest, publicKey }),
+      body: JSON.stringify(loginBody),
       headers: { "content-type": "application/json" },
     });
     if (!response.ok) {
       let message = `Login failed (${response.status})`;
-      const body = parseJsonObject(await readJsonBody(response));
+      const body = await readErrorBody(response);
       const error = body?.error;
-      if (typeof error === "string" && error) message = error;
+      if (error) message = error;
       await this.options.reportError?.(message, true);
       throw new Error(message);
     }
@@ -150,15 +161,16 @@ export class RemoteAuthController {
       throw new Error(`Authentication check failed (${response.status}).`);
     }
 
-    const data = parseJsonObject(await readRequiredJsonBody(response));
-    const status = data?.status;
+    const data = parseSchema(
+      authStatusResponseSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid auth status.",
+    );
+    const status = data.status;
     if (status === "success") {
       this.authChecked = true;
       this.authValidatedAt = Date.now();
       return;
-    }
-    if (status !== "unset" && status !== "incorrect") {
-      throw new Error("The storage server returned an invalid auth status.");
     }
 
     const digest = await digestRemotePassword(password, this.apiClient);
@@ -197,7 +209,7 @@ export class RemoteAuthController {
         headers: { "risu-auth": await this.options.createAuth() },
       });
     } catch (error) {
-      return { kind: "transport-error", error };
+      return { kind: "transport-error", error: toBoundaryError(error) };
     }
     // A non-2xx response means the transport reached *something* that
     // answered authoritatively (the storage server, or a proxy speaking for
@@ -207,16 +219,20 @@ export class RemoteAuthController {
     // credentials is worse than surfacing the error.
     if (!response.ok) return { kind: "http-error", status: response.status };
 
-    let data: JsonObject | null;
+    let status: AuthStatus;
     try {
-      data = parseJsonObject(await readRequiredJsonBody(response));
+      const data = parseSchema(
+        authStatusResponseSchema,
+        await readRequiredJsonBody(response),
+        "The storage server returned an invalid auth status.",
+      );
+      status = data.status;
     } catch {
       // A 200 whose body is not JSON never comes from the storage server:
       // an intermediate device answered instead.
       return { kind: "invalid-json" };
     }
 
-    const status = data?.status;
     if (status === "unset" || status === "incorrect") {
       // The server answered authoritatively, so this is not a transport
       // failure — do not retry the check.
@@ -257,7 +273,7 @@ export class RemoteAuthController {
     // transport answer must not be treated as a server failure.
     const revalidating = this.authChecked;
     let failureMessage = "";
-    let lastError: unknown = null;
+    let lastError: Error | null = null;
     let authoritativeFailure = false;
 
     for (let attempt = 0; attempt < 2; attempt++) {

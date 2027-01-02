@@ -1,4 +1,3 @@
-import type { JsonObject, JsonValue } from "./json";
 import { calcString } from "./calc";
 import {
   dateTimeFormat,
@@ -7,7 +6,11 @@ import {
   parseDict,
   pickHashRand,
   safeStructuredClone,
+  type CbsArray,
+  type CbsDict,
 } from "./utils";
+
+export type { CbsArray, CbsDict, CbsPrimitive } from "./utils";
 
 export const CBS_MODEL_FORMAT = {
   OpenAICompatible: 0,
@@ -39,7 +42,28 @@ export type CbsMessage = {
   chatId?: string;
 };
 
-export type CbsLoreBook = object;
+export interface CbsLoreBook {
+  key: string;
+  secondkey: string;
+  insertorder: number;
+  comment: string;
+  content: string;
+  mode: "multiple" | "constant" | "normal" | "child" | "folder";
+  alwaysActive: boolean;
+  selective: boolean;
+  extentions?: {
+    risu_case_sensitive: boolean;
+  };
+  activationPercent?: number;
+  loreCache?: {
+    key: string;
+    data: string[];
+  };
+  useRegex?: boolean;
+  bookVersion?: number;
+  id?: string;
+  folder?: string;
+}
 
 export type CbsAssetTuple = readonly [string, string, ...string[]];
 
@@ -181,10 +205,10 @@ export type CBSRegisterArg = {
   getUserName: (target?: CbsChatTarget) => string;
   getPersonaPrompt: (target?: CbsChatTarget) => string;
   risuChatParser: (text: string, arg: matcherArg) => string;
-  makeArray: (arr: JsonValue[]) => string;
+  makeArray: (arr: CbsArray) => string;
   safeStructuredClone: <T>(obj: T) => T;
-  parseArray: (str: string) => JsonValue[];
-  parseDict: (str: string) => JsonObject;
+  parseArray: (str: string) => CbsArray;
+  parseDict: (str: string) => CbsDict;
   getChatVar: (key: string, target?: CbsChatTarget) => string;
   setChatVar: (key: string, value: string, target?: CbsChatTarget) => void;
   getGlobalChatVar: (key: string, target?: CbsChatTarget) => string;

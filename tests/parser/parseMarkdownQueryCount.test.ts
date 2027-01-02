@@ -146,11 +146,19 @@ async function seedConversation(
   for (let i = 0; i < 12; i++) {
     const text = `Message ${i} [TAG]`;
     messages.push(text);
-    await storage.message.save(chatHandle.id, {
-      position: i,
+    await storage.message.create(chatHandle.id, {
       chatId: `msg-${i}`,
+      illustrations: [],
       role: i % 2 === 0 ? "user" : "char",
       data: text,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
   }
 

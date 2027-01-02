@@ -1,5 +1,5 @@
 //TODO Files requiring code review
-import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
+import type { SqlBindValue } from "../../common/sqlDialect.ts";
 import type {
   Database as SqliteWasmDatabase,
   SqlValue,
@@ -8,6 +8,7 @@ import {
   SqliteWriteQueue,
   copyRows,
   type ISqliteExecutor,
+  type SqliteRow,
   type SqliteRunResult,
 } from "./executor.ts";
 
@@ -16,7 +17,7 @@ function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
     query(
       sql: string,
       params?: readonly SqlBindValue[],
-    ): Promise<JsonObject[]> {
+    ): Promise<SqliteRow[]> {
       const resultRows: Record<string, SqlValue>[] = [];
       db.exec({
         sql,
@@ -32,7 +33,7 @@ function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
       params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       db.exec({ sql, bind: params ? [...params] : undefined });
-      return Promise.resolve({ changes: Number(db.changes()) });
+      return Promise.resolve({ changes: db.changes() });
     },
 
     execBatch(sql: string): Promise<void> {

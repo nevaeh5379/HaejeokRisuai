@@ -143,7 +143,7 @@ export function createBoundSqlStorageDomains<
  * for relational SQL drivers.
  * 관계형 SQL 드라이버의 모든 `ISqlStorage` 도메인 파사드를 선언하고 할당하는 공용 기반 클래스.
  */
-export abstract class SqlDomainStorageBase<TRestoreOps = unknown> {
+export abstract class SqlDomainStorageBase<TRestoreOps = object> {
   protected currentRevision = 0;
 
   readonly table: ISqlStorage["table"];

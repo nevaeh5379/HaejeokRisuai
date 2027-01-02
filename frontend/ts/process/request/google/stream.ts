@@ -14,11 +14,13 @@ import type {
 import { resolveRequestParserContext } from "../requestContext";
 import { bodyIntercepterStore } from "src/ts/core/stores.svelte";
 import {
-  googleResponseSchema,
-  storedGoogleFunctionCallsSchema,
-  type GoogleFunctionCallPayload,
-  type GoogleResponse,
-  type GoogleResponsePart,
+  parseGoogleResponseText,
+  parseStoredGoogleFunctionCallsText,
+} from "../../boundaries/providerResponses";
+import type {
+  GoogleFunctionCallPayload,
+  GoogleResponse,
+  GoogleResponsePart,
 } from "./schemas";
 import {
   executeGoogleToolCalls,
@@ -54,27 +56,13 @@ export function initStreamState(
 }
 
 function parseGoogleResponse(dataStr: string): GoogleResponse | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(dataStr);
-  } catch {
-    return null;
-  }
-  const result = googleResponseSchema.safeParse(parsed);
-  return result.success ? result.data : null;
+  return parseGoogleResponseText(dataStr);
 }
 
 function parseStoredGoogleFunctionCalls(
   raw: string | undefined,
 ): GoogleFunctionCallPayload[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw || "[]");
-  } catch {
-    return [];
-  }
-  const result = storedGoogleFunctionCallsSchema.safeParse(parsed);
-  return result.success ? result.data : [];
+  return parseStoredGoogleFunctionCallsText(raw);
 }
 
 async function saveStreamTextSignature(

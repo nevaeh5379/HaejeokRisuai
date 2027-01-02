@@ -1,7 +1,16 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import type { RealtimeGenerationState } from "../../../../../shared/protocol/src/realtimeEvents.ts";
+import {
+  readHonoJson,
+  readHonoJsonOrUndefined,
+} from "../../boundaries/httpJson.ts";
+import {
+  generationStateInputSchema,
+  type GenerationStateInputValue,
+} from "../../runtime/appOptionsSupport.ts";
 
-const generationCancelBodySchema = z.object({
+const generationCancelBodySchema = z.strictObject({
   chatId: z.string(),
 });
 
@@ -16,13 +25,24 @@ export interface RealtimeRouteDependencies {
   /** Per-route authentication middleware. 라우트 단위 인증 미들웨어. */
   requireAuth: MiddlewareHandler;
   /** Applies a generation state payload, or null when invalid. 생성 상태 페이로드를 적용한다 (유효하지 않으면 null). */
-  updateGenerationState: (body: unknown, clientId?: string) => unknown;
+  updateGenerationState: (
+    body: GenerationStateInputValue | null | undefined,
+    clientId?: string,
+  ) => RealtimeGenerationState | null;
   /** Cancels one generation. 생성 하나를 취소한다. */
-  cancelGeneration: (chatId: string, clientId?: string) => unknown;
+  cancelGeneration: (
+    chatId: string,
+    clientId?: string,
+  ) => RealtimeGenerationState | null;
   /** Running model jobs, or null. 실행 중인 모델 작업 목록 (없으면 null). */
-  listRunningJobs: () => readonly { chatId: unknown; id: string }[] | null;
+  listRunningJobs: () => readonly { chatId: string; id: string }[] | null;
   /** Deletes one model job. 모델 작업 하나를 삭제한다. */
-  deleteJob: (jobId: string) => Promise<unknown>;
+  deleteJob: (
+    jobId: string,
+  ) => Promise<
+    | { success: true; aborted?: boolean; deleted?: boolean }
+    | { error: string; httpStatus: number }
+  >;
   /** Connects one SSE client to the event hub. SSE 클라이언트 하나를 이벤트 허브에 연결한다. */
   connectEvents: (request: Request) => Response;
 }
@@ -42,7 +62,7 @@ export function createRealtimeRoutes(deps: RealtimeRouteDependencies) {
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const body = await c.req.json<unknown>().catch(() => undefined);
+      const body = await readHonoJsonOrUndefined(c, generationStateInputSchema);
       const state = deps.updateGenerationState(
         body,
         c.req.header("x-risu-client-id"),
@@ -59,10 +79,8 @@ export function createRealtimeRoutes(deps: RealtimeRouteDependencies) {
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const parsed = generationCancelBodySchema.safeParse(
-        await c.req.json<unknown>().catch(() => undefined),
-      );
-      const chatId = parsed.success ? parsed.data.chatId.trim() : "";
+      const parsed = await readHonoJson(c, generationCancelBodySchema);
+      const chatId = parsed ? parsed.chatId.trim() : "";
       if (!chatId || chatId.length > 256) {
         return c.json({ error: "Invalid chat id" }, 400);
       }

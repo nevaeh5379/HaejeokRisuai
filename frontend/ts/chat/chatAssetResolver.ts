@@ -30,7 +30,7 @@ export function createChatAssetNameIndex(
   const normalized: NormalizedAsset[] = [];
   const exact = new Map<string, string>();
   for (const asset of assets) {
-    const name = String(asset[0]).toLocaleLowerCase();
+    const name = asset[0].toLocaleLowerCase();
     const path = asset[1];
     if (!name || !path) continue;
     normalized.push({ name, path });

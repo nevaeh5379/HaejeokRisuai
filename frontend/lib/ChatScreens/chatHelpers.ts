@@ -4,7 +4,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   deleteChatMessage,
   deleteChatMessages,
-  saveChatMessage,
+  loadChatMessages,
 } from "src/ts/storage/sql/messagePersistence";
 import {
   CHARACTER_KEYS,
@@ -13,7 +13,7 @@ import {
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import { v4, v4 as uuidv4 } from "uuid";
+import { v4 } from "uuid";
 import * as m from "src/paraglide/messages";
 import { alertConfirm, alertInput } from "../../ts/gui/alert";
 import { getUserName } from "src/ts/util/util";
@@ -207,7 +207,7 @@ export const ALL_CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof Characte
  * @returns True when the runtime type is `group`. 런타임 타입이 `group`이면 true.
  */
 export function isGroupCharacterLike(
-  value: { readonly type?: unknown } | null | undefined,
+  value: { readonly type?: string } | null | undefined,
 ): boolean {
   return value?.type === "group";
 }
@@ -223,7 +223,7 @@ export async function loadFullMessages(): Promise<Message[]> {
   if (!chatId) return [];
   await preLoadChat({ full: true });
   const sql = await getSqlStorage();
-  return sql.message.list(chatId, { mode: "full" });
+  return loadChatMessages(sql, chatId);
 }
 
 /**
@@ -401,7 +401,7 @@ async function saveEditedMessageAsBranch(
     });
   }
   messages.splice(targetIndex, messages.length - targetIndex, editedMessage);
-  await saveChatMessage(currentChat.id, editedMessage);
+  await storage.message.create(currentChat.id, editedMessage);
 }
 
 /**
@@ -441,7 +441,8 @@ export async function saveEditedMessage(
   }
 
   currentMessage.data = newData;
-  await saveChatMessage(currentChat.id, currentMessage);
+  const sql = await getSqlStorage();
+  await sql.message.update(currentMessage.chatId, { data: newData });
 }
 
 /** Characters excluded from generated bookmark labels. */
@@ -516,12 +517,7 @@ export async function toggleBookmark(
   const message = messages.at(targetIndex);
   if (!chat || !message) return;
 
-  let messageId = message.chatId;
-  if (!messageId) {
-    messageId = uuidv4();
-    message.chatId = messageId;
-    void saveChatMessage(chat.id, message);
-  }
+  const messageId = message.chatId;
 
   const bookmarks = chat.bookmarks ? [...chat.bookmarks] : [];
   const bookmarkIndex = bookmarks.findIndex(
@@ -601,7 +597,11 @@ export async function toggleMessageDisabled(targetIndex: number): Promise<void> 
   const currentMessage = messages.at(targetIndex);
   if (!currentChat || !currentMessage) return;
   currentMessage.disabled = !currentMessage.disabled;
-  void saveChatMessage(currentChat.id, currentMessage);
+  void getSqlStorage().then((sql) =>
+    sql.message.update(currentMessage.chatId, {
+      disabled: currentMessage.disabled,
+    }),
+  );
 }
 
 /**
@@ -621,7 +621,11 @@ export async function toggleMessagesAboveDisabled(
   if (!currentChat || !currentMessage) return;
   currentMessage.disabled =
     currentMessage.disabled === "allBefore" ? false : "allBefore";
-  void saveChatMessage(currentChat.id, currentMessage);
+  void getSqlStorage().then((sql) =>
+    sql.message.update(currentMessage.chatId, {
+      disabled: currentMessage.disabled,
+    }),
+  );
 }
 
 /**
@@ -638,7 +642,9 @@ export async function toggleMessageRole(targetIndex: number): Promise<void> {
   const currentMessage = messages.at(targetIndex);
   if (currentChat && currentMessage) {
     currentMessage.role = currentMessage.role === "char" ? "user" : "char";
-    void saveChatMessage(currentChat.id, currentMessage);
+    void getSqlStorage().then((sql) =>
+      sql.message.update(currentMessage.chatId, { role: currentMessage.role }),
+    );
   }
   displayControllerReload();
 }

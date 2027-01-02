@@ -17,6 +17,7 @@ export function bindAuthorNoteDomain(
     load: (id) => domain.load(id),
     read: (id) => domain.read(id),
     update: (id, patch) => domain.update(id, patch),
+    createMany: (rows) => domain.createMany(rows),
     create: (name, content) => domain.create(name, content),
     delete: (id) => domain.delete(id),
     count: () => domain.count(),
@@ -46,6 +47,8 @@ export function bindBranchDomain(
     graphPage: (chatId, offset, limit) => domain.graphPage(chatId, offset, limit),
     messages: (chatId, branchId, options) =>
       domain.messages(chatId, branchId, options),
+    replaceGraphs: (input) => domain.replaceGraphs(input),
+    upsertLinks: (links) => domain.upsertLinks(links),
     create: (input) => domain.create(input),
     activate: (chatId, branchId) => domain.activate(chatId, branchId),
   };
@@ -160,6 +163,7 @@ export function bindPluginCustomStorageDomain(
     count: () => domain.count(),
     keys: (options) => domain.keys(options),
     get: (key) => domain.get(key),
+    setMany: (entries) => domain.setMany(entries),
     set: (key, value) => domain.set(key, value),
     delete: (key) => domain.delete(key),
     clear: () => domain.clear(),

@@ -74,20 +74,20 @@ interface ResponseChatSafe {
  * 과거 타입 허용 목록과 일치하게 `request-chat`를 수신하지 않는다.
  */
 const reciveDataSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("receive-char"), data: legacyCharacterSchema }),
-  z.object({ type: z.literal("request-char") }),
-  z.object({
+  z.strictObject({ type: z.literal("receive-char"), data: legacyCharacterSchema }),
+  z.strictObject({ type: z.literal("request-char") }),
+  z.strictObject({
     type: z.literal("receive-asset"),
     id: z.string(),
     data: z.instanceof(Uint8Array),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("request-chat-sync"),
     data: legacyChatSchema,
   }),
-  z.object({ type: z.literal("receive-chat"), data: legacyChatSchema }),
-  z.object({ type: z.literal("request-chat-safe"), id: z.string() }),
-  z.object({
+  z.strictObject({ type: z.literal("receive-chat"), data: legacyChatSchema }),
+  z.strictObject({ type: z.literal("request-chat-safe"), id: z.string() }),
+  z.strictObject({
     type: z.literal("response-chat-safe"),
     data: z.boolean(),
     id: z.string(),
@@ -97,19 +97,6 @@ const reciveDataSchema = z.discriminatedUnion("type", [
 type ReciveData = z.infer<typeof reciveDataSchema>;
 
 type SafeResponseMessage = Extract<ReciveData, { type: "response-chat-safe" }>;
-
-/**
- * Parses an unknown peer message into a validated {@link ReciveData}.
- * 알 수 없는 피어 메시지를 검증된 {@link ReciveData}로 파싱함.
- *
- * @param data - Raw message payload. 원시 메시지 페이로드.
- * @returns Parsed message or `null` when invalid. 검증된 메시지이며
- *   유효하지 않으면 `null`.
- */
-function parseReciveData(data: unknown): ReciveData | null {
-  const parsed = reciveDataSchema.safeParse(data);
-  return parsed.success ? parsed.data : null;
-}
 
 let conn: DataConnection | null = null;
 const connections: DataConnection[] = [];
@@ -303,10 +290,8 @@ function handleSafeResponseFromRoom(message: SafeResponseMessage): void {
  */
 async function handleRoomData(
   connection: DataConnection,
-  data: unknown,
+  message: ReciveData,
 ): Promise<void> {
-  const message = parseReciveData(data);
-  if (!message) return;
   switch (message.type) {
     case "request-char":
       await requestChar(connection);
@@ -323,6 +308,9 @@ async function handleRoomData(
     case "response-chat-safe":
       handleSafeResponseFromRoom(message);
       break;
+    case "receive-asset":
+    case "receive-chat":
+      break;
   }
 }
 
@@ -334,8 +322,9 @@ function installRoomConnectionHandlers(connection: DataConnection): void {
   connections.push(connection);
   console.log("new connection", connection);
 
-  connection.on("data", (data: unknown) => {
-    void handleRoomData(connection, data);
+  connection.on("data", (data) => {
+    const parsed = reciveDataSchema.safeParse(data);
+    if (parsed.success) void handleRoomData(connection, parsed.data);
   });
 
   connection.on("close", function () {
@@ -419,9 +408,7 @@ async function applyReceivedChat(incoming: LegacyChat): Promise<void> {
  * Dispatches one validated message received on the join-side connection.
  * 조인 측 연결에서 수신한 검증된 메시지 하나를 디스패치함.
  */
-async function handleJoinData(data: unknown): Promise<void> {
-  const message = parseReciveData(data);
-  if (!message) return;
+async function handleJoinData(message: ReciveData): Promise<void> {
   switch (message.type) {
     case "receive-char":
       await importHostCharacter(message.data);
@@ -447,6 +434,8 @@ async function handleJoinData(data: unknown): Promise<void> {
         waitingMultiuserSafe = message.data;
       }
       break;
+    default:
+      break;
   }
 }
 
@@ -466,8 +455,9 @@ async function waitForJoinConnection(
     });
   });
 
-  connection.on("data", (data: unknown) => {
-    void handleJoinData(data);
+  connection.on("data", (data) => {
+    const parsed = reciveDataSchema.safeParse(data);
+    if (parsed.success) void handleJoinData(parsed.data);
   });
 
   connection.on("close", function () {

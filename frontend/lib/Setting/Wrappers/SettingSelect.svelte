@@ -96,7 +96,7 @@
 <SelectInput bind:value={getLocalValue, setLocalValue}>
     {#each processedOptions as opt (opt.value)}
         <OptionInput value={opt.value}>
-            {opt.labelKey ? (getMessageByKey(opt.labelKey) ?? opt.label) : opt.label}
+            {opt.labelKey ? getMessageByKey(opt.labelKey) : opt.label}
         </OptionInput>
     {/each}
 </SelectInput>

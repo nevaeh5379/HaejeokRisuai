@@ -51,6 +51,7 @@
   import { ArrowUpIcon, GlobeIcon, PlusIcon } from "@lucide/svelte";
   import { hypaV3ModalOpen, hypaV3ProgressStore } from "./ts/core/stores.svelte";
   import { createKeepAliveAudio } from "./ts/media/keepAliveAudio";
+  import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import AirisuMascot from "./lib/UI/AirisuMascot.svelte";
   import NativeWindowResizeHandles from "./lib/UI/NativeWindowResizeHandles.svelte";
   import {
@@ -141,8 +142,10 @@
       if (!$appShellReady || !settingsLoaded) return;
       void applyMacOSNativeSidebarBlur(
         appSettings.macosNativeSidebarBlur,
-      ).catch((error) =>
-        console.error("[macOS sidebar] Failed to change blur effect", error),
+      ).catch(
+        onBoundaryError((error) =>
+          console.error("[macOS sidebar] Failed to change blur effect", error),
+        ),
       );
       applyMacOSSidebarTransparency(
         appSettings.macosSidebarTransparency,
@@ -258,9 +261,11 @@
       // Defer the asset manager chunk so it never competes with the
       // sidebar open animation on low-end devices.
       scheduleIdleTask(() => {
-        void assetManagerLoader().catch((error) => {
-          console.error("Failed to preload component", error);
-        });
+        void assetManagerLoader().catch(
+          onBoundaryError((error) => {
+            console.error("Failed to preload component", error);
+          }),
+        );
       });
     }
   });
@@ -289,6 +294,7 @@
 
     const aliveMode = appSettings.keepSessionAlive;
     switch (aliveMode) {
+      case "off":
       case "pip": {
         break;
       }
@@ -317,7 +323,7 @@
   {#if isTauriWindows}
     <NativeWindowResizeHandles />
   {/if}
-  {#if !(import.meta.env.VITE_RISU_LEGAL_CONFIGURED === "TRUE" || isLegalConfigured())}
+  {#if !(import.meta.env.HAEJEOK_VITE_LEGAL_CONFIGURED === "TRUE" || isLegalConfigured())}
     <LazyComponent loader={legalLoader} />
   {:else if aprilFools}
     <div

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import sendSound from "../../etc/send.mp3";
 import {
   completeNativeChatRequest,
@@ -46,7 +47,7 @@ function compactText(value: string, maxLength: number): string {
 }
 
 function latestResponseFromMessages(
-  messages: readonly { role?: string; data?: unknown }[] | undefined,
+  messages: readonly { role?: string; data?: string }[] | undefined,
 ): string {
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index--) {
     const message = messages?.[index];
@@ -61,7 +62,9 @@ async function findLatestResponse(chatId?: string): Promise<string> {
   if (!chatId) return "";
   try {
     const sql = await getSqlStorage();
-    const messages = await sql.message.list(chatId);
+    const ids = await sql.message.list(chatId);
+    if (ids.length === 0) return "";
+    const messages = await sql.message.readMany(ids, ["role", "data"]);
     return latestResponseFromMessages(messages);
   } catch {
     return "";
@@ -319,12 +322,8 @@ function swAlreadyNotifiedChatResponse(
     };
     channel.port1.onmessage = (event) => {
       cleanup();
-      const data: unknown = event.data;
       resolve(
-        data !== null &&
-          typeof data === "object" &&
-          "shown" in data &&
-          data.shown === true,
+        z.object({ shown: z.literal(true) }).safeParse(event.data).success,
       );
     };
     try {

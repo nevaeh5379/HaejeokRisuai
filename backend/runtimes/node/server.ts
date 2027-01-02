@@ -10,6 +10,10 @@ import {
   runStartupStage,
   sanitizeSensitiveText,
 } from "./http/startupDiagnostics.ts";
+import {
+  isSwallowedSocketError,
+  readInstanceErrorCode,
+} from "./boundaries/error.ts";
 import { toServerError } from "./http/serverError.ts";
 import { attachWebSocketServer } from "./realtime/webSocketServer.ts";
 import { startProxyStreamJobGc } from "./proxy/proxyService.ts";
@@ -19,23 +23,6 @@ import { configureServerLogging } from "./logging/logtape.ts";
 
 // Configure logging before services or drivers create their loggers.
 configureServerLogging();
-
-const SWALLOWED_SOCKET_ERROR_CODES = new Set([
-  "EPIPE",
-  "ECONNRESET",
-  "ECONNABORTED",
-]);
-
-function errorCode(error: unknown): string {
-  if (error instanceof Error && "code" in error) {
-    return String(error.code);
-  }
-  return "";
-}
-
-function isSwallowedSocketError(error: unknown): boolean {
-  return SWALLOWED_SOCKET_ERROR_CODES.has(errorCode(error));
-}
 
 process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   if (isSwallowedSocketError(error)) {
@@ -48,11 +35,11 @@ process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   }
   console.error("[Server] Uncaught exception:", error);
 });
-process.on("unhandledRejection", (error: unknown) => {
+process.on("unhandledRejection", (error) => {
   if (isSwallowedSocketError(error)) {
     console.warn(
       "[Server] Swallowed socket rejection:",
-      errorCode(error),
+      readInstanceErrorCode(error),
       toServerError(error).message,
     );
     return;
@@ -148,20 +135,12 @@ function serverCreatedHandler(services: NodeServices) {
       auth: services.auth,
       proxy: services.proxy,
       realtime: services.realtime,
-      storageRpc: services.dispatchStorageRpc,
+      createStorageTrpcContext: services.createStorageTrpcContext,
     });
   };
 }
 
-function safeListenHost(value: unknown): string | null {
-  return typeof value === "string" && value ? value : null;
-}
-
-function safeFormattedHost(value: unknown): string {
-  return typeof value === "string" && value ? value : "localhost";
-}
-
-async function closePush(push: { close(): unknown }): Promise<void> {
+async function closePush(push: { close(): Promise<void> }): Promise<void> {
   await push.close();
 }
 
@@ -170,7 +149,7 @@ async function startListener(
   heartbeatMs: number,
 ): Promise<void> {
   const port = process.env.PORT ? Number(process.env.PORT) : 6001;
-  const listenHost = safeListenHost(resolveListenHost());
+  const listenHost = resolveListenHost();
   const httpsOptions = await getHttpsOptions();
   const app = createNodeServerApp(createNodeAppOptions(services));
   const serverOptions = {
@@ -217,7 +196,7 @@ function logListening(
   const scheme = httpsOptions ? "https" : "http";
   console.log(`[Server] ${scheme.toUpperCase()} server is running.`);
   console.log(
-    `[Server] ${scheme}://${safeFormattedHost(formatListenHost(listenHost))}:${port}/`,
+    `[Server] ${scheme}://${formatListenHost(listenHost)}:${port}/`,
   );
 }
 

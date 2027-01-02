@@ -3,12 +3,12 @@ import * as path from "path";
 import { errorMessage } from "./assetErrorInfo.ts";
 import { hexToKey, isHex, keyToHex } from "./assetKeyPaths.ts";
 
-// Concurrency for migration/rollback. Override via RISUAI_MIGRATE_CONCURRENCY env.
+// Concurrency for migration/rollback. Override via HAEJEOK_MIGRATE_CONCURRENCY env.
 // The memory-first default keeps only a few file bodies/uploads live at once.
 /** Bounded worker count for migration and rollback runs. 마이그레이션 및 롤백 실행의 제한된 워커 수. */
 export const MIGRATE_CONCURRENCY: number = Math.max(
   1,
-  Number.parseInt(process.env.RISUAI_MIGRATE_CONCURRENCY || "4", 10) || 4,
+  Number.parseInt(process.env.HAEJEOK_MIGRATE_CONCURRENCY || "4", 10) || 4,
 );
 
 /** File size above which migration uploads via stream instead of buffer. 마이그레이션이 버퍼 대신 스트림으로 업로드하는 파일 크기 기준. */
@@ -118,8 +118,8 @@ async function resolveExistingKeySet(
   listExistingKeys: () => Promise<string[]>,
 ): Promise<Set<string> | null> {
   const skipCheck =
-    process.env.RISUAI_MIGRATE_SKIP_EXISTS_CHECK === "1" ||
-    process.env.RISUAI_MIGRATE_SKIP_EXISTS_CHECK === "true";
+    process.env.HAEJEOK_MIGRATE_SKIP_EXISTS_CHECK === "1" ||
+    process.env.HAEJEOK_MIGRATE_SKIP_EXISTS_CHECK === "true";
   if (skipCheck) return null;
   try {
     const listed = await listExistingKeys();
@@ -205,7 +205,7 @@ export async function migrateLocalDirectory(options: {
         hexName,
         key,
       });
-    } catch (err: unknown) {
+    } catch (err) {
       errors.push(`Failed to migrate ${key}: ${errorMessage(err)}`);
     } finally {
       state.completed++;
@@ -255,7 +255,7 @@ export async function rollbackRemoteDirectory(options: {
   const worker = async (key: string): Promise<void> => {
     try {
       if (await downloadKey(key)) state.downloaded++;
-    } catch (err: unknown) {
+    } catch (err) {
       errors.push(`Failed to rollback ${key}: ${errorMessage(err)}`);
     } finally {
       state.completed++;
@@ -302,7 +302,7 @@ async function runBackfillAttempt(
 ): Promise<BackfillAttemptResult> {
   try {
     return { kind: "outcome", outcome: await attemptThumbnail(key, hexPath) };
-  } catch (err: unknown) {
+  } catch (err) {
     return {
       kind: "error",
       message: `Error generating thumbnail for ${key}: ${errorMessage(err)}`,

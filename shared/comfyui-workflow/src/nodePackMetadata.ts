@@ -1,34 +1,34 @@
-// Lightweight validation for optional node-pack metadata; no Zod runtime.
-const repoId = /^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$/;
-const version =
+import { z } from "zod";
+
+const repoIdPattern = /^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$/;
+const ownerPattern = /^(?!-)(?!.*--)[a-zA-Z0-9-]+(?<!-)$/;
+const versionPattern =
   /^(?:[0-9a-f]{4,40}|(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[\da-z-]+(?:\.[\da-z-]+)*)?(?:\+[\da-z-]+(?:\.[\da-z-]+)*)?)$/i;
-const parser = (
-  valid: (value: string) => boolean,
-  normalize = (value: string) => value,
-) => ({
-  safeParse(value: unknown) {
-    const data = typeof value === "string" ? normalize(value) : undefined;
-    return { data: data !== undefined && valid(data) ? data : undefined };
-  },
+
+/**
+ * Validates a GitHub `owner/repo` node-pack identifier.
+ * GitHub `owner/repo` 형식의 노드 팩 식별자를 검증함.
+ */
+function isValidAuxId(value: string): boolean {
+  const parts = value.split("/");
+  if (parts.length !== 2) return false;
+  const [owner, repo] = parts;
+  return (
+    owner.length > 0 &&
+    owner.length <= 39 &&
+    ownerPattern.test(owner) &&
+    repo.length > 0 &&
+    repo.length <= 100 &&
+    repoIdPattern.test(repo)
+  );
+}
+
+export const nodePackMetadata = z.object({
+  cnr_id: z.string().max(100).regex(repoIdPattern).optional(),
+  aux_id: z.string().refine(isValidAuxId).optional(),
+  ver: z
+    .string()
+    .transform((value) => value.replace(/^v/, ""))
+    .refine((value) => value === "unknown" || versionPattern.test(value))
+    .optional(),
 });
-export const nodePackMetadata = {
-  shape: {
-    cnr_id: parser((value) => value.length <= 100 && repoId.test(value)),
-    aux_id: parser((value) => {
-      const [owner, repo, extra] = value.split("/");
-      return (
-        !extra &&
-        !!owner &&
-        owner.length <= 39 &&
-        /^(?!-)(?!.*--)[a-zA-Z0-9-]+(?<!-)$/.test(owner) &&
-        !!repo &&
-        repo.length <= 100 &&
-        repoId.test(repo)
-      );
-    }),
-    ver: parser(
-      (value) => value === "unknown" || version.test(value),
-      (value) => value.replace(/^v/, ""),
-    ),
-  },
-};

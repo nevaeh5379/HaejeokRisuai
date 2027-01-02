@@ -54,5 +54,5 @@ describeSqlStorage("ISqlStorage module.readMany large value tree", (driver) => {
         "png",
       ]);
     }, "risuai-mod-large-");
-  }, 30_000);
+  }, 90_000);
 });

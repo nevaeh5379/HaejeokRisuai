@@ -78,7 +78,7 @@ const EXPORT_FILE_NAMES: Record<ExportType, [string, string]> = {
 
 /** Runtime schema matching the optional legacy `detailsLoaded` flag.
  * 선택적 레거시 `detailsLoaded` 플래그에 대응하는 런타임 스키마. */
-const ShallowCharacterFlagSchema = z.object({
+const ShallowCharacterFlagSchema = z.strictObject({
   detailsLoaded: z.boolean().optional(),
 });
 

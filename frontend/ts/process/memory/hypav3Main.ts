@@ -2,6 +2,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import type { HypaModel } from "@risuai/protocol/domain/hypaModel.ts";
@@ -197,11 +198,11 @@ async function attemptMainSummarization(
     appendSummary(state.data, batch.chats, summarizeResult);
     return null;
   } catch (error) {
-    console.log(logPrefix, "Summarization failed:", `\n${error}`);
+    console.log(logPrefix, "Summarization failed:", `\n${String(error)}`);
 
     return mainErrorResult(
       state,
-      `${logPrefix} Summarization failed: ${error}`,
+      `${logPrefix} Summarization failed: ${String(error)}`,
     );
   }
 }
@@ -456,7 +457,7 @@ async function appendSimilarityCorrectionSummary(
     queries.push(summarizeResult);
     return { ok: true };
   } catch (error) {
-    console.log(logPrefix, "Summarization failed:", `\n${error}`);
+    console.log(logPrefix, "Summarization failed:", `\n${String(error)}`);
 
     return {
       ok: false,
@@ -464,7 +465,7 @@ async function appendSimilarityCorrectionSummary(
         selected: [],
         errorResult: similaritySearchError(
           options.tokens,
-          error,
+          toBoundaryError(error),
           options.context,
           options.chats,
         ),
@@ -546,7 +547,7 @@ async function selectSimilarMain(options: {
   } catch (error) {
     return {
       selected: [],
-      errorResult: similaritySearchError(tokens, error, context, chats),
+      errorResult: similaritySearchError(tokens, toBoundaryError(error), context, chats),
     };
   }
 
@@ -580,7 +581,7 @@ async function selectSimilarMain(options: {
   } catch (error) {
     return {
       selected: [],
-      errorResult: similaritySearchError(tokens, error, context, chats),
+      errorResult: similaritySearchError(tokens, toBoundaryError(error), context, chats),
     };
   }
 }

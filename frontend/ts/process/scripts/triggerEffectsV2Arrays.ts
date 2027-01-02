@@ -1,10 +1,8 @@
 import type { EffectHandlerEntry } from "./triggerEffectTypes";
 import type { TriggerRuntime } from "./triggerRuntime";
 import {
-  getArrayItem,
-  jsonValueToVarString,
   parseJsonArrayText,
-  parseJsonTextValue,
+  parseJsonLengthText,
 } from "./triggerJson";
 
 type EffectLike = Parameters<EffectHandlerEntry[1]>[2];
@@ -25,16 +23,8 @@ function handleGetArrayVarLength(
 ): void {
   if (effect.type !== "v2GetArrayVarLength") return;
   const varName = runtime.parseText(effect.var);
-  const parsed = parseJsonTextValue(runtime.getVar(varName));
-  if (Array.isArray(parsed)) {
-    runtime.setVarText(effect.outputVar, parsed.length.toString());
-    return;
-  }
-  if (typeof parsed === "string") {
-    runtime.setVarText(effect.outputVar, parsed.length.toString());
-    return;
-  }
-  runtime.setVarText(effect.outputVar, "0");
+  const length = parseJsonLengthText(runtime.getVar(varName));
+  runtime.setVarText(effect.outputVar, length.toString());
 }
 
 function handleGetArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -46,8 +36,7 @@ function handleGetArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
     return;
   }
   const index = runtime.resolveNumber(effect.index, effect.indexType);
-  const item = getArrayItem(arr, index);
-  runtime.setVarText(effect.outputVar, jsonValueToVarString(item));
+  runtime.setVarText(effect.outputVar, arr.atString(index));
 }
 
 function handlePushArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -60,7 +49,7 @@ function handlePushArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
   }
   const value = runtime.resolveValue(effect.value, effect.valueType);
   arr.push(value);
-  runtime.setVar(varName, JSON.stringify(arr));
+  runtime.setVar(varName, arr.stringify());
 }
 
 function handlePopArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -72,9 +61,8 @@ function handlePopArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
     runtime.setVarText(effect.outputVar, "null");
     return;
   }
-  const item = arr.pop();
-  runtime.setVarText(effect.outputVar, jsonValueToVarString(item));
-  runtime.setVar(varName, JSON.stringify(arr));
+  runtime.setVarText(effect.outputVar, arr.popString());
+  runtime.setVar(varName, arr.stringify());
 }
 
 function handleShiftArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -86,9 +74,8 @@ function handleShiftArrayVar(runtime: TriggerRuntime, effect: EffectLike): void 
     runtime.setVarText(effect.outputVar, "null");
     return;
   }
-  const item = arr.shift();
-  runtime.setVarText(effect.outputVar, jsonValueToVarString(item));
-  runtime.setVar(varName, JSON.stringify(arr));
+  runtime.setVarText(effect.outputVar, arr.shiftString());
+  runtime.setVar(varName, arr.stringify());
 }
 
 function handleUnshiftArrayVar(
@@ -104,7 +91,7 @@ function handleUnshiftArrayVar(
   }
   const value = runtime.resolveValue(effect.value, effect.valueType);
   arr.unshift(value);
-  runtime.setVar(varName, JSON.stringify(arr));
+  runtime.setVar(varName, arr.stringify());
 }
 
 function handleSpliceArrayVar(
@@ -121,7 +108,7 @@ function handleSpliceArrayVar(
   const start = runtime.resolveNumber(effect.start, effect.startType);
   const value = runtime.resolveValue(effect.item, effect.itemType);
   arr.splice(start, 0, value);
-  runtime.setVar(varName, JSON.stringify(arr));
+  runtime.setVar(varName, arr.stringify());
 }
 
 function handleSliceArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -134,7 +121,7 @@ function handleSliceArrayVar(runtime: TriggerRuntime, effect: EffectLike): void 
   }
   const start = runtime.resolveNumber(effect.start, effect.startType);
   const end = runtime.resolveNumber(effect.end, effect.endType);
-  runtime.setVarText(effect.outputVar, JSON.stringify(arr.slice(start, end)));
+  runtime.setVarText(effect.outputVar, arr.slice(start, end).stringify());
 }
 
 function handleGetIndexOfValueInArrayVar(
@@ -165,7 +152,7 @@ function handleRemoveIndexFromArrayVar(
   }
   const index = runtime.resolveNumber(effect.index, effect.indexType);
   arr.splice(index, 1);
-  runtime.setVar(varName, JSON.stringify(arr));
+  runtime.setVar(varName, arr.stringify());
 }
 
 function handleSetArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
@@ -176,8 +163,8 @@ function handleSetArrayVar(runtime: TriggerRuntime, effect: EffectLike): void {
   const varName = runtime.parseText(effect.var);
   const arr = parseJsonArrayText(runtime.getVar(varName));
   if (!arr) return;
-  arr[index] = value;
-  runtime.setVar(varName, JSON.stringify(arr));
+  arr.set(index, value);
+  runtime.setVar(varName, arr.stringify());
 }
 
 export const v2ArrayEffectHandlers: readonly EffectHandlerEntry[] = [

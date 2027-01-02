@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import {
         PlusIcon,
         TrashIcon,
@@ -158,9 +159,11 @@
                 }
                 assetSrcMap = updated;
             })
-            .catch((err) => {
-                console.error("Failed to batch load sidebar assets", err);
-            });
+            .catch(
+                onBoundaryError((err) => {
+                    console.error("Failed to batch load sidebar assets", err);
+                }),
+            );
     });
 
     async function handleAddFiles() {

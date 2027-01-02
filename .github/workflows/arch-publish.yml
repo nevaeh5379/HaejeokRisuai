@@ -174,7 +174,7 @@ jobs:
           BUILD_NUMBER: ${{ inputs.build_number }}
           PKGREL: ${{ inputs.pkgrel }}
           HAEJEOK_PREBUILT_DIST_DIR: ${{ inputs.frontend_artifact != '' && format('{0}/dist-prebuilt', github.workspace) || '' }}
-          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
+          HAEJEOK_VITE_LEGAL_CONFIGURED: ${{ vars.HAEJEOK_VITE_LEGAL_CONFIGURED }}
         run: |
           chmod +x packaging/arch/build-arch-package.sh
           ./packaging/arch/build-arch-package.sh \

@@ -1,4 +1,4 @@
-import { errorMessage } from "./assetErrorInfo.ts";
+import { onBoundaryError } from "./assetErrorInfo.ts";
 import { resolveThumbnailCachePath } from "./assetKeyPaths.ts";
 import {
   cacheThumbBufferLocally,
@@ -102,11 +102,13 @@ export async function tryGenerateS3Thumbnail(
           ContentType: "image/webp",
         }),
       )
-      .catch((err: unknown) => {
-        console.warn(
-          `[S3 Storage] Failed to cache thumbnail "${request.thumbKey}": ${errorMessage(err)}`,
-        );
-      });
+      .catch(
+        onBoundaryError((err) => {
+          console.warn(
+            `[S3 Storage] Failed to cache thumbnail "${request.thumbKey}": ${err.message}`,
+          );
+        }),
+      );
 
     return {
       exists: true,
@@ -115,7 +117,7 @@ export async function tryGenerateS3Thumbnail(
       contentLength: thumbBuffer.length,
       contentType: "image/webp",
     };
-  } catch (err: unknown) {
+  } catch (err) {
     console.warn(
       '[S3 Storage] Thumbnail generation error for "%s":',
       request.key,

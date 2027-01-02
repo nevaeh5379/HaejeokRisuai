@@ -38,7 +38,6 @@ import {
   type StorageSyncDirection,
 } from "@risuai/storage-remote/nodeApiClient";
 import type { FetchTransport } from "../../../api/transport";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { getNodeClientSessionId } from "../../network/nodeClientSession";
 import type { AssetStorageTarget } from "../../../../shared/protocol/storageConfig.ts";
 import type {
@@ -133,6 +132,9 @@ function createNodeStorageTransport(
     if (!headers.has("risu-auth")) headers.set("risu-auth", auth);
     if (!headers.has("authorization")) {
       headers.set("authorization", `Bearer ${auth}`);
+    }
+    if (!headers.has("x-risu-client-id")) {
+      headers.set("x-risu-client-id", getNodeClientSessionId());
     }
     return await apiClient.request(path, { ...init, headers });
   };
@@ -358,15 +360,21 @@ export class NodeStorage {
     return await this.computeClient.clearVectorCache();
   }
 
-  async startHypaMemorySession(request: unknown): Promise<JsonValue> {
+  async startHypaMemorySession(
+    request: object,
+  ): Promise<
+    Awaited<ReturnType<RemoteComputeClient["startHypaMemorySession"]>>
+  > {
     return await this.computeClient.startHypaMemorySession(request);
   }
 
   async continueHypaMemorySession(
     sessionId: string,
     actionId: string,
-    value: unknown,
-  ): Promise<JsonValue> {
+    value: Parameters<RemoteComputeClient["continueHypaMemorySession"]>[2],
+  ): Promise<
+    Awaited<ReturnType<RemoteComputeClient["continueHypaMemorySession"]>>
+  > {
     return await this.computeClient.continueHypaMemorySession(
       sessionId,
       actionId,

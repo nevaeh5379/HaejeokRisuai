@@ -21,26 +21,9 @@ const SECOND_MESSAGE_ID = "msg-2";
 async function seedChatWithoutPayloadChatId(
   storage: SqliteStorage,
 ): Promise<void> {
-  await storage.commit({
-    baseRevision: 0,
-    root: { upserts: [], deletes: [] },
-    characters: [
-      {
-        id: "char-1",
-        position: 0,
-        data: { type: "character", name: "Alice", firstMessage: "Hello" },
-      },
-    ],
-    chats: [
-      {
-        id: CHAT_ID,
-        characterId: "char-1",
-        position: 0,
-        data: { name: "Main Chat", note: "" },
-      },
-    ],
-    chatManifests: [{ characterId: "char-1", ids: [CHAT_ID] }],
-    messages: [
+  await storage.character.create("Alice", { chaId: "char-1", firstMessage: "Hello" });
+  await storage.chat.create("char-1", "Main Chat", { id: CHAT_ID, note: "" });
+  await storage.message.createMany([
       {
         id: FIRST_MESSAGE_ID,
         chatId: CHAT_ID,
@@ -53,11 +36,7 @@ async function seedChatWithoutPayloadChatId(
         position: 1,
         data: { role: "char", data: "Hello back", time: 2000 },
       },
-    ],
-    messageManifests: [
-      { chatId: CHAT_ID, ids: [FIRST_MESSAGE_ID, SECOND_MESSAGE_ID] },
-    ],
-  });
+  ]);
 }
 
 /**
@@ -75,7 +54,7 @@ async function assertMessageChatIdsRestored(
   expect(graphPage.messages.map((m) => m.chatId)).toEqual(expectedIds);
 
   const listed = await storage.message.list(CHAT_ID);
-  expect(listed.map((m) => m.chatId)).toEqual(expectedIds);
+  expect(listed).toEqual(expectedIds);
 
   const paged = await storage.message.page(CHAT_ID, undefined, 10);
   expect(paged.messages.map((m) => m.chatId)).toEqual(expectedIds);

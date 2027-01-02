@@ -17,7 +17,9 @@ import type {
 } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { InFlightGroup } from "src/ts/storage/sql/inFlight";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
 import type { Database } from "@risuai/protocol/domain/legacy/database";
 import {
@@ -278,7 +280,7 @@ export async function loadChatSnapshot(
   try {
     const [fields, messages] = await Promise.all([
       sql.chat.read(chatId, ...CHAT_READ_KEYS),
-      sql.message.list(chatId, { mode: "full" }),
+      loadChatMessages(sql, chatId),
     ]);
     return { ...fields, message: messages };
   } catch (error) {
@@ -352,7 +354,14 @@ async function loadCharacterFromStorage(
     }
     const [chatList, messageList] = await Promise.all([
       sql.chat.readMany(chatIds, CHAT_READ_KEYS),
-      sql.message.listMany(chatIds, { mode: "full" }),
+      Promise.all(
+        chatIds.map(
+          async (chatId): Promise<[string, Message[]]> => [
+            chatId,
+            await loadChatMessages(sql, chatId),
+          ],
+        ),
+      ).then((entries) => Object.fromEntries(entries)),
     ]);
     const legacyChats = chatList.map((chat) => {
       const messages = messageList[chat.id] ?? [];
@@ -460,17 +469,21 @@ async function syncChatMessages(
   converted: DomainChatSnapshot,
 ): Promise<void> {
   const existingMessages = current?.message ?? [];
-  const nextIds = new Set<string>();
-  for (const message of converted.message) {
-    if (message.chatId) nextIds.add(message.chatId);
-  }
-  for (const oldMsg of existingMessages) {
-    if (oldMsg.chatId && !nextIds.has(oldMsg.chatId)) {
-      await sql.message.delete(chatId, oldMsg.chatId);
+  const nextIds = new Set(converted.message.map((m) => m.chatId).filter(Boolean));
+  const existingIds = new Set(existingMessages.map((m) => m.chatId).filter(Boolean));
+
+  for (const id of existingIds) {
+    if (!nextIds.has(id)) {
+      await sql.message.delete(id);
     }
   }
-  for (let i = 0; i < converted.message.length; i++) {
-    await sql.message.save(chatId, { ...converted.message[i], position: i });
+  for (const msg of converted.message) {
+    if (existingIds.has(msg.chatId)) {
+      const { chatId: id, ...patch } = msg;
+      await sql.message.update(id, patch);
+    } else {
+      await sql.message.create(chatId, msg);
+    }
   }
 }
 

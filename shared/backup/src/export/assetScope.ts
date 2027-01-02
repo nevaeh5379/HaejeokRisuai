@@ -1,15 +1,5 @@
-export interface BackupAssetReferenceRecord {
-  type: string;
-  key?: string;
-  value?: unknown;
-  data?: unknown;
-}
-
-/** Asset-bearing payload fields of a streamed module/preset/character record. */
-interface AssetReferenceRecordData {
-  icon?: unknown;
-  image?: unknown;
-}
+import { z } from "zod";
+import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
 
 /** Which assets a backup export should include. */
 export type BackupAssetScope = "all" | "essential";
@@ -29,6 +19,25 @@ export interface BackupAssetInfo {
  * needed to report entries that turned out to be missing.
  */
 export type BackupAssetMap = Map<string, BackupAssetInfo>;
+
+const personaIconListSchema = z.array(
+  z.object({ icon: z.string().optional() }),
+);
+
+const characterOrderIconListSchema = z.array(
+  z.union([
+    z.string(),
+    z.object({
+      img: z.string().optional(),
+      imgFile: z.string().optional(),
+    }),
+  ]),
+);
+
+const assetRecordImageSchema = z.object({
+  icon: z.string().optional(),
+  image: z.string().optional(),
+});
 
 /**
  * Resolves an asset key against the inventory regardless of whether the
@@ -69,82 +78,90 @@ export function filterEssentialBackupAssetKeys(
   return keys.filter((key) => isEssentialBackupAsset(assetMap, key));
 }
 
-function addAssetKey(target: Set<string>, key: unknown): void {
+function addAssetKey(target: Set<string>, key: string | null | undefined): void {
   if (typeof key === "string" && key.startsWith("assets/")) target.add(key);
 }
 
-function parseAssetReferenceData(
-  value: unknown,
-): AssetReferenceRecordData | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  const icon = "icon" in value ? value.icon : undefined;
-  const image = "image" in value ? value.image : undefined;
-  return { icon, image };
+type SettingRecord = Extract<LegacyBackupSqlRecord, { type: "setting" }>;
+
+function collectPersonaSettingKeys(
+  target: Set<string>,
+  value: SettingRecord["value"],
+): void {
+  const parsed = personaIconListSchema.safeParse(value);
+  if (!parsed.success) return;
+  for (const persona of parsed.data) addAssetKey(target, persona.icon);
 }
 
-function collectPersonaIconKeys(target: Set<string>, value: unknown): void {
-  if (!Array.isArray(value)) return;
-  for (let index = 0; index < value.length; index += 1) {
-    const persona: unknown = value[index];
-    if (persona && typeof persona === "object" && "icon" in persona) {
-      addAssetKey(target, persona.icon);
-    }
-  }
-}
-
-function collectOrderItemKeys(target: Set<string>, value: unknown): void {
-  if (!Array.isArray(value)) return;
-  for (let index = 0; index < value.length; index += 1) {
-    const item: unknown = value[index];
-    if (!item || typeof item !== "object") continue;
-    if ("img" in item) addAssetKey(target, item.img);
-    if ("imgFile" in item) addAssetKey(target, item.imgFile);
+function collectOrderSettingKeys(
+  target: Set<string>,
+  value: SettingRecord["value"],
+): void {
+  const parsed = characterOrderIconListSchema.safeParse(value);
+  if (!parsed.success) return;
+  for (const item of parsed.data) {
+    if (typeof item === "string") continue;
+    addAssetKey(target, item.img);
+    addAssetKey(target, item.imgFile);
   }
 }
 
 function collectSettingAssetKeys(
   target: Set<string>,
-  record: BackupAssetReferenceRecord,
+  record: SettingRecord,
 ): void {
-  const value = record.value;
   if (record.key === "personas") {
-    collectPersonaIconKeys(target, value);
+    collectPersonaSettingKeys(target, record.value);
     return;
   }
   if (record.key === "userIcon" || record.key === "customBackground") {
-    addAssetKey(target, value);
+    if (typeof record.value === "string") addAssetKey(target, record.value);
     return;
   }
-  if (record.key === "characterOrder") collectOrderItemKeys(target, value);
+  if (record.key === "characterOrder") {
+    collectOrderSettingKeys(target, record.value);
+  }
 }
 
+/**
+ * Collects essential `assets/...` keys referenced by one streamed SQL backup record.
+ * 스트리밍 SQL 백업 레코드 하나에서 참조하는 필수 `assets/...` 키를 수집한다.
+ *
+ * @param target - Destination set of essential asset keys. 필수 에셋 키를 담을 집합.
+ * @param record - Streamed backup SQL record. 스트리밍된 백업 SQL 레코드.
+ */
 export function collectStreamedEssentialAssetKeys(
   target: Set<string>,
-  record: BackupAssetReferenceRecord,
+  record: LegacyBackupSqlRecord,
 ): void {
   if (record.type === "setting") {
     collectSettingAssetKeys(target, record);
     return;
   }
-
-  const data = parseAssetReferenceData(record.data);
-  if (!data) return;
-  if (record.type === "module") addAssetKey(target, data.icon);
-  else if (record.type === "preset") addAssetKey(target, data.image);
-  else if (record.type === "character") addAssetKey(target, data.image);
+  if (
+    record.type !== "module" &&
+    record.type !== "preset" &&
+    record.type !== "character"
+  ) {
+    return;
+  }
+  const parsed = assetRecordImageSchema.safeParse(record.data);
+  if (!parsed.success) return;
+  if (record.type === "module") addAssetKey(target, parsed.data.icon);
+  else addAssetKey(target, parsed.data.image);
 }
 
 /** Asset-bearing subset of the Risu database used for essential-scope filtering. */
 export interface AssetScopedDatabase {
-  characters?: Array<{ image?: unknown } | null>;
-  personas?: Array<{ icon?: unknown } | null>;
-  userIcon?: unknown;
-  customBackground?: unknown;
-  modules?: Array<{ icon?: unknown } | null>;
-  characterOrder?: Array<string | { img?: unknown; imgFile?: unknown } | null>;
-  botPresets?: Array<{ image?: unknown } | null>;
+  characters?: Array<{ image?: string | null } | null>;
+  personas?: Array<{ icon?: string | null } | null>;
+  userIcon?: string | null;
+  customBackground?: string | null;
+  modules?: Array<{ icon?: string | null } | null>;
+  characterOrder?: Array<
+    string | { img?: string | null; imgFile?: string | null } | null
+  >;
+  botPresets?: Array<{ image?: string | null } | null>;
 }
 
 function collectCharacterPersonaKeys(

@@ -1,32 +1,51 @@
 import { v4 } from "uuid";
 import { isTauri } from "src/ts/core/platform";
 import { sleep } from "src/ts/util/util";
-import { parseJsonTextObject, parseRpcMessage } from "./mcpParsing.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
+import { parseRpcFromText } from "./mcpParsing.ts";
 import { MCPClient, type JsonRPC } from "./mcplib";
 
 export type StdioMcpResolution =
   | { kind: "url"; url: string }
   | { kind: "client"; client: MCPClient };
 
-function parseCommandArgs(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.map((item) =>
-      typeof item === "string" ? item : String(item),
-    );
-  }
-  return [typeof value === "string" ? value : String(value)];
-}
+const commandArgSchema = z.union([z.string(), z.number(), z.boolean()]);
 
-function parseEnv(value: unknown): Record<string, string> {
-  const obj = parseJsonObject(value);
-  if (!obj) return {};
-  const env: Record<string, string> = {};
-  for (const [key, raw] of Object.entries(obj)) {
-    if (typeof raw === "string") env[key] = raw;
-    else if (raw !== null) env[key] = String(raw);
+const commandArgsSchema = z
+  .union([z.array(commandArgSchema), commandArgSchema])
+  .transform((value) => {
+    const items = Array.isArray(value) ? value : [value];
+    return items.map((item) => String(item));
+  });
+
+const envSchema = z
+  .record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  )
+  .transform((entries) => {
+    const env: Record<string, string> = {};
+    for (const [key, raw] of Object.entries(entries)) {
+      if (typeof raw === "string") env[key] = raw;
+      else if (raw !== null) env[key] = String(raw);
+    }
+    return env;
+  });
+
+const stdioMcpConfigSchema = z.strictObject({
+  url: z.string().optional(),
+  command: z.string().optional(),
+  args: commandArgsSchema.optional(),
+  env: envSchema.default({}),
+});
+
+function parseStdioMcpConfig(text: string) {
+  try {
+    const parsed = stdioMcpConfigSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
-  return env;
 }
 
 type PingState = { gotPong: boolean };
@@ -73,8 +92,7 @@ async function createStdioClient(
     console.log("MCP JSON:", line);
     try {
       const text = typeof line === "string" ? line : String(line);
-      const raw: unknown = JSON.parse(text);
-      const data = parseRpcMessage(raw);
+      const data = parseRpcFromText(text);
       if (!data) return;
       if (typeof data.id === "string" && pingIds.includes(data.id)) {
         pingState.gotPong = true;
@@ -116,25 +134,17 @@ export async function resolveStdioMcp(
   mcp: string,
 ): Promise<StdioMcpResolution> {
   const MCPJSON = mcp.slice("stdio:".length);
-  const data = parseJsonTextObject(MCPJSON);
+  const data = parseStdioMcpConfig(MCPJSON);
   if (!data) throw new Error("MCP JSON does not contain a valid URL");
-  const url = data.url;
-  if (url) {
-    if (typeof url !== "string") {
-      throw new Error("MCP JSON does not contain a valid URL");
-    }
-    return { kind: "url", url };
-  }
-  const command = data.command;
-  const argsValue = data.args;
-  if (!command || !argsValue) {
+  if (data.url) return { kind: "url", url: data.url };
+  if (!data.command || !data.args) {
     throw new Error("MCP JSON does not contain a valid URL");
   }
-  if (typeof command !== "string") {
-    throw new Error("MCP JSON does not contain a valid URL");
-  }
-  const args = parseCommandArgs(argsValue);
-  const env = parseEnv(data.env);
-  const client = await createStdioClient(mcp, command, args, env);
+  const client = await createStdioClient(
+    mcp,
+    data.command,
+    data.args,
+    data.env,
+  );
   return { kind: "client", client };
 }

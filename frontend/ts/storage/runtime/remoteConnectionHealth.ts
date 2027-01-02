@@ -1,6 +1,8 @@
 import type { RemoteStorageProfile } from "./storageProfile";
 import { describeStorageStartupError } from "./storageProfileGate";
 
+type StorageFailureValue = Error | string | null;
+
 export interface RemoteConnectionHealthMonitorOptions {
   readonly getRemoteProfile: () => RemoteStorageProfile | null;
   readonly probeServer: () => Promise<void>;
@@ -16,7 +18,7 @@ export interface RemoteConnectionHealthMonitorOptions {
 
 export interface RemoteConnectionHealthMonitor {
   markConnected(): void;
-  recordAttemptFailure(error: unknown): Promise<void>;
+  recordAttemptFailure(error: StorageFailureValue): Promise<void>;
   getReconnectDelayMs(): number;
   resetFailures(): void;
 }
@@ -60,7 +62,7 @@ export function createRemoteConnectionHealthMonitor(
    */
   async function runProbe(
     profile: RemoteStorageProfile,
-    fallbackError: unknown,
+    fallbackError: StorageFailureValue,
   ): Promise<void> {
     if (activeProbe) return await activeProbe;
     const task = (async () => {
@@ -85,7 +87,7 @@ export function createRemoteConnectionHealthMonitor(
       options.onRecovered();
     },
 
-    async recordAttemptFailure(error: unknown): Promise<void> {
+    async recordAttemptFailure(error: StorageFailureValue): Promise<void> {
       consecutiveFailures += 1;
       if (consecutiveFailures < failureThreshold) return;
       const profile = options.getRemoteProfile();

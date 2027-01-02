@@ -18,7 +18,7 @@ export class MinCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
-      const val = args.length > 1 ? args : ctx.parseArray(args[0]);
+      const val = args.length > 1 ? args : Array.from(ctx.parseArray(args[0]));
       return Math.min(
         ...val.map((f) => {
           const num = Number(f);

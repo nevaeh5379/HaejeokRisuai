@@ -1,11 +1,12 @@
-import type { JsonObject, JsonValue } from "./json";
 import type {
   ActiveChatView,
   CBSRegisterArg,
   CbsCharacter,
   CbsCharacterEntry,
   CbsChatFields,
+  CbsArray,
   CbsChatTarget,
+  CbsDict,
   CbsLoreBook,
   CbsModelInfo,
   CbsModule,
@@ -129,7 +130,7 @@ export class CbsContext {
    * @param arr - Array to serialize. 문자열로 변환할 배열.
    * @returns Serialized CBS array string. 직렬화된 CBS 배열 문자열.
    */
-  makeArray(arr: JsonValue[]): string {
+  makeArray(arr: CbsArray): string {
     return this.host.makeArray(arr);
   }
 
@@ -151,7 +152,7 @@ export class CbsContext {
    * @param str - CBS array string. CBS 배열 문자열.
    * @returns Parsed array (empty array if invalid). 파싱된 배열, 형식이 잘못되면 빈 배열.
    */
-  parseArray(str: string): JsonValue[] {
+  parseArray(str: string): CbsArray {
     return this.host.parseArray(str);
   }
 
@@ -162,7 +163,7 @@ export class CbsContext {
    * @param str - CBS dictionary string. CBS 딕셔너리 문자열.
    * @returns Parsed object (empty object if invalid). 파싱된 객체, 형식이 잘못되면 빈 객체.
    */
-  parseDict(str: string): JsonObject {
+  parseDict(str: string): CbsDict {
     return this.host.parseDict(str);
   }
 
@@ -390,7 +391,7 @@ export class CbsContext {
   pickRandomItem(matcherArg: matcherArg, args: string[], rand: number): string {
     if (args.length === 0) return rand.toString();
 
-    let arr: JsonValue[];
+    let arr: CbsArray;
     if (args.length === 1) {
       if (args[0].startsWith("[") && args[0].endsWith("]")) {
         arr = this.parseArray(args[0]);
@@ -404,7 +405,7 @@ export class CbsContext {
     const index = matcherArg.tokenizeAccurate
       ? 0
       : Math.floor(rand * arr.length);
-    const element = arr[index];
+    const element = arr.at(index);
     return typeof element === "string"
       ? element.replace(/§X/g, ",")
       : JSON.stringify(element);

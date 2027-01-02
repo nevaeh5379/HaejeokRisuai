@@ -78,7 +78,7 @@
             </div>
             <div class="flex flex-wrap w-full flex-row gap-1 mt-2">
                 <span class="text-textcolor2" use:tooltip={m.popularityLevelDesc()}>
-                    {m.popularityLevel().replace('{}', openedData.download.toString())}
+                    {m.popularityLevel().replace('{}', openedData.download)}
                 </span>
                 
                 <div class="border-l-selected border-l ml-1 mr-1"></div>

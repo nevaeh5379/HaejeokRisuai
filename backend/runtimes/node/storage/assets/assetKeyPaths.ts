@@ -57,20 +57,21 @@ export function resolveAssetHexPath(
 
 /** Normalizes a thumbnail dimension into an integer within bounds. 썸네일 치수를 범위 내 정수로 정규화한다. */
 export function normalizeThumbnailDimension(
-  value?: unknown,
+  value?: number,
   fallback: number = 128,
 ): number {
-  const parsed: number = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, 4096);
+  if (value === undefined || !Number.isSafeInteger(value) || value < 1) {
+    return fallback;
+  }
+  return Math.min(value, 4096);
 }
 
 /** Builds the cached thumbnail file path for a hex asset and size. 16진수 자산과 크기의 캐시 썸네일 파일 경로를 생성한다. */
 export function resolveThumbnailCachePath(
   thumbDir: string,
   hexPath?: string | null,
-  width?: unknown,
-  height?: unknown,
+  width?: number,
+  height?: number,
 ): string | null {
   const filename = normalizeAssetHexFilename(hexPath);
   if (!filename) return null;

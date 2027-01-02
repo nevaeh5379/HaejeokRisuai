@@ -1,4 +1,22 @@
 import { z } from "zod";
+import {
+  authorNoteRecordSchema,
+  branchRecordSchema,
+  pluginStorageValueSchema,
+} from "../../../protocol/domain/restoreRecord.ts";
+import {
+  characterDataSchema,
+  chatDataSchema,
+  messageDataSchema,
+  moduleDataSchema,
+  pluginDataSchema,
+  presetDataSchema,
+} from "../../../protocol/domain/recordSchemas.ts";
+import {
+  nonNegativeSafeIntegerSchema,
+  positiveSafeIntegerSchema,
+} from "../../../protocol/domain/primitives.ts";
+import { settingValueSchema } from "../../../protocol/domain/settingSchema.ts";
 import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
 
 export const PREFIX = "database.stream/";
@@ -8,89 +26,116 @@ export const DB_STREAM_VERSION = "1.1" as const;
 
 export type BackupRecord = LegacyBackupSqlRecord;
 
-const backupMetaRecordSchema = z.looseObject({
+const backupMetaRecordSchema = z.object({
   type: z.literal("meta"),
   formatVersion: z.literal(1),
   revision: z.number(),
 });
-const backupAuthorNoteRecordSchema = z.looseObject({
+export const backupAuthorNoteDataSchema = authorNoteRecordSchema;
+export type BackupAuthorNoteData = z.infer<typeof backupAuthorNoteDataSchema>;
+export type BackupModuleData = z.infer<typeof moduleDataSchema>;
+export type BackupPresetData = z.infer<typeof presetDataSchema>;
+
+const backupAuthorNoteRecordSchema = z.object({
   type: z.literal("author-note"),
-  data: z.object({
-    id: z.string(),
-    name: z.string(),
-    content: z.string(),
-    contentHash: z.string(),
-    updatedAt: z.number(),
-  }),
+  data: backupAuthorNoteDataSchema,
 });
-const backupAuthorNoteSettingsRecordSchema = z.looseObject({
+const backupAuthorNoteSettingsRecordSchema = z.object({
   type: z.literal("author-note-settings"),
   allowScriptWrite: z.boolean(),
 });
-const backupKeyValueRecordSchema = z.looseObject({
+const backupKeyValueRecordSchema = z.object({
   type: z.literal("setting"),
   key: z.string(),
-  value: z.unknown(),
+  value: settingValueSchema.nonoptional(),
 });
-const backupPluginStorageRecordSchema = z.looseObject({
+const backupPluginStorageRecordSchema = z.object({
   type: z.literal("plugin-storage"),
   key: z.string(),
-  value: z.unknown(),
+  value: pluginStorageValueSchema,
 });
-const backupPluginRecordSchema = z.looseObject({
+const backupPluginRecordSchema = z.object({
   type: z.literal("plugin"),
   position: z.number(),
   id: z.string(),
-  data: z.unknown(),
+  data: pluginDataSchema,
   script: z.string(),
 });
-const backupPositionedRecordSchema = z.looseObject({
-  type: z.enum(["module", "preset", "character"]),
+const backupModuleRecordSchema = z.object({
+  type: z.literal("module"),
   position: z.number(),
   id: z.string(),
-  data: z.unknown(),
+  data: moduleDataSchema,
 });
-const backupChatRecordSchema = z.looseObject({
+const backupPresetRecordSchema = z.object({
+  type: z.literal("preset"),
+  position: z.number(),
+  id: z.string(),
+  data: presetDataSchema,
+});
+const backupCharacterRecordSchema = z.object({
+  type: z.literal("character"),
+  position: z.number(),
+  id: z.string(),
+  data: characterDataSchema,
+});
+const backupChatRecordSchema = z.object({
   type: z.literal("chat"),
   characterId: z.string(),
   position: z.number(),
   id: z.string(),
-  data: z.unknown(),
+  data: chatDataSchema,
 });
-const backupBranchRecordSchema = z.looseObject({
+export const backupBranchDataSchema = branchRecordSchema;
+export type BackupBranchData = z.infer<typeof backupBranchDataSchema>;
+const backupBranchRecordSchema = z.object({
   type: z.literal("branch"),
   chatId: z.string(),
-  data: z.unknown(),
+  data: backupBranchDataSchema,
 });
-const backupActiveBranchRecordSchema = z.looseObject({
+const backupActiveBranchRecordSchema = z.object({
   type: z.literal("active-branch"),
   chatId: z.string(),
   branchId: z.string(),
 });
-const backupMessageRecordSchema = z.looseObject({
+const backupMessageRecordSchema = z.object({
   type: z.literal("message"),
   chatId: z.string(),
   id: z.string(),
   position: z.number(),
-  parentMessageId: z.string().optional(),
+  parentMessageId: z
+    .string()
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional(),
   originBranchId: z.string(),
-  data: z.unknown(),
+  data: messageDataSchema,
 });
 
 /** Validates every portable database record variant. */
-const backupRecordSchema = z.union([
+export const backupRecordSchema = z.discriminatedUnion("type", [
   backupMetaRecordSchema,
   backupAuthorNoteRecordSchema,
   backupAuthorNoteSettingsRecordSchema,
   backupKeyValueRecordSchema,
   backupPluginStorageRecordSchema,
   backupPluginRecordSchema,
-  backupPositionedRecordSchema,
+  backupModuleRecordSchema,
+  backupPresetRecordSchema,
+  backupCharacterRecordSchema,
   backupChatRecordSchema,
   backupBranchRecordSchema,
   backupActiveBranchRecordSchema,
   backupMessageRecordSchema,
 ]);
+export type ParsedBackupRecord = z.infer<typeof backupRecordSchema>;
+
+/** Validated fragment whose records carry concrete Zod-inferred payload types. */
+export interface ParsedFragment {
+  format: "haejeok-stream-fragment";
+  index: number;
+  records: ParsedBackupRecord[];
+}
 
 export interface LegacyFragment {
   format: "risu-portable-database-fragment";
@@ -130,33 +175,9 @@ export interface ReadFragmentOptions {
   expectedIndex?: number;
 }
 
-function isPositiveInteger(value: unknown): boolean {
-  return (
-    typeof value === "number" && Number.isSafeInteger(value) && value > 0
-  );
-}
+const nonNegativeSafeIntSchema = nonNegativeSafeIntegerSchema;
 
-function parsePositiveInteger(value: unknown): number | null {
-  if (
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value <= 0
-  ) {
-    return null;
-  }
-  return value;
-}
-
-function parseNonNegativeInteger(value: unknown): number | null {
-  if (
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < 0
-  ) {
-    return null;
-  }
-  return value;
-}
+const positiveSafeIntSchema = positiveSafeIntegerSchema;
 
 const supportedRecordTypes: readonly BackupRecord["type"][] = [
   "meta",
@@ -174,115 +195,152 @@ const supportedRecordTypes: readonly BackupRecord["type"][] = [
   "message",
 ];
 
+const supportedRecordTypeSet = new Set<string>(supportedRecordTypes);
 
-function parseCounts(value: unknown): Manifest["counts"] | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
+const manifestCountsSchema = z
+  .record(z.string(), nonNegativeSafeIntSchema)
+  .refine(
+    (counts) =>
+      Object.entries(counts).every(
+        ([type, count]) => supportedRecordTypeSet.has(type) || count === 0,
+      ),
+    { message: "Manifest contains unsupported non-zero record type count" },
+  );
+
+const recordBatchSchema = z
+  .array(backupRecordSchema)
+  .min(1)
+  .max(MAX_FRAGMENT_RECORDS);
+
+/**
+ * Validates either the current or legacy portable-database stream fragment envelope.
+ * 현재 또는 레거시 포터블 데이터베이스 스트림 프래그먼트 엔벨로프를 검증한다.
+ */
+export const fragmentEnvelopeSchema = z.discriminatedUnion("format", [
+  z.object({
+    format: z.literal("haejeok-stream-fragment"),
+    index: positiveSafeIntSchema,
+    records: recordBatchSchema,
+  }),
+  z.object({
+    format: z.literal("risu-portable-database-fragment"),
+    version: z.literal(1),
+    index: positiveSafeIntSchema,
+    records: recordBatchSchema,
+  }),
+]);
+
+export type FragmentEnvelopeInput = z.infer<typeof fragmentEnvelopeSchema>;
+
+const manifestFieldsShape = {
+  revision: nonNegativeSafeIntSchema,
+  totalFragments: positiveSafeIntSchema,
+  totalRecords: positiveSafeIntSchema,
+  counts: manifestCountsSchema,
+};
+
+/**
+ * Validates either the current or legacy portable-database stream manifest envelope.
+ * 현재 또는 레거시 포터블 데이터베이스 스트림 매니페스트 엔벨로프를 검증한다.
+ */
+export const manifestSchema = z.discriminatedUnion("format", [
+  z.object({
+    format: z.literal("haejeok-stream-manifest"),
+    version: z.literal(DB_STREAM_VERSION),
+    complete: z.literal(true).optional(),
+    ...manifestFieldsShape,
+  }),
+  z.object({
+    format: z.literal("risu-portable-database-stream"),
+    version: z.literal(1),
+    complete: z.literal(true),
+    ...manifestFieldsShape,
+  }),
+]);
+
+export type StreamManifestInput = z.infer<typeof manifestSchema>;
+
+function toManifestCounts(rawCounts: Record<string, number>): Manifest["counts"] {
   const counts: Manifest["counts"] = {};
-  for (const [type, count] of Object.entries(value)) {
-    const parsedCount = parseNonNegativeInteger(count);
-    if (parsedCount === null) return null;
-    const match = supportedRecordTypes.find(
-      (candidate) => candidate === type,
-    );
-    if (match !== undefined) {
-      counts[match] = parsedCount;
-    } else if (parsedCount !== 0) {
-      return null;
+  for (const type of supportedRecordTypes) {
+    if (Object.hasOwn(rawCounts, type)) {
+      counts[type] = rawCounts[type];
     }
   }
   return counts;
 }
 
-function parseRecordBatch(value: unknown): BackupRecord[] | null {
-  if (!Array.isArray(value)) return null;
-  if (value.length === 0 || value.length > MAX_FRAGMENT_RECORDS) return null;
-  const records: BackupRecord[] = [];
-  for (let index = 0; index < value.length; index += 1) {
-    const parsed = backupRecordSchema.safeParse(value[index]);
-    if (!parsed.success) return null;
-    records.push(parsed.data);
-  }
-  return records;
-}
-
-function isFragmentFormat(value: object): boolean {
-  if (!("format" in value)) return false;
-  const format = value.format;
-  if (format === "haejeok-stream-fragment") {
-    // Version 1.1 belongs to the manifest; fragments carry no version field.
-    return !("version" in value);
-  }
-  if (format === "risu-portable-database-fragment") {
-    return ("version" in value) && value.version === 1;
-  }
-  return false;
-}
-
-function parseFragmentFields(
-  value: object,
-  expectedIndex: number | undefined,
-): Fragment | null {
-  if (!("index" in value) || !("records" in value)) return null;
-  const index = parsePositiveInteger(value.index);
-  if (index === null) return null;
-  if (expectedIndex !== undefined && index !== expectedIndex) return null;
-  const records = parseRecordBatch(value.records);
-  if (records === null) return null;
-  // Normalize legacy envelopes without duplicating the bounded record array.
-  return Fragment.create(index, records);
-}
-
-function isManifestFormat(value: object): boolean {
-  if (!("format" in value)) return false;
-  const format = value.format;
-  if (format === "haejeok-stream-manifest") {
-    return (
-      ("version" in value) &&
-      value.version === DB_STREAM_VERSION &&
-      (!("complete" in value) || value.complete === true)
-    );
-  }
-  if (format === "risu-portable-database-stream") {
-    return (
-      ("version" in value) &&
-      value.version === 1 &&
-      ("complete" in value) &&
-      value.complete === true
-    );
-  }
-  return false;
-}
-
-function parseManifestFields(value: object): Manifest | null {
+/**
+ * Converts a validated fragment envelope into a normalized {@link ParsedFragment},
+ * returning `null` if `options.expectedIndex` does not match.
+ * 검증된 프래그먼트 엔벨로프를 정규화된 {@link ParsedFragment}로 변환하며,
+ * `options.expectedIndex`가 불일치하면 `null`을 반환한다.
+ *
+ * @param parsed - Schema-validated fragment envelope. 스키마 검증을 통과한 프래그먼트 엔벨로프.
+ * @param options - Optional expected fragment index check. 선택적 기대 프래그먼트 인덱스 검사.
+ * @returns Normalized parsed fragment, or `null` on index mismatch. 정규화된 파싱 프래그먼트 또는 인덱스 불일치 시 `null`.
+ */
+export function toParsedFragment(
+  parsed: FragmentEnvelopeInput,
+  options: ReadFragmentOptions = {},
+): ParsedFragment | null {
   if (
-    !("revision" in value) ||
-    !("totalFragments" in value) ||
-    !("totalRecords" in value) ||
-    !("counts" in value)
+    options.expectedIndex !== undefined &&
+    parsed.index !== options.expectedIndex
   ) {
     return null;
   }
-  const revision = parseNonNegativeInteger(value.revision);
-  const totalFragments = parsePositiveInteger(value.totalFragments);
-  const totalRecords = parsePositiveInteger(value.totalRecords);
-  if (revision === null || totalFragments === null || totalRecords === null) {
-    return null;
-  }
-  const counts = parseCounts(value.counts);
-  if (counts === null) return null;
+  return {
+    format: "haejeok-stream-fragment",
+    index: parsed.index,
+    records: parsed.records,
+  };
+}
+
+/**
+ * Converts a validated stream manifest envelope into a normalized {@link Manifest}.
+ * 검증된 스트림 매니페스트 엔벨로프를 정규화된 {@link Manifest}로 변환한다.
+ *
+ * @param parsed - Schema-validated manifest envelope. 스키마 검증을 통과한 매니페스트 엔벨로프.
+ * @returns Normalized manifest. 정규화된 매니페스트.
+ */
+export function normalizeStreamManifest(parsed: StreamManifestInput): Manifest {
   return Manifest.create({
-    revision,
-    totalFragments,
-    totalRecords,
-    counts,
+    revision: parsed.revision,
+    totalFragments: parsed.totalFragments,
+    totalRecords: parsed.totalRecords,
+    counts: toManifestCounts(parsed.counts),
   });
+}
+
+/**
+ * Validates a fragment envelope and returns records with concrete Zod-inferred payload types.
+ * 프래그먼트 엔벨로프를 검증하고 Zod로 추론된 구체 페이로드 타입의 레코드를 반환한다.
+ *
+ * @param value - Candidate fragment payload. 후보 프래그먼트 페이로드.
+ * @param options - Optional expected fragment index check. 선택적 기대 프래그먼트 인덱스 검사.
+ * @returns Validated parsed fragment, or `null` when invalid. 검증된 파싱 프래그먼트 또는 유효하지 않으면 `null`.
+ */
+export function readParsedFragment(
+  value: Fragment | LegacyFragment,
+  options: ReadFragmentOptions = {},
+): ParsedFragment | null {
+  const parsed = fragmentEnvelopeSchema.safeParse(value);
+  if (!parsed.success) return null;
+  return toParsedFragment(parsed.data, options);
+}
+
+function readManifest(
+  value: StreamManifestInput | Manifest | undefined,
+): Manifest | null {
+  const parsed = manifestSchema.safeParse(value);
+  if (!parsed.success) return null;
+  return normalizeStreamManifest(parsed.data);
 }
 
 export const Fragment = {
   name(index: number): string {
-    if (!isPositiveInteger(index)) {
+    if (!positiveSafeIntSchema.safeParse(index).success) {
       throw new TypeError("Database backup fragment index must be positive");
     }
 
@@ -293,12 +351,12 @@ export const Fragment = {
     const match = /^database\.stream\/([0-9]{12})\.risudat$/.exec(name);
     if (!match) return null;
     const index = Number(match[1]);
-    return isPositiveInteger(index) ? index : null;
+    return positiveSafeIntSchema.safeParse(index).success ? index : null;
   },
 
   /** Builds the envelope without copying record payloads. */
   create(index: number, records: BackupRecord[]): Fragment {
-    if (!isPositiveInteger(index)) {
+    if (!positiveSafeIntSchema.safeParse(index).success) {
       throw new TypeError("Database backup fragment index must be positive");
     }
 
@@ -310,16 +368,7 @@ export const Fragment = {
   },
 
   /** Restore consumers validate individual records and sequencing. */
-  read(
-    value: unknown,
-    { expectedIndex }: ReadFragmentOptions = {},
-  ): Fragment | null {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return null;
-    }
-    if (!isFragmentFormat(value)) return null;
-    return parseFragmentFields(value, expectedIndex);
-  },
+  read: readParsedFragment,
 };
 
 export const Manifest = {
@@ -342,11 +391,5 @@ export const Manifest = {
   },
 
   /** Restore consumers reconcile the summary with received records. */
-  read(value: unknown): Manifest | null {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return null;
-    }
-    if (!isManifestFormat(value)) return null;
-    return parseManifestFields(value);
-  },
+  read: readManifest,
 };

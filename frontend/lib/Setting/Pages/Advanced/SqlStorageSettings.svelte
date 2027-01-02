@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
@@ -20,7 +21,6 @@
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { RemoteDatabaseConfig } from "@risuai/storage-remote/remoteDatabaseAdminClient"
-    import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts"
 
     let config = $state<NodePostgresServerConfig|null>(null)
 
@@ -107,32 +107,6 @@
     }
 
     /**
-     * Coerces a JSON value into a string.
-     * JSON 값을 문자열로 변환함.
-     *
-     * @param value - JSON value to coerce. 변환할 JSON 값.
-     * @returns The string value, or an empty string for other JSON types. 문자열 값이며, 다른 JSON 유형이면 빈 문자열.
-     */
-    function coerceJsonString(value: JsonValue | undefined): string {
-        return typeof value === 'string' ? value : ''
-    }
-
-    /**
-     * Coerces a JSON value into a finite number.
-     * JSON 값을 유한한 숫자로 변환함.
-     *
-     * @param value - JSON value to coerce. 변환할 JSON 값.
-     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값.
-     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값.
-     */
-    function coerceJsonNumber(value: JsonValue | undefined, fallback: number): number {
-        if (typeof value === 'number' || typeof value === 'string') {
-            return coerceNumberValue(value, fallback)
-        }
-        return fallback
-    }
-
-    /**
      * Resolves the vendor whose form should be shown for a database configuration.
      * 데이터베이스 구성에 표시할 제공자를 결정함.
      *
@@ -187,7 +161,7 @@
             revisions = config.enabled ? await storage.sql.revision.list(20) : []
             tokenUsage = config.enabled ? await storage.sql.stats.tokenUsage() : []
         } catch (error) {
-            loadError = `${error}`
+            loadError = describeBoundaryError(error)
         } finally {
             busy = false
         }
@@ -315,46 +289,28 @@
      * @param params - Vendor connection parameters. 벤더 연결 매개변수.
      * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체.
      */
-    /**
-     * Converts the string fields of vendor connection parameters into a JSON object.
-     * 벤더 연결 매개변수의 문자열 필드를 JSON 객체로 변환함.
-     *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
-     * @returns JSON object containing only defined string parameters. 정의된 문자열 매개변수만 담은 JSON 객체.
-     */
-    function toBackupStringParams(params: SqlVendorConnectionParams): JsonObject {
-        const result: JsonObject = {}
-        if (params.connectionString !== undefined) result.connectionString = params.connectionString
-        if (params.server !== undefined) result.server = params.server
-        if (params.database !== undefined) result.database = params.database
-        if (params.user !== undefined) result.user = params.user
-        if (params.password !== undefined) result.password = params.password
-        if (params.tnsAlias !== undefined) result.tnsAlias = params.tnsAlias
-        if (params.walletPath !== undefined) result.walletPath = params.walletPath
-        if (params.walletPassword !== undefined) result.walletPassword = params.walletPassword
-        return result
-    }
-
-    /**
-     * Converts the numeric fields of vendor connection parameters into a JSON object.
-     * 벤더 연결 매개변수의 숫자 필드를 JSON 객체로 변환함.
-     *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
-     * @returns JSON object containing only defined numeric parameters. 정의된 숫자 매개변수만 담은 JSON 객체.
-     */
-    function toBackupNumericParams(params: SqlVendorConnectionParams): JsonObject {
-        const result: JsonObject = {}
-        if (params.port !== undefined) result.port = params.port
-        if (params.poolMax !== undefined) result.poolMax = params.poolMax
-        return result
-    }
-
-    function toBackupParamsJson(params: SqlVendorConnectionParams): JsonObject {
-        return { ...toBackupStringParams(params), ...toBackupNumericParams(params) }
-    }
-
     function isBackupParamsComplete(vendor: DbVendor): boolean {
         return isSqlVendorParamsComplete(vendor, getBackupFormValues(vendor))
+    }
+
+    /**
+     * Fills the vendor-specific backup form fields from typed connection params.
+     * 타입화된 연결 파라미터로 벤더별 백업 폼 필드를 채움.
+     *
+     * @param vendor - Selected SQL vendor. 선택된 SQL 벤더.
+     * @param p - Connection parameters. 연결 파라미터.
+     */
+    function applyBackupVendorParams(vendor: DbVendor, p: SqlVendorConnectionParams): void {
+        if (vendor === 'oracle') {
+            backupOracleUser = p.user ?? ''
+            backupOracleTnsAlias = p.tnsAlias ?? ''
+            backupOracleWalletPath = p.walletPath ?? ''
+        } else if (vendor === 'azure') {
+            backupAzureHost = p.server ?? ''
+            backupAzureDatabase = p.database ?? ''
+            backupAzureUsername = p.user ?? ''
+            backupAzurePort = coerceNumberValue(p.port, 1433)
+        }
     }
 
     /**
@@ -365,18 +321,10 @@
      */
     function applyBackupConfigToForm(backupConfig: NodeBackupConfig): void {
         backupVendor = backupConfig.vendor
-        const p = backupConfig.params
-        backupPgConnectionString = coerceJsonString(p.connectionString)
-        backupPoolMax = coerceJsonNumber(p.poolMax, 10)
-        if (backupConfig.vendor === 'oracle') {
-            backupOracleUser = coerceJsonString(p.user)
-            backupOracleTnsAlias = coerceJsonString(p.tnsAlias)
-            backupOracleWalletPath = coerceJsonString(p.walletPath)
-        } else if (backupConfig.vendor === 'azure') {
-            backupAzureHost = coerceJsonString(p.server)
-            backupAzureDatabase = coerceJsonString(p.database)
-            backupAzureUsername = coerceJsonString(p.user)
-            backupAzurePort = coerceJsonNumber(p.port, 1433)
+        backupPgConnectionString = backupConfig.params.connectionString ?? ''
+        backupPoolMax = coerceNumberValue(backupConfig.params.poolMax, 10)
+        if (backupConfig.vendor) {
+            applyBackupVendorParams(backupConfig.vendor, backupConfig.params)
         }
         backupMirroring = backupConfig.mirroring.enabled
         backupSnapshotEnabled = backupConfig.snapshot.enabled
@@ -393,7 +341,7 @@
         } catch (error) {
             // /api/db-backup 미지원(구버전) 서버일 수 있음
             backup = null
-            backupLoadError = `${error}`
+            backupLoadError = describeBoundaryError(error)
         }
     }
 
@@ -437,7 +385,7 @@
         try {
             backup = await getNodeStorage().sql.configureBackup({
                 vendor: backupVendor,
-                params: toBackupParamsJson(buildBackupParams(backupVendor)),
+                params: buildBackupParams(backupVendor),
                 mirroring: { enabled: backupMirroring },
                 snapshot: { enabled: backupSnapshotEnabled, intervalMinutes: backupSnapshotInterval },
             })

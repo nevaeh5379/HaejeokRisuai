@@ -56,7 +56,10 @@ function isLocalNetworkHost(hostname: string): boolean {
   return false;
 }
 
-export function normalizeHubProxyTarget(raw: unknown, base = HUB_URL): string | null {
+export function normalizeHubProxyTarget(
+  raw: string | null | undefined,
+  base = HUB_URL,
+): string | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
   try {
     const hub = new URL(HUB_URL);
@@ -71,7 +74,7 @@ export function normalizeHubProxyTarget(raw: unknown, base = HUB_URL): string | 
   }
 }
 
-export function sanitizeTargetUrl(raw: unknown): string | null {
+export function sanitizeTargetUrl(raw: string | null | undefined): string | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
   try {
     const parsed = new URL(raw);

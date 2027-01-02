@@ -1,10 +1,11 @@
 //TODO Files requiring code review
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
+import type { SqlBindValue } from "../../common/sqlDialect.ts";
 import {
   SqliteWriteQueue,
   copyRows,
   type ISqliteExecutor,
+  type SqliteRow,
   type SqliteRunResult,
 } from "./executor.ts";
 
@@ -28,7 +29,7 @@ function createRawExecutor(db: DatabaseSync): ISqliteExecutor {
     query(
       sql: string,
       params?: readonly SqlBindValue[],
-    ): Promise<JsonObject[]> {
+    ): Promise<SqliteRow[]> {
       const stmt = db.prepare(sql);
       return Promise.resolve(copyRows(stmt.all(...normalizeBind(params))));
     },

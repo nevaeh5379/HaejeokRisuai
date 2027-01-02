@@ -2,7 +2,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import type { triggerEffectV2 } from "../../../../shared/protocol/domain/triggers.ts";
 import type { EffectHandlerEntry } from "./triggerEffectTypes";
 import type { TriggerRuntime } from "./triggerRuntime";
-import { getArrayItem, optionalString } from "./triggerJson";
+import { getArrayItem } from "./triggerJson";
 
 type EffectLike = Parameters<EffectHandlerEntry[1]>[2];
 
@@ -90,8 +90,7 @@ function handleGetAllLorebooks(
   for (let i = 0; i < lore.length; i++) {
     const entry = getArrayItem(lore, i);
     if (!entry) continue;
-    const content = optionalString(entry.content);
-    if (content !== undefined) allPrompts.push(content);
+    allPrompts.push(entry.content);
   }
   runtime.setVarText(effect.outputVar, JSON.stringify(allPrompts));
 }
@@ -108,8 +107,7 @@ function handleGetLorebookByName(
   for (let i = 0; i < lore.length; i++) {
     const entry = getArrayItem(lore, i);
     if (!entry) continue;
-    const comment = optionalString(entry.comment);
-    if (comment !== undefined && regex.test(comment)) matchingIndices.push(i);
+    if (regex.test(entry.comment)) matchingIndices.push(i);
   }
   runtime.setVarText(effect.outputVar, JSON.stringify(matchingIndices));
 }
@@ -122,8 +120,7 @@ function handleGetLorebookByIndex(
   const lore = runtime.ensureGlobalLore();
   const index = runtime.resolveNumber(effect.index, effect.indexType);
   const entry = getLoreEntryAt(lore, index);
-  const content = entry ? optionalString(entry.content) : undefined;
-  runtime.setVarText(effect.outputVar, content ?? "null");
+  runtime.setVarText(effect.outputVar, entry?.content ?? "null");
 }
 
 function handleCreateLorebook(

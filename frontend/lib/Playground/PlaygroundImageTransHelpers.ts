@@ -107,14 +107,14 @@ export const MANUAL_PROMPT = `extract text from the image, and translate it to {
   "\\n",
 );
 
-const manualTranslationSchema = z.looseObject({
+const manualTranslationSchema = z.strictObject({
   bg_hex_color: z.string(),
   text_hex_color: z.string(),
   content: z.string(),
   translation: z.string(),
 });
 
-const imageTransEntrySchema = z.looseObject({
+const imageTransEntrySchema = z.strictObject({
   x_min: z.number(),
   y_min: z.number(),
   x_max: z.number(),
@@ -239,8 +239,9 @@ export function buildImageTranslationRequest(
 export function parseManualTranslation(
   rawResult: string,
 ): ManualTranslation {
-  const parsed: unknown = JSON.parse(jsonOutputTrimmer(rawResult));
-  const validated = manualTranslationSchema.parse(parsed);
+  const validated = manualTranslationSchema.parse(
+    JSON.parse(jsonOutputTrimmer(rawResult)),
+  );
   return {
     bg_hex_color: validated.bg_hex_color,
     text_hex_color: validated.text_hex_color,
@@ -283,8 +284,7 @@ export function parseStoredEntries(output: string): ImageTransEntry[] {
     return [];
   }
   try {
-    const parsed: unknown = JSON.parse(output);
-    const validated = imageTransEntryArraySchema.safeParse(parsed);
+    const validated = imageTransEntryArraySchema.safeParse(JSON.parse(output));
     if (!validated.success) {
       return [];
     }
@@ -303,8 +303,9 @@ export function parseStoredEntries(output: string): ImageTransEntry[] {
  * @throws When the trimmed result is not a valid entry array. 다듬은 결과가 유효한 항목 배열이 아닐 때 발생함.
  */
 export function parseAutoEntries(rawResult: string): ImageTransEntry[] {
-  const parsed: unknown = JSON.parse(jsonOutputTrimmer(rawResult));
-  const validated = imageTransEntryArraySchema.parse(parsed);
+  const validated = imageTransEntryArraySchema.parse(
+    JSON.parse(jsonOutputTrimmer(rawResult)),
+  );
   return validated.map(toStoredEntry);
 }
 

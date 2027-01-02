@@ -19,7 +19,7 @@ const SHUTDOWN_TIMEOUT_MS = 5_000;
  */
 const DATABASE_ENV_KEYS = [
   "DATABASE_URL",
-  "RISU_POSTGRES_BOOTSTRAP_URL",
+  "HAEJEOK_POSTGRES_BOOTSTRAP_URL",
   "AZURE_HOST",
   "AZURE_DATABASE",
   "ORACLE_TNS_ALIAS",
@@ -46,7 +46,7 @@ function createEnv(port: number, savePath: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of DATABASE_ENV_KEYS) delete env[key];
   env.PORT = String(port);
-  env.RISU_SAVE_PATH = savePath;
+  env.HAEJEOK_SAVE_PATH = savePath;
   return env;
 }
 

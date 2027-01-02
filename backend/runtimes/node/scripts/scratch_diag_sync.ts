@@ -114,7 +114,7 @@ async function test() {
   const storage = new OracleStorage({ ...config, enabled: true });
   await storage.initialize();
 
-  const targetFile = process.argv[2] || process.env.RISUAI_BACKUP_PATH;
+  const targetFile = process.argv[2] || process.env.HAEJEOK_BACKUP_PATH;
   if (!targetFile) {
     console.error(
       "Usage: node server/node/scratch_diag_sync.ts <backup-file.bin>",

@@ -1,192 +1,37 @@
-import { z } from "zod";
-import { matchLoreRequest } from "./loreMatch.ts";
+import { matchLoreRequest, type RecursivePrompt } from "./loreMatch.ts";
 import type {
   LoreMatchLog,
-  LoreMatchResult,
   LoreMessage,
+  LoreResolveEntry,
+  LoreResolveQuery,
   LoreResolveResponse,
 } from "../../../../shared/protocol/compute.ts";
 
-const loreMessageSchema = z.object({
-  role: z.unknown().optional(),
-  data: z.unknown().optional(),
-  displayName: z.unknown().optional(),
-});
-
-const loreQuerySchema = z.object({
-  keys: z.unknown().optional(),
-  negative: z.unknown().optional(),
-  all: z.unknown().optional(),
-});
-
-const loreEntrySchema = z.object({
-  index: z.unknown().optional(),
-  activated: z.unknown().optional(),
-  forceState: z.unknown().optional(),
-  alwaysActive: z.unknown().optional(),
-  searchQueries: z.unknown().optional(),
-  scanDepth: z.unknown().optional(),
-  regex: z.unknown().optional(),
-  fullWordMatching: z.unknown().optional(),
-  dontSearchWhenRecursive: z.unknown().optional(),
-  recursive: z.unknown().optional(),
-  content: z.unknown().optional(),
-  source: z.unknown().optional(),
-});
-
-interface LoreQueryView {
-  keys: unknown;
-  negative: boolean;
-  all: unknown;
-}
-
-interface LoreEntryView {
-  index: number;
-  activated: boolean;
-  forceState: unknown;
-  alwaysActive: boolean;
-  searchQueries: LoreQueryView[] | null;
-  scanDepth: unknown;
-  regex: boolean;
-  fullWordMatching: boolean;
-  dontSearchWhenRecursive: boolean;
-  recursive: boolean;
-  content: string;
-  source: string;
-}
-
-interface RecursivePrompt {
-  prompt: string;
-  data: string;
-  source: string;
-}
-
 interface LoreResolveOptions {
-  username?: unknown;
-  charName?: unknown;
+  username?: string;
+  charName?: string;
 }
 
 interface LoreResolveContext {
-  messages: LoreMessage[];
-  username: unknown;
-  charName: unknown;
+  messages: readonly LoreMessage[];
+  username: string;
+  charName: string;
   recursivePrompts: RecursivePrompt[];
   logs: LoreMatchLog[];
 }
 
-interface LoreMatchBridgeRequest {
-  keys: unknown;
-  searchDepth: unknown;
-  regex: boolean;
-  fullWordMatching: boolean;
-  all: unknown;
-  dontSearchWhenRecursive: boolean;
-}
-
-interface LoreMatchBridgeOptions {
-  username: unknown;
-  charName: unknown;
-  recursivePrompts: RecursivePrompt[];
-}
-
-type LoreMatchRunner = (
-  messages: LoreMessage[],
-  request: LoreMatchBridgeRequest,
-  options: LoreMatchBridgeOptions,
-) => LoreMatchResult;
-
-function runMatch(
-  runner: LoreMatchRunner,
-  messages: LoreMessage[],
-  request: LoreMatchBridgeRequest,
-  options: LoreMatchBridgeOptions,
-): LoreMatchResult {
-  return runner(messages, request, options);
-}
-
-function toText(value: unknown): string {
-  return value === undefined || value === null ? "" : String(value);
-}
-
-function toLoreMessage(value: unknown): LoreMessage {
-  const parsed = loreMessageSchema.safeParse(value);
-  if (!parsed.success) {
-    return { role: "", data: "" };
-  }
-  const message: LoreMessage = {
-    role: toText(parsed.data.role),
-    data: toText(parsed.data.data),
-  };
-  const displayName = parsed.data.displayName;
-  if (displayName) message.displayName = toText(displayName);
-  return message;
-}
-
-function toQueryView(value: unknown): LoreQueryView {
-  const parsed = loreQuerySchema.safeParse(value);
-  if (!parsed.success) {
-    return { keys: undefined, negative: false, all: undefined };
-  }
-  return {
-    keys: parsed.data.keys,
-    negative: Boolean(parsed.data.negative),
-    all: parsed.data.all,
-  };
-}
-
-function toQueryViews(value: unknown): LoreQueryView[] | null {
-  if (!Array.isArray(value)) return null;
-  return value.map(toQueryView);
-}
-
-function toEntryView(value: unknown): LoreEntryView {
-  const parsed = loreEntrySchema.safeParse(value);
-  if (!parsed.success) {
-    throw new TypeError("Every lore entry must be an object");
-  }
-  const raw = parsed.data;
-  const index = raw.index;
-  if (typeof index !== "number") {
-    throw new TypeError("Every lore entry index must be a number");
-  }
-  const source = raw.source;
-  return {
-    index,
-    activated: raw.activated !== false,
-    forceState: raw.forceState,
-    alwaysActive: Boolean(raw.alwaysActive),
-    searchQueries: toQueryViews(raw.searchQueries),
-    scanDepth: raw.scanDepth,
-    regex: raw.regex === true,
-    fullWordMatching: raw.fullWordMatching === true,
-    dontSearchWhenRecursive: raw.dontSearchWhenRecursive === true,
-    recursive: Boolean(raw.recursive),
-    content: toText(raw.content),
-    source:
-      source === undefined || source === null
-        ? `lorebook ${index}`
-        : toText(source),
-  };
-}
-
-function queryRejects(query: LoreQueryView, matched: boolean): boolean {
+function queryRejects(query: LoreResolveQuery, matched: boolean): boolean {
   return query.negative ? matched : !matched;
 }
 
 function activateEntry(
-  entry: LoreEntryView,
+  entry: LoreResolveEntry,
   context: LoreResolveContext,
 ): boolean {
   let activated = entry.activated;
-  if (
-    activated &&
-    entry.forceState === "none" &&
-    !entry.alwaysActive &&
-    entry.searchQueries !== null
-  ) {
+  if (activated && entry.forceState === "none" && !entry.alwaysActive) {
     for (const query of entry.searchQueries) {
-      const result = runMatch(
-        matchLoreRequest,
+      const result = matchLoreRequest(
         context.messages,
         {
           keys: query.keys,
@@ -217,7 +62,7 @@ function activateEntry(
 }
 
 function considerEntry(
-  entry: LoreEntryView,
+  entry: LoreResolveEntry,
   context: LoreResolveContext,
   activatedIndexes: Set<number>,
   activationOrder: number[],
@@ -230,38 +75,42 @@ function considerEntry(
     context.recursivePrompts.push({
       prompt: entry.content,
       data: entry.content,
-      source: entry.source,
+      source: entry.source || `lorebook ${entry.index}`,
     });
   }
   return entry.recursive;
 }
 
+/**
+ * Resolves lorebook activation order including recursive passes.
+ * 재귀 패스를 포함해 로어북 활성화 순서를 계산한다.
+ *
+ * @param messages - Ordered chat messages. 정렬된 채팅 메시지 목록.
+ * @param entries - Prepared lorebook entries. 준비된 로어북 항목 목록.
+ * @param options - Speaker name options. 화자 이름 옵션.
+ * @returns Activated entry indexes and match logs. 활성화된 항목 인덱스와 매치 로그.
+ */
 function resolveLoreEntries(
-  messages?: unknown,
-  entries?: unknown,
+  messages: readonly LoreMessage[],
+  entries: readonly LoreResolveEntry[],
   options: LoreResolveOptions = {},
 ): LoreResolveResponse {
-  if (!Array.isArray(messages) || !Array.isArray(entries)) {
-    throw new TypeError("messages and entries must be arrays");
-  }
-
   if (entries.length > 10000) throw new RangeError("Too many lore entries");
 
   const context: LoreResolveContext = {
-    messages: messages.map(toLoreMessage),
-    username: options.username,
-    charName: options.charName,
+    messages,
+    username: options.username ?? "",
+    charName: options.charName ?? "",
     recursivePrompts: [],
     logs: [],
   };
-  const entryViews = entries.map(toEntryView);
   const activatedIndexes = new Set<number>();
   const activationOrder: number[] = [];
   let matching = true;
 
   while (matching) {
     matching = false;
-    for (const entry of entryViews) {
+    for (const entry of entries) {
       if (considerEntry(entry, context, activatedIndexes, activationOrder)) {
         matching = true;
       }

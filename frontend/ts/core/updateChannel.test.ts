@@ -7,13 +7,13 @@ afterEach(() => {
 });
 
 it("defaults to the installed channel and keeps explicit choices across upgrades", async () => {
-  vi.stubEnv("VITE_HAEJEOK_BUILD_TAG", "b8502");
-  vi.stubEnv("VITE_HAEJEOK_STABLE_TAG", "");
+  vi.stubEnv("HAEJEOK_VITE_BUILD_TAG", "b8502");
+  vi.stubEnv("HAEJEOK_VITE_STABLE_TAG", "");
   const build = await import("./updateChannel");
   expect(build.getUpdateChannel()).toBe("build");
   build.setUpdateChannel("build");
   vi.resetModules();
-  vi.stubEnv("VITE_HAEJEOK_STABLE_TAG", "v26.12.1");
+  vi.stubEnv("HAEJEOK_VITE_STABLE_TAG", "v26.12.1");
   const stable = await import("./updateChannel");
   expect((await import("./appVersion")).appVer).toBe("v26.12.1");
   expect(stable.getUpdateChannel()).toBe("build");

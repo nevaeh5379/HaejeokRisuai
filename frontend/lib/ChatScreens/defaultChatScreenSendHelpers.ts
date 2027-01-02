@@ -193,9 +193,18 @@ function buildEmptyInputMessage(
   if (lastMessage?.role === "user") return undefined;
   if (!options.useSayNothing) return undefined;
   return {
+    chatId: crypto.randomUUID(),
+    illustrations: [],
     role: "user",
     data: "*says nothing*",
-    name: options.connectionOpen ? options.activePersonaName : undefined,
+    saying: "",
+    time: Date.now(),
+    generationInfo: {},
+    promptInfo: {},
+    name: options.connectionOpen ? options.activePersonaName : "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
 }
 
@@ -279,21 +288,37 @@ async function buildNonEmptyInputMessage(
   const character = options.currentCharacter;
   const messageName = options.connectionOpen
     ? options.activePersonaName
-    : undefined;
+    : "";
   if (character && !isGroupCharacterLike(character)) {
     const data = await processCharacterInput(options, character, inputText);
     return {
+      chatId: crypto.randomUUID(),
+      illustrations: [],
       role: "user",
       data,
+      saying: "",
       time: Date.now(),
+      generationInfo: {},
+      promptInfo: {},
       name: messageName,
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     };
   }
   return {
+    chatId: crypto.randomUUID(),
+    illustrations: [],
     role: "user",
     data: inputText,
+    saying: "",
     time: Date.now(),
+    generationInfo: {},
+    promptInfo: {},
     name: messageName,
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
 }
 

@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Hono, MiddlewareHandler } from "hono";
-import { z } from "zod";
 import type {
   HypaAction,
+  HypaActionReply,
   HypaAdvanceResult,
   HypaExecutionContext,
   HypaRunResult,
   HypaSession,
   HypaStartRequest,
 } from "./types.ts";
+import { parseHypaContinuationBody } from "../../boundaries/hypa.ts";
+import { withHonoJsonBody } from "../../boundaries/httpJson.ts";
 import { parseStartRequest } from "./parsing.ts";
 import { executorRouteGuards } from "../executorRouteGuards.ts";
 import {
@@ -54,7 +56,7 @@ function cleanSessions(): void {
 function createExecution(
   request: HypaStartRequest,
   context: HypaExecutionContext,
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   if (request.mode === "legacy") return runLegacy(request, context);
   if (request.mode === "v2") return runV2(request, context);
   return runV3(request, context);
@@ -64,7 +66,7 @@ function createExecution(
 async function advanceSession(
   id: string,
   session: HypaSession,
-  value: unknown,
+  value: HypaActionReply | undefined,
   first = false,
 ): Promise<HypaAdvanceResult> {
   session.lastAccess = Date.now();
@@ -83,13 +85,12 @@ async function advanceSession(
   };
 }
 
-/** Starts a memory session from an untrusted body. 신뢰할 수 없는 본문으로 메모리 세션을 시작하는 함수. */
+/** Starts a memory session from a validated request. 검증된 요청으로 메모리 세션을 시작하는 함수. */
 async function start(
-  rawRequest: unknown,
+  request: HypaStartRequest,
   context: HypaExecutionContext,
 ): Promise<HypaAdvanceResult> {
   cleanSessions();
-  const request = parseStartRequest(rawRequest);
   const id = randomUUID();
   const session: HypaSession = {
     scope: context.scope,
@@ -109,8 +110,8 @@ async function start(
 /** Resumes a session with the client action result. 클라이언트 동작 결과로 세션을 이어가는 함수. */
 async function resume(
   sessionId: string,
-  actionId: unknown,
-  value: unknown,
+  actionId: string | undefined,
+  value: HypaActionReply | undefined,
   context: HypaExecutionContext,
 ): Promise<HypaAdvanceResult> {
   const session = sessions.get(sessionId);
@@ -151,9 +152,9 @@ function registerRoutes(
   if (guards.length) app.use("/api/hypa-memory/start", ...guards);
   app.post("/api/hypa-memory/start", async (c) => {
     try {
-      const body = await c.req.json().catch(() => undefined);
-      return c.json(
-        await start(body, { scope: await getScope(c.req.raw) }),
+      const scope = await getScope(c.req.raw);
+      return await withHonoJsonBody(c, async (body) =>
+        c.json(await start(parseStartRequest(body), { scope })),
       );
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) {
@@ -168,13 +169,12 @@ function registerRoutes(
   }
   app.post("/api/hypa-memory/:sessionId/continue", async (c) => {
     try {
-      const body = await c.req.json().catch(() => undefined);
-      const { actionId, value } = parseContinuationBody(body);
-      return c.json(
-        await resume(c.req.param("sessionId"), actionId, value, {
-          scope: await getScope(c.req.raw),
-        }),
-      );
+      const sessionId = c.req.param("sessionId");
+      const scope = await getScope(c.req.raw);
+      return await withHonoJsonBody(c, async (body) => {
+        const { actionId, value } = parseHypaContinuationBody(body);
+        return c.json(await resume(sessionId, actionId, value, { scope }));
+      });
     } catch (error) {
       if (error instanceof HypaSessionMissingError) {
         return c.json({ error: error.message, code: error.code }, 404);
@@ -193,24 +193,6 @@ function registerRoutes(
     });
     return c.body(null, 204);
   });
-}
-
-const continuationBodySchema = z.object({
-  actionId: z.unknown().optional(),
-  value: z.unknown().optional(),
-});
-
-/** Parses the continue request body into action id and value. 이어 요청 본문을 동작 id와 값으로 파싱하는 함수. */
-function parseContinuationBody(body: unknown): {
-  actionId: unknown;
-  value: unknown;
-} {
-  const parsed = continuationBodySchema.safeParse(body);
-  if (!parsed.success) return { actionId: undefined, value: undefined };
-  return {
-    actionId: parsed.data.actionId,
-    value: parsed.data.value,
-  };
 }
 
 /** Creates the Hypa memory executor. Hypa 메모리 실행기를 만드는 함수. */

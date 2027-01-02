@@ -6,7 +6,7 @@ import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
 
-const upsertLoreBookOptionsSchema = z.object({
+const upsertLoreBookOptionsSchema = z.strictObject({
   alwaysActive: z.boolean().default(false),
   insertOrder: z.number().default(100),
   key: z.string().default(""),
@@ -39,7 +39,7 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
       id: string,
       name: string,
       content: string,
-      options: unknown,
+      options: Partial<UpsertLoreBookOptions>,
     ) => {
       const parsedOptions = upsertLoreBookOptionsSchema.safeParse(options);
       logger.debug("upsertLocalLoreBook called: name={name}, key={key}", {

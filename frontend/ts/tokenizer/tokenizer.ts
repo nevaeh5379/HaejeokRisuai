@@ -17,11 +17,13 @@ import { supportsInlayImage } from "../process/files/inlays";
 import { risuChatParser } from "../parser/parser.svelte";
 import { tokenizeGGUFModel } from "../process/models/local";
 import { forageStorage } from "../core/globalApi.svelte";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import { z } from "zod";
+
+const googleCountTokensSchema = z.strictObject({
+  totalTokens: z.number().finite().optional(),
+});
 import { getModelInfo, LLMTokenizer, type LLMModel } from "../model/modellist";
-import {
-  readJsonProperty,
-  readJsonNumber,
-} from "../model/unknownReader";
 import { pluginV2 } from "../plugins/plugins.svelte";
 import { LRUMap } from "mnemonist";
 import { isNodeServer } from "../core/platform";
@@ -199,7 +201,7 @@ const pendingServerTokenBatches = new Map<
       offset: number;
       length: number;
       resolve: (counts: number[]) => void;
-      reject: (error: unknown) => void;
+      reject: (error: Error) => void;
     }>;
   }
 >();
@@ -237,11 +239,11 @@ function coalescedServerTokenizeCount(
               );
             }
           },
-          (error) => {
+          onBoundaryError((normalized) => {
             for (const waiter of current.waiters) {
-              waiter.reject(error);
+              waiter.reject(normalized);
             }
-          },
+          }),
         );
       });
     }
@@ -557,8 +559,13 @@ async function tokenizeGoogleCloud(text: string) {
 
   if (res.status !== 200) return await tokenizeWebTokenizers(text, "gemma");
 
-  const json: unknown = await res.json();
-  const count = readJsonNumber(readJsonProperty(json, "totalTokens")) ?? 0;
+  let count: number;
+  try {
+    const parsedCount = googleCountTokensSchema.safeParse(await res.json());
+    count = parsedCount.success ? (parsedCount.data.totalTokens ?? 0) : 0;
+  } catch {
+    count = 0;
+  }
   googleCloudTokenizedCache.set(cacheKey, count);
 
   return new Uint32Array(count);
@@ -753,20 +760,13 @@ type StrongBanBias = { [key: number]: number };
  * @returns Parsed bias, or `null` when invalid.
  * 구문 분석된 바이어스이며, 잘못되면 `null`.
  */
-function parseStrongBanCache(raw: string): StrongBanBias | null {
-  const parsed: unknown = JSON.parse(raw);
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    Array.isArray(parsed)
-  ) {
-    return null;
-  }
+const strongBanCacheSchema = z.record(z.string(), z.number().finite());
 
+function parseStrongBanCache(raw: string): StrongBanBias | null {
+  const validated = strongBanCacheSchema.safeParse(JSON.parse(raw));
+  if (!validated.success) return null;
   const bias: StrongBanBias = {};
-  for (const key of Object.keys(parsed)) {
-    const value = readJsonNumber(readJsonProperty(parsed, key));
-    if (value === undefined) return null;
+  for (const [key, value] of Object.entries(validated.data)) {
     bias[Number(key)] = value;
   }
   return bias;

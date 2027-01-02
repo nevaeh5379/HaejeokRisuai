@@ -3,16 +3,22 @@ import { alertError } from "src/ts/gui/alert";
 import { importPlugin } from "../plugins.svelte";
 import { sleep } from "src/ts/util/util";
 
-// Boundary schema for the File System Access API handle returned when a
-// user picks a plugin file; parsed once here, then used as a concrete type.
-const fileHandleSchema = z.object({
-  getFile: z.function({
-    input: [],
-    output: z.promise(z.instanceof(File)),
-  }),
-});
+interface OpenFilePickerOptions {
+  types?: Array<{
+    description?: string;
+    accept: { [mimeType: string]: string[] };
+  }>;
+}
 
-type PluginFileHandle = z.infer<typeof fileHandleSchema>;
+declare global {
+  interface Window {
+    showOpenFilePicker?: (
+      options?: OpenFilePickerOptions,
+    ) => Promise<FileSystemFileHandle[]>;
+  }
+}
+
+const fileHandleSchema = z.instanceof(FileSystemFileHandle);
 
 /**
  * Returns a picker for plugin files, or `null` when the File System Access
@@ -22,27 +28,26 @@ type PluginFileHandle = z.infer<typeof fileHandleSchema>;
  *
  * @returns Picker function, or `null` when unsupported. 선택기 함수, 미지원 시 `null`.
  */
-function getPluginFilePicker(): (() => Promise<PluginFileHandle | null>) | null {
-  const candidate: unknown =
-    Object.getOwnPropertyDescriptor(window, "showOpenFilePicker")?.value;
-  if (typeof candidate !== "function") return null;
+function getPluginFilePicker():
+  | (() => Promise<FileSystemFileHandle | null>)
+  | null {
+  const showOpenFilePicker = window.showOpenFilePicker;
+  if (typeof showOpenFilePicker !== "function") return null;
   return async () => {
-    const resolved: unknown = await Reflect.apply(candidate, window, [
-      {
-        types: [
-          {
-            description: "JavaScript or TypeScript Plugin File",
-            accept: {
-              "text/typescript": [".ts"],
-              "application/javascript": [".js"],
-            },
+    const handles = await showOpenFilePicker({
+      types: [
+        {
+          description: "JavaScript or TypeScript Plugin File",
+          accept: {
+            "text/typescript": [".ts"],
+            "application/javascript": [".js"],
           },
-        ],
-      },
-    ]);
-    const parsed = z.array(fileHandleSchema).safeParse(resolved);
-    if (!parsed.success || parsed.data.length === 0) return null;
-    return parsed.data[0];
+        },
+      ],
+    });
+    if (handles.length === 0) return null;
+    const parsed = fileHandleSchema.safeParse(handles[0]);
+    return parsed.success ? parsed.data : null;
   };
 }
 
@@ -55,7 +60,7 @@ export async function hotReloadPluginFiles() {
     return;
   }
 
-  let fileHandle: PluginFileHandle;
+  let fileHandle: FileSystemFileHandle;
   try {
     const picked = await pickFile();
     if (!picked) return;

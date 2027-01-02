@@ -1,8 +1,9 @@
 import type { Selectable } from "kysely";
 import type {
-  AttributesTable,
   LoreEntriesTable,
 } from "../../../shared/protocol/tables/chat.ts";
+import { chatAttributeValueRowSchema } from "../../common/rowSchemas.ts";
+import type { ChatAttributeValueRow } from "../../common/relationalRows.ts";
 import type { ChatRelationKey } from "../relationalCodec.ts";
 import type {
   ChatBookmarkRow,
@@ -70,17 +71,18 @@ export class ChatReaders {
     return related;
   }
 
-  readChatAttributes(
+  async readChatAttributes(
     id: string,
     keys: readonly string[],
-  ): Promise<Selectable<Pick<AttributesTable, "key" | "value">>[]> {
-    if (keys.length === 0) return Promise.resolve([]);
-    return this.ctx.db
+  ): Promise<ChatAttributeValueRow[]> {
+    if (keys.length === 0) return [];
+    const rows = await this.ctx.db
       .selectFrom("chat.attributes")
       .select(["key", "value"])
       .where("chat_id", "=", id)
       .where("key", "in", keys)
       .execute();
+    return rows.map((row) => chatAttributeValueRowSchema.parse(row));
   }
 
   readChatLore(id: string): Promise<Selectable<LoreEntriesTable>[]> {
@@ -151,13 +153,8 @@ export class ChatReaders {
   async readChatAttributesMany(
     ids: readonly string[],
     keys: readonly string[],
-  ): Promise<
-    Map<string, Selectable<Pick<AttributesTable, "key" | "value">>[]>
-  > {
-    const map = new Map<
-      string,
-      Selectable<Pick<AttributesTable, "key" | "value">>[]
-    >();
+  ): Promise<Map<string, ChatAttributeValueRow[]>> {
+    const map = new Map<string, ChatAttributeValueRow[]>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("chat.attributes")
@@ -167,7 +164,7 @@ export class ChatReaders {
       .execute();
     for (const row of rows) {
       const list = map.get(row.chat_id) ?? [];
-      list.push({ key: row.key, value: row.value });
+      list.push(chatAttributeValueRowSchema.parse(row));
       map.set(row.chat_id, list);
     }
     return map;

@@ -1,17 +1,22 @@
-import type { JsonObject } from "../../../../../shared/protocol/json.ts";
-
 /** Regex matching inlay image markers. 인레이 이미지 마처를 매칭하는 정규식. */
 const INLAY_RE = /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g;
 
+/** One parsed ChatML message. 파싱된 ChatML 메시지 하나. */
+export interface ChatMLMessage {
+  role: "user" | "system" | "assistant";
+  content: string;
+  thoughts: string[];
+}
+
 /** Parsed ChatML payload with its parse flag. 파싱 플래그를 포함한 파싱된 ChatML 페이로드. */
 export interface ChatMLParseResult {
-  messages: JsonObject[];
+  messages: ChatMLMessage[];
   parseContents: boolean;
 }
 
 /** Replaces inlay image markers with a placeholder. 인레이 이미지 마처를 자리표시자로 대체하는 함수. */
-export function sanitizeSummaryText(text: unknown): string {
-  return String(text).replace(INLAY_RE, "[Image]");
+export function sanitizeSummaryText(text: string): string {
+  return text.replace(INLAY_RE, "[Image]");
 }
 
 /** Removes `<Thoughts>` blocks, collecting their contents. `<Thoughts>` 블록을 제거하고 그 내용을 수집하는 함수. */
@@ -36,11 +41,16 @@ function stripThoughts(value: string): {
 }
 
 /** Extracts the role and trims separators from one raw ChatML record. 원시 ChatML 레코드에서 역할을 추출하고 구분자를 제거하는 함수. */
-function parseChatMLRecord(raw: string): JsonObject {
+function parseChatMLRecord(raw: string): ChatMLMessage {
   const separator = "<|im_sep|>";
   let value = raw;
-  let role = "user";
-  for (const candidate of ["user", "system", "assistant"]) {
+  let role: ChatMLMessage["role"] = "user";
+  const candidates: readonly ChatMLMessage["role"][] = [
+    "user",
+    "system",
+    "assistant",
+  ];
+  for (const candidate of candidates) {
     if (value.startsWith(candidate + separator)) {
       role = candidate;
       value = value.substring(candidate.length + separator.length);
@@ -60,14 +70,14 @@ function parseChatMLRecord(raw: string): JsonObject {
 }
 
 /** Parses a raw ChatML prompt, returning `null` when it is not ChatML. ChatML이 아닌 경우 `null`을 반환하는 원시 ChatML 파서. */
-export function parseChatMLRaw(data: unknown): ChatMLParseResult | null {
+export function parseChatMLRaw(data: string): ChatMLParseResult | null {
   const starter = "<|im_start|>";
-  const trimmed = String(data).trim();
+  const trimmed = data.trim();
   if (!trimmed.startsWith(starter)) return null;
   const messages = trimmed
     .split(starter)
     .filter(Boolean)
-    .map((raw) => parseChatMLRecord(String(raw)));
+    .map((raw) => parseChatMLRecord(raw));
   return { messages, parseContents: true };
 }
 
@@ -80,8 +90,8 @@ export function buildSummaryMessages(
   if (parsed) return parsed;
   return {
     messages: [
-      { role: "user", content: text },
-      { role: "system", content: prompt },
+      { role: "user", content: text, thoughts: [] },
+      { role: "system", content: prompt, thoughts: [] },
     ],
     parseContents: false,
   };

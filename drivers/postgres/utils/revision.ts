@@ -8,9 +8,10 @@ import type {
   NodePostgresRevisionDiff,
   NodePostgresTableSummary,
 } from "../../../shared/protocol/databaseApi.ts";
+import type { AuditRowSnapshot } from "../../../shared/protocol/tables/system.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { readAuditRowColumn as readRowColumn } from "../../common/boundaries/auditRow.ts";
+import { readBigIntNumber } from "../../common/sqlDialect.ts";
 import type { PostgresDatabase } from "../type.ts";
 
 //TODO 이를 까먹지 않게 누락될 경우 컴파일 오류 뜨도록 하기 (100% 까먹을듯)
@@ -90,16 +91,12 @@ function quoteQualifiedIdentifier(name: string): string {
   return parts.map((p) => `"${p}"`).join(".");
 }
 
-function parsePlainRecord(value: unknown): JsonObject | null {
-  return parseJsonObject(value);
-}
-
 function toIsoString(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : String(value);
+  return value instanceof Date ? value.toISOString() : value;
 }
 
 function assertPositiveRevisionId(value: number, label = "revisionId"): number {
-  const parsed = Number(value);
+  const parsed = value;
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     throw new PostgresPayloadError(`${label} must be a positive integer`);
   }
@@ -120,7 +117,7 @@ export async function lockStorageRevision(
     .select("revision")
     .forUpdate()
     .executeTakeFirstOrThrow();
-  return Number(row.revision);
+  return readBigIntNumber(row.revision);
 }
 
 /**
@@ -133,7 +130,7 @@ export async function lockStorageRevision(
  */
 export async function beginRevision(
   trx: Transaction<PostgresDatabase>,
-  action: RevisionAction | string,
+  action: string,
 ): Promise<number> {
   const result = await sql<{ revision: string | number }>`
     SELECT system.character_begin_revision(${action}) AS revision
@@ -173,7 +170,7 @@ export async function beginAuditRevision(
     .returning("id")
     .executeTakeFirstOrThrow();
 
-  const revisionId = Number(row.id);
+  const revisionId = readBigIntNumber(row.id);
   await sql`SELECT set_config('risu.revision_id', ${String(revisionId)}, TRUE)`.execute(
     trx,
   );
@@ -193,7 +190,7 @@ export async function listRevisions(
 ): Promise<NodePostgresRevision[]> {
   let parsedLimit: number | null = null;
   if (limit !== undefined) {
-    const n = Number(limit);
+    const n = limit;
     if (!Number.isSafeInteger(n) || n <= 0) {
       throw new PostgresPayloadError("limit must be a positive integer");
     }
@@ -222,18 +219,18 @@ export async function listRevisions(
 
   const rows = await query.execute();
   return rows.map((row) => ({
-    id: Number(row.id),
+    id: readBigIntNumber(row.id),
     storage_revision:
-      row.storage_revision === null ? null : Number(row.storage_revision),
+      row.storage_revision === null ? null : readBigIntNumber(row.storage_revision),
     database_initialized: row.database_initialized,
     scope: row.scope,
     action: row.action,
     restored_from_revision:
       row.restored_from_revision === null
         ? null
-        : Number(row.restored_from_revision),
+        : readBigIntNumber(row.restored_from_revision),
     created_at: toIsoString(row.created_at),
-    change_count: Number(row.change_count),
+    change_count: row.change_count,
   }));
 }
 
@@ -242,8 +239,8 @@ interface RawAuditRow {
   revision_id?: string | number;
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: unknown;
-  after_row: unknown;
+  before_row: AuditRowSnapshot | null;
+  after_row: AuditRowSnapshot | null;
   recorded_at?: Date | string;
 }
 
@@ -267,8 +264,8 @@ function mapAuditItem(row: RawAuditRow): NodePostgresAuditLogItem {
       : {}),
     tableName: row.table_name,
     operation: row.operation,
-    beforeRow: parsePlainRecord(row.before_row),
-    afterRow: parsePlainRecord(row.after_row),
+    beforeRow: row.before_row,
+    afterRow: row.after_row,
     recordedAt: row.recorded_at ? toIsoString(row.recorded_at) : "",
   };
 }
@@ -319,7 +316,7 @@ export async function getRevisionDetails(
       "restored_from_revision",
       "created_at",
     ])
-    .where("id", "=", String(id))
+    .where("id", "=", id)
     .executeTakeFirst();
 
   if (!revision) return null;
@@ -335,23 +332,23 @@ export async function getRevisionDetails(
       "after_row",
       "recorded_at",
     ])
-    .where("revision_id", "=", String(id))
+    .where("revision_id", "=", id)
     .orderBy("sequence", "asc")
     .execute();
 
   return {
-    id: Number(revision.id),
+    id: readBigIntNumber(revision.id),
     storage_revision:
       revision.storage_revision === null
         ? null
-        : Number(revision.storage_revision),
+        : readBigIntNumber(revision.storage_revision),
     database_initialized: revision.database_initialized,
     scope: revision.scope,
     action: revision.action,
     restored_from_revision:
       revision.restored_from_revision === null
         ? null
-        : Number(revision.restored_from_revision),
+        : readBigIntNumber(revision.restored_from_revision),
     created_at: toIsoString(revision.created_at),
     change_count: auditRows.length,
     tableSummaries: summarizeTables(auditRows),
@@ -408,9 +405,9 @@ export async function getRevisionDiff(
   const existing = await db
     .selectFrom("system.revisions")
     .select("id")
-    .where("id", "in", [String(parsedBase), String(parsedTarget)])
+    .where("id", "in", [parsedBase, parsedTarget])
     .execute();
-  const existingIds = new Set(existing.map((row) => Number(row.id)));
+  const existingIds = new Set(existing.map((row) => readBigIntNumber(row.id)));
   if (!existingIds.has(parsedBase) || !existingIds.has(parsedTarget)) {
     return null;
   }
@@ -429,8 +426,8 @@ export async function getRevisionDiff(
       "after_row",
       "recorded_at",
     ])
-    .where("revision_id", ">", String(minId))
-    .where("revision_id", "<=", String(maxId))
+    .where("revision_id", ">", minId)
+    .where("revision_id", "<=", maxId)
     .orderBy("sequence", "asc")
     .execute();
 
@@ -520,7 +517,7 @@ export async function previewRestoreRevision(
   const target = await db
     .selectFrom("system.revisions")
     .select("id")
-    .where("id", "=", String(targetRevisionId))
+    .where("id", "=", targetRevisionId)
     .executeTakeFirst();
   if (!target) return null;
 
@@ -530,12 +527,12 @@ export async function previewRestoreRevision(
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
-  const currentRevisionId = latest ? Number(latest.id) : targetRevisionId;
+  const currentRevisionId = latest ? readBigIntNumber(latest.id) : targetRevisionId;
 
   const auditRows = await db
     .selectFrom("system.audit_log")
     .select(["sequence", "table_name", "operation"])
-    .where("revision_id", ">", String(targetRevisionId))
+    .where("revision_id", ">", targetRevisionId)
     .orderBy("sequence", "desc")
     .execute();
 
@@ -607,7 +604,7 @@ async function loadRestoreMetadata(
     table.columns.push({
       name: row.column_name,
       type: row.column_type,
-      notNull: Boolean(row.not_null),
+      notNull: row.not_null,
     });
     if (row.is_primary) {
       table.primary.push(row.column_name);
@@ -634,14 +631,12 @@ async function loadRestoreContext(
   const initializedRow = await trx
     .selectFrom("system.revisions")
     .select("database_initialized")
-    .where("id", "<=", String(targetRevisionId))
+    .where("id", "<=", targetRevisionId)
     .where("database_initialized", "is not", null)
     .orderBy("id", "desc")
     .limit(1)
     .executeTakeFirst();
-  const databaseInitialized = Boolean(
-    initializedRow?.database_initialized ?? false,
-  );
+  const databaseInitialized = initializedRow?.database_initialized ?? false;
 
   const restoreRevisionId = await beginAuditRevision(trx, {
     storageRevision: nextStorageRevision,
@@ -658,8 +653,8 @@ async function loadRestoreContext(
 type RestoreAuditEvent = {
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: unknown;
-  after_row: unknown;
+  before_row: AuditRowSnapshot | null;
+  after_row: AuditRowSnapshot | null;
 };
 
 /** Deletes the row an INSERT audit event added after the target revision. */
@@ -669,12 +664,11 @@ async function deleteRestoredInsert(
   event: RestoreAuditEvent,
   table: RestoreTableMeta,
 ): Promise<void> {
-  const source = parsePlainRecord(event.after_row) ?? {};
   const conditions = table.primary.map((col) => {
     const colRef = sql.raw(quoteQualifiedIdentifier(col));
     const colMeta = table.columns.find((c) => c.name === col);
     const castType = colMeta ? sql.raw(colMeta.type) : sql.raw("text");
-    return sql`${colRef} = ${source[col]}::${castType}`;
+    return sql`${colRef} = ${readRowColumn(event.after_row, col)}::${castType}`;
   });
   const quotedTable = sql.raw(quoteQualifiedIdentifier(tableName));
   await sql`DELETE FROM ${quotedTable} WHERE ${sql.join(conditions, sql` AND `)}`.execute(
@@ -689,12 +683,11 @@ async function upsertRestoredRow(
   event: RestoreAuditEvent,
   table: RestoreTableMeta,
 ): Promise<void> {
-  const source = parsePlainRecord(event.before_row) ?? {};
   const colRefs = table.columns.map((c) =>
     sql.raw(quoteQualifiedIdentifier(c.name)),
   );
   const valExprs = table.columns.map((col) => {
-    let value = source[col.name];
+    let value = readRowColumn(event.before_row, col.name);
     if (col.type === "jsonb") {
       value =
         value === null && !col.notNull ? null : JSON.stringify(value);
@@ -766,7 +759,7 @@ export async function restoreRevision(
     const target = await trx
       .selectFrom("system.revisions")
       .select("id")
-      .where("id", "=", String(targetRevisionId))
+      .where("id", "=", targetRevisionId)
       .forShare()
       .executeTakeFirst();
     if (!target) {
@@ -784,8 +777,8 @@ export async function restoreRevision(
         "before_row",
         "after_row",
       ])
-      .where("revision_id", ">", String(targetRevisionId))
-      .where("revision_id", "<", String(context.restoreRevisionId))
+      .where("revision_id", ">", targetRevisionId)
+      .where("revision_id", "<", context.restoreRevisionId)
       .orderBy("sequence", "desc")
       .execute();
 

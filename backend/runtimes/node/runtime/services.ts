@@ -4,12 +4,9 @@ import * as path from "node:path";
 import { StorageDriverRegistry } from "../../../../shared/storage/src/driverSpi.ts";
 import { postgresDriver } from "../../../../drivers/postgres/driver.ts";
 import type { AssetReadResult } from "../serverTypes.ts";
-import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../../../shared/protocol/src/sqlCommit.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
-import type { BackendApiRouter } from "../../../api/router.ts";
+import type { StorageTrpcContext } from "../../../api/trpc/init.ts";
+import { STORAGE_TRPC_ENDPOINT } from "../../../api/router.ts";
 import { createStorageRouter } from "../api/storageRouter.ts";
 import { createStorageMutationObserver } from "../storage/mutationObserver.ts";
 import { createBulkRestoreMutations } from "../sync/bulkRestoreMutations.ts";
@@ -50,7 +47,9 @@ import {
 } from "../http/realtimeEvents.ts";
 import {
   createPushNotificationManager,
+  type PushSubscriptionInput,
   type PushSubscriptionResult,
+  type RemoveSubscriptionInput,
 } from "../http/pushNotifications.ts";
 import { createHonoAuthMiddleware } from "../http/honoAuth.ts";
 import {
@@ -61,6 +60,7 @@ import { createModelJobManager } from "../executors/modelJobs.ts";
 import { createNodeChatExecutor } from "../executors/chatExecutor.ts";
 import { createNodeProviderExecutor } from "../executors/providerExecutor.ts";
 import { createHypaMemoryExecutor } from "../executors/hypaMemoryExecutor.ts";
+import type { QueryCacheStats } from "../executors/hypaMemory/queryCache.ts";
 import {
   createIllustrationStorageView,
   createNodeIllustrationExecutor,
@@ -82,10 +82,10 @@ export interface PushService {
     body: string;
     chatId: string;
     generationId: string | null;
-  }): Promise<unknown>;
+  }): Promise<{ sent: number }>;
   ensureVapidKeys(): Promise<{ publicKey: string }>;
-  updateSubscription(body: unknown): PushSubscriptionResult;
-  removeSubscription(body: unknown): PushSubscriptionResult;
+  updateSubscription(body: PushSubscriptionInput): PushSubscriptionResult;
+  removeSubscription(body: RemoveSubscriptionInput): PushSubscriptionResult;
   close(): Promise<void>;
 }
 
@@ -108,22 +108,22 @@ export interface ProviderExecutorService {
 
 /** Hypa memory executor surface. 하이파 메모리 실행기 표면. */
 export interface HypaMemoryExecutorService extends ChatExecutorService {
-  getQueryCacheStats(scope: string): unknown;
-  clearQueryCache(scope: string): unknown;
+  getQueryCacheStats(scope: string): QueryCacheStats;
+  clearQueryCache(scope: string): { entries: number; bytes: number };
 }
 
 /** Illustration image asset contract. 삽화 이미지 자산 계약. */
 interface IllustrationAssets {
   read(key: string): Promise<Uint8Array>;
-  write(key: string, data: Uint8Array): Promise<unknown>;
-  remove(keys: string[]): Promise<unknown>;
+  write(key: string, data: Uint8Array): Promise<void | { success: boolean }>;
+  remove(keys: string[]): Promise<void | { success: boolean }>;
 }
 
 /** Managed asset backend surface required by the illustration adapter. 삽화 어댑터가 요구하는 관리형 자산 백엔드 표면. */
 interface ManagedAssetStorage {
   read(key: string): Promise<AssetReadResult>;
-  write(key: string, content: Uint8Array): Promise<unknown>;
-  remove(keys: string[]): Promise<unknown>;
+  write(key: string, content: Uint8Array): Promise<void | { success: boolean }>;
+  remove(keys: string[]): Promise<void | { success: boolean }>;
 }
 
 /**
@@ -176,7 +176,7 @@ function asService<T>(value: T): T {
 
 /** Converts a value to a number. 값을 숫자로 변환한다. */
 function asNumber(value: number): number {
-  return Number(value);
+  return value;
 }
 
 /**
@@ -217,7 +217,7 @@ function createRpcStorageView(active: ISqlStorage): ISqlStorage {
     close: async () => {},
     getStorageSyncSummary: () => active.getStorageSyncSummary(),
     exportSnapshot: () => active.exportSnapshot(),
-    commit: (commit) => active.commit(commit),
+    reset: () => active.reset(),
     replace: (database, onProgress) => active.replace(database, onProgress),
   };
 }
@@ -250,7 +250,9 @@ export interface NodeServices {
   readonly loginLimiter: MiddlewareHandler;
   readonly publicLimiter: MiddlewareHandler;
   readonly storageRpcFetch: (request: Request) => Promise<Response>;
-  readonly dispatchStorageRpc: BackendApiRouter["dispatchRpc"];
+  readonly createStorageTrpcContext: (
+    sourceClientId: string | null,
+  ) => StorageTrpcContext;
   readonly bulk: {
     writeContentType: string;
     readPrefetchConcurrency: number;
@@ -260,7 +262,7 @@ export interface NodeServices {
     maxOpenFiles: number;
     s3BulkUploadConcurrency: number;
     createProtocolError: (message: string) => Error;
-    isHexPath: (value: unknown) => boolean;
+    isHexPath: (value: string) => boolean;
     keyToHex: (value: string) => string;
   };
   readonly oauthData: {
@@ -269,7 +271,6 @@ export interface NodeServices {
     config: import("openid-client").Configuration | null;
     code_verifier: string;
   };
-  commitFromServer(commit: SqlCommit): Promise<SqlCommitResult>;
   reconcileLocalBackupRestoreState(): Promise<void>;
   close(): Promise<void>;
 }
@@ -287,7 +288,7 @@ function rateLimiter(options: HonoRateLimitOptions): MiddlewareHandler {
 
 /** Resolves the save directory from the environment. 환경에서 저장 디렉터리를 결정한다. */
 function resolveSavePath(): string {
-  const configured = process.env.RISU_SAVE_PATH;
+  const configured = process.env.HAEJEOK_SAVE_PATH;
   return configured ? path.resolve(configured) : path.join(process.cwd(), "save");
 }
 
@@ -356,7 +357,7 @@ function createHttpGuards(auth: AuthService) {
   };
 }
 
-/** Builds the executor services and server commit hook. 실행기 서비스와 서버 커밋 훅을 생성한다. */
+/** Builds the executor services. 실행기 서비스를 생성한다. */
 function createExecutorServices(deps: {
   storage: StorageRuntime;
   storageObserver: ReturnType<typeof createStorageMutationObserver>;
@@ -378,18 +379,14 @@ function createExecutorServices(deps: {
     deps.assetCatalog.upsertEntries,
     deps.assetCatalog.removeKeys,
   );
-  const commitFromServer = async (
-    commit: SqlCommit,
-  ): Promise<SqlCommitResult> => {
-    const result = await deps.storage.getStorage().commit(commit);
-    deps.storageObserver.notifyCommit(commit, result.revision, null);
-    return result;
-  };
   const illustrationExecutor = createNodeIllustrationExecutor({
     onProgress: (target) =>
       deps.realtime.broadcast("illustration-progress", target),
     getStorage: () => createIllustrationStorageView(deps.storage.getStorage()),
-    commit: commitFromServer,
+    onMessageUpdated: chatId => deps.storageObserver.onMutation(
+      { action: "message-update", chatIds: [chatId] },
+      deps.storage.getStorage().getRevision(), null,
+    ),
     imageRuntime: illustrationImages.runtime,
     storeImage: illustrationImages.storeImage,
     removeImage: illustrationImages.removeImage,
@@ -399,7 +396,6 @@ function createExecutorServices(deps: {
     providerExecutor,
     hypaMemoryExecutor,
     illustrationExecutor,
-    commitFromServer,
   };
 }
 
@@ -418,7 +414,8 @@ function createStorageRpcRouting(
     drivers: registry,
     getStorage: getRpcStorage,
     setStorage: (nextStorage) => storage.setStorage(nextStorage),
-    onStorageRpc: (invocation) => storageObserver.onStorageRpc(invocation),
+    onMutation: (event, revision, sourceClientId) =>
+      storageObserver.onMutation(event, revision, sourceClientId),
   });
 
   let largeJsonTail: Promise<void> = Promise.resolve();
@@ -438,30 +435,36 @@ function createStorageRpcRouting(
   const storageRpcFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const isRpcPath =
-      url.pathname === "/api/v1/storage/rpc" ||
-      url.pathname === "/api/v1/storage/rpc/batch";
+      url.pathname === STORAGE_TRPC_ENDPOINT ||
+      url.pathname.startsWith(`${STORAGE_TRPC_ENDPOINT}/`);
     if (request.method !== "POST" || !isRpcPath) {
       return await router.fetch(request);
     }
     return serializeStorageRpc(() => router.fetch(request));
   };
-  const dispatchStorageRpc: BackendApiRouter["dispatchRpc"] = (call) =>
-    serializeStorageRpc(() => router.dispatchRpc(call));
-  return { storageRpcFetch, dispatchStorageRpc };
+  const createStorageTrpcContext = (
+    sourceClientId: string | null,
+  ): StorageTrpcContext => ({
+    getStorage: () => storage.getStorage(),
+    sourceClientId,
+    onMutation: (event, revision, clientId) =>
+      storageObserver.onMutation(event, revision, clientId),
+  });
+  return { storageRpcFetch, createStorageTrpcContext };
 }
 
 /** Builds the bulk transfer settings. 벌크 전송 설정을 생성한다. */
 function createBulkSettings() {
   const maxOpenFiles = Math.max(
     1,
-    Number.parseInt(process.env.RISUAI_RESTORE_MAX_OPEN_FILES || "64", 10) ||
+    Number.parseInt(process.env.HAEJEOK_RESTORE_MAX_OPEN_FILES || "64", 10) ||
       64,
   );
   return {
     writeContentType: "application/x-risu-bulk",
     readPrefetchConcurrency: asNumber(
       normalizePrefetchConcurrency(
-        process.env.RISUAI_BULK_READ_PREFETCH_CONCURRENCY,
+        process.env.HAEJEOK_BULK_READ_PREFETCH_CONCURRENCY,
       ),
     ),
     maxNameBytes: 64 * 1024,
@@ -473,7 +476,7 @@ function createBulkSettings() {
       Math.max(
         1,
         Number.parseInt(
-          process.env.RISUAI_S3_BULK_UPLOAD_CONCURRENCY || "12",
+          process.env.HAEJEOK_S3_BULK_UPLOAD_CONCURRENCY || "12",
           10,
         ) || 12,
       ),
@@ -493,16 +496,13 @@ function createSyncCluster(deps: {
   realtime: RealtimeEventHub;
 }) {
   const backup = createBackupRuntime(deps.savePath, deps.storage);
-  const databaseMutations = createBulkRestoreMutations((event) =>
-    deps.realtime.broadcast("database-change", event),
-  );
+  const databaseMutations = createBulkRestoreMutations((event) => {
+    deps.realtime.broadcast("database-change", event);
+    backup.scheduleMirrorSync();
+  });
   const storageObserver = createStorageMutationObserver({
     broadcast: (event) => deps.realtime.broadcast("database-change", event),
-    mirrorCommit: (commit) => {
-      void backup.awaitBackgroundMirror(() =>
-        backup.mirrorCommitToBackup(commit),
-      );
-    },
+    onMirrorMutation: () => backup.scheduleMirrorSync(),
   });
   const storageSync = createStorageSyncService(
     deps.savePath,
@@ -569,7 +569,7 @@ function createLifecycleHooks(
  */
 export async function createNodeServices(): Promise<NodeServices> {
   const savePath = resolveSavePath();
-  if (!existsSync(savePath)) mkdirSync(savePath);
+  if (!existsSync(savePath)) mkdirSync(savePath, { recursive: true });
 
   const storage = await createStorageRuntime(savePath);
   const auth = createAuthService(savePath);
@@ -614,10 +614,9 @@ export async function createNodeServices(): Promise<NodeServices> {
     authLimiter: guards.authLimiter,
     loginLimiter: guards.loginLimiter, publicLimiter: guards.publicLimiter,
     storageRpcFetch: rpc.storageRpcFetch,
-    dispatchStorageRpc: rpc.dispatchStorageRpc,
+    createStorageTrpcContext: rpc.createStorageTrpcContext,
     bulk: createBulkSettings(),
     oauthData: { client_id: "", client_secret: "", config: null, code_verifier: "" },
-    commitFromServer: executors.commitFromServer,
     reconcileLocalBackupRestoreState: lifecycle.reconcileLocalBackupRestoreState,
     close: lifecycle.close,
   };

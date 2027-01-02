@@ -1,13 +1,13 @@
 import rfdc from "rfdc";
 const clone = rfdc();
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 export {
   defaultAIN,
   defaultOoba,
 } from "@risuai/protocol/domain/providerDefaults.ts";
 export const presetTemplate: botPreset = {
-  ...createPresetSettings(),
+  ...presetSchema.parse({}),
   name: "New Preset",
   openAIKey: "",
   forceReplaceUrl2: "",

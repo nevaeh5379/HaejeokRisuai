@@ -138,26 +138,29 @@ export type RawCharacterConfig = Omit<
   orderByOrder?: boolean;
 };
 
-/** Fish Speech model metadata returned by its list endpoint. Fish Speech 목록 엔드포인트가 반환하는 모델 메타데이터. */
-export interface FishSpeechModel {
-  _id: string;
-  title: string;
-  description: string;
-}
-
 const [FIRST_CHARACTER_KEY, ...REST_CHARACTER_KEYS] = CHARACTER_KEYS;
 const [FIRST_GROUP_KEY, ...REST_GROUP_KEYS] = GROUP_CHAT_KEYS;
 
-const fishSpeechResponseSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        _id: z.string().nullable().optional(),
-        title: z.string().nullable().optional(),
-        description: z.string().nullable().optional(),
-      }),
-    )
-    .optional(),
+const fishSpeechModelSchema = z.strictObject({
+  _id: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ""),
+  title: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ""),
+  description: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? ""),
+});
+
+/** Fish Speech model metadata returned by its list endpoint. Fish Speech 목록 엔드포인트가 반환하는 모델 메타데이터. */
+export type FishSpeechModel = z.infer<typeof fishSpeechModelSchema>;
+
+const fishSpeechResponseSchema = z.strictObject({
+  items: z.array(fishSpeechModelSchema).optional(),
 });
 
 /**
@@ -547,7 +550,7 @@ export async function readCharacterConfigData(
  * @param current - Current field value. 현재 필드 값.
  * @returns True when serialized values differ. 직렬화 값이 다르면 true.
  */
-function different(previous: unknown, current: unknown): boolean {
+function different<T>(previous: T, current: T): boolean {
   return JSON.stringify(previous) !== JSON.stringify(current);
 }
 
@@ -1053,14 +1056,8 @@ export async function loadFishSpeechModels(
     const response = await fetch("https://api.fish.audio/model?self=true", {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
-    const raw: unknown = await response.json();
-    const data = fishSpeechResponseSchema.parse(raw);
-    if (!data.items) return [];
-    return data.items.map((item) => ({
-      _id: item._id ?? "",
-      title: item.title ?? "",
-      description: item.description ?? "",
-    }));
+    const data = fishSpeechResponseSchema.parse(await response.json());
+    return data.items ?? [];
   } catch (error) {
     console.error("Error fetching fish speech models:", error);
     return [];

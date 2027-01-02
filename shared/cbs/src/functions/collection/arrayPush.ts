@@ -18,7 +18,7 @@ export class ArrayPushCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
-      const arr = ctx.parseArray(args[0]);
+      const arr = Array.from(ctx.parseArray(args[0]));
       arr.push(args[1]);
       return ctx.makeArray(arr);
     }

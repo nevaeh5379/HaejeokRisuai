@@ -164,6 +164,40 @@ async function settle(ms = 120): Promise<void> {
   flushSync();
 }
 
+interface SeedMessageInput {
+  chatId: string;
+  role: "user" | "char";
+  data: string;
+  messageId: string;
+}
+
+/**
+ * Creates a plain seeded message payload for the Lua chat render test.
+ * Lua 채팅 렌더링 테스트용 기본 시드 메시지 페이로드를 생성함.
+ *
+ * @param storage - Real `ISqlStorage` instance. 실제 `ISqlStorage` 인스턴스.
+ * @param input - Seed message fields. 시드 메시지 필드.
+ */
+async function createSeedMessage(
+  storage: ISqlStorage,
+  input: SeedMessageInput,
+): Promise<void> {
+  await storage.message.create(input.chatId, {
+    chatId: input.messageId,
+    illustrations: [],
+    role: input.role,
+    data: input.data,
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  });
+}
+
 /**
  * Seeds a real `ISqlStorage` database with a persona, a Lua-equipped character, and
  * two distinct chats for render-count verification.
@@ -193,40 +227,24 @@ async function seedLuaChatWorkspace(storage: ISqlStorage): Promise<{
   });
 
   const chatA = await storage.chat.create(character.id, "Salon A", 0);
-  await storage.message.save(chatA.id, {
-    chatId: "chat-a-user-0",
-    role: "user",
-    data: "Alpha user line",
-    position: 0,
-  });
-  await storage.message.save(chatA.id, {
-    chatId: "chat-a-char-1",
-    role: "char",
-    data: "Alpha char line",
-    position: 1,
-  });
+  await createSeedMessage(storage, { chatId: chatA.id, role: "user", data: "Alpha user line", messageId: "chat-a-user-0" });
+  await createSeedMessage(storage, { chatId: chatA.id, role: "char", data: "Alpha char line", messageId: "chat-a-char-1" });
 
   const chatB = await storage.chat.create(character.id, "Salon B", 1);
-  await storage.message.save(chatB.id, {
-    chatId: "chat-b-user-0",
-    role: "user",
-    data: "Beta user line",
-    position: 0,
-  });
-  await storage.message.save(chatB.id, {
-    chatId: "chat-b-char-1",
-    role: "char",
-    data: "Beta char line",
-    position: 1,
-  });
+  await createSeedMessage(storage, { chatId: chatB.id, role: "user", data: "Beta user line", messageId: "chat-b-user-0" });
+  await createSeedMessage(storage, { chatId: chatB.id, role: "char", data: "Beta char line", messageId: "chat-b-char-1" });
 
   return { characterId: character.id, chatAId: chatA.id, chatBId: chatB.id };
+}
+
+interface MountedChatView {
+  getMessageName?: () => string | undefined;
 }
 
 interface TestHarness {
   storage: ISqlStorage;
   host: HTMLDivElement;
-  mounted: object | null;
+  mounted: MountedChatView | null;
   characterId: string;
   chatAId: string;
   cleanup: () => Promise<void>;

@@ -36,7 +36,7 @@ type PersistedRecord = PortableDatabaseStreamPersistedRecord;
 type PersistedRecordType = PersistedRecord["type"];
 type StreamRecord =
   | PersistedRecord
-  | { type: "cold-storage"; key: string; value: unknown };
+  | { type: "cold-storage"; key: string; value: string };
 type StorageSyncSummary = NonNullable<
   Awaited<ReturnType<ISqlStorage["getStorageSyncSummary"]>>
 >;
@@ -49,7 +49,7 @@ export interface PortableDatabaseStreamProgress {
 
 export interface PortableDatabaseStreamExportHooks {
   writeFragment(fragment: PortableDatabaseStreamFragment): Promise<void>;
-  writeColdStorage(key: string, value: unknown): Promise<void>;
+  writeColdStorage(key: string, value: string): Promise<void>;
   onRecord?(record: PersistedRecord): void;
   onProgress?(progress: PortableDatabaseStreamProgress): void;
 }
@@ -57,12 +57,13 @@ export interface PortableDatabaseStreamExportHooks {
 /**
  * Builds a shallow clone carrying only the legacy branch fields we remove.
  * 제거할 레거시 브랜치 필드만 담은 얕은 복제본을 만듦.
+ *
+ * @param value - Chat record payload to clone shallowly. 얕게 복제할 채팅 레코드 페이로드.
+ * @returns Shallow copy of the chat record payload. 채팅 레코드 페이로드의 얕은 복제본.
  */
-function shallowCloneRecord(value: unknown): {
-  branch?: unknown;
-  branchState?: unknown;
-  activeBranchId?: unknown;
-} {
+function shallowCloneRecord(
+  value: Extract<PersistedRecord, { type: "chat" }>["data"],
+): object {
   if (!value || typeof value !== "object") {
     throw new Error("Streamed chat record data must be an object");
   }

@@ -48,13 +48,11 @@ async function withRpcHarness(
       });
       let rpcCount = 0;
       const rpc = new RpcSqlStorage(async (path, init) => {
-        if (
-          path === "/api/v1/storage/rpc" ||
-          path === "/api/v1/storage/rpc/batch"
-        ) {
+        const url = typeof path === "string" ? path : path instanceof URL ? path.toString() : path.url;
+        if (url.startsWith("/api/v1/trpc")) {
           rpcCount += 1;
         }
-        return router.fetch(new Request(`http://localhost${path}`, init));
+        return router.fetch(new Request(`http://localhost${url}`, init));
       }, backingStorage.backendKind);
       await rpc.init();
       rpcCount = 0;
@@ -199,11 +197,19 @@ async function verifyMessageEvictsChatLastDate(
     await cached.chat.read(chat.id, "name", "lastDate");
     expect(getRpcCount()).toBe(1);
 
-    await cached.message.save(chat.id, {
+    await cached.message.create(chat.id, {
+      illustrations: [],
       role: "user",
       data: "Ping",
+      saying: "",
       chatId: "msg-date-1",
-      position: 0,
+      time: Date.now(),
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
     resetRpcCount();
 

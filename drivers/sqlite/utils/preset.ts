@@ -7,7 +7,6 @@ import type {
   PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
 import type { PresetSettings } from "../../../shared/protocol/domain/presetSchema.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { presetFieldsBase } from "../../common/projectionBases.ts";
 import {
@@ -21,13 +20,17 @@ import {
   defaultOoba,
 } from "../../../shared/protocol/domain/providerDefaults.ts";
 import { LLM_FORMATS } from "../../../shared/protocol/modelFormat.ts";
-import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
+import {
+  parseStoredBotPresetData,
+  type BotPresetPayload,
+  type StoredBotPresetData,
+} from "../../common/domainSchemas.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   canUseText,
   decodeJsonValue,
   encodeJsonValue,
-} from "../codecs/jsonCodec.ts";
+} from "../../postgres/jsonCodec.ts";
 import { splitSetting } from "../codecs/settingsCodec.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { typedKeys } from "./keys.ts";
@@ -218,15 +221,15 @@ export interface PresetQueryRow {
   image?: string;
   api_type?: string;
   ai_model?: string;
-  __name_data?: unknown;
-  __image_data?: unknown;
-  __api_type_data?: unknown;
-  __ai_model_data?: unknown;
-  __data?: unknown;
+  __name_data?: string | null;
+  __image_data?: string | null;
+  __api_type_data?: string | null;
+  __ai_model_data?: string | null;
+  __data?: StoredBotPresetData | null;
 }
 
 export interface ParsedPresetPatch {
-  setEntries: Array<[string, unknown]>;
+  setEntries: Array<[keyof PresetUpdate, PresetUpdate[keyof PresetUpdate]]>;
   clearedKeys: string[];
 }
 
@@ -303,8 +306,8 @@ export function validateListKeys<K extends keyof PresetFields>(
   keys: readonly K[],
 ): K[] {
   for (const key of keys) {
-    if (!PRESET_FIELD_KEY_SET.has(String(key))) {
-      throw new PostgresPayloadError(`Unknown preset field: ${String(key)}`);
+    if (!PRESET_FIELD_KEY_SET.has(key)) {
+      throw new PostgresPayloadError(`Unknown preset field: ${key}`);
     }
   }
   return [...new Set(keys)];
@@ -312,9 +315,9 @@ export function validateListKeys<K extends keyof PresetFields>(
 
 /** Pushes a defined patch entry, validating dedicated string columns. 정의된 패치 항목을 추가하고 전용 문자열 컬럼을 검증한다. */
 function pushSetEntry(
-  setEntries: Array<[string, unknown]>,
-  key: string,
-  value: unknown,
+  setEntries: Array<[keyof PresetUpdate, PresetUpdate[keyof PresetUpdate]]>,
+  key: keyof PresetUpdate,
+  value: PresetUpdate[keyof PresetUpdate],
 ): void {
   if (DEDICATED_STRING_COLUMN_KEYS.has(key) && typeof value !== "string") {
     throw new PostgresPayloadError(`${key} must be a string`);
@@ -322,19 +325,24 @@ function pushSetEntry(
   setEntries.push([key, value]);
 }
 
+/**
+ * Validates and splits a preset update patch into set entries and cleared optional keys.
+ * 프리셋 갱신 패치를 검증하여 설정 항목과 제거할 선택 키 목록으로 나눈다.
+ */
 export function parseUpdatePatch(patch: PresetUpdate): ParsedPresetPatch {
   if (typeof patch !== "object" || Array.isArray(patch)) {
     throw new PostgresPayloadError("patch must be an object");
   }
 
-  const setEntries: Array<[string, unknown]> = [];
+  const setEntries: Array<[keyof PresetUpdate, PresetUpdate[keyof PresetUpdate]]> =
+    [];
   const clearedKeys: string[] = [];
 
-  const entries: Array<[string, unknown]> = Object.entries(patch);
-  for (const [key, value] of entries) {
+  for (const key of typedKeys(patch)) {
     if (!PRESET_UPDATE_KEY_SET.has(key)) {
       throw new PostgresPayloadError(`Unknown preset field: ${key}`);
     }
+    const value = patch[key];
     if (value === undefined) {
       if (OPTIONAL_PRESET_KEY_SET.has(key)) {
         clearedKeys.push(key);
@@ -401,7 +409,7 @@ export function planPresetRead(
  * Builds default column and serialized JSONB values for a new preset row.
  * 새 프리셋 행의 기본 컬럼과 직렬화된 JSONB 값을 생성한다.
  */
-export async function buildInitialPresetRecord(name: string): Promise<{
+export async function buildInitialPresetRecord(fields: PresetUpdate & { name: string }): Promise<{
   nameColumn: string;
   imageColumn: string;
   apiTypeColumn: string;
@@ -409,22 +417,23 @@ export async function buildInitialPresetRecord(name: string): Promise<{
   serializedData: string;
   contentHash: string;
 }> {
-  const data: JsonObject = { name };
+  const { name } = fields;
+  let data: Partial<PresetFields> = { name };
   for (const key of PRESET_SETTING_KEY_LIST) {
     const value = PRESET_SETTING_DEFAULTS[key]();
     if (value !== undefined) {
-      data[key] = parseJsonValue(value) ?? null;
+      data = { ...data, [key]: value };
     }
   }
 
-  const encoded = encodeJsonValue(data);
+  const encoded = encodeJsonValue({ ...data, ...fields });
   const serializedData = JSON.stringify(encoded);
-  const apiType = String(data.apiType ?? "");
-  const aiModel = String(data.aiModel ?? "");
+  const apiType = fields.apiType ?? PRESET_SETTING_DEFAULTS.apiType();
+  const aiModel = fields.aiModel ?? PRESET_SETTING_DEFAULTS.aiModel();
 
   return {
     nameColumn: canUseText(name) ? name : "",
-    imageColumn: "",
+    imageColumn: fields.image ?? "",
     apiTypeColumn: canUseText(apiType) ? apiType : "",
     aiModelColumn: canUseText(aiModel) ? aiModel : "",
     serializedData,
@@ -443,8 +452,8 @@ type PresetColumnUpdates = Partial<{
 /** Applies a string patch entry onto dedicated columns. 문자열 패치 항목을 전용 컬럼에 적용한다. */
 function applyPresetColumnUpdate(
   columnUpdates: PresetColumnUpdates,
-  key: string,
-  value: unknown,
+  key: keyof PresetUpdate,
+  value: PresetUpdate[keyof PresetUpdate],
 ): void {
   if (typeof value !== "string") return;
   const text = canUseText(value) ? value : "";
@@ -471,32 +480,33 @@ function applyPresetColumnUpdate(
  * 검증된 프리셋 패치를 기존 JSONB 문서에 적용한다.
  */
 export async function applyPresetPatch(
-  existingData: unknown,
+  existingData: StoredBotPresetData | null | undefined,
   patch: ParsedPresetPatch,
 ): Promise<{
   columnUpdates: PresetColumnUpdates;
   serializedData: string;
   contentHash: string;
 }> {
-  const base = parseStoredObject(existingData);
-  const nextData: JsonObject = { ...base };
-  delete nextData.id;
+  const base = parseStoredBotPresetData(existingData);
+  const excluded = new Set(["id", ...patch.clearedKeys]);
+  let nextData: object = Object.fromEntries(
+    Object.entries(base).filter(([key]) => !excluded.has(key)),
+  );
 
   const columnUpdates: PresetColumnUpdates = {};
-
-  for (const key of patch.clearedKeys) {
-    delete nextData[key];
-    if (key === "image") {
-      columnUpdates.image = "";
-    }
+  if (patch.clearedKeys.includes("image")) {
+    columnUpdates.image = "";
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData[key] = parseJsonValue(encodeJsonValue(value)) ?? null;
+    nextData = {
+      ...nextData,
+      [key]: value === undefined ? null : value,
+    };
     applyPresetColumnUpdate(columnUpdates, key, value);
   }
 
-  const serializedData = JSON.stringify(nextData);
+  const serializedData = JSON.stringify(encodeJsonValue(nextData));
   return {
     columnUpdates,
     serializedData,
@@ -512,12 +522,12 @@ export function decodePresetRow<K extends keyof PresetFields>(
   row: PresetQueryRow,
   keys: readonly K[],
 ): Pick<PresetFields, K> {
-  const projectedData = parseStoredObject(row.__data);
+  const projectedData = parseStoredBotPresetData(row.__data);
   let result = presetFieldsBase();
   for (const key of keys) {
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, String(key), value);
+      result = { ...result, [key]: value };
     }
   }
   return projectFields(result, keys);
@@ -531,7 +541,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
   row: PresetQueryRow,
   keys: readonly K[],
 ): Pick<PresetFields, K> & { id: string; position: number } {
-  const projectedData = parseStoredObject(row.__data);
+  const projectedData = parseStoredBotPresetData(row.__data);
   let result = withProperty(presetFieldsBase(), "id", row.preset_id);
   result = withProperty(result, "position", Number(row.position));
 
@@ -539,7 +549,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
     if (key === "id" || key === "position") continue;
     const value = decodePresetField(row, projectedData, key);
     if (value !== undefined) {
-      result = withProperty(result, String(key), value);
+      result = { ...result, [key]: value };
     }
   }
 
@@ -644,17 +654,9 @@ export async function clearActivePresetId(
     .execute();
 }
 
-function parseStoredObject(value: unknown): JsonObject {
-  if (typeof value === "string") {
-    const parsed: unknown = JSON.parse(value);
-    return parseJsonObject(parsed) ?? {};
-  }
-  return parseJsonObject(value) ?? {};
-}
-
 function decodeDedicatedString(
   columnValue: string | undefined,
-  fallbackJson: unknown,
+  fallbackJson: string | null | undefined,
 ): { present: boolean; value: string | undefined } {
   if (typeof columnValue === "string" && columnValue !== "") {
     return { present: true, value: columnValue };
@@ -680,9 +682,9 @@ function dedicatedValue(
 
 function decodePresetField(
   row: PresetQueryRow,
-  projectedData: JsonObject,
+  projectedData: BotPresetPayload,
   key: keyof PresetFields,
-): unknown {
+): PresetFields[keyof PresetFields] {
   switch (key) {
     case "id":
       return row.preset_id;
@@ -707,8 +709,9 @@ function decodePresetField(
         PRESET_SETTING_DEFAULTS.aiModel(),
       );
     default: {
-      if (Object.hasOwn(projectedData, key)) {
-        return cloneIfObject(decodeJsonValue(projectedData[key]));
+      const stored = projectedData[key];
+      if (stored !== undefined) {
+        return cloneIfObject(stored);
       }
       return PRESET_SETTING_DEFAULTS[key]();
     }

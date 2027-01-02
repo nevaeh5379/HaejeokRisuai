@@ -17,7 +17,7 @@ import {
   normalizeThumbnailDimension,
   resolveThumbnailCachePath,
 } from "./assetKeyPaths.ts";
-import { asError, errorMessage, errorName, errorStatusCode } from "./assetErrorInfo.ts";
+import { asError, errorMessage, errorName, errorStatusCode, onBoundaryError } from "./assetErrorInfo.ts";
 import {
   formatConnectionFailure,
   optionalText,
@@ -97,7 +97,7 @@ export interface S3ClientCreationInput {
 }
 
 /** Reports whether an SDK error indicates a missing object key. SDK 오류가 객체 키 누락을 뜻하는지 반환한다. */
-function isMissingKeyError(err: unknown): boolean {
+function isMissingKeyError(err: Error): boolean {
   return errorName(err) === "NoSuchKey" || errorStatusCode(err) === 404;
 }
 
@@ -214,8 +214,8 @@ export class S3AssetStorage {
         bucket,
         config.autoCreateBucket !== false,
       );
-    } catch (error: unknown) {
-      return formatConnectionFailure(error);
+    } catch (error) {
+      return formatConnectionFailure(asError(error));
     }
   }
 
@@ -229,10 +229,12 @@ export class S3AssetStorage {
         .then((client) => {
           this.client = client;
         })
-        .catch((error: unknown) => {
-          this.clientPromise = null;
-          throw asError(error);
-        });
+        .catch(
+          onBoundaryError((error) => {
+            this.clientPromise = null;
+            throw error;
+          }),
+        );
       this.clientPromise = pending;
     }
     await pending;
@@ -271,7 +273,7 @@ export class S3AssetStorage {
         new sdk.HeadBucketCommand({ Bucket: this.config.bucket }),
       );
       return true;
-    } catch (err: unknown) {
+    } catch (err) {
       if (errorName(err) === "NotFound" || errorStatusCode(err) === 404) {
         return false;
       }
@@ -286,7 +288,7 @@ export class S3AssetStorage {
         new sdk.CreateBucketCommand({ Bucket: this.config.bucket }),
       );
       console.log(`[S3 Storage] Created bucket "${this.config.bucket}"`);
-    } catch (createErr: unknown) {
+    } catch (createErr) {
       console.warn(
         `[S3 Storage] Could not auto-create bucket "${this.config.bucket}": ${errorMessage(createErr)}`,
       );
@@ -312,8 +314,8 @@ export class S3AssetStorage {
         contentType: response.ContentType || getContentType(key),
         contentLength: buffer ? buffer.length : response.ContentLength,
       };
-    } catch (err: unknown) {
-      if (isMissingKeyError(err)) {
+    } catch (err) {
+      if (isMissingKeyError(asError(err))) {
         return { exists: false };
       }
 
@@ -335,8 +337,8 @@ export class S3AssetStorage {
         }),
       );
       return await this.buildOpenStreamResult(response, key);
-    } catch (err: unknown) {
-      if (isMissingKeyError(err)) {
+    } catch (err) {
+      if (isMissingKeyError(asError(err))) {
         return { exists: false };
       }
 
@@ -356,7 +358,7 @@ export class S3AssetStorage {
         exists: true,
         stream: assetStream,
         contentType: response.ContentType || getContentType(key),
-        contentLength: Number(response.ContentLength || 0),
+        contentLength: response.ContentLength || 0,
       };
     }
 
@@ -367,7 +369,7 @@ export class S3AssetStorage {
       contentType: response.ContentType || getContentType(key),
       contentLength: buffer
         ? buffer.length
-        : Number(response.ContentLength || 0),
+        : response.ContentLength || 0,
     };
   }
 

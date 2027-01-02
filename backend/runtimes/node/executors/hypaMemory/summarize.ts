@@ -1,15 +1,16 @@
-import { readProperty } from "./parsing.ts";
-import type { JsonValue } from "../../../../../shared/protocol/json.ts";
-import type { HypaAction, HypaConfig } from "./types.ts";
+import {
+  completionChoiceTextSchema,
+  type CompletionChoiceText,
+} from "../../../../../shared/protocol/domain/hypaMemory.ts";
+import {
+  hypaClientResponseSchema,
+  type HypaAction,
+  type HypaActionReply,
+  type HypaClientResponse,
+  type HypaConfig,
+} from "./types.ts";
 import { buildSummaryMessages, sanitizeSummaryText } from "./summaryText.ts";
 import { fetchJson } from "./embeddings.ts";
-
-/** Client summarization response contract. 클라이언트 요약 응답 계약. */
-interface ClientResponse {
-  ok: boolean;
-  text: string | null;
-  error: string;
-}
 
 const DEFAULT_SUPA_PROMPT =
   "[Summarize the ongoing role story, It must also remove redundancy and unnecessary text and content from the output.]\n";
@@ -20,16 +21,11 @@ const SUPA_COMPLETION_MODELS: Record<string, string> = {
   instruct35: "gpt-3.5-turbo-instruct",
 };
 
-/** Parses a client action response without type predicates. 타입 술어를 쓰지 않고 클라이언트 동작 응답을 파싱하는 함수. */
-function parseClientResponse(value: unknown): ClientResponse {
-  const ok = readProperty(value, "ok") === true;
-  const text = readProperty(value, "text");
-  const error = readProperty(value, "error");
-  return {
-    ok,
-    text: typeof text === "string" ? text : null,
-    error: typeof error === "string" ? error : "",
-  };
+/** Parses a client action response with its boundary schema. 경계 스키마로 클라이언트 동작 응답을 파싱하는 함수. */
+function parseClientResponse(
+  value: HypaActionReply | undefined,
+): HypaClientResponse {
+  return hypaClientResponseSchema.parse(value);
 }
 
 /** Strips thought blocks from a summary and trims it. 요약에서 사고 블록을 제거하고 정리하는 함수. */
@@ -44,7 +40,7 @@ function stripThoughtBlocks(text: string): string {
 export async function* summarizeTextWithClient(
   text: string,
   prompt: string,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   await Promise.resolve();
   const built = buildSummaryMessages(prompt, text);
   const result = yield {
@@ -53,8 +49,11 @@ export async function* summarizeTextWithClient(
     parseContents: built.parseContents,
   };
   const response = parseClientResponse(result);
-  if (!response.ok || response.text === null || !response.text.trim()) {
+  if (!response.ok) {
     throw new Error(response.error || "Empty summary returned");
+  }
+  if (!response.text.trim()) {
+    throw new Error("Empty summary returned");
   }
   const output = stripThoughtBlocks(response.text.trim());
   if (!output) {
@@ -64,11 +63,8 @@ export async function* summarizeTextWithClient(
 }
 
 /** Reads the first completion text from an OpenAI-style response. OpenAI 스타일 응답에서 첫 완료 텍스트를 읽는 함수. */
-function readCompletionText(data: JsonValue): string {
-  const choices = readProperty(data, "choices");
-  const rawFirst: unknown = Array.isArray(choices) ? choices.at(0) : undefined;
-  const text = readProperty(rawFirst, "text");
-  return typeof text === "string" ? text.trim() : "";
+function readCompletionText(data: CompletionChoiceText): string {
+  return data.choices.at(0)?.text.trim() ?? "";
 }
 
 /** Requests a direct OpenAI completion summary. OpenAI 완료 요청으로 직접 요약을 생성하는 함수. */
@@ -80,19 +76,23 @@ async function directV2Summary(
   const promptbody = `${text}\n\n${prompt}\n\nOutput:`;
   const model =
     SUPA_COMPLETION_MODELS[config.supaModelType] ?? "text-davinci-003";
-  const data = await fetchJson("https://api.openai.com/v1/completions", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${config.supaMemoryKey || ""}`,
+  const data = await fetchJson(
+    "https://api.openai.com/v1/completions",
+    completionChoiceTextSchema,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${config.supaMemoryKey || ""}`,
+      },
+      body: JSON.stringify({
+        model,
+        prompt: promptbody,
+        max_tokens: 600,
+        temperature: 0,
+      }),
     },
-    body: JSON.stringify({
-      model,
-      prompt: promptbody,
-      max_tokens: 600,
-      temperature: 0,
-    }),
-  });
+  );
   const result = readCompletionText(data);
   if (!result) throw new Error("SupaMemory: HTTP: empty completion");
   return result;
@@ -101,11 +101,11 @@ async function directV2Summary(
 /** Runs the client distilbart summarization action. 클라이언트 distilbart 요약 동작을 실행하는 제너레이터. */
 async function* runDistilBart(
   text: string,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   await Promise.resolve();
   const result = yield { type: "distilbart", text };
   const response = parseClientResponse(result);
-  if (!response.ok || response.text === null) {
+  if (!response.ok) {
     throw new Error(response.error || "DistilBART summarization failed");
   }
   return response.text;
@@ -115,7 +115,7 @@ async function* runDistilBart(
 export async function* summarizeV2(
   text: string,
   config: HypaConfig,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   if (config.supaModelType === "distilbart") {
     return yield* runDistilBart(text);
   }
@@ -130,7 +130,7 @@ export async function* summarizeV2(
 export async function* summarizeLegacy(
   text: string,
   config: HypaConfig,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   if (config.supaModelType === "distilbart") {
     return yield* runDistilBart(text);
   }
@@ -152,7 +152,7 @@ export async function* summarizeV3(
     summarizationPrompt: string;
   },
   isResummarize = false,
-): AsyncGenerator<HypaAction, string, unknown> {
+): AsyncGenerator<HypaAction, string, HypaActionReply | undefined> {
   const configured = isResummarize
     ? settings.reSummarizationPrompt
     : settings.summarizationPrompt;

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { type JsonValue } from "@risuai/protocol/json.ts";
 import type {
   NodeChatContinuationDecision,
   NodeChatContinuationRequest,
@@ -13,6 +12,7 @@ import type {
   NodeProviderTransportRequest,
   NodeProviderTransportResult,
 } from "@risuai/protocol/providerExecution.ts";
+import { parseNodeProviderTransportResultBody } from "@risuai/protocol/boundaries/providerExecution.ts";
 import type {
   LoreMatchBatchRequest,
   LoreMatchBatchResponse,
@@ -34,12 +34,14 @@ import { parseSchema, readRequiredJsonBody } from "./jsonBody";
 import {
   chatContinuationDecisionSchema,
   chatGenerationPlanSchema,
+  hypaMemorySessionResponseSchema,
   loreMatchBatchResponseSchema,
   loreResolveResponseSchema,
   providerCapabilitiesSchema,
   providerExecutionResultSchema,
   providerTransportResultSchema,
   tokenizeCountResponseSchema,
+  type HypaMemorySessionResponse,
   vectorCacheClearResultSchema,
   vectorCacheStatsSchema,
   vectorIndexSearchResponseSchema,
@@ -213,8 +215,8 @@ export class RemoteComputeClient {
       );
     }
 
-    return await readSchemaBody(
-      response,
+    return parseNodeProviderTransportResultBody(
+      await readRequiredJsonBody(response),
       providerTransportResultSchema,
       "Server provider transport returned an invalid response",
     );
@@ -243,7 +245,7 @@ export class RemoteComputeClient {
     }
     const data = await readSchemaBody(
       response,
-      z.object({ decision: chatContinuationDecisionSchema }),
+      z.strictObject({ decision: chatContinuationDecisionSchema }),
       "Server chat continuation planning returned an invalid response",
     );
 
@@ -270,7 +272,7 @@ export class RemoteComputeClient {
     }
     const data = await readSchemaBody(
       response,
-      z.object({ plan: chatGenerationPlanSchema }),
+      z.strictObject({ plan: chatGenerationPlanSchema }),
       "Server chat planning returned an invalid response",
     );
 
@@ -488,7 +490,9 @@ export class RemoteComputeClient {
     );
   }
 
-  async startHypaMemorySession(request: unknown): Promise<JsonValue> {
+  async startHypaMemorySession(
+    request: object,
+  ): Promise<HypaMemorySessionResponse> {
     const response = await this.apiClient.request("/api/hypa-memory/start", {
       method: "POST",
       headers: {
@@ -504,14 +508,18 @@ export class RemoteComputeClient {
         response.status,
       );
     }
-    return await readRequiredJsonBody(response);
+    return await readSchemaBody(
+      response,
+      hypaMemorySessionResponseSchema,
+      "Server Hypa memory start returned an invalid response",
+    );
   }
 
   async continueHypaMemorySession(
     sessionId: string,
     actionId: string,
-    value: unknown,
-  ): Promise<JsonValue> {
+    value: object | string | number | boolean | null | undefined,
+  ): Promise<HypaMemorySessionResponse> {
     const response = await this.apiClient.request(
       `/api/hypa-memory/${encodeURIComponent(sessionId)}/continue`,
       {
@@ -530,7 +538,11 @@ export class RemoteComputeClient {
         response.status,
       );
     }
-    return await readRequiredJsonBody(response);
+    return await readSchemaBody(
+      response,
+      hypaMemorySessionResponseSchema,
+      "Server Hypa memory continuation returned an invalid response",
+    );
   }
 
   async cancelHypaMemorySession(sessionId: string): Promise<void> {

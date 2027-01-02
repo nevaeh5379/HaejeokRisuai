@@ -1,6 +1,7 @@
 import type { IllustrationOverrides } from "../src/illustration.ts";
 import type {
   charBookExtensions,
+  charExtensions,
   CharacterOnboarding,
   customscript,
   loreBook,
@@ -9,7 +10,6 @@ import type {
 } from "./database.ts";
 import type { OnnxModelFiles } from "./onnxModelFiles.ts";
 import { z } from "zod";
-import type { JsonObject } from "../json.ts";
 
 export interface CharacterFields {
   illustration?: IllustrationOverrides;
@@ -156,7 +156,7 @@ export interface CharacterFields {
   virtualscript?: string;
   scriptstate?: { [key: string]: string | number | boolean };
   depth_prompt?: { depth: number; prompt: string };
-  extentions?: JsonObject;
+  extentions?: charExtensions;
   largePortrait?: boolean;
   lorePlus?: boolean;
   inlayViewScreen?: boolean;

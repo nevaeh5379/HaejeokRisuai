@@ -1,37 +1,24 @@
 "use strict";
 
-import { z } from "zod";
-import { createStorageSyncSummary } from "./storageSync.ts";
-
-const summaryFieldsSchema = z.object({
-  protocolVersion: z.unknown().optional(),
-  revision: z.unknown().optional(),
-  initialized: z.unknown().optional(),
-  records: z.unknown().optional(),
-  assets: z.unknown().optional(),
-});
-
-const skippedAssetsResultSchema = z.object({
-  verifiedCount: z.unknown().optional(),
-});
-
-const sqlValidationResultSchema = z.object({
-  sourceRevision: z.unknown().optional(),
-  recordCount: z.unknown().optional(),
-});
-
-const applyReadyAssetsResultSchema = z.object({
-  applied: z.unknown().optional(),
-});
+import type { SqlStorageSyncSummary } from "../../../../shared/storage/src/sqlStorage.ts";
+import {
+  createStorageSyncSummary,
+  type StorageSyncSummary,
+} from "./storageSync.ts";
 import type {
   RecoveryAssetStorage,
   StorageSyncRecoveryStore,
 } from "./storageSyncRecovery.ts";
-import { parseAssetPlan } from "./storageSyncShared.ts";
 import type {
   AssetPlan,
   FinalizeSessionView,
 } from "./storageSyncShared.ts";
+import type { StorageSyncSqlValidationResult } from "./storageSyncSqlRecords.ts";
+import {
+  asError,
+  buildTargetChangedError,
+  errorMessage,
+} from "../boundaries/error.ts";
 
 class StorageSyncFinalizeError extends Error {
   readonly code: string;
@@ -44,15 +31,13 @@ class StorageSyncFinalizeError extends Error {
   }
 }
 
-function summaryFingerprint(summary?: unknown): string {
-  const parsed = summaryFieldsSchema.safeParse(summary);
-  const fields = parsed.success ? parsed.data : {};
+function summaryFingerprint(summary?: StorageSyncSummary): string {
   return JSON.stringify({
-    protocolVersion: fields.protocolVersion,
-    revision: fields.revision,
-    initialized: fields.initialized,
-    records: fields.records,
-    assets: fields.assets,
+    protocolVersion: summary?.protocolVersion,
+    revision: summary?.revision,
+    initialized: summary?.initialized,
+    records: summary?.records,
+    assets: summary?.assets,
   });
 }
 
@@ -77,27 +62,23 @@ function assertReadySession(session?: FinalizeSessionView): void {
 }
 
 interface PreflightSqlStorage {
-  getStorageSyncSummary?: () => Promise<unknown>;
+  getStorageSyncSummary?: () => Promise<SqlStorageSyncSummary | null>;
 }
 
-interface PreflightAssetStorage {
-  getStats?: () => Promise<unknown>;
+export interface SqlStagingView {
+  validate: (session: FinalizeSessionView) => Promise<StorageSyncSqlValidationResult>;
 }
 
-interface SqlStagingView {
-  validate: (session: FinalizeSessionView) => Promise<unknown>;
-}
-
-interface AssetStagingView {
-  getPlan: (session: FinalizeSessionView) => unknown;
+export interface AssetStagingView {
+  getPlan: (session: FinalizeSessionView) => AssetPlan;
   verifySkippedAssets: (
     session: FinalizeSessionView,
-    activeStorage: unknown,
-  ) => Promise<unknown>;
+    activeStorage: RecoveryAssetStorage,
+  ) => Promise<{ verifiedCount: number }>;
   applyReadyAssets: (
     session: FinalizeSessionView,
-    activeStorage: unknown,
-  ) => Promise<unknown>;
+    activeStorage: RecoveryAssetStorage,
+  ) => Promise<{ applied: number }>;
 }
 
 interface PreflightOptions {
@@ -105,29 +86,15 @@ interface PreflightOptions {
   sqlStaging: SqlStagingView;
   assetStaging: AssetStagingView;
   sqlStorage: PreflightSqlStorage;
-  assetStorage: PreflightAssetStorage;
+  assetStorage: RecoveryAssetStorage;
 }
 
 export interface FinalizePreflightResult {
   status: "ready";
   targetRevision: number;
-  sourceRevision: unknown;
-  recordCount: unknown;
-  skippedAssetsVerified: unknown;
-}
-
-function requireAssetPlan(
-  assetStaging: AssetStagingView,
-  session: FinalizeSessionView,
-): AssetPlan {
-  const plan = parseAssetPlan(assetStaging.getPlan(session));
-  if (!plan) {
-    throw new StorageSyncFinalizeError(
-      "Storage sync asset plan is invalid",
-      "assets_not_ready",
-    );
-  }
-  return plan;
+  sourceRevision: number;
+  recordCount: number;
+  skippedAssetsVerified: number;
 }
 
 async function preflightStorageSyncFinalize(
@@ -137,7 +104,7 @@ async function preflightStorageSyncFinalize(
     options;
   assertReadySession(session);
 
-  const assetPlan = requireAssetPlan(assetStaging, session);
+  const assetPlan = assetStaging.getPlan(session);
   if (
     assetPlan.remainingBytes !== 0 ||
     assetPlan.assets.some(
@@ -164,14 +131,9 @@ async function preflightStorageSyncFinalize(
     session,
     assetStorage,
   );
-  const skipped = skippedAssetsResultSchema.safeParse(skippedAssets);
-  const skippedData = skipped.success ? skipped.data : {};
-  const validation = sqlValidationResultSchema.safeParse(
-    await sqlStaging.validate(session),
-  );
-  const validationData = validation.success ? validation.data : {};
-  const sourceRevision = validationData.sourceRevision;
-  if (sourceRevision !== session.peerRevision) {
+  const validation = await sqlStaging.validate(session);
+  const sourceRevision = validation.sourceRevision;
+  if (sourceRevision === null || sourceRevision !== session.peerRevision) {
     throw new StorageSyncFinalizeError(
       "Validated SQL source revision does not match the sync session",
       "source_revision_mismatch",
@@ -182,8 +144,8 @@ async function preflightStorageSyncFinalize(
     status: "ready",
     targetRevision: currentSummary.revision,
     sourceRevision,
-    recordCount: validationData.recordCount,
-    skippedAssetsVerified: skippedData.verifiedCount,
+    recordCount: validation.recordCount,
+    skippedAssetsVerified: skippedAssets.verifiedCount,
   };
 }
 
@@ -231,7 +193,7 @@ class StorageSyncFinalizeGate {
     return active !== null && active.token === token ? active : null;
   }
 
-  async acquire(sessionId: unknown): Promise<() => void> {
+  async acquire(sessionId: string): Promise<() => void> {
     if (this.active) {
       throw new StorageSyncFinalizeError(
         `Storage sync finalize is already running for session ${this.active.sessionId}`,
@@ -250,7 +212,7 @@ class StorageSyncFinalizeGate {
             };
           });
     this.active = {
-      sessionId: String(sessionId),
+      sessionId,
       startedAt: Date.now(),
       phase: this.activeRequests === 0 ? "finalizing" : "draining",
       token,
@@ -282,46 +244,51 @@ class StorageSyncFinalizeGate {
   }
 }
 
-function asTargetChanged(error: unknown): unknown {
-  if (typeof error === "object" && error !== null && "revision" in error) {
-    const revision = error.revision;
-    if (typeof revision === "number" && Number.isSafeInteger(revision)) {
-      const wrapped = new StorageSyncFinalizeError(
-        `Storage sync target changed to revision ${revision} before commit`,
-        "target_changed",
-      );
-      wrapped.cause = error;
-      wrapped.currentRevision = revision;
-      return wrapped;
-    }
-  }
-  return error;
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function targetChangedError(error: Error): StorageSyncFinalizeError | null {
+  return buildTargetChangedError(error, (revision, cause) => {
+    const wrapped = new StorageSyncFinalizeError(
+      `Storage sync target changed to revision ${revision} before commit`,
+      "target_changed",
+    );
+    wrapped.cause = cause;
+    wrapped.currentRevision = revision;
+    return wrapped;
+  });
 }
 
 interface FinalizeTransactionContext {
   currentRevision: number;
-  previousRevisionId: unknown;
-  databaseInitialized: unknown;
+  previousRevisionId: number | null;
+  databaseInitialized: boolean;
+}
+
+/** Outcome reported after applying staged SQL records during finalize. */
+export interface FinalizeSqlApplyResult {
+  /** Number of SQL records applied by the finalize transaction. */
+  readonly appliedRecords: number;
+}
+
+type FinalizeSqlResult = FinalizeSqlApplyResult | void;
+
+/** Transaction-bound SQL client used to apply staged sync records. */
+export interface FinalizeSqlClient {
+  /** Database dialect of the bound transaction client. */
+  readonly dialect?: string;
 }
 
 interface FinalizeTransactionOutcome {
   revision: number;
   revisionId: number | null;
-  sqlResult: unknown;
+  sqlResult: FinalizeSqlResult;
 }
 
-interface FinalizeSqlStorage {
-  getStorageSyncSummary?: () => Promise<unknown>;
+interface FinalizeSqlStorage extends PreflightSqlStorage {
   runStorageSyncFinalizeTransaction: (
     expectedRevision: number,
     apply: (
-      client: unknown,
+      client: FinalizeSqlClient,
       transactionContext: FinalizeTransactionContext,
-    ) => Promise<{ sqlResult: unknown }>,
+    ) => Promise<{ sqlResult: FinalizeSqlResult }>,
   ) => Promise<FinalizeTransactionOutcome>;
 }
 
@@ -329,9 +296,9 @@ type ApplySqlRecords = (input: {
   session: FinalizeSessionView;
   sqlStaging: SqlStagingView;
   sqlStorage: FinalizeSqlStorage;
-  client: unknown;
+  client: FinalizeSqlClient;
   transactionContext: FinalizeTransactionContext;
-}) => Promise<unknown>;
+}) => Promise<FinalizeSqlResult>;
 
 interface FinalizeOptions {
   session: FinalizeSessionView;
@@ -345,7 +312,7 @@ interface FinalizeOptions {
 }
 
 interface StagedApplyResult {
-  assetsApplied: unknown;
+  assetsApplied: number;
   transaction: FinalizeTransactionOutcome;
 }
 
@@ -361,11 +328,9 @@ async function applyStagedSync(
     recoveryStore,
     applySqlRecords,
   } = options;
-  const assets = applyReadyAssetsResultSchema.safeParse(
-    await assetStaging.applyReadyAssets(session, assetStorage),
-  );
+  const assets = await assetStaging.applyReadyAssets(session, assetStorage);
   const transaction = await sqlStorage.runStorageSyncFinalizeTransaction(
-    Number(session.serverRevision),
+    session.serverRevision,
     async (client, transactionContext) => {
       recoveryStore.attachDatabaseRecoveryPoint(session.id, {
         storageRevision: transactionContext.currentRevision,
@@ -383,16 +348,16 @@ async function applyStagedSync(
     },
   );
   return {
-    assetsApplied: assets.success ? assets.data.applied : undefined,
+    assetsApplied: assets.applied,
     transaction,
   };
 }
 
 async function rollbackAssets(
   recoveryStore: StorageSyncRecoveryStore,
-  sessionId: unknown,
+  sessionId: string,
   assetStorage: RecoveryAssetStorage,
-  cause: unknown,
+  cause: Error,
 ): Promise<void> {
   try {
     await recoveryStore.restoreAssets(
@@ -401,7 +366,7 @@ async function rollbackAssets(
     );
   } catch (restoreError) {
     const rollbackError = new StorageSyncFinalizeError(
-      `Storage sync failed and asset rollback also failed: ${describeError(restoreError)}`,
+      `Storage sync failed and asset rollback also failed: ${errorMessage(restoreError)}`,
       "asset_rollback_failed",
     );
     rollbackError.cause = cause;
@@ -414,13 +379,13 @@ interface FinalizeResult {
   revision: number;
   revisionId: number | null;
   targetRevisionBefore: number;
-  sourceRevision: unknown;
-  recordCount: unknown;
-  assetsApplied: unknown;
-  recoveryId: unknown;
+  sourceRevision: number;
+  recordCount: number;
+  assetsApplied: number;
+  recoveryId: string;
   recoveryPromoted: boolean;
   recoveryWarning: string | null;
-  sqlResult: unknown;
+  sqlResult: FinalizeSqlResult;
 }
 
 async function finalizeStorageSyncReplacement(
@@ -430,7 +395,7 @@ async function finalizeStorageSyncReplacement(
   const release = gate ? await gate.acquire(session.id) : () => {};
   try {
     const preflight = await preflightStorageSyncFinalize(options);
-    const assetPlan = requireAssetPlan(options.assetStaging, session);
+    const assetPlan = options.assetStaging.getPlan(session);
     await options.recoveryStore.prepare(
       session,
       assetPlan,
@@ -448,10 +413,12 @@ async function finalizeStorageSyncReplacement(
           options.recoveryStore,
           session.id,
           options.assetStorage,
-          error,
+          asError(error),
         );
       }
-      throw asTargetChanged(error);
+      const changed = targetChangedError(asError(error));
+      if (changed) throw changed;
+      throw error;
     }
     let recoveryPromoted = true;
     let recoveryWarning: string | null = null;
@@ -459,7 +426,7 @@ async function finalizeStorageSyncReplacement(
       await options.recoveryStore.promote(session.id);
     } catch (error) {
       recoveryPromoted = false;
-      recoveryWarning = describeError(error);
+      recoveryWarning = errorMessage(error);
     }
     return {
       status: "completed",

@@ -28,10 +28,10 @@ export type ScriptCacheKeyInput = {
 
 function scriptUsesAuthorNote(script: customscript, mode: ScriptMode): boolean {
   if (script.type !== mode) return false;
-  return Boolean(
+  return (
     script.flag?.includes("<cbs>") ||
-      script.ableFlag ||
-      /author_?note/i.test(script.in + script.out),
+    script.ableFlag ||
+    /author_?note/i.test(script.in + script.out)
   );
 }
 

@@ -1,6 +1,6 @@
 import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import isEqual from "lodash/isEqual";
+import { safeStructuredClone } from "../../../util/polyfill";
 
 const MUTABLE_CHAT_UPDATE_KEYS: readonly (keyof ChatFields)[] = [
   "note",
@@ -28,29 +28,18 @@ const MUTABLE_CHAT_UPDATE_KEYS: readonly (keyof ChatFields)[] = [
   "activeBtwSessionId",
 ];
 
-function clonePlainValue(value: unknown): JsonValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    typeof value === "number"
-  ) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    const result: JsonValue[] = [];
-    for (const item of value) result.push(clonePlainValue(item));
-    return result;
-  }
-  if (typeof value === "object") {
-    const copy: JsonObject = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (v === undefined) continue;
-      copy[k] = clonePlainValue(v);
-    }
-    return copy;
-  }
-  return null;
+/**
+ * Copies one mutable chat field into the target object using a proxy-safe
+ * deep clone.
+ * 프록시에 안전한 깊은 복사를 사용해 가변 채팅 필드 하나를 대상 객체에
+ * 복사함.
+ */
+function copyChatField<K extends keyof ChatFields>(
+  target: Partial<ChatFields>,
+  key: K,
+  value: ChatFields[K],
+): void {
+  target[key] = safeStructuredClone(value);
 }
 
 /**
@@ -64,17 +53,14 @@ function clonePlainValue(value: unknown): JsonValue {
  */
 export function snapshotChatFields(
   chat: Partial<ChatFields> | null | undefined,
-): Partial<ChatFields>;
-export function snapshotChatFields(
-  chat: Partial<ChatFields> | null | undefined,
-): unknown {
+): Partial<ChatFields> {
   if (!chat) return {};
-  const snapshot: JsonObject = {};
+  const snapshot: Partial<ChatFields> = {};
   for (const key of MUTABLE_CHAT_UPDATE_KEYS) {
     if (!Object.hasOwn(chat, key)) continue;
     const value = chat[key];
     if (value !== undefined) {
-      snapshot[key] = clonePlainValue(value);
+      copyChatField(snapshot, key, value);
     }
   }
   return snapshot;
@@ -96,14 +82,10 @@ export function snapshotChatFields(
 export function diffChatUpdate(
   before: Partial<ChatFields> | null | undefined,
   after: Partial<ChatFields> | null | undefined,
-): ChatUpdate | null;
-export function diffChatUpdate(
-  before: Partial<ChatFields> | null | undefined,
-  after: Partial<ChatFields> | null | undefined,
-): unknown {
+): ChatUpdate | null {
   if (!after) return null;
-  const patch: JsonObject = {};
-  let hasChange = false;
+  const patch: Partial<ChatFields> = {};
+  let changed = false;
 
   for (const key of MUTABLE_CHAT_UPDATE_KEYS) {
     if (!Object.hasOwn(after, key)) continue;
@@ -111,9 +93,9 @@ export function diffChatUpdate(
     if (nextValue === undefined) continue;
     const prevValue = before?.[key];
     if (isEqual(prevValue, nextValue)) continue;
-    patch[key] = clonePlainValue(nextValue);
-    hasChange = true;
+    copyChatField(patch, key, nextValue);
+    changed = true;
   }
 
-  return hasChange ? patch : null;
+  return changed ? patch : null;
 }

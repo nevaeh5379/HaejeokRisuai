@@ -1,38 +1,24 @@
-import type { JsonValue } from "../../../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import type {
   HypaAction,
+  HypaActionReply,
   HypaChatMessage,
   HypaConfig,
   HypaExecutionContext,
   HypaRunResult,
   HypaStartRequest,
+  HypaTokenizerMessage,
   HypaV3Settings,
+  V3Data,
+  V3Summary,
 } from "./types.ts";
-import {
-  parseMemoList,
-  readJsonList,
-  readProperty,
-  toText,
-} from "./parsing.ts";
+import { describeBoundaryError } from "../../boundaries/error.ts";
 import { summarizeV3 } from "./summarize.ts";
 import { tokenize } from "./tokenize.ts";
 import { isSubset } from "./legacyFlow.ts";
 import { selectV3Memory } from "./v3Selection.ts";
 import type { V3SelectionResult } from "./v3Selection.ts";
 
-/** One v3 summary record. v3 요약 레코드 하나. */
-export interface V3Summary {
-  [key: string]: JsonValue;
-  text: string;
-  chatMemos: string[];
-}
-
-/** Normalized v3 memory payload. 정규화된 v3 메모리 페이로드. */
-export interface V3Data {
-  [key: string]: JsonValue;
-  summaries: V3Summary[];
-}
+export type { V3Data, V3Summary };
 
 /** Reservation strategy applied before summarization. 요약 전에 적용되는 예약 전략. */
 type ReserveKind = "full" | "empty" | "none";
@@ -89,16 +75,12 @@ interface V3BatchScan {
   index: number;
 }
 
-/** Normalizes the untrusted v3 room payload. 신뢰할 수 없는 v3 방 페이로드를 정규화하는 함수. */
-export function normalizeV3Data(raw: unknown): V3Data {
-  const summaries = readJsonList(raw, "summaries").map(
-    (item): V3Summary => ({
-      ...(parseJsonObject(item) ?? {}),
-      text: toText(readProperty(item, "text")),
-      chatMemos: parseMemoList(readProperty(item, "chatMemos")),
-    }),
-  );
-  return { ...(parseJsonObject(raw) ?? {}), summaries };
+/**
+ * Normalizes a boundary-validated v3 room payload.
+ * 경계 검증된 v3 방 페이로드를 정규화한다.
+ */
+export function normalizeV3Data(raw: V3Data | null | undefined): V3Data {
+  return raw ?? { summaries: [] };
 }
 
 /** Checks whether one chat is eligible for summarization. 한 채팅이 요약 대상인지 확인하는 함수. */
@@ -176,7 +158,7 @@ function shouldBreakV3Batch(state: V3RunState, tokens: number): boolean {
 async function* summarizeV3Batch(
   state: V3RunState,
   batch: HypaChatMessage[],
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   try {
     const text = yield* summarizeV3(batch, state.settings);
@@ -188,14 +170,14 @@ async function* summarizeV3Batch(
     });
     return null;
   } catch (error) {
-    return `[HypaV3] Summarization failed: ${error}`;
+    return `[HypaV3] Summarization failed: ${describeBoundaryError(error)}`;
   }
 }
 
 /** Collects experimental batches first, then summarizes them. 실험 배치를 먼저 모은 뒤 요약하는 제너레이터. */
 async function* summarizeV3Experimental(
   state: V3RunState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   const batches: HypaChatMessage[][] = [];
   while (state.summarizationMode) {
@@ -216,7 +198,7 @@ async function* summarizeV3Experimental(
 async function* summarizeV3BatchList(
   state: V3RunState,
   batches: HypaChatMessage[][],
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   for (const batch of batches) {
     const error = yield* summarizeV3Batch(state, batch);
@@ -228,7 +210,7 @@ async function* summarizeV3BatchList(
 /** Summarizes each sequential batch inline. 각 순차 배치를 바로 요약하는 제너레이터. */
 async function* summarizeV3Sequential(
   state: V3RunState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   while (state.summarizationMode) {
     if (state.currentTokens <= state.targetTokens) break;
@@ -253,7 +235,7 @@ async function* summarizeV3Sequential(
 async function* summarizeV3BatchIfPresent(
   state: V3RunState,
   batch: HypaChatMessage[],
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   if (batch.length === 0) return null;
   return yield* summarizeV3Batch(state, batch);
@@ -262,7 +244,7 @@ async function* summarizeV3BatchIfPresent(
 /** Runs batch summarization in the configured mode. 설정된 모드로 배치 요약을 실행하는 함수. */
 function summarizeV3Batches(
   state: V3RunState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   if (state.experimental) return summarizeV3Experimental(state);
   return summarizeV3Sequential(state);
 }
@@ -497,7 +479,7 @@ function v3EmptyResultChats(
 export async function* runV3(
   request: HypaStartRequest,
   context: HypaExecutionContext,
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const chats = request.chats.map((chat) => ({ ...chat }));
   const settings = request.config.v3Settings;
@@ -530,10 +512,12 @@ export async function* runV3(
     };
   }
   const summaryCounts = yield* tokenize(
-    data.summaries.map((summary) => ({
-      role: "system",
-      content: `${summary.text}\n\n`,
-    })),
+    data.summaries.map(
+      (summary): HypaTokenizerMessage => ({
+        role: "system",
+        content: `${summary.text}\n\n`,
+      }),
+    ),
   );
   const selection = yield* selectV3Memory(state, summaryCounts);
   if (selection.error !== null) {

@@ -2,29 +2,59 @@ import * as crypto from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { JsonValue } from "../../../../shared/protocol/json.ts";
 import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../../../shared/protocol/jsonValue.ts";
+  authJwtHeaderSchema,
+  authJwtPayloadSchema,
+  type AuthJwtHeader,
+  type AuthJwtPayload,
+  type JwkPublicKeyCore,
+  type LoginPublicKey,
+} from "../../../../shared/protocol/domain/auth.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
+import { decodeBase64UrlJsonSegment } from "../boundaries/json.ts";
 
-const trustedPublicKeySchema = z.object({
-  kty: z.string().min(1),
-  crv: z.string().min(1),
-  x: z.string().min(1),
-  y: z.string().min(1),
-});
+/**
+ * Builds a deterministically ordered JWK copy so hashing is independent of
+ * object key insertion order (including Zod-reconstructed objects) while
+ * staying byte-compatible with existing stored hashes.
+ * 객체 키 삽입 순서(Zod가 재구성한 객체 포함)와 무관하게 동일한 해시를
+ * 생성하고 기존 저장 해시와 바이트 호환을 유지하도록 정규화된 JWK 사본을 만든다.
+ *
+ * @param publicKey - Validated login public key. 검증된 로그인 공개키.
+ * @returns Canonically ordered public key object. 정규 순서 공개키 객체.
+ */
+function canonicalPublicKey(publicKey: LoginPublicKey): LoginPublicKey {
+  return {
+    ...(publicKey.key_ops !== undefined ? { key_ops: publicKey.key_ops } : {}),
+    ...(publicKey.ext !== undefined ? { ext: publicKey.ext } : {}),
+    kty: publicKey.kty,
+    x: publicKey.x,
+    y: publicKey.y,
+    crv: publicKey.crv,
+    ...(publicKey.alg !== undefined ? { alg: publicKey.alg } : {}),
+    ...(publicKey.use !== undefined ? { use: publicKey.use } : {}),
+    ...(publicKey.kid !== undefined ? { kid: publicKey.kid } : {}),
+  };
+}
 
-const jwtHeaderSchema = z.object({
-  alg: z.unknown().optional(),
-});
+/**
+ * Hashes a validated client JWK public key with SHA-256.
+ * 검증된 클라이언트 JWK 공개키를 SHA-256으로 해시한다.
+ *
+ * @param publicKey - Validated login public key. 검증된 로그인 공개키.
+ * @returns Hex SHA-256 digest. 16진수 SHA-256 다이제스트.
+ */
+export function hashJSON(publicKey: LoginPublicKey): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(canonicalPublicKey(publicKey)))
+    .digest("hex");
+}
 
-const jwtPayloadSchema = z.object({
-  exp: z.unknown().optional(),
-  pub: z.unknown().optional(),
-});
+type TrustedPublicKey = JwkPublicKeyCore;
+
+const knownPublicKeyHashesSchema = z.array(z.string());
 
 interface JwtParts {
   readonly headerText: string;
@@ -35,19 +65,11 @@ interface JwtParts {
 interface DecodedJwt {
   readonly headerText: string;
   readonly payloadText: string;
-  readonly header: { readonly alg: unknown };
-  readonly payload: {
-    readonly exp: unknown;
-    readonly pub: JsonValue | null;
+  readonly header: AuthJwtHeader;
+  readonly payload: AuthJwtPayload & {
+    readonly publicKey: TrustedPublicKey;
   };
   readonly signature: Buffer;
-}
-
-interface TrustedPublicKey {
-  readonly kty: string;
-  readonly crv: string;
-  readonly x: string;
-  readonly y: string;
 }
 
 /** Authentication state shared by HTTP and WebSocket entry points. HTTP와 WebSocket 진입점이 공유하는 인증 상태. */
@@ -55,24 +77,11 @@ export interface AuthService {
   readonly authCodePath: string;
   getPassword(): string;
   commitPassword(value: string): void;
-  rememberPublicKey(publicKey: unknown): Promise<void>;
+  rememberPublicKey(publicKey: LoginPublicKey): Promise<void>;
   evaluateRequest(request: Request): Promise<AuthEvaluation>;
   evaluateProxyRequest(request: Request): Promise<AuthEvaluation>;
   isAuthorizedHeaders(headers: Headers): Promise<boolean>;
   getAuthenticatedIndexScope(request: Request): Promise<string>;
-}
-
-/**
- * Hashes a JSON value with SHA-256.
- * JSON 값을 SHA-256으로 해시한다.
- *
- * @param json - Value to hash. 해시할 값.
- * @returns Hex digest. 16진수 다이제스트.
- */
-export function hashJSON(json: unknown): string {
-  const hash = crypto.createHash("sha256");
-  hash.update(JSON.stringify(json));
-  return hash.digest("hex");
 }
 
 /** Extracts the auth token from headers or query parameters. 헤더 또는 쿼리 파라미터에서 인증 토큰을 추출한다. */
@@ -95,45 +104,35 @@ function splitJwt(token: string): JwtParts | null {
   };
 }
 
-function decodeJsonObject(text: string): Record<string, JsonValue> | null {
-  return parseJsonObject(
-    JSON.parse(Buffer.from(text, "base64url").toString("utf-8")),
-  );
-}
-
-function readPublicKey(value: unknown): TrustedPublicKey | null {
-  const parsed = trustedPublicKeySchema.safeParse(parseJsonObject(value));
-  if (!parsed.success) return null;
+function readPublicKey(value: LoginPublicKey): TrustedPublicKey {
   return {
-    kty: parsed.data.kty,
-    crv: parsed.data.crv,
-    x: parsed.data.x,
-    y: parsed.data.y,
+    kty: value.kty,
+    crv: value.crv,
+    x: value.x,
+    y: value.y,
   };
-}
-
-function readExpiry(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
-  return value;
 }
 
 function decodeJwt(token: string): DecodedJwt | null {
   const parts = splitJwt(token);
   if (!parts) return null;
-  const header = jwtHeaderSchema.safeParse(decodeJsonObject(parts.headerText));
-  const payload = jwtPayloadSchema.safeParse(
-    decodeJsonObject(parts.payloadText),
+  const header = decodeBase64UrlJsonSegment(
+    parts.headerText,
+    authJwtHeaderSchema,
   );
-  if (!header.success || !payload.success) return null;
-  const pub = parseJsonObject(payload.data.pub);
-  if (!pub || !readPublicKey(pub)) return null;
+  const payload = decodeBase64UrlJsonSegment(
+    parts.payloadText,
+    authJwtPayloadSchema,
+  );
+  if (!header?.success || !payload?.success) return null;
+  const publicKey = readPublicKey(payload.data.pub);
   return {
     headerText: parts.headerText,
     payloadText: parts.payloadText,
-    header: { alg: header.data.alg },
+    header: header.data,
     payload: {
-      exp: readExpiry(payload.data.exp),
-      pub,
+      ...payload.data,
+      publicKey,
     },
     signature: parts.signature,
   };
@@ -147,8 +146,7 @@ function exactBytes(source: Buffer): Uint8Array<ArrayBuffer> {
 
 async function verifyJwtParts(jwt: DecodedJwt): Promise<boolean> {
   if (jwt.header.alg !== "ES256") return false;
-  const publicKey = readPublicKey(jwt.payload.pub);
-  if (!publicKey) return false;
+  const publicKey = jwt.payload.publicKey;
   return crypto.subtle.verify(
     { name: "ECDSA", hash: { name: "SHA-256" } },
     await crypto.subtle.importKey(
@@ -167,15 +165,9 @@ async function evaluateDecodedJwt(
   jwt: DecodedJwt,
   knownPublicKeysHashes: readonly string[],
 ): Promise<AuthEvaluation> {
-  if (typeof jwt.payload.exp !== "number") {
-    return { ok: false, status: 400, error: "Invalid Signature" };
-  }
   if (jwt.payload.exp < Math.floor(Date.now() / 1000)) {
     console.log("Token expired");
     return { ok: false, status: 400, error: "Token Expired" };
-  }
-  if (!jwt.payload.pub) {
-    return { ok: false, status: 400, error: "Unknown Public Key" };
   }
   const pubKeyHash = hashJSON(jwt.payload.pub);
   if (!knownPublicKeysHashes.includes(pubKeyHash)) {
@@ -194,12 +186,10 @@ async function evaluateDecodedJwt(
   return { ok: true };
 }
 
-function readStringArray(value: JsonValue | null): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    const parsed = typeof item === "string" ? item : "";
-    return parsed ? [parsed] : [];
-  });
+function readKnownPublicKeyHashes(text: string): string[] {
+  const parsed = knownPublicKeyHashesSchema.safeParse(JSON.parse(text));
+  if (!parsed.success) return [];
+  return parsed.data.filter((hash) => hash.length > 0);
 }
 
 interface AuthState {
@@ -215,15 +205,14 @@ function isAuthorizedPassword(state: AuthState, headers: Headers): boolean {
 }
 
 async function verifyJwt(
-  authHeader: unknown,
+  authHeader: string | null,
   state: AuthState,
 ): Promise<boolean> {
   const normalized = normalizeAuthHeader(authHeader);
   if (!normalized) return false;
   const jwt = decodeJwt(normalized);
-  if (!jwt || typeof jwt.payload.exp !== "number") return false;
+  if (!jwt) return false;
   if (jwt.payload.exp < Math.floor(Date.now() / 1000)) return false;
-  if (!jwt.payload.pub) return false;
   if (!state.knownPublicKeysHashes.includes(hashJSON(jwt.payload.pub))) {
     return false;
   }
@@ -266,13 +255,16 @@ async function evaluateProxyRequest(
 function getAuthenticatedIndexScope(request: Request): Promise<string> {
   const authHeader = normalizeAuthHeader(request.headers.get("risu-auth"));
   const jwt = decodeJwt(authHeader);
-  if (!jwt?.payload.pub) {
+  if (!jwt) {
     throw new TypeError("Authentication token has no public key");
   }
   return Promise.resolve(hashJSON(jwt.payload.pub));
 }
 
-function rememberPublicKey(state: AuthState, publicKey: unknown): Promise<void> {
+function rememberPublicKey(
+  state: AuthState,
+  publicKey: LoginPublicKey,
+): Promise<void> {
   state.knownPublicKeysHashes.push(hashJSON(publicKey));
   writeFileSync(
     state.knownPublicKeysPath,
@@ -297,14 +289,10 @@ export function createAuthService(savePath: string): AuthService {
     knownPublicKeysHashes: existsSync(
       path.join(savePath, "__known_public_key_hashes.json"),
     )
-      ? readStringArray(
-          parseJsonValue(
-            JSON.parse(
-              readFileSync(
-                path.join(savePath, "__known_public_key_hashes.json"),
-                "utf-8",
-              ),
-            ),
+      ? readKnownPublicKeyHashes(
+          readFileSync(
+            path.join(savePath, "__known_public_key_hashes.json"),
+            "utf-8",
           ),
         )
       : [],

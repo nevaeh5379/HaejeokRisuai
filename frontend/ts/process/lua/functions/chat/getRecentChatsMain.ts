@@ -28,7 +28,7 @@ export const getRecentChatsMainApi: ScriptingApiDefinition = {
         chats.slice(start).map((v) => ({
           role: v.role,
           data: v.data,
-          time: v.time ?? 0,
+          time: v.time,
         })),
       );
     };

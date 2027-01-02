@@ -1,7 +1,6 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import type { PluginStorageRecord } from "@risuai/protocol/domain/pluginTypes.ts";
 
 export const COLLECTION_DATABASE_KEYS = [
   "characters",
@@ -55,10 +54,9 @@ export type PluginDatabaseFields = Omit<
   Pick<Database, PluginDatabaseKey>,
   "pluginCustomStorage"
 > & {
-  pluginCustomStorage: PluginStorageRecord;
+  pluginCustomStorage: object;
 };
-export type PluginDatabase = Partial<PluginDatabaseFields> &
-  PluginStorageRecord;
+export type PluginDatabase = Partial<PluginDatabaseFields> & object;
 
 /**
  * Parses a runtime key into a {@link PluginDatabaseKey}, or returns `null`
@@ -80,4 +78,4 @@ export type PluginDatabaseLite = Omit<
   Partial<PluginDatabaseFields>,
   "plugins"
 > &
-  PluginStorageRecord & { plugins?: never };
+  object & { plugins?: never };

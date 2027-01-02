@@ -1,14 +1,16 @@
+import { chatRoleSchema } from "@risuai/protocol/domain/chatMessageSchemas.ts";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPToolCallContext } from "./mcp";
+import { safeParseToolArgsWithSchema } from "./mcpParsing.ts";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { z } from "zod";
 
-const chatMessageInputSchema = z.object({
-  role: z.enum(["system", "user", "assistant", "function"]),
+const chatMessageInputSchema = z.strictObject({
+  role: chatRoleSchema,
   content: z.string(),
 });
-const runLLMArgsSchema = z.object({
+const runLLMArgsSchema = z.strictObject({
   model: z.string().min(1),
   messages: z.array(chatMessageInputSchema),
 });
@@ -67,12 +69,12 @@ export class AIAccessClient extends MCPClientLike {
 
   async callTool(
     methodName: string,
-    args: unknown,
+    args: string | undefined,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     if (methodName === "runLLM") {
-      const parsed = runLLMArgsSchema.safeParse(args);
-      if (!parsed.success) {
+      const parsed = safeParseToolArgsWithSchema(args, runLLMArgsSchema);
+      if (!parsed?.success) {
         return [
           {
             type: "text",

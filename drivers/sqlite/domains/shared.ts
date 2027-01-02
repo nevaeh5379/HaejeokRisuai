@@ -1,3 +1,4 @@
+import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
 import { getLogger } from "@logtape/logtape";
 import type { Insertable, Kysely, Transaction } from "kysely";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
@@ -43,7 +44,7 @@ export function namespaceLogger(namespace: string) {
  * @param table - Target table name. 대상 테이블 이름.
  * @param rows - Rows to insert. 삽입할 행 목록.
  */
-export async function insertBatched<TB extends keyof SqliteDatabase & string>(
+export async function insertBatched<TB extends keyof SqliteDatabase>(
   trx: Transaction<SqliteDatabase>,
   table: TB,
   rows: readonly Insertable<SqliteDatabase[TB]>[],
@@ -58,4 +59,19 @@ export async function insertBatched<TB extends keyof SqliteDatabase & string>(
       .values(rows.slice(start, start + batchRows))
       .execute();
   }
+}
+
+/** Publishes the revision only after the whole batch succeeds. 전체 배치가 성공한 뒤에만 리비전을 공개한다. */
+export async function writeBatch(
+  ctx: PostgresDomainContext,
+  action: string,
+  write: (trx: Transaction<SqliteDatabase>) => Promise<void>,
+): Promise<void> {
+  const revision = await ctx.db.transaction().execute(async (trx) => {
+    await lockStorageRevision(trx);
+    const next = await beginRevision(trx, action);
+    await ctx.batchController.withBatchedWrites(() => write(trx));
+    return next;
+  });
+  ctx.setCurrentRevision(revision);
 }

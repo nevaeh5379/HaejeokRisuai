@@ -6,8 +6,7 @@ import { ArrowLeft, PlusIcon, TrashIcon, ChevronsUpDown, ChevronDown } from "@lu
     import PromptDataItem from "src/lib/UI/PromptDataItem.svelte";
 import { tokenizePreset } from "src/ts/process/chat/prompt";
     import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
-    import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -39,7 +38,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         promptTemplate: PromptItem[];
     };
     const defaultActivePreset: EditablePreset = {
-        ...createPresetSettings(),
+        ...presetSchema.parse({}),
         promptTemplate: [],
     };
     let activePreset = $state<EditablePreset>(structuredClone(defaultActivePreset));
@@ -59,13 +58,6 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         auxModelUnderModelSettings: false,
         doNotChangeFallbackModels: false,
     };
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
 
     /**
      * Assigns one changed editable preset field into a partial update map.
@@ -130,15 +122,20 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });

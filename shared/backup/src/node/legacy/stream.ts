@@ -7,14 +7,20 @@ import {
 import { join } from "node:path";
 import { createUnzip } from "node:zlib";
 import { Unpackr } from "msgpackr";
+import { z } from "zod";
 import settings from "../../../../protocol/settings.ts";
-import type { JsonPrimitive } from "../../../../protocol/json.ts";
+import type { BackupRecordEncoder } from "../../boundaries/nodeBackup.ts";
 import type { LegacyBackupSqlRecord } from "../../format/legacyRecords.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
   LEGACY_RAW_DATABASE_HEADER_BYTES,
   LEGACY_STREAM_COMPRESSED_DATABASE_HEADER_BYTES,
 } from "../../format/legacyHeaders.ts";
+import {
+  fieldValueSchema,
+  plainObjectSchema,
+  type FieldValue,
+} from "../../format/plainObject.ts";
 import { RecordTierWriter, writeToStream } from "./streamTiers.ts";
 import {
   AsyncByteReader,
@@ -34,64 +40,11 @@ const LEGACY_PERSONA_MIRROR_KEYS = new Set<string>(
 );
 const unpackr = new Unpackr({ int64AsType: "number", useRecords: false });
 
-/** Object-shaped MessagePack value decoded from a legacy backup stream. */
-type LegacyStreamObject = { [key: string]: LegacyStreamValue };
-
-/** Decoded MessagePack value from a legacy backup stream. */
-type LegacyStreamValue =
-  | JsonPrimitive
-  | Uint8Array
-  | LegacyStreamValue[]
-  | LegacyStreamObject;
-
-function parseLegacyStreamArray(
-  value: readonly LegacyStreamValue[],
-): LegacyStreamValue[] | null {
-  const items: LegacyStreamValue[] = [];
-  for (const item of value) {
-    const parsed = parseLegacyStreamValue(item);
-    if (parsed === null) return null;
-    items.push(parsed);
-  }
-  return items;
-}
-
-function parseLegacyStreamRecordShape(
-  value: object,
-): LegacyStreamObject | null {
-  const record: LegacyStreamObject = {};
-  for (const [key, item] of Object.entries(value)) {
-    const parsed = parseLegacyStreamValue(item);
-    if (parsed === null) return null;
-    record[key] = parsed;
-  }
-  return record;
-}
-
-/** Deep runtime shape parser for decoded MessagePack values. */
-function parseLegacyStreamValue(value: unknown): LegacyStreamValue | null {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    typeof value === "number" ||
-    value instanceof Uint8Array
-  ) {
-    return value;
-  }
-  if (Array.isArray(value)) return parseLegacyStreamArray(value);
-  if (typeof value === "object") return parseLegacyStreamRecordShape(value);
-  return null;
-}
-
-/** Object-shaped view of a decoded MessagePack value, or null. */
-function parseLegacyStreamRecord(
-  value: LegacyStreamValue,
-): LegacyStreamObject | null {
-  if (typeof value !== "object" || value === null) return null;
-  if (value instanceof Uint8Array || Array.isArray(value)) return null;
-  return value;
-}
+const messageMetaSchema = z.object({ chatId: z.string().optional() });
+const moduleMetaSchema = z.object({ id: z.string().optional() });
+const nonEmptyIdSchema = z.string().min(1);
+const presetIndexSchema = z.union([z.number(), z.string()]);
+const optionalFieldValueSchema = fieldValueSchema.optional();
 
 export class LegacyBackupStreamingUnsupportedError extends Error {
   readonly code: "unsupported_legacy_format" | "portable_branch_graphs_present";
@@ -109,7 +62,7 @@ export class LegacyBackupStreamingUnsupportedError extends Error {
 
 export interface StreamLegacyBackupOptions {
   outputPath: string;
-  encodeRecord: (record: LegacyBackupSqlRecord) => unknown;
+  encodeRecord: BackupRecordEncoder;
   idFactory: () => string;
   sourceRevision?: number;
   onProgress?: (progress: {
@@ -142,18 +95,12 @@ async function readValueBytes(reader: AsyncByteReader): Promise<Uint8Array> {
   return output;
 }
 
-async function decodeValue(
+async function decodeFieldValue(
   reader: AsyncByteReader,
-): Promise<LegacyStreamValue> {
-  const decoded: unknown = unpackr.decode(await readValueBytes(reader));
-  const value = parseLegacyStreamValue(decoded);
-  if (value === null) {
-    throw new Error(
-      "Legacy backup database contains an unsupported MessagePack value",
-    );
-  }
-
-  return value;
+): Promise<FieldValue | undefined> {
+  return optionalFieldValueSchema.parse(
+    unpackr.decode(await readValueBytes(reader)),
+  );
 }
 
 interface ContainerCountRead {
@@ -210,12 +157,11 @@ async function readContainerCount(
 }
 
 async function readString(reader: AsyncByteReader): Promise<string> {
-  const value = await decodeValue(reader);
-  if (typeof value !== "string") {
+  const parsed = z.string().safeParse(await decodeFieldValue(reader));
+  if (!parsed.success) {
     throw new Error("Expected a MessagePack string key");
   }
-
-  return value;
+  return parsed.data;
 }
 
 async function copyValueToFile(
@@ -240,15 +186,10 @@ async function copyValueToFile(
   }
 }
 
-function messageData(message: LegacyStreamObject): LegacyStreamObject {
-  const data = { ...message };
-  delete data.chatId;
-  return data;
-}
-
-function parseValidId(value: unknown): string | null {
-  if (typeof value !== "string" || value.length === 0) return null;
-  return value;
+function messageData(message: object): object {
+  return Object.fromEntries(
+    Object.entries(message).filter(([key]) => key !== "chatId"),
+  );
 }
 
 async function createMessagePackSource(
@@ -306,6 +247,28 @@ interface MessagesRecordsOptions {
   count: number;
 }
 
+/**
+ * Selects a unique message identifier from a legacy message object or generates a fresh one.
+ * 레거시 메시지 객체에서 고유 메시지 ID를 선택하거나 새 ID를 생성한다.
+ *
+ * @param message - Decoded legacy message object. 디코딩된 레거시 메시지 객체.
+ * @param seen - Identifiers already assigned within the current chat. 현재 채팅에서 이미 할당된 ID 집합.
+ * @param idFactory - Generator used when missing or colliding. 누락 또는 충돌 시 사용할 ID 생성기.
+ * @returns Unique message identifier. 고유 메시지 ID.
+ */
+function selectMessageId(
+  message: object,
+  seen: Set<string>,
+  idFactory: () => string,
+): string {
+  const meta = messageMetaSchema.safeParse(message);
+  const candidate = meta.success ? meta.data.chatId : undefined;
+  let id = candidate && candidate.length > 0 ? candidate : idFactory();
+  while (seen.has(id)) id = idFactory();
+  seen.add(id);
+  return id;
+}
+
 async function parseMessageRecords(
   reader: AsyncByteReader,
   options: MessagesRecordsOptions,
@@ -315,15 +278,11 @@ async function parseMessageRecords(
   const ids: string[] = [];
 
   for (let position = 0; position < count; position++) {
-    const message = await decodeValue(reader);
-    const record = parseLegacyStreamRecord(message);
-    if (!record) {
+    const parsed = plainObjectSchema.safeParse(await decodeFieldValue(reader));
+    if (!parsed.success) {
       throw new Error("Legacy chat message must be an object");
     }
-
-    let id = parseValidId(record.chatId) ?? context.idFactory();
-    while (seen.has(id)) id = context.idFactory();
-    seen.add(id);
+    const id = selectMessageId(parsed.data, seen, context.idFactory);
     ids.push(id);
 
     const sqlRecord: LegacyBackupSqlRecord = {
@@ -333,7 +292,7 @@ async function parseMessageRecords(
       position,
       ...(position > 0 ? { parentMessageId: ids[position - 1] } : {}),
       originBranchId: "root",
-      data: messageData(record),
+      data: messageData(parsed.data),
     };
     await writeToStream(
       temp,
@@ -414,7 +373,7 @@ async function parseMessagesFile(
 }
 
 interface ChatFieldsResult {
-  data: LegacyStreamObject;
+  data: object;
   chatId: string | null;
   messagesPath: string | null;
 }
@@ -432,7 +391,7 @@ async function readChatFields(
   context: ParseContext,
 ): Promise<ChatFieldsResult> {
   const fields = await readContainerCount(reader, "map");
-  const data: LegacyStreamObject = {};
+  const entries = new Map<string, FieldValue>();
   let chatId: string | null = null;
   let messagesPath: string | null = null;
 
@@ -446,18 +405,18 @@ async function readChatFields(
       await copyValueToFile(reader, messagesPath);
       continue;
     }
-    const value = await decodeValue(reader);
+    const value = await decodeFieldValue(reader);
     if (key === "id") {
-      const id = parseValidId(value);
-      if (id !== null) chatId = id;
+      const parsedId = nonEmptyIdSchema.safeParse(value);
+      if (parsedId.success) chatId = parsedId.data;
       continue;
     }
-    if (isSkippedChatField(key)) continue;
+    if (isSkippedChatField(key) || value === undefined) continue;
 
-    data[key] = value;
+    entries.set(key, value);
   }
 
-  return { data, chatId, messagesPath };
+  return { data: Object.fromEntries(entries), chatId, messagesPath };
 }
 
 async function writeInlineChatBranch(
@@ -487,8 +446,10 @@ async function parseChat(
   position: number,
   context: ParseContext,
 ): Promise<void> {
-  const { data, chatId: parsedChatId, messagesPath } =
-    await readChatFields(reader, context);
+  const { data, chatId: parsedChatId, messagesPath } = await readChatFields(
+    reader,
+    context,
+  );
   const chatId = parsedChatId ?? context.idFactory();
   await context.tiers.write("chat", {
     type: "chat",
@@ -537,7 +498,7 @@ async function parseCharacter(
   context: ParseContext,
 ): Promise<void> {
   const fields = await readContainerCount(reader, "map");
-  const data: LegacyStreamObject = {};
+  const entries = new Map<string, FieldValue>();
   let characterId: string | null = null;
   let chatsPath: string | null = null;
   const characterIndex = context.characterCount++;
@@ -553,14 +514,14 @@ async function parseCharacter(
       continue;
     }
 
-    const value = await decodeValue(reader);
+    const value = await decodeFieldValue(reader);
     if (key === "chaId") {
-      const id = parseValidId(value);
-      if (id !== null) characterId = id;
+      const parsedId = nonEmptyIdSchema.safeParse(value);
+      if (parsedId.success) characterId = parsedId.data;
       continue;
     }
-    if (key === "detailsLoaded") continue;
-    data[key] = value;
+    if (key === "detailsLoaded" || value === undefined) continue;
+    entries.set(key, value);
   }
 
   characterId ??= context.idFactory();
@@ -568,7 +529,7 @@ async function parseCharacter(
     type: "character",
     position,
     id: characterId,
-    data,
+    data: Object.fromEntries(entries),
   });
 
   if (chatsPath) {
@@ -601,11 +562,15 @@ async function parseModules(
 ): Promise<void> {
   const count = await readContainerCount(reader, "array");
   for (let position = 0; position < count; position++) {
-    const data = await decodeValue(reader);
-    const dataRecord = parseLegacyStreamRecord(data);
-    const existingId = dataRecord ? parseValidId(dataRecord.id) : null;
+    const raw = await decodeFieldValue(reader);
+    const parsed = plainObjectSchema.safeParse(raw);
+    const meta = parsed.success ? moduleMetaSchema.safeParse(parsed.data) : null;
+    const existingId =
+      meta?.success && meta.data.id && meta.data.id.length > 0
+        ? meta.data.id
+        : null;
     const id = existingId ?? context.idFactory();
-    if (dataRecord) dataRecord.id = id;
+    const data = parsed.success ? { ...parsed.data, id } : raw;
     await context.tiers.write("root", {
       type: "module",
       position,
@@ -622,26 +587,30 @@ async function parsePluginStorage(
   const count = await readContainerCount(reader, "map");
   for (let i = 0; i < count; i++) {
     const key = await readString(reader);
-    const value = await decodeValue(reader);
+    const value = await decodeFieldValue(reader);
+    if (value === undefined) continue;
     await context.tiers.write("root", {
       type: "plugin-storage",
       key,
-      value,
+      value: typeof value === "string" ? value : JSON.stringify(value),
     });
   }
 }
 
-function activePresetIndex(value: unknown, count: number): number {
+function activePresetIndex(
+  value: number | string | undefined,
+  count: number,
+): number {
   if (count <= 0) return -1;
   const numeric = Number(value) || 0;
   return Math.max(0, Math.min(numeric, count - 1));
 }
 
 interface RootParseState {
-  presets: LegacyStreamValue[];
-  botPresetsId: unknown;
-  existingActivePresetId: unknown;
-  moduleIntegration: unknown;
+  presets: object[];
+  botPresetsId: number | string | undefined;
+  existingActivePresetId: string | undefined;
+  moduleIntegration: string | undefined;
   portableBranchGraphsPresent: boolean;
 }
 
@@ -660,7 +629,8 @@ async function collectPresets(
 ): Promise<void> {
   const count = await readContainerCount(reader, "array");
   for (let position = 0; position < count; position++) {
-    state.presets.push(await decodeValue(reader));
+    const parsed = plainObjectSchema.safeParse(await decodeFieldValue(reader));
+    state.presets.push(parsed.success ? parsed.data : {});
   }
 }
 
@@ -687,11 +657,13 @@ async function parseRootSpecialField(
     return true;
   }
   if (key === "botPresetsId") {
-    state.botPresetsId = await decodeValue(reader);
+    const parsed = presetIndexSchema.safeParse(await decodeFieldValue(reader));
+    state.botPresetsId = parsed.success ? parsed.data : undefined;
     return true;
   }
   if (key === "activeBotPresetId") {
-    state.existingActivePresetId = await decodeValue(reader);
+    const parsed = z.string().safeParse(await decodeFieldValue(reader));
+    state.existingActivePresetId = parsed.success ? parsed.data : undefined;
     return true;
   }
   if (key === "haejeokBranchGraphs") {
@@ -708,8 +680,10 @@ async function parseRootSettingField(
   state: RootParseState,
   key: string,
 ): Promise<void> {
-  const value = await decodeValue(reader);
-  if (key === "moduleIntergration") state.moduleIntegration = value;
+  const value = await decodeFieldValue(reader);
+  if (key === "moduleIntergration" && typeof value === "string") {
+    state.moduleIntegration = value;
+  }
   if (
     EXCLUDED_ROOT_SETTINGS.has(key) ||
     LEGACY_PERSONA_MIRROR_KEYS.has(key)
@@ -725,13 +699,12 @@ async function parseRootSettingField(
 }
 
 function presetRecordData(
-  original: LegacyStreamValue,
-  moduleIntegration: unknown,
+  original: object,
+  moduleIntegration: string | undefined,
   isActive: boolean,
-): LegacyStreamValue {
-  if (isActive && typeof moduleIntegration === "string") {
-    const record = parseLegacyStreamRecord(original);
-    if (record) return { ...record, moduleIntergration: moduleIntegration };
+): object {
+  if (isActive && moduleIntegration !== undefined) {
+    return { ...original, moduleIntergration: moduleIntegration };
   }
   return original;
 }

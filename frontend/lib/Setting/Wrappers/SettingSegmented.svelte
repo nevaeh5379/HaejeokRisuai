@@ -26,7 +26,7 @@
         .filter(opt => !opt.condition || opt.condition(ctx))
         .map(opt => ({
             value: opt.value,
-            label: opt.labelKey ? (getMessageByKey(opt.labelKey) ?? opt.label ?? '') : (opt.label ?? '')
+            label: opt.labelKey ? getMessageByKey(opt.labelKey) : (opt.label ?? '')
         })));
 
     let pendingValue = $state<string | number | typeof UNINITIALIZED>(UNINITIALIZED);

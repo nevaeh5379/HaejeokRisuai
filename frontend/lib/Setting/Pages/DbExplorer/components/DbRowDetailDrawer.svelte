@@ -8,18 +8,19 @@
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresColumnInfo } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
-    import { readRowValue } from '../dbExplorerHelpers'
+    import type { DbCellValue } from '../dbExplorerHelpers'
+    import type { NodePostgresTableRow } from '../types'
+    import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableName: string
         columns: NodePostgresColumnInfo[]
-        detailRow: JsonObject | null
+        detailRow: NodePostgresTableRow | null
         isMobile: boolean
         onClose: () => void
         onCopyJson: () => void
-        onCopyValue: (val: unknown) => void
-        onSearchThisValue: (val: unknown) => void
+        onCopyValue: (val: DbCellValue | undefined) => void
+        onSearchThisValue: (val: DbCellValue | undefined) => void
         copiedJson?: boolean
     }
 
@@ -41,21 +42,18 @@
         columns.filter((col) => {
             if (!fieldFilter) return true
             const q = fieldFilter.toLowerCase()
-            const valStr = detailRow ? String(detailRow[col.name] ?? '').toLowerCase() : ''
+            const raw = detailRow ? readRowValue(detailRow, col.name) : undefined
+            const valStr = raw === null || raw === undefined ? '' : formatRawValue(raw).toLowerCase()
             return col.name.toLowerCase().includes(q) || valStr.includes(q) || col.dataType.toLowerCase().includes(q)
         })
     )
 
-    function formatDetailValue(value: unknown): string {
+    function formatDetailValue(value: DbCellValue | undefined): string {
         if (value === null || value === undefined) {
             return m.postgresDbExplorerNull()
         }
         if (typeof value === 'object') {
-            try {
-                return JSON.stringify(value, null, 2)
-            } catch {
-                return String(value)
-            }
+            return value.prettyJson
         }
         return String(value)
     }

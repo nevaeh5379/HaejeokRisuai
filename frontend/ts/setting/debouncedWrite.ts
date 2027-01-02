@@ -1,5 +1,6 @@
 import { onDestroy } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
+import { reportSettingsSaveFailure } from "../boundaries/settings";
 
 export const SETTINGS_DEBOUNCE_MS = 500;
 
@@ -39,7 +40,7 @@ export function createDebouncedWrite<T = Write>(
     const edit = {
       value: previous && merge ? merge(previous.value, value) : value,
       timer: setTimeout(() => {
-        void flushKey(key)?.catch(reportSaveFailure);
+        void flushKey(key)?.catch(reportSettingsSaveFailure);
       }, SETTINGS_DEBOUNCE_MS),
     };
     edits.set(key, edit);
@@ -65,18 +66,14 @@ export function createDebouncedWrite<T = Write>(
   };
 }
 
-function reportSaveFailure(error: unknown) {
-  console.error("Settings save failed", error);
-}
-
 export function useSettingsSave() {
   const save = createDebouncedWrite((run) => run());
-  onDestroy(() => void save.flush().catch(reportSaveFailure));
+  onDestroy(() => void save.flush().catch(reportSettingsSaveFailure));
   return save;
 }
 
 export function usePatchSave<T extends object>(write: (patch: T, id: string) => Promise<void>) {
   const save = createDebouncedWrite<T>(write, (previous, next) => ({ ...previous, ...next }));
-  onDestroy(() => void save.flush().catch(reportSaveFailure));
+  onDestroy(() => void save.flush().catch(reportSettingsSaveFailure));
   return save;
 }

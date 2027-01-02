@@ -1,16 +1,12 @@
-import type { GlobalFetchArgs } from "./shared";
+import {
+  createFetchLogAppender,
+  createGlobalFetchLogAppender,
+  type FetchLogOutcome,
+  type StoredFetchLog,
+} from "../../../boundaries/network";
 
-export interface fetchLog {
-  body: string;
-  header: string;
-  response: string;
-  success: boolean;
-  date: string;
-  url: string;
-  responseType?: string;
-  chatId?: string;
-  status?: number;
-}
+export type { FetchLogOutcome };
+export type fetchLog = StoredFetchLog;
 
 const fetchLogs: fetchLog[] = [];
 
@@ -30,89 +26,14 @@ export function getFetchData(id: string) {
 /**
  * Adds a fetch log entry.
  * 페치 로그 항목을 추가함.
- *
- * @param arg - Arguments for the fetch log entry (body, headers, response, success, url, resType, chatId, status). 페치 로그 항목 인자(body, headers, response, success, url, resType, chatId, status).
- * @returns Index of the added fetch log entry. 추가된 페치 로그 항목의 인덱스.
  */
-export function addFetchLog(arg: {
-  body: unknown;
-  headers?: { [key: string]: string };
-  response: unknown;
-  success: boolean;
-  url: string;
-  resType?: string;
-  chatId?: string;
-  status?: number;
-}): number {
-  fetchLogs.unshift({
-    body:
-      typeof arg.body === "string"
-        ? arg.body
-        : JSON.stringify(arg.body, null, 2),
-    header: JSON.stringify(arg.headers ?? {}, null, 2),
-    response:
-      typeof arg.response === "string"
-        ? arg.response
-        : JSON.stringify(arg.response, null, 2),
-    responseType: arg.resType ?? "json",
-    success: arg.success,
-    date: new Date().toLocaleTimeString(),
-    url: arg.url,
-    chatId: arg.chatId,
-    status: arg.status,
-  });
-  return 0;
-}
-
-/**
- * Metadata describing the outcome of a global fetch attempt.
- * 전역 페치 시도의 결과를 설명하는 메타데이터.
- */
-export type FetchLogOutcome = {
-  success: boolean;
-  status?: number;
-};
+export const addFetchLog = createFetchLogAppender(fetchLogs);
 
 /**
  * Adds a fetch log entry in the global fetch log.
- *
- * @param response - The response data.
- * @param url - The URL of the fetch request.
- * @param arg - The arguments for the fetch request.
- * @param outcome - Success flag and HTTP status of the attempt.
+ * 전역 페치 로그에 페치 로그 항목을 추가함.
  */
-export function addFetchLogInGlobalFetch(
-  response: unknown,
-  url: string,
-  arg: GlobalFetchArgs,
-  outcome: FetchLogOutcome,
-) {
-  try {
-    fetchLogs.unshift({
-      body: JSON.stringify(arg.body, null, 2),
-      header: JSON.stringify(arg.headers ?? {}, null, 2),
-      response: JSON.stringify(response, null, 2),
-      success: outcome.success,
-      date: new Date().toLocaleTimeString(),
-      url: url,
-      chatId: arg.chatId,
-      status: outcome.status,
-    });
-  } catch {
-    fetchLogs.unshift({
-      body: JSON.stringify(arg.body, null, 2),
-      header: JSON.stringify(arg.headers ?? {}, null, 2),
-      response: `${response}`,
-      success: outcome.success,
-      date: new Date().toLocaleTimeString(),
-      url: url,
-      chatId: arg.chatId,
-      status: outcome.status,
-    });
-  }
-
-  if (fetchLogs.length > 20) fetchLogs.pop();
-}
+export const addFetchLogInGlobalFetch = createGlobalFetchLogAppender(fetchLogs);
 
 /**
  * Retrieves the request log as a formatted string.
@@ -169,7 +90,7 @@ export function pipeFetchLog(
       // 스트림 오류는 splited[1]을 통해 호출자에게 이미 전달되므로,
       // 처리되지 않은 거부 없이 로그 항목에만 실패를 기록함.
       if (logEntry) {
-        logEntry.response = error instanceof Error ? error.message : `${error}`;
+        logEntry.response = error instanceof Error ? error.message : String(error);
         logEntry.success = false;
       }
     }

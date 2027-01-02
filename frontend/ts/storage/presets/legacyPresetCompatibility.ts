@@ -1,45 +1,89 @@
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import type { botPreset } from "@risuai/protocol/domain/database.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { naiSettingsSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { z } from "zod";
-
-const shallowObjectSchema = z.record(z.string(), z.unknown());
+import { parseDefinedWithSchema } from "../../boundaries/storage";
 
 /** Aliases belong only to aggregate backups and their external API format. */
-const legacyPresetKeys = {
-  NAIsettings: "NAISettings",
-  presetRegex: "regex",
-  reasoningEffort: "reasonEffort",
-} as const;
+const legacyPresetAliases = [
+  { legacy: "NAIsettings", current: "NAISettings" },
+  { legacy: "presetRegex", current: "regex" },
+  { legacy: "reasoningEffort", current: "reasonEffort" },
+] as const;
 
-export function readLegacyPresetFields(root: JsonObject): void {
-  for (const [legacy, current] of Object.entries(legacyPresetKeys)) {
-    if (root[current] == null && root[legacy] != null) {
-      root[current] = root[legacy];
+const customScriptAliasSchema = z.strictObject({
+  comment: z.string(),
+  in: z.string(),
+  out: z.string(),
+  type: z.string(),
+  flag: z.string().optional(),
+  ableFlag: z.boolean().optional(),
+});
+
+const legacyPresetFieldsSchema = z.strictObject({
+  NAIsettings: naiSettingsSchema.optional(),
+  NAISettings: naiSettingsSchema.optional(),
+  presetRegex: z.array(customScriptAliasSchema).optional(),
+  regex: z.array(customScriptAliasSchema).optional(),
+  reasoningEffort: z.number().optional(),
+  reasonEffort: z.number().optional(),
+}) satisfies z.ZodType<
+  Pick<Partial<PresetFields>, "NAISettings" | "regex" | "reasonEffort"> &
+    Pick<botPreset, "NAISettings" | "regex" | "reasonEffort"> & {
+      NAIsettings?: PresetFields["NAISettings"];
+      presetRegex?: PresetFields["regex"];
+      reasoningEffort?: PresetFields["reasonEffort"];
     }
-    delete root[legacy];
+>;
+
+export type LegacyPresetFields = z.infer<typeof legacyPresetFieldsSchema>;
+
+/**
+ * Moves legacy backup preset aliases to their current `PresetFields` keys in place.
+ * 레거시 백업 프리셋 별칭을 현재 `PresetFields` 키로 제자리에서 옮김.
+ */
+export function readLegacyPresetFields(root: LegacyPresetFields): void {
+  if (root.NAISettings == null && root.NAIsettings != null) {
+    root.NAISettings = root.NAIsettings;
   }
+  delete root.NAIsettings;
+  if (root.regex == null && root.presetRegex != null) {
+    root.regex = root.presetRegex;
+  }
+  delete root.presetRegex;
+  if (root.reasonEffort == null && root.reasoningEffort != null) {
+    root.reasonEffort = root.reasoningEffort;
+  }
+  delete root.reasoningEffort;
 }
 
-/** Shallow copy: large aggregate character/asset data is never duplicated. */
-export function writeLegacyPresetFields(root: JsonObject): JsonObject;
 /**
- * Shallow-copies a runtime value and moves current preset keys to their legacy
- * aliases, returning non-object inputs unchanged.
- * 현재 프리셋 키를 레거시 별칭으로 옮기며 런타임 값을 얕게 복사하고,
- * 객체가 아닌 입력은 그대로 반환함.
+ * Shallow-copies an object and moves current preset keys to their legacy
+ * aliases, returning objects without preset keys unchanged.
+ * 현재 프리셋 키를 레거시 별칭으로 옮기며 객체를 얕게 복사하고,
+ * 프리셋 키가 없는 객체는 그대로 반환함.
+ *
+ * @param root - Object whose preset alias keys should be rewritten. 프리셋 별칭 키를 변환할 객체.
+ * @returns Original object when unchanged, or a shallow copy with legacy keys. 변경이 없으면 원본 객체, 아니면 레거시 키로 변환된 얕은 복사본.
  */
-export function writeLegacyPresetFields(root: unknown): unknown;
-export function writeLegacyPresetFields(root: unknown): unknown {
-  const parsed = shallowObjectSchema.safeParse(root);
-  if (!parsed.success) return root;
-  const entries: [string, unknown][] = Object.entries(parsed.data);
-  for (const [legacy, current] of Object.entries(legacyPresetKeys)) {
-    const currentIndex = entries.findIndex(([key]) => key === current);
-    if (currentIndex < 0) continue;
-    const value = entries[currentIndex][1];
-    entries.splice(currentIndex, 1);
-    const legacyIndex = entries.findIndex(([key]) => key === legacy);
-    if (legacyIndex >= 0) entries[legacyIndex] = [legacy, value];
-    else entries.push([legacy, value]);
+export function writeLegacyPresetFields(root: object): object {
+  const hasCurrentAlias = legacyPresetAliases.some(({ current }) =>
+    Object.hasOwn(root, current),
+  );
+  if (!hasCurrentAlias) return root;
+  const next = new Map(Object.entries(root));
+  for (const { legacy, current } of legacyPresetAliases) {
+    if (!next.has(current)) continue;
+    let value: PresetFields["NAISettings"] | PresetFields["regex"] | PresetFields["reasonEffort"] | undefined;
+    if (current === "NAISettings") {
+      value = parseDefinedWithSchema(legacyPresetFieldsSchema.shape.NAISettings, next.get(current));
+    } else if (current === "regex") {
+      value = parseDefinedWithSchema(legacyPresetFieldsSchema.shape.regex, next.get(current));
+    } else {
+      value = parseDefinedWithSchema(legacyPresetFieldsSchema.shape.reasonEffort, next.get(current));
+    }
+    next.delete(current);
+    next.set(legacy, value);
   }
-  return Object.fromEntries(entries);
+  return Object.fromEntries(next);
 }

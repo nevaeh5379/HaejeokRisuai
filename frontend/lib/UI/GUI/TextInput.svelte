@@ -99,7 +99,7 @@
         autocomplete = 'off',
         placeholder = '',
         value = $bindable(),
-        id = undefined,
+        id,
         padding = true,
         marginBottom = false,
         marginTop = false,
@@ -110,7 +110,7 @@
         className = '',
         disabled = false,
         hideText = false,
-        list = undefined
+        list
         
     }: Props = $props();
 </script>

@@ -1,24 +1,24 @@
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { CharxExportService } from "../../backup/charxExportService.ts";
+import { readHonoJson } from "../../boundaries/httpJson.ts";
 import { toServerError } from "../../http/serverError.ts";
 import type {
   CharxExportBody,
-  CharxExportEntry,
   CharxExportJob,
 } from "../../serverTypes.ts";
 
-const charxExportEntrySchema = z.object({
-  name: z.string().optional().catch(undefined),
-  source: z.string().optional().catch(undefined),
-  dataBase64: z.string().optional().catch(undefined),
+const charxExportEntrySchema = z.strictObject({
+  name: z.string().optional(),
+  source: z.string().optional(),
+  dataBase64: z.string().optional(),
 });
 
-const charxExportBodySchema = z.object({
-  entries: z.array(z.unknown()).optional().catch(undefined),
-  filename: z.string().optional().catch(undefined),
-  previewSource: z.string().optional().catch(undefined),
+const charxExportBodySchema = z.strictObject({
+  entries: z.array(charxExportEntrySchema).optional(),
+  filename: z.string().optional(),
+  previewSource: z.string().optional(),
 });
 
 /** Dependencies for CharX export routes. CharX 내보내기 라우트의 의존성. */
@@ -31,35 +31,19 @@ export interface CharxExportRouteDependencies {
   service: CharxExportService;
 }
 
-function toEntry(value: unknown): CharxExportEntry {
-  const parsed = charxExportEntrySchema.safeParse(value);
-  if (!parsed.success) {
-    return { name: undefined, source: undefined, dataBase64: undefined };
-  }
-  return {
-    name: parsed.data.name,
-    source: parsed.data.source,
-    dataBase64: parsed.data.dataBase64,
-  };
-}
-
-function toBody(value: unknown): CharxExportBody {
-  const parsed = charxExportBodySchema.safeParse(value);
-  if (!parsed.success) {
+async function readBody(c: Context): Promise<CharxExportBody> {
+  const parsed = await readHonoJson(c, charxExportBodySchema);
+  if (parsed === null) {
     return { entries: [], filename: undefined, previewSource: undefined };
   }
   return {
-    entries: (parsed.data.entries ?? []).map(toEntry),
-    filename: parsed.data.filename,
-    previewSource: parsed.data.previewSource,
+    entries: parsed.entries ?? [],
+    filename: parsed.filename,
+    previewSource: parsed.previewSource,
   };
 }
 
-async function readBody(c: { req: { json(): Promise<unknown> } }) {
-  return toBody(await c.req.json().catch(() => undefined));
-}
-
-function finishJob(service: CharxExportService, job: CharxExportJob, error?: unknown) {
+function finishJob(service: CharxExportService, job: CharxExportJob, error?: Error) {
   job.status = error ? "error" : "complete";
   job.error = error ? toServerError(error).message : null;
   job.body = null;
@@ -149,8 +133,9 @@ function registerDownloadRoutes(
     try {
       prepared = await service.prepare(job.body);
     } catch (error) {
-      finishJob(service, job, error);
-      return c.json({ error: toServerError(error).message }, 400);
+      const serverError = toServerError(error);
+      finishJob(service, job, serverError);
+      return c.json({ error: serverError.message }, 400);
     }
     return service.stream(prepared, (error) => finishJob(service, job, error));
   });

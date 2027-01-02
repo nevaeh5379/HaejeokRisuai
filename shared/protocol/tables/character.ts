@@ -1,20 +1,6 @@
-import type { ColumnType, Generated } from "kysely";
-import type { JsonValue } from "../json.ts";
-
-export type { JsonValue };
-
-// JSONB writes use serialized JSON so JSON `null` stays distinct from SQL NULL.
-type JsonColumn = ColumnType<JsonValue, string, string>;
-type NullableJsonColumn = ColumnType<
-  JsonValue | null,
-  string | null | undefined,
-  string | null
->;
-type NullableBigintColumn = ColumnType<
-  string | null,
-  string | number | bigint | null | undefined,
-  string | number | bigint | null
->;
+import type { Generated } from "kysely";
+import type { CharacterFields } from "../domain/character.ts";
+import type { loreBook, triggerscript } from "../domain/database.ts";
 
 export interface CharactersTable {
   id: string;
@@ -46,17 +32,17 @@ export interface CharactersTable {
   translator_note: string | null;
   background_html: string | null;
   background_css: string | null;
-  creation_time: NullableBigintColumn;
-  modification_time: NullableBigintColumn;
-  last_interaction_time: NullableBigintColumn;
-  trash_time: NullableBigintColumn;
-  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  creation_time: number | null;
+  modification_time: number | null;
+  last_interaction_time: number | null;
+  trash_time: number | null;
+  updated_at: Generated<Date>;
 }
 
 export interface AttributesTable {
   character_id: string;
   key: string;
-  value: JsonColumn;
+  value: NonNullable<CharacterFields[keyof CharacterFields]>;
 }
 
 export interface TagsTable {
@@ -119,7 +105,7 @@ export interface ScriptsTable {
   script_type: string | null;
   flag: string | null;
   able_flag: boolean | null;
-  trigger_payload: NullableJsonColumn;
+  trigger_payload: triggerscript | null;
 }
 
 export interface SdDataTable {
@@ -149,7 +135,7 @@ export interface LoreEntriesTable {
   insert_order: Generated<number>;
   comment: Generated<string>;
   content: Generated<string>;
-  mode: Generated<string>;
+  mode: Generated<loreBook["mode"]>;
   always_active: Generated<boolean>;
   selective: Generated<boolean>;
   case_sensitive: boolean | null;
@@ -157,7 +143,7 @@ export interface LoreEntriesTable {
   use_regex: boolean | null;
   book_version: number | null;
   folder: string | null;
-  cache_payload: NullableJsonColumn;
+  cache_payload: NonNullable<loreBook["loreCache"]> | null;
 }
 
 export interface CharacterTables {

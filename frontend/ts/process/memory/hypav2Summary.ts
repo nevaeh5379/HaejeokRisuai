@@ -69,7 +69,7 @@ async function runDistilbartSummary(
   } catch (error) {
     return {
       success: false,
-      data: "SupaMemory: Summarizer: " + `${error}`,
+      data: "SupaMemory: Summarizer: " + String(error),
     };
   }
 }
@@ -174,7 +174,8 @@ async function runSubModelSummary(
   ) {
     return {
       success: false,
-      data: "SupaMemory: HTTP: " + da.result,
+      data:
+        "SupaMemory: HTTP: " + (da.type === "fail" ? da.result : da.type),
     };
   }
 

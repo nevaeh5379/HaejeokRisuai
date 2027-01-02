@@ -42,7 +42,7 @@ async function readTauriFileSize(
   handle: Awaited<ReturnType<typeof openFile>>,
 ): Promise<number> {
   try {
-    return Math.max(0, Number((await handle.stat()).size) || 0);
+    return Math.max(0, (await handle.stat()).size || 0);
   } finally {
     await handle.close();
   }
@@ -76,13 +76,15 @@ async function openTauriSource(path: string): Promise<LocalBackupSource> {
  * Extracts a single non-empty file path from a Tauri dialog result.
  * Tauri 대화상자 결과에서 비어 있지 않은 단일 파일 경로 추출.
  *
- * @param value - Raw return value from `openDialog`. `openDialog` 원본 반환 값.
+ * @param value - Return value from `openDialog`. `openDialog` 반환 값.
  * @returns Selected file path, or `null` when cancelled or empty. 선택한 파일 경로, 취소·빈 값이면 `null`.
  */
-function readDialogSelectedPath(value: unknown): string | null {
+function readDialogSelectedPath(
+  value: string | string[] | null,
+): string | null {
   if (typeof value === "string") return value.length > 0 ? value : null;
   if (!Array.isArray(value)) return null;
-  const first: unknown = value[0];
+  const first = value[0];
   if (typeof first !== "string" || first.length === 0) return null;
   return first;
 }

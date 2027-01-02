@@ -29,9 +29,9 @@ makedepends=(
 )
 provides=('risuai')
 conflicts=('haejeok-risuai' 'risuai')
-if [[ -n "${VITE_HAEJEOK_STABLE_TAG:-}" ]]; then
+if [[ -n "${HAEJEOK_VITE_STABLE_TAG:-}" ]]; then
   pkgname=haejeok-risuai
-  pkgver="${VITE_HAEJEOK_STABLE_TAG#v}"
+  pkgver="${HAEJEOK_VITE_STABLE_TAG#v}"
   pkgdesc="Haejeok RisuAI desktop client (stable)"
   conflicts=('haejeok-risuai-git' 'risuai')
 fi

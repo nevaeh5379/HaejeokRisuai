@@ -7,7 +7,7 @@ This is the Node.js server for Risuai, for self-hosting purposes, who want to ru
 ## Directory layout
 
 ```
-server/node/
+backend/runtimes/node/
 ├── server.ts              # ESM TypeScript entry point, executed directly by Node
 ├── http/                  # HTTP middleware and server plumbing (CORS, security, SSE, push)
 ├── storage/               # Storage backends and drivers
@@ -24,7 +24,7 @@ server/node/
 Use Node.js **24.12 or newer** and start the server from the application root:
 
 ```bash
-node server/node/server.ts
+node backend/runtimes/node/server.ts
 # Equivalent: pnpm runserver
 ```
 
@@ -34,10 +34,10 @@ still needs its own build (`pnpm build`). Shared setting keys and their types co
 directly from `packages/protocol/settings.ts`. Server type checks use NodeNext
 and erasable TypeScript syntax.
 
-Ship `server/node` sources, its SQL schemas and optional `ssl/certificate` files,
+Ship `backend/runtimes/node` sources, its SQL schemas and optional `ssl/certificate` files,
 plus the source directories and package manifests for `packages/backup-core`,
 `packages/protocol` (including `settings.ts`), and `packages/chat-core`. Install
-the production dependencies declared in `server/node/package.json` and include
+the production dependencies declared in `backend/runtimes/node/package.json` and include
 the frontend `dist` directory. No server or shared-package `dist` is needed.
 Schemas, vendor environment files, and certificates resolve relative to the
 source files; persistent saves and frontend files resolve from the application root.
@@ -68,21 +68,21 @@ Alternatively, set `DATABASE_URL` to manage the connection entirely through the 
 DATABASE_URL=postgresql://risuai:password@127.0.0.1:5432/risuai pnpm runserver
 ```
 
-`RISU_POSTGRES_POOL_MAX` optionally controls the connection pool size and defaults to `10`. TLS and other connection settings can be supplied through the PostgreSQL connection string. When `DATABASE_URL` is present, the settings UI is read-only so a browser cannot override deployment-managed credentials.
+`HAEJEOK_POSTGRES_POOL_MAX` optionally controls the connection pool size and defaults to `10`. TLS and other connection settings can be supplied through the PostgreSQL connection string. When `DATABASE_URL` is present, the settings UI is read-only so a browser cannot override deployment-managed credentials.
 
 Server startup reports each database phase separately (connect/ping, metadata inspection, schema version validation, schema loading, schema application, and final verification), including elapsed-time heartbeats. Connection targets are logged without usernames, passwords, tokens, or unrelated URL query parameters. These environment variables control failure detection:
 
 | Variable                            |  Default | Description                                                  |
 | :---------------------------------- | -------: | :----------------------------------------------------------- |
-| `RISU_STORAGE_CONNECT_TIMEOUT_MS`   |  `30000` | Maximum initial database connection wait.                    |
-| `RISU_STORAGE_STARTUP_TIMEOUT_MS`   | `180000` | Hard limit for the complete structured-storage startup step. |
-| `RISU_STORAGE_STARTUP_HEARTBEAT_MS` |  `10000` | Interval for “still running” progress logs.                  |
+| `HAEJEOK_STORAGE_CONNECT_TIMEOUT_MS`   |  `30000` | Maximum initial database connection wait.                    |
+| `HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS`   | `180000` | Hard limit for the complete structured-storage startup step. |
+| `HAEJEOK_STORAGE_STARTUP_HEARTBEAT_MS` |  `10000` | Interval for “still running” progress logs.                  |
 
 If startup exceeds the hard limit or the connection fails, the HTTP server continues in SQL recovery mode instead of remaining indefinitely at `Step 1`. The last numbered database phase identifies whether the delay is network/DNS/authentication, a schema query, or schema DDL (which can also indicate a database lock or heavy load). Application data endpoints return `503 storage_unavailable` until the configured SQL database is ready; static UI, authentication, health, and database configuration endpoints remain available. RisuAI never falls back to `database.bin` while SQL is configured. `SIGTERM` and `SIGINT` are logged explicitly during graceful shutdown, so a container stop can be distinguished from a startup failure.
 
-Large initial migrations and cold-storage writes use an authenticated PostgreSQL-only JSON parser with a `1gb` decompressed-body limit. Set `RISU_POSTGRES_JSON_BODY_LIMIT` (for example, `512mb` or `2gb`) to tune this for the available server memory. Other Node API routes retain the existing `100mb` limit.
+Large initial migrations and cold-storage writes use an authenticated PostgreSQL-only JSON parser with a `1gb` decompressed-body limit. Set `HAEJEOK_POSTGRES_JSON_BODY_LIMIT` (for example, `512mb` or `2gb`) to tune this for the available server memory. Other Node API routes retain the existing `100mb` limit.
 
-Large relational mutations are serialized before body parsing so concurrent clients cannot hold multiple migration payloads in the Node heap. SQL inserts use bounded batches (`RISUAI_SQL_BATCH_ROWS`, default `1000`), and plugin/custom-storage objects are not retained in a process-wide cache by default. Set `RISUAI_SQL_OBJECT_CACHE=1` only when lower database latency matters more than minimum resident memory.
+Large relational mutations are serialized before body parsing so concurrent clients cannot hold multiple migration payloads in the Node heap. SQL inserts use bounded batches (`HAEJEOK_SQL_BATCH_ROWS`, default `1000`), and plugin/custom-storage objects are not retained in a process-wide cache by default. Set `HAEJEOK_SQL_OBJECT_CACHE=1` only when lower database latency matters more than minimum resident memory.
 
 Local backup restoration records completed assets in SQL catalog batches of 256.
 Set `HAEJEOK_BACKUP_ASSET_CATALOG_BATCH_SIZE` to a positive safe integer to change
@@ -103,7 +103,7 @@ process exit can leave the current metadata batch unrecorded; use asset catalog
 resynchronization to recover it. Ordinary uploads retain their existing catalog
 error handling.
 
-`RISU_POSTGRES_BOOTSTRAP_URL` can seed an editable server-side configuration on the first start. The provided Docker Compose examples use `DATABASE_URL` instead so container-managed credentials always take precedence over a previously saved `save/__postgres_config.json`. `RISU_SAVE_PATH` optionally changes the Node server save directory and defaults to `<working directory>/save`.
+`HAEJEOK_POSTGRES_BOOTSTRAP_URL` can seed an editable server-side configuration on the first start. The provided Docker Compose examples use `DATABASE_URL` instead so container-managed credentials always take precedence over a previously saved `save/__postgres_config.json`. `HAEJEOK_SAVE_PATH` optionally changes the Node server save directory and defaults to `<working directory>/save`.
 
 If SQL storage has not been configured, the Node server exposes the same configuration-only recovery surface. Legacy files in `save/` are retained for an explicit import, but they are not activated as an automatic application database.
 
@@ -154,20 +154,7 @@ recovery point, and test restoration separately. The application revision log
 is not a replacement for `pg_dump`, an S3 export, or a volume snapshot. The
 current `risuai.sh` has no automated `backup` or `restore` command.
 
-An example deployment is provided in `docker-compose.postgres.yml`. Set `POSTGRES_PASSWORD` in the environment before starting it.
-
-### CloudBeaver in the PostgreSQL-only example
-
-`docker-compose.postgres.yml` includes the CloudBeaver Community web database
-manager. It listens on `http://127.0.0.1:8978` by default and keeps its workspace
-in the `cloudbeaver-workspace` volume. In the first-run wizard, connect with
-host `postgres`, port `5432`, database/user `risuai`, and the configured
-`POSTGRES_PASSWORD`.
-
-Set `CLOUDBEAVER_PORT` to change the host port, `CLOUDBEAVER_VERSION` to pin an image tag, or `CLOUDBEAVER_BIND_ADDRESS=0.0.0.0` to allow remote access. Remote access should be protected with HTTPS, a firewall, and CloudBeaver authentication because this UI can directly modify the database.
-
-CloudBeaver is **not** included in `docker-compose.rustfs.yml`, its networking
-overlays, or the `risuai.sh` guided deployment.
+For supported Docker Compose deployments, see `docker-compose.yml` and [the Docker deployment guide](../../../docs/docker.md).
 
 ## S3 / RustFS Object Storage for Assets
 
@@ -179,34 +166,34 @@ Configure S3 storage from **Advanced Settings → S3 / Object Storage**, or via 
 
 | Variable                     | Default         | Description                                                       |
 | :--------------------------- | :-------------- | :---------------------------------------------------------------- |
-| `RISU_STORAGE_TYPE`          | `fs`            | Set to `s3` to enable S3 storage by default.                      |
-| `RISU_S3_ENDPOINT`           | _(empty)_       | S3 endpoint URL (e.g., `http://127.0.0.1:9000` for RustFS/MinIO). |
-| `RISU_S3_BUCKET`             | `risuai-assets` | Target bucket name.                                               |
-| `RISU_S3_ACCESS_KEY_ID`      | _(empty)_       | S3 Access Key ID.                                                 |
-| `RISU_S3_SECRET_ACCESS_KEY`  | _(empty)_       | S3 Secret Access Key.                                             |
-| `RISU_S3_REGION`             | `us-east-1`     | S3 Region.                                                        |
-| `RISU_S3_FORCE_PATH_STYLE`   | `true`          | Path-style addressing (required for RustFS and MinIO).            |
-| `RISU_S3_AUTO_CREATE_BUCKET` | `true`          | Automatically create the bucket if it does not exist.             |
+| `HAEJEOK_STORAGE_TYPE`          | `fs`            | Set to `s3` to enable S3 storage by default.                      |
+| `HAEJEOK_S3_ENDPOINT`           | _(empty)_       | S3 endpoint URL (e.g., `http://127.0.0.1:9000` for RustFS/MinIO). |
+| `HAEJEOK_S3_BUCKET`             | `risuai-assets` | Target bucket name.                                               |
+| `HAEJEOK_S3_ACCESS_KEY_ID`      | _(empty)_       | S3 Access Key ID.                                                 |
+| `HAEJEOK_S3_SECRET_ACCESS_KEY`  | _(empty)_       | S3 Secret Access Key.                                             |
+| `HAEJEOK_S3_REGION`             | `us-east-1`     | S3 Region.                                                        |
+| `HAEJEOK_S3_FORCE_PATH_STYLE`   | `true`          | Path-style addressing (required for RustFS and MinIO).            |
+| `HAEJEOK_S3_AUTO_CREATE_BUCKET` | `true`          | Automatically create the bucket if it does not exist.             |
 
 ### RustFS + PostgreSQL All-in-One Deployment
 
-A complete Docker Compose stack is provided in `docker-compose.rustfs.yml`:
+A complete Docker Compose stack is provided in `deploy/rustfs/compose/base.yml`:
 
 ```sh
-export RISUAI_INSTALLATION_ID="$(openssl rand -hex 16)"
+export HAEJEOK_INSTALLATION_ID="$(openssl rand -hex 16)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 export RUSTFS_ACCESS_KEY="risuai-$(openssl rand -hex 12)"
 export RUSTFS_SECRET_KEY="$(openssl rand -hex 32)"
 
 docker compose \
-  -f docker-compose.rustfs.yml \
-  -f docker-compose.rustfs.local.yml \
+  -f deploy/rustfs/compose/base.yml \
+  -f deploy/rustfs/compose/local.yml \
   up -d --build
 ```
 
 Retain the generated values securely and export the same values for later
 direct Compose operations. The base file intentionally requires a stable
-`RISUAI_INSTALLATION_ID`, `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, and
+`HAEJEOK_INSTALLATION_ID`, `POSTGRES_PASSWORD`, `RUSTFS_ACCESS_KEY`, and
 `RUSTFS_SECRET_KEY`; it no longer falls back to the public RustFS administrator
 credentials. Direct Compose use bypasses the installer's state permissions,
 environment isolation, ownership checks, transaction, and port validation.
@@ -289,14 +276,14 @@ responses with the supported methods and request headers. `RISUAI_ALLOWED_ORIGIN
 server; existing deployment configurations can retain it for compatibility.
 API authentication remains required on protected routes.
 
-Migration and rollback use a memory-first bounded concurrency. `RISUAI_MIGRATE_CONCURRENCY` controls the worker count (default `4`; raise it only when more throughput is worth the extra memory). Files larger than 512 KiB stream to/from S3 instead of buffering in memory. Progress updates are time-throttled (~200 ms) to avoid flooding the client.
+Migration and rollback use a memory-first bounded concurrency. `HAEJEOK_MIGRATE_CONCURRENCY` controls the worker count (default `4`; raise it only when more throughput is worth the extra memory). Files larger than 512 KiB stream to/from S3 instead of buffering in memory. Progress updates are time-throttled (~200 ms) to avoid flooding the client.
 
 To keep migration fast on large sets (tens of thousands of files):
 
 - Eager thumbnail generation is **skipped** during migration; thumbnails are still produced lazily on first read or via the dedicated **Generate Thumbnails** tool. Generating thumbnails inline would roughly double S3 PUT count and add sharp CPU contention.
-- The S3 client uses HTTP keep-alive agents (`keepAlive`, `maxSockets`). `RISUAI_S3_MAX_SOCKETS` (default `2 × concurrency`, min `16`) tunes the per-host socket cap. Socket-level errors (EPIPE, ECONNRESET) are swallowed on the agent and via a process-level `uncaughtException` guard so an abrupt peer close during large migrations does not crash the server.
-- Bulk write (`/api/write-bulk`) streams packet payloads with writable backpressure and finalizes each object before accepting more body data. `RISUAI_RESTORE_MAX_OPEN_FILES` (default `64`) bounds intentionally interleaved files; ordinary sequential backups keep only one writer open.
-- When the bucket is empty (first migration) the exists-check is skipped automatically. For non-empty buckets, `RISUAI_MIGRATE_SKIP_EXISTS_CHECK=1` forces skipping it — S3 `PutObject` is idempotent so re-uploading existing keys is safe and avoids the full `ListObjectsV2` round-trips (100k keys = 100 paginated calls) plus the in-memory key set.
+- The S3 client uses HTTP keep-alive agents (`keepAlive`, `maxSockets`). `HAEJEOK_S3_MAX_SOCKETS` (default `2 × concurrency`, min `16`) tunes the per-host socket cap. Socket-level errors (EPIPE, ECONNRESET) are swallowed on the agent and via a process-level `uncaughtException` guard so an abrupt peer close during large migrations does not crash the server.
+- Bulk write (`/api/write-bulk`) streams packet payloads with writable backpressure and finalizes each object before accepting more body data. `HAEJEOK_RESTORE_MAX_OPEN_FILES` (default `64`) bounds intentionally interleaved files; ordinary sequential backups keep only one writer open.
+- When the bucket is empty (first migration) the exists-check is skipped automatically. For non-empty buckets, `HAEJEOK_MIGRATE_SKIP_EXISTS_CHECK=1` forces skipping it — S3 `PutObject` is idempotent so re-uploading existing keys is safe and avoids the full `ListObjectsV2` round-trips (100k keys = 100 paginated calls) plus the in-memory key set.
 - The `database/database.bin` is always re-uploaded during migration (never skipped) so the S3 copy tracks the latest local state.
 
 ### database.bin conflict resolution

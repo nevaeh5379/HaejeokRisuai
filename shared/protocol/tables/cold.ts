@@ -1,35 +1,11 @@
-import type { Buffer } from "node:buffer";
-import type { ColumnType, Generated } from "kysely";
-import type { JsonValue } from "./character.ts";
-
-type BigintInput = string | number | bigint;
-type NullableBigintColumn = ColumnType<
-  string | null,
-  BigintInput | null | undefined,
-  BigintInput | null
->;
-type DefaultBigintColumn = ColumnType<
-  string,
-  BigintInput | undefined,
-  BigintInput
->;
-type TimestampColumn = ColumnType<
-  Date,
-  Date | string | undefined,
-  Date | string
->;
-// JSONB writes use serialized JSON so JSON `null` stays distinct from SQL NULL.
-type JsonColumn = ColumnType<JsonValue, string, string>;
-type NullableJsonColumn = ColumnType<
-  JsonValue | null,
-  string | null | undefined,
-  string | null
->;
-type NullableBinaryColumn = ColumnType<
-  Buffer | null,
-  Buffer | null | undefined,
-  Buffer | null
->;
+import type { Generated } from "kysely";
+import type { OpenAIChat } from "../../chat/types.ts";
+import type { CharacterFields } from "../domain/character.ts";
+import type { ChatFields } from "../domain/chat.ts";
+import type { loreBook, Message, triggerscript } from "../domain/database.ts";
+import type { SerializableHypaV2Data } from "../domain/hypaV2Data.ts";
+import type { SerializableHypaV3Data } from "../domain/hypaV3Data.ts";
+import type { Illustration } from "../src/illustration.ts";
 
 export interface ArchivesTable {
   id: string;
@@ -62,19 +38,26 @@ export interface ArchivesTable {
   character_translator_note: string | null;
   character_background_html: string | null;
   character_background_css: string | null;
-  character_creation_time: NullableBigintColumn;
-  character_modification_time: NullableBigintColumn;
-  character_last_interaction_time: NullableBigintColumn;
-  character_trash_time: NullableBigintColumn;
-  revision: DefaultBigintColumn;
-  created_at: TimestampColumn;
-  updated_at: TimestampColumn;
+  character_creation_time: number | null;
+  character_modification_time: number | null;
+  character_last_interaction_time: number | null;
+  character_trash_time: number | null;
+  revision: Generated<number>;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
 }
 
 export interface ArchiveAttributesTable {
   archive_id: string;
   key: string;
-  value: JsonColumn;
+  value:
+    | Message[]
+    | {
+        message?: Message[];
+        character?: Partial<
+          Pick<CharacterFields, "image" | "emotionImages" | "additionalAssets">
+        > & { type?: "character" | "group" };
+      };
 }
 
 export interface FieldPresenceTable {
@@ -145,7 +128,7 @@ export interface CharacterScriptsTable {
   script_type: string | null;
   flag: string | null;
   able_flag: boolean | null;
-  trigger_payload: NullableJsonColumn;
+  trigger_payload: triggerscript | null;
 }
 
 export interface CharacterSdDataTable {
@@ -183,7 +166,7 @@ export interface CharacterLoreEntriesTable {
   use_regex: boolean | null;
   book_version: number | null;
   folder: string | null;
-  cache_payload: NullableJsonColumn;
+  cache_payload: NonNullable<loreBook["loreCache"]> | null;
 }
 
 export interface ChatsTable {
@@ -200,14 +183,14 @@ export interface ChatsTable {
   bound_persona_id: string | null;
   first_message_index: number | null;
   folder_id: string | null;
-  last_message_time: NullableBigintColumn;
+  last_message_time: number | null;
 }
 
 export interface ChatAttributesTable {
   archive_id: string;
   chat_position: number;
   key: string;
-  value: JsonColumn;
+  value: NonNullable<ChatFields[keyof ChatFields]>;
 }
 
 export interface ChatSuggestionsTable {
@@ -246,7 +229,7 @@ export interface ChatMemoryTable {
   archive_id: string;
   chat_position: number;
   memory_type: string;
-  payload: JsonColumn;
+  payload: SerializableHypaV2Data | SerializableHypaV3Data;
 }
 
 export interface ChatLoreEntriesTable {
@@ -267,7 +250,7 @@ export interface ChatLoreEntriesTable {
   use_regex: boolean | null;
   book_version: number | null;
   folder: string | null;
-  cache_payload: NullableJsonColumn;
+  cache_payload: NonNullable<loreBook["loreCache"]> | null;
 }
 
 export interface MessagesTable {
@@ -277,9 +260,9 @@ export interface MessagesTable {
   original_message_id: string | null;
   role: "user" | "char";
   content_text: string | null;
-  content_binary: NullableBinaryColumn;
+  content_binary: Uint8Array | null;
   saying_character_id: string | null;
-  sent_time: NullableBigintColumn;
+  sent_time: number | null;
   sender_name: string | null;
   other_user: boolean | null;
   disabled_scope: "false" | "true" | "allBefore" | null;
@@ -291,7 +274,7 @@ export interface MessageAttributesTable {
   chat_position: number;
   message_position: number;
   key: string;
-  value: JsonColumn;
+  value: Illustration[];
 }
 
 export interface MessageGenerationTable {
@@ -330,12 +313,12 @@ export interface MessagePromptItemsTable {
   chat_position: number;
   message_position: number;
   position: number;
-  payload: JsonColumn;
+  payload: OpenAIChat;
 }
 
 export interface LegacyImportsTable {
   id: string;
-  imported_at: TimestampColumn;
+  imported_at: Generated<Date>;
 }
 
 export interface ColdTables {

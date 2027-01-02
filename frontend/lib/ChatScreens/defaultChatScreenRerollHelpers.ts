@@ -1,5 +1,4 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
 import { resolveRerollTarget } from "src/ts/chat/chatReroll";
 import { v4 } from "uuid";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
@@ -235,7 +234,7 @@ async function applyPrerollResponse(
     sourceResponse,
   } = params;
   if (!sourceResponse) return false;
-  const genId = sourceResponse.generationInfo?.generationId;
+  const genId = sourceResponse.generationInfo.generationId;
   if (!genId) return false;
   const { Prereroll } = await import("src/ts/process/chat/prereroll");
   const preroll = Prereroll(genId);
@@ -253,7 +252,8 @@ async function applyPrerollResponse(
     chatId: v4(),
   };
   messages.push(rerolledMessage);
-  await saveChatMessage(options.activeChat.id, rerolledMessage);
+  const sql = await getSqlStorage();
+  await sql.message.create(options.activeChat.id, rerolledMessage);
   options.refreshMessages();
   return true;
 }

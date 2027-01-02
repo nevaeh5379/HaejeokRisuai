@@ -41,7 +41,7 @@ export interface DomainChatSnapshot extends Omit<
   message: Message[];
 }
 
-function legacyMessage(value: Message): LegacyMessage {
+function legacyMessage(value: Message | LegacyMessage): LegacyMessage {
   return {
     role: value.role,
     data: value.data,
@@ -622,8 +622,44 @@ export function toLegacyPlugin(
   return structuredClone(legacyPlugin({ ...value, script }));
 }
 
+const EMPTY_MESSAGE_DEFAULTS = {
+  illustrations: [],
+  saying: "",
+  time: 0,
+  generationInfo: {},
+  promptInfo: {},
+  name: "",
+  otherUser: false,
+  disabled: false,
+  isComment: false,
+} satisfies Omit<Message, "role" | "data" | "chatId">;
+
+function mergeMessageFlags(
+  converted: LegacyMessage,
+  base: Omit<Message, "role" | "data" | "chatId">,
+) {
+  return {
+    name: converted.name ?? base.name,
+    otherUser: converted.otherUser ?? base.otherUser,
+    disabled: converted.disabled ?? base.disabled,
+    isComment: converted.isComment ?? base.isComment,
+  };
+}
+
 function applyMessage(value: LegacyMessage, current?: Message): Message {
-  return { ...current, ...legacyMessage(value) };
+  const converted = legacyMessage(value);
+  const base: Omit<Message, "role" | "data" | "chatId"> = current ?? EMPTY_MESSAGE_DEFAULTS;
+  return {
+    role: converted.role,
+    data: converted.data,
+    chatId: converted.chatId || current?.chatId || crypto.randomUUID(),
+    illustrations: base.illustrations,
+    saying: converted.saying ?? base.saying,
+    time: converted.time ?? base.time,
+    generationInfo: converted.generationInfo ?? base.generationInfo,
+    promptInfo: converted.promptInfo ?? base.promptInfo,
+    ...mergeMessageFlags(converted, base),
+  };
 }
 function applyChat(
   value: LegacyChat,
@@ -750,6 +786,7 @@ function mergeIncomingChats(
       existing
         ? {
             ...existing,
+            message: existing.message.map((msg) => applyMessage(msg)),
             bookmarks: fromLegacyBookmarks(
               existing.bookmarks,
               existing.bookmarkNames,

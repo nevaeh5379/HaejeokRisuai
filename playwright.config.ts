@@ -95,7 +95,7 @@ export default defineConfig({
       // explicitly allows enabling this flag for private-use forks and for
       // forks used for testing and development.
       ...process.env,
-      VITE_RISU_LEGAL_CONFIGURED: "TRUE",
+      HAEJEOK_VITE_LEGAL_CONFIGURED: "TRUE",
     },
   },
 });

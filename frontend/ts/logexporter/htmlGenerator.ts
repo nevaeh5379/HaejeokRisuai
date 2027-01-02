@@ -191,16 +191,23 @@ export function convertLogDataToMessages(
   data: LogExportData,
   rules?: ReplacementRule[],
 ): Message[] {
+  const defaults = {
+    illustrations: [],
+    saying: "",
+    disabled: false,
+    isComment: false,
+    otherUser: false,
+    generationInfo: {},
+    promptInfo: {},
+  };
   return data.messages.map((m, idx) => ({
+    ...defaults,
+    ...m.rawMessage,
     role: m.role,
     data: resolveMessageText(m, rules),
     name: m.name,
-    time: m.time,
+    time: m.time ?? 0,
     chatId: m.rawMessage?.chatId ?? `log-msg-${idx}`,
-    saying: m.rawMessage?.saying,
-    disabled: m.rawMessage?.disabled,
-    isComment: m.rawMessage?.isComment,
-    generationInfo: m.rawMessage?.generationInfo,
   }));
 }
 
@@ -402,7 +409,7 @@ export async function renderLogHtml(
 
   try {
     await waitForChatsRenderReady(container, chatMessages.length);
-    if (settings.embedImages !== false) await embedContainerImages(container);
+    if (!settings.embedImages) await embedContainerImages(container);
 
     return container.innerHTML;
   } finally {

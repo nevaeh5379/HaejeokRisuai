@@ -6,9 +6,9 @@ import * as path from "path";
 import { pipeline } from "stream/promises";
 import { Readable, Transform, type Writable } from "stream";
 import { z } from "zod";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
+import type { StorageSyncAssetStats } from "./storageSync.ts";
+import { hasErrorCode } from "./storageSyncShared.ts";
 import type {
   AssetPlan,
   AssetPlanEntry,
@@ -18,21 +18,29 @@ import type {
 const RECOVERY_VERSION = 1;
 const RECOVERY_ASSET_CONCURRENCY = 2;
 
-const recoveryDatabasePointSchema = z.object({
+const recoveryDatabasePointSchema = z.strictObject({
   storageRevision: z.number(),
-  revisionId: z.number().nullable().optional(),
+  revisionId: z
+    .number()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
   initialized: z.boolean(),
 });
+export type RecoveryDatabasePoint = z.infer<
+  typeof recoveryDatabasePointSchema
+>;
 
-const recoveryAssetRecordSchema = z.object({
+const recoveryAssetRecordSchema = z.strictObject({
   id: z.string(),
   key: z.string(),
   existed: z.boolean(),
   size: z.number().optional(),
   sha256: z.string().optional(),
 });
+export type RecoveryAssetRecord = z.infer<typeof recoveryAssetRecordSchema>;
 
-const recoverySnapshotSchema = z.object({
+const recoverySnapshotSchema = z.strictObject({
   version: z.literal(RECOVERY_VERSION),
   id: z.string(),
   state: z.enum(["preparing", "prepared", "current"]),
@@ -42,16 +50,13 @@ const recoverySnapshotSchema = z.object({
   createdAt: z.number(),
   database: recoveryDatabasePointSchema,
   assets: z.array(recoveryAssetRecordSchema),
-  promotedAt: z.number().optional().catch(undefined),
+  promotedAt: z.number().optional(),
 });
+export type RecoverySnapshot = z.infer<typeof recoverySnapshotSchema>;
 
-const currentPointerSchema = z.object({
+const currentPointerSchema = z.strictObject({
   version: z.literal(RECOVERY_VERSION),
   id: z.string(),
-});
-
-const summaryInitializedSchema = z.object({
-  initialized: z.unknown().optional(),
 });
 
 class StorageSyncRecoveryError extends Error {
@@ -67,16 +72,16 @@ class StorageSyncRecoveryError extends Error {
 /** Body returned by an asset storage `openReadStream` call. */
 export interface OpenedAssetBody {
   exists?: boolean;
-  stream?: Readable | null;
+  stream?: AsyncIterable<Uint8Array> | null;
   buffer?: Uint8Array | null;
-  contentLength?: unknown;
+  contentLength?: number;
 }
 
 /** Handle returned by an asset storage `createWriteStream` call. */
 export interface AssetWriteStreamHandle {
   stream: Writable;
-  done: () => Promise<unknown>;
-  abort?: () => Promise<unknown>;
+  done: () => Promise<{ success: boolean }>;
+  abort?: () => Promise<void>;
 }
 
 /** Structural view of the asset storage surface recovery relies on. */
@@ -85,63 +90,31 @@ export interface RecoveryAssetStorage {
     hexPath: string,
     options: { generateThumbnail: boolean },
   ) => AssetWriteStreamHandle;
-  writeFromPath?: (hexPath: string, sourcePath: string) => Promise<unknown>;
+  writeFromPath?: (
+    hexPath: string,
+    sourcePath: string,
+  ) => Promise<{ success: boolean }>;
   openReadStream?: (hexPath: string) => Promise<OpenedAssetBody | null>;
-  remove?: (hexPath: string) => Promise<unknown>;
-  getStats?: () => Promise<unknown>;
-}
-
-export interface RecoveryDatabasePoint {
-  storageRevision: number;
-  revisionId: number | null;
-  initialized: boolean;
-}
-
-export interface RecoveryAssetRecord {
-  id: string;
-  key: string;
-  existed: boolean;
-  size?: number;
-  sha256?: string;
-}
-
-export interface RecoverySnapshot {
-  version: number;
-  id: string;
-  state: "preparing" | "prepared" | "current";
-  sessionId: string;
-  serverRevision: number;
-  assetPlanSha256: string;
-  createdAt: number;
-  database: RecoveryDatabasePoint;
-  assets: RecoveryAssetRecord[];
-  promotedAt?: number;
+  read?: (hexPath: string) => Promise<OpenedAssetBody | null>;
+  remove?: (hexPath: string) => Promise<{ success: boolean }>;
+  getStats?: () => Promise<StorageSyncAssetStats>;
 }
 
 export interface RecoveryPointInput {
-  storageRevision?: unknown;
-  revisionId?: unknown;
-  initialized?: unknown;
+  storageRevision?: number;
+  revisionId?: number | null;
+  initialized?: boolean;
 }
 
 function keyToHex(key: string): string {
   return Buffer.from(key, "utf8").toString("hex");
 }
 
-function snapshotId(value: unknown): string {
-  const id = String(value || "");
+function snapshotId(id: string): string {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
     throw new StorageSyncRecoveryError("Invalid recovery snapshot id");
   }
-
   return id;
-}
-
-function errorCode(error: unknown): string | null {
-  if (typeof error === "object" && error !== null && "code" in error) {
-    return typeof error.code === "string" ? error.code : null;
-  }
-  return null;
 }
 
 interface AssetCopyResult {
@@ -176,6 +149,14 @@ function assertDeclaredSizeMatches(declared: number, actual: number): void {
   }
 }
 
+async function ignoreFailure(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch {
+    // Best-effort cleanup failures do not change the primary outcome.
+  }
+}
+
 async function copyOpenedAsset(
   opened: OpenedAssetBody | undefined,
   destination: string,
@@ -183,9 +164,11 @@ async function copyOpenedAsset(
   const hash = crypto.createHash("sha256");
   const meterState: HashMeterState = { size: 0 };
   const meter = createHashMeter(hash, meterState);
-  const source =
-    opened?.stream ??
-    (opened?.buffer ? Readable.from([Buffer.from(opened.buffer)]) : null);
+  const stream = opened?.stream;
+  const buffer = opened?.buffer;
+  let source: Readable | null = null;
+  if (stream) source = Readable.from(stream);
+  else if (buffer) source = Readable.from([Buffer.from(buffer)]);
   if (!source) {
     throw new StorageSyncRecoveryError(
       "Asset storage returned no readable body",
@@ -200,13 +183,15 @@ async function copyOpenedAsset(
       meter,
       fs.createWriteStream(temporary, { mode: 0o600 }),
     );
-    const declared = Number(opened?.contentLength);
+    const declared = opened?.contentLength ?? Number.NaN;
     assertDeclaredSizeMatches(declared, meterState.size);
 
     await fs.promises.rename(temporary, destination);
     return { size: meterState.size, sha256: hash.digest("hex") };
   } catch (error) {
-    await fs.promises.rm(temporary, { force: true }).catch(() => {});
+    await ignoreFailure(() =>
+      fs.promises.rm(temporary, { force: true }),
+    );
     throw error;
   }
 }
@@ -225,7 +210,12 @@ async function writeAssetFromFile(
       await writer.done();
       return;
     } catch (error) {
-      await writer.abort?.().catch(() => {});
+      const abort = writer.abort;
+      if (abort) {
+        await ignoreFailure(async () => {
+          await abort.call(writer);
+        });
+      }
       throw error;
     }
   }
@@ -258,31 +248,26 @@ function toAssetRecord(
   return record;
 }
 
-function parseRecoverySnapshot(value: unknown): RecoverySnapshot | null {
-  const parsed = recoverySnapshotSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const data = parsed.data;
+function toRecoverySnapshot(
+  data: z.infer<typeof recoverySnapshotSchema>,
+): RecoverySnapshot {
   const snapshot: RecoverySnapshot = {
-    version: RECOVERY_VERSION,
+    version: data.version,
     id: data.id,
     state: data.state,
     sessionId: data.sessionId,
     serverRevision: data.serverRevision,
     assetPlanSha256: data.assetPlanSha256,
     createdAt: data.createdAt,
-    database: {
-      storageRevision: data.database.storageRevision,
-      revisionId: data.database.revisionId ?? null,
-      initialized: data.database.initialized,
-    },
+    database: data.database,
     assets: data.assets.map(toAssetRecord),
   };
   if (data.promotedAt !== undefined) snapshot.promotedAt = data.promotedAt;
   return snapshot;
 }
 
-function toAssetRecordJson(record: RecoveryAssetRecord): JsonObject {
-  const json: JsonObject = {
+function toAssetRecordJson(record: RecoveryAssetRecord): RecoveryAssetRecord {
+  const json: RecoveryAssetRecord = {
     id: record.id,
     key: record.key,
     existed: record.existed,
@@ -292,8 +277,8 @@ function toAssetRecordJson(record: RecoveryAssetRecord): JsonObject {
   return json;
 }
 
-function toSnapshotJson(snapshot: RecoverySnapshot): JsonObject {
-  const json: JsonObject = {
+function toSnapshotJson(snapshot: RecoverySnapshot): RecoverySnapshot {
+  const json: RecoverySnapshot = {
     version: snapshot.version,
     id: snapshot.id,
     state: snapshot.state,
@@ -319,11 +304,11 @@ class StorageSyncRecoveryStore {
     this.rootPath = path.resolve(rootPath);
   }
 
-  snapshotDirectory(id: unknown): string {
+  snapshotDirectory(id: string): string {
     return path.join(this.rootPath, snapshotId(id));
   }
 
-  metadataPath(id: unknown): string {
+  metadataPath(id: string): string {
     return path.join(this.snapshotDirectory(id), "metadata.json");
   }
 
@@ -331,7 +316,7 @@ class StorageSyncRecoveryStore {
     return path.join(this.rootPath, "current.json");
   }
 
-  assetPath(id: unknown, assetId: string): string {
+  assetPath(id: string, assetId: string): string {
     if (!/^[0-9a-f]{64}$/.test(assetId)) {
       throw new StorageSyncRecoveryError("Invalid recovery asset id");
     }
@@ -339,31 +324,40 @@ class StorageSyncRecoveryStore {
     return path.join(this.snapshotDirectory(id), "assets", `${assetId}.bin`);
   }
 
-  read(id: unknown): RecoverySnapshot {
-    const raw = parseJsonValue(
-      JSON.parse(fs.readFileSync(this.metadataPath(id), "utf8")),
-    );
-    const snapshot = parseRecoverySnapshot(raw);
-    if (!snapshot || snapshot.id !== String(id)) {
+  read(id: string): RecoverySnapshot {
+    try {
+      const parsed = recoverySnapshotSchema.parse(
+        JSON.parse(fs.readFileSync(this.metadataPath(id), "utf8")),
+      );
+      const snapshot = toRecoverySnapshot(parsed);
+      if (snapshot.id !== id) {
+        throw new StorageSyncRecoveryError(
+          "Recovery snapshot metadata is invalid",
+        );
+      }
+      return snapshot;
+    } catch (error) {
+      if (error instanceof StorageSyncRecoveryError) throw error;
       throw new StorageSyncRecoveryError(
         "Recovery snapshot metadata is invalid",
       );
     }
-
-    return snapshot;
   }
 
   getCurrent(): RecoverySnapshot | null {
+    let text: string;
     try {
-      const pointer = parseJsonValue(
-        JSON.parse(fs.readFileSync(this.currentPath(), "utf8")),
-      );
-      const parsed = currentPointerSchema.safeParse(pointer);
+      text = fs.readFileSync(this.currentPath(), "utf8");
+    } catch (error) {
+      if (hasErrorCode(error, "ENOENT")) return null;
+      throw error;
+    }
+    try {
+      const parsed = currentPointerSchema.safeParse(JSON.parse(text));
       if (!parsed.success) return null;
       return this.read(snapshotId(parsed.data.id));
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return null;
-      throw error;
+    } catch {
+      return null;
     }
   }
 
@@ -392,7 +386,7 @@ class StorageSyncRecoveryStore {
       const existing = this.read(id);
       if (
         existing.state === "prepared" &&
-        existing.serverRevision === Number(session.serverRevision) &&
+        existing.serverRevision === session.serverRevision &&
         existing.assetPlanSha256 === fingerprint
       ) {
         return existing;
@@ -417,7 +411,6 @@ class StorageSyncRecoveryStore {
     assets: AssetPlanEntry[],
     activeStorage: RecoveryAssetStorage,
   ): Promise<RecoveryAssetRecord[]> {
-    const openReadStream = activeStorage.openReadStream;
     let cursor = 0;
     const recovered = new Array<RecoveryAssetRecord | undefined>(
       assets.length,
@@ -433,8 +426,8 @@ class StorageSyncRecoveryStore {
         while (cursor < assets.length) {
           const index = cursor++;
           const asset = assets[index];
-          const opened = openReadStream
-            ? await openReadStream(keyToHex(asset.key))
+          const opened = activeStorage.openReadStream
+            ? await activeStorage.openReadStream(keyToHex(asset.key))
             : null;
           if (!opened?.exists) {
             recovered[index] = { id: asset.id, key: asset.key, existed: false };
@@ -478,21 +471,18 @@ class StorageSyncRecoveryStore {
     if (existing) return existing;
 
     await this.resetSnapshotDirectory(id);
-    const summary = summaryInitializedSchema.safeParse(session.summary);
     const metadata: RecoverySnapshot = {
       version: RECOVERY_VERSION,
       id,
       state: "preparing",
       sessionId: id,
-      serverRevision: Number(session.serverRevision),
+      serverRevision: session.serverRevision,
       assetPlanSha256: fingerprint,
       createdAt: Date.now(),
       database: {
-        storageRevision: Number(session.serverRevision),
+        storageRevision: session.serverRevision,
         revisionId: null,
-        initialized: summary.success
-          ? Boolean(summary.data.initialized)
-          : false,
+        initialized: session.summary.initialized,
       },
       assets: [],
     };
@@ -522,29 +512,26 @@ class StorageSyncRecoveryStore {
   }
 
   attachDatabaseRecoveryPoint(
-    id: unknown,
+    id: string,
     recoveryPoint: RecoveryPointInput,
   ): RecoverySnapshot {
-    const metadata = this.read(snapshotId(id));
+    const metadata = this.read(id);
     if (metadata.state !== "prepared") {
       throw new StorageSyncRecoveryError("Recovery snapshot is not prepared");
     }
 
-    const revisionId = recoveryPoint.revisionId;
     metadata.database = {
-      storageRevision: Number(recoveryPoint.storageRevision),
-      revisionId:
-        revisionId === null || revisionId === undefined
-          ? null
-          : Number(revisionId),
-      initialized: Boolean(recoveryPoint.initialized),
+      storageRevision:
+        recoveryPoint.storageRevision ?? metadata.serverRevision,
+      revisionId: recoveryPoint.revisionId ?? null,
+      initialized: recoveryPoint.initialized ?? false,
     };
     writeJsonAtomic(this.metadataPath(metadata.id), toSnapshotJson(metadata));
     return metadata;
   }
 
-  async promote(id: unknown): Promise<RecoverySnapshot> {
-    const metadata = this.read(snapshotId(id));
+  async promote(id: string): Promise<RecoverySnapshot> {
+    const metadata = this.read(id);
     if (metadata.state !== "prepared") {
       throw new StorageSyncRecoveryError("Recovery snapshot is not prepared");
     }
@@ -560,10 +547,11 @@ class StorageSyncRecoveryStore {
     metadata.promotedAt = Date.now();
     writeJsonAtomic(this.metadataPath(metadata.id), toSnapshotJson(metadata));
     await fs.promises.mkdir(this.rootPath, { recursive: true });
-    writeJsonAtomic(this.currentPath(), {
+    const current = {
       version: RECOVERY_VERSION,
       id: metadata.id,
-    });
+    };
+    writeJsonAtomic(this.currentPath(), current);
     if (previousId && previousId !== metadata.id) {
       await fs.promises.rm(this.snapshotDirectory(previousId), {
         recursive: true,
@@ -574,7 +562,7 @@ class StorageSyncRecoveryStore {
     return metadata;
   }
 
-  async discard(id: unknown): Promise<boolean> {
+  async discard(id: string): Promise<boolean> {
     const normalized = snapshotId(id);
     const current = this.getCurrent();
     if (current?.id === normalized) return false;
@@ -589,7 +577,7 @@ class StorageSyncRecoveryStore {
     metadata: RecoverySnapshot | undefined,
     activeStorage: RecoveryAssetStorage,
   ): Promise<{ restored: number }> {
-    if (!metadata || metadata.version !== RECOVERY_VERSION) {
+    if (!metadata) {
       throw new StorageSyncRecoveryError(
         "Recovery snapshot metadata is invalid",
       );
@@ -610,7 +598,7 @@ class StorageSyncRecoveryStore {
           const asset = assets[cursor++];
           const hexPath = keyToHex(asset.key);
           if (!asset.existed) {
-            await activeStorage.remove?.(hexPath);
+            if (activeStorage.remove) await activeStorage.remove(hexPath);
             continue;
           }
           await writeAssetFromFile(

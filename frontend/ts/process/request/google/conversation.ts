@@ -1,6 +1,9 @@
-import { z } from "zod";
+import {
+  parseToolArgsObjectOrNull,
+  serializeToolArgs,
+} from "../../mcp/mcpParsing";
+import { buildGoogleToolResponseObject } from "../../boundaries/request";
 import type { MultiModal } from "@risuai/chat-core/types.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { GeminiChat, GeminiPart } from "@risuai/chat-core/googleProvider.ts";
 import { callTool, decodeToolCall, encodeToolCall } from "../../mcp/mcp";
 import type { RequestDataArgumentExtended } from "../requestContracts";
@@ -23,7 +26,7 @@ type ToolCallSegment =
   | {
       type: "functionCall";
       name: string;
-      args: JsonValue;
+      args: object | null;
       responseTexts: string[];
     };
 
@@ -36,8 +39,7 @@ export function resolveGoogleStoredSignature(
   sourceIds: (string | undefined)[],
 ): GooglePartPayload | null {
   const parsedBytes = Buffer.from(modal.base64, "base64").toString("utf-8");
-  const parsedJson: unknown = JSON.parse(parsedBytes);
-  const parsed = storedInlaySignatureSchema.safeParse(parsedJson);
+  const parsed = storedInlaySignatureSchema.safeParse(JSON.parse(parsedBytes));
   if (!parsed.success) return null;
   if (!sourceIds.includes(parsed.data.source)) return null;
   return {
@@ -81,7 +83,7 @@ async function decodeSegments(
         segments.push({
           type: "functionCall",
           name: call.call.name,
-          args: call.call.arg,
+          args: parseToolArgsObjectOrNull(call.call.arg),
           responseTexts: extractToolResponseTexts(call),
         });
       }
@@ -203,15 +205,6 @@ export async function expandGoogleToolCallParts(
   }
 }
 
-function parseGoogleToolResponse(text: string): JsonValue {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return z.json().parse(parsed);
-  } catch {
-    return text;
-  }
-}
-
 async function executeSingleGoogleCall(
   call: GoogleFunctionCallPayload,
   arg: RequestDataArgumentExtended,
@@ -229,10 +222,11 @@ async function executeSingleGoogleCall(
     return parts;
   }
 
+  const serializedArgs = serializeToolArgs(call.args);
   const results = (
     await callTool(
       tool.name,
-      call.args,
+      serializedArgs,
       tool.mcpURL,
       resolveRequestToolContext(arg),
     )
@@ -251,18 +245,17 @@ async function executeSingleGoogleCall(
         call: {
           id: call.id ?? "",
           name: call.name,
-          arg: call.args,
+          arg: serializedArgs,
         },
         response: results,
       }),
     );
   }
   for (const result of results) {
-    const data = parseGoogleToolResponse(result.text);
     parts.push({
       functionResponse: {
         name: call.name,
-        response: { data },
+        response: buildGoogleToolResponseObject(result.text),
       },
     });
   }

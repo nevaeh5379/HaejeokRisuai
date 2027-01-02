@@ -148,7 +148,7 @@ export async function selectSummariesCore(options: {
  */
 export function similaritySearchError(
   tokens: number,
-  error: unknown,
+  error: Error | string,
   context: MemorySelectionContext,
   chats: OpenAIChat[],
 ): HypaV3Result {

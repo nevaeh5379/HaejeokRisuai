@@ -1,3 +1,4 @@
+import { toBoundaryError } from "../boundaries/error.ts";
 import {
   cleanIllustrationTags,
   collectIllustrationImageIds,
@@ -54,7 +55,7 @@ export interface IllustrationRuntime {
   ): Promise<string>;
   storeImage(data: string): Promise<string>;
   removeImage(id: string): Promise<void>;
-  summarizeError(error: unknown): string;
+  summarizeError(error: Error): string;
 }
 
 /**
@@ -74,7 +75,7 @@ export function illustrationJobKey(target: IllustrationTarget): string {
 type ReadyEntry = {
   index: number;
   tags?: string;
-  failure?: { error: unknown };
+  failure?: { error: Error };
 };
 
 interface RunContext {
@@ -86,7 +87,7 @@ interface RunContext {
 interface RunResources {
   storedId?: string;
   stage: IllustrationErrorStage;
-  failure?: { error: unknown; stage: IllustrationErrorStage };
+  failure?: { error: Error; stage: IllustrationErrorStage };
 }
 
 function getBatch(item: Illustration): NonNullable<Illustration["batch"]> {
@@ -136,7 +137,7 @@ async function* yieldReadyEntries(
           );
         result = { index, tags };
       } catch (error) {
-        result = { index, failure: { error } };
+        result = { index, failure: { error: toBoundaryError(error) } };
       }
       if (isStopped()) return;
       ready.push(result);
@@ -306,7 +307,7 @@ async function processEntry(
     await generateAndStoreEntry(context, resources, ready.index, entry);
     return true;
   } catch (error) {
-    resources.failure = { error, stage: resources.stage };
+    resources.failure = { error: toBoundaryError(error), stage: resources.stage };
     return true;
   } finally {
     if (resources.storedId) {
@@ -354,11 +355,12 @@ async function runVersion(context: RunContext): Promise<void> {
       }
     });
   } catch (error) {
+    const normalized = toBoundaryError(error);
     await context.runtime
       .update(context.target, context.version, ({ item }) => {
         item.status = "failed";
-        item.error = context.runtime.summarizeError(error);
-        item.errorDetails = describeIllustrationError(error, resources.stage);
+        item.error = context.runtime.summarizeError(normalized);
+        item.errorDetails = describeIllustrationError(normalized, resources.stage);
       })
       .catch(() => {});
   } finally {

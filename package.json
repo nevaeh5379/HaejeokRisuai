@@ -8,8 +8,8 @@
     "node": ">=24.12.0"
   },
   "scripts": {
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "node tooling/run-eslint.ts",
+    "lint:fix": "node tooling/run-eslint.ts --fix",
     "dev": "vite",
     "dev:node": "./risuai.sh dev node",
     "dev:server": "./risuai.sh dev server",
@@ -87,6 +87,8 @@
     "@tauri-apps/plugin-shell": "2.5.0",
     "@tauri-apps/plugin-sql": "^2.6.0",
     "@tauri-apps/plugin-updater": "2.14.0",
+    "@trpc/client": "11.37.2",
+    "@trpc/server": "11.37.2",
     "@types/markdown-it": "^14.2.0",
     "@types/trusted-types": "^2.0.7",
     "acorn": "^8.19.2",

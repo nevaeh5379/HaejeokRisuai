@@ -9,7 +9,7 @@
 //   pnpm test:e2e:codegen http://127.0.0.1:5174/?mainpage=visited
 //
 // A Vite dev server on port 5174 is required while recording. If none is
-// running, this script starts one (with VITE_RISU_LEGAL_CONFIGURED=TRUE, the
+// running, this script starts one (with HAEJEOK_VITE_LEGAL_CONFIGURED=TRUE, the
 // same environment the test runner uses) and shuts it down again when you
 // close the recorder window. If a server is already up, it is reused as-is.
 import { spawn } from "node:child_process";
@@ -53,7 +53,7 @@ async function main(): Promise<void> {
       // Same reason as in playwright.config.ts webServer.env: without this
       // the app shows the "Legal documents not configured" screen instead
       // of the real UI (see src/lib/Others/Legal.svelte).
-      env: { ...process.env, VITE_RISU_LEGAL_CONFIGURED: "TRUE" },
+      env: { ...process.env, HAEJEOK_VITE_LEGAL_CONFIGURED: "TRUE" },
     });
 
     const webServerTimeoutMs = 300_000;

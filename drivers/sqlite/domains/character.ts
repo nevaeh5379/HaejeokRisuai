@@ -1,3 +1,6 @@
+import type { CharacterCreate } from "../../../shared/protocol/domain/storageWrites.ts";
+import { insertCharacterInTrx } from "../utils/insertRecords.ts";
+import { insertOrdered, type CreateRows, type WriteTables } from "../../common/writes/records.ts";
 import { sql, type Selectable, type Transaction } from "kysely";
 import {
   Character,
@@ -7,11 +10,12 @@ import {
   type CharacterUpdate,
 } from "../../../shared/protocol/domain/character.ts";
 import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
-import type { JsonObject, JsonRecord } from "../../../shared/protocol/json.ts";
 import type {
   SqlCharacterListItem,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
+import type { CharacterTables, CharactersTable } from "../../../shared/protocol/tables/character.ts";
+import type { CharacterAttributeRow } from "../../common/relationalRows.ts";
+import { characterAttributeRowSchema } from "../../common/rowSchemas.ts";
 import {
   CHARACTER_FIELD_COLUMNS,
   CHARACTER_RELATIONS,
@@ -28,7 +32,7 @@ import type { Rows as CharacterRelationPatchRows } from "../patch/character/rela
 import * as characterUtils from "../utils/character.ts";
 import { typedKeys } from "../utils/keys.ts";
 import { beginRevision } from "../utils/revision.ts";
-import { type ISqlStorageDomain,
+import { writeBatch, type ISqlStorageDomain,
   insertBatched,
   namespaceLogger,
   type PostgresDomainContext,
@@ -46,6 +50,13 @@ const RELATION_KEYS = typedKeys(CHARACTER_RELATIONS);
 /** One member of the `CHARACTER_RELATIONS` schema constant. `CHARACTER_RELATIONS` 스키마 상수의 단일 멤버. */
 type CharacterRelationSpec =
   (typeof CHARACTER_RELATIONS)[keyof typeof CHARACTER_RELATIONS];
+
+/** Table name of any character relation. 캐릭터 관계 테이블 이름. */
+type CharacterRelationTable =
+  (typeof CHARACTER_RELATIONS)[keyof typeof CHARACTER_RELATIONS]["table"];
+
+/** Selected row of any character relation table. 캐릭터 관계 테이블의 조회 행. */
+type CharacterRelationRow = Selectable<CharacterTables[CharacterRelationTable]>;
 
 /** Column, relation, and attribute keys requested by one read projection. 단일 읽기 투영이 요청한 컬럼·관계·속성 키. */
 type CharacterKeyPlan = {
@@ -92,8 +103,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async readCharacterAttributesMany(
     ids: readonly string[],
     keys: readonly (keyof CharacterFields)[],
-  ): Promise<Map<string, JsonRecord>> {
-    const map = new Map<string, JsonRecord>();
+  ): Promise<Map<string, CharacterAttributeRow[]>> {
+    const map = new Map<string, CharacterAttributeRow[]>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("character.attributes")
@@ -102,8 +113,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       .where("key", "in", keys)
       .execute();
     for (const row of rows) {
-      const entry = map.get(row.character_id) ?? {};
-      entry[row.key] = row.value;
+      const entry = map.get(row.character_id) ?? [];
+      entry.push(characterAttributeRowSchema.parse(row));
       map.set(row.character_id, entry);
     }
     return map;
@@ -112,7 +123,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async loadRelationRows(
     ids: readonly string[],
     relation: CharacterRelationSpec,
-  ): Promise<Array<{ character_id: string } & JsonObject>> {
+  ): Promise<CharacterRelationRow[]> {
     switch (relation.table) {
       case "character.greetings":
         return this.ctx.db
@@ -163,8 +174,16 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async readCharacterRelationsMany(
     ids: readonly string[],
     keys: readonly (keyof typeof CHARACTER_RELATIONS)[],
-  ): Promise<Map<string, Record<string, JsonObject[]>>> {
-    const result = new Map<string, Record<string, JsonObject[]>>();
+  ): Promise<
+    Map<
+      string,
+      Partial<Record<keyof typeof CHARACTER_RELATIONS, CharacterRelationRow[]>>
+    >
+  > {
+    const result = new Map<
+      string,
+      Partial<Record<keyof typeof CHARACTER_RELATIONS, CharacterRelationRow[]>>
+    >();
     if (ids.length === 0 || keys.length === 0) return result;
 
     const entries = await Promise.all(
@@ -283,11 +302,11 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
         type: row.kind,
         // Normalize bigint timestamp strings to numbers.
         // bigint 타임스탬프 문자열을 숫자로 정규화한다.
-        trashTime: row.trash_time === null ? null : Number(row.trash_time),
+        trashTime: row.trash_time === null ? null : row.trash_time,
         lastInteraction:
           row.last_interaction_time === null
             ? null
-            : Number(row.last_interaction_time),
+            : row.last_interaction_time,
       };
     });
     characterLog.debug("character.list done", {
@@ -414,42 +433,26 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     });
     return this.ref(id);
   }
-  async create(name: string, chaId?: string): Promise<Character> {
-    const startedAt = Date.now();
-    characterLog.debug("character.create start", {
-      name,
-      chaId: chaId ?? null,
-    });
-    const { id, revision } = await this.ctx.db
-      .transaction()
-      .execute(async (trx) => {
-        const nextRevision = await beginRevision(trx, "character:create");
-        const maxRow = await trx
-          .selectFrom("character.characters")
-          .select((eb) =>
-            eb.fn.coalesce(eb.fn.max<number>("position"), eb.lit(-1)).as("max"),
-          )
-          .executeTakeFirstOrThrow();
-        const nextPosition = Number(maxRow.max) + 1;
-        const nextId = chaId && chaId.length > 0 ? chaId : randomUuid();
-        await trx
-          .insertInto("character.characters")
-          .values({
-            id: nextId,
-            position: nextPosition,
-            kind: "character",
-            name,
-          })
-          .execute();
-        return { id: nextId, revision: nextRevision };
-      });
-    this.ctx.setCurrentRevision(revision);
-    characterLog.debug("character.create done", {
-      id,
-      ms: Date.now() - startedAt,
-    });
+  /** Inserts a character with its initial fields. 초기 필드를 포함해 캐릭터를 삽입한다. */
+  async create(name: string, initial?: CharacterCreate | string): Promise<Character> {
+    const fields = typeof initial === "string" ? { chaId: initial } : initial;
+    const id = fields?.chaId || randomUuid();
+    await this.createMany([{ ...fields, name, chaId: id }]);
     return this.ref(id);
   }
+
+  /** Creates records under a single revision. 단일 리비전에서 레코드를 일괄 생성한다. */
+  async createMany(rows: CreateRows<"character">): Promise<void> {
+    if (rows.length === 0) return;
+    await writeBatch(this.ctx, "character:create", async trx => {
+      await insertOrdered(trx.$pickTables<keyof WriteTables>(), "character.characters", rows,
+        ({ chaId, ...fields }, position) =>
+          insertCharacterInTrx(trx, {
+            id: chaId ?? randomUuid(), position, data: { ...fields, type: "character" },
+          }));
+    });
+  }
+
   async read<K extends keyof CharacterFields>(
       id: string,
       ...keys: K[]
@@ -476,12 +479,11 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     const values = decodeCharacterReadRow(
       {
         ...row,
-        ...relationsByChar.get(id),
         id,
         kind: "character",
-        __attributes: attributesByChar.get(id),
-        __revision: 0,
       },
+      relationsByChar.get(id) ?? {},
+      attributesByChar.get(id) ?? [],
       unique,
     );
     characterLog.debug("character.read done", {
@@ -526,22 +528,21 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       return [];
     }
 
-    const foundIds = rows.map((row) => String(row.id));
+    const foundIds = rows.map((row) => row.id);
     const [attributesByChar, relationsByChar] = await Promise.all([
       this.readCharacterAttributesMany(foundIds, attributeKeys),
       this.readCharacterRelationsMany(foundIds, relationKeys),
     ]);
     const items = rows.map((row) => {
-      const chaId = String(row.id);
+      const chaId = row.id;
       const values = decodeCharacterReadRow(
         {
           ...row,
-          ...relationsByChar.get(chaId),
           id: chaId,
           kind: "character",
-          __attributes: attributesByChar.get(chaId),
-          __revision: 0,
         },
+        relationsByChar.get(chaId) ?? {},
+        attributesByChar.get(chaId) ?? [],
         unique,
       );
       return structuredClone({ ...values, chaId });
@@ -710,7 +711,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
           eb.fn.coalesce(eb.fn.max<number>("position"), eb.lit(-1)).as("max"),
         )
         .compile();
-      const max = Number((await this.ctx.db.executeQuery(query)).rows[0].max);
+      const max = (await this.ctx.db.executeQuery(query)).rows[0].max;
       characterLog.debug("character.position.max done", {
         max,
         ms: Date.now() - startedAt,

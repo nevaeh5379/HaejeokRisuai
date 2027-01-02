@@ -1,27 +1,30 @@
 //TODO Files requiring code review
-import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type {
   ModuleFields,
   ModuleUpdate,
 } from "../../../shared/protocol/domain/module.ts";
+import {
+  storedModulePayloadSchema,
+  type StoredModulePayload,
+} from "../../../shared/protocol/domain/moduleSchema.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
 import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { moduleFieldsBase } from "../../common/projectionBases.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
 
+export { storedModulePayloadSchema, type StoredModulePayload };
+
 function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options.offset));
-  const limit = Math.floor(Number(options.limit));
+  const offset = Math.floor(options.offset);
+  const limit = Math.floor(options.limit);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -34,15 +37,14 @@ function normalizePagination(options: { offset: number; limit: number }): {
 function buildModuleFields(
   id: string,
   position: number,
-  raw: JsonObject,
+  raw: StoredModulePayload,
 ): ModuleFields {
   return {
     ...raw,
     id,
     position,
-    name: typeof raw.name === "string" ? raw.name : "",
-    description:
-      typeof raw.description === "string" ? raw.description : "",
+    name: raw.name ?? "",
+    description: raw.description ?? "",
   };
 }
 
@@ -72,7 +74,7 @@ async function loadModuleValueRows(db: DbOrTrx, ids: readonly string[]) {
 async function replaceModuleValuesInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
-  payload: JsonObject,
+  payload: StoredModulePayload,
 ): Promise<void> {
   await trx
     .deleteFrom("system.module_values")
@@ -82,7 +84,7 @@ async function replaceModuleValuesInTrx(
   const splitRows = splitSetting(moduleId, payload).values;
   if (splitRows.length === 0) return;
 
-  const batchSize = 500;
+  const batchSize = 2000;
   for (let i = 0; i < splitRows.length; i += batchSize) {
     const chunk = splitRows.slice(i, i + batchSize).map((row) => ({
       module_id: moduleId,
@@ -105,11 +107,11 @@ async function replaceModuleValuesInTrx(
  * Upserts a module record and its value tree inside an existing transaction.
  * 기존 트랜잭션에서 모듈 레코드와 값 트리를 업서트한다.
  */
-export async function upsertModuleInTrx(
+export async function insertModuleInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
   position: number,
-  data: JsonObject,
+  data: StoredModulePayload,
 ): Promise<void> {
   await trx
     .insertInto("system.module_records")
@@ -118,16 +120,10 @@ export async function upsertModuleInTrx(
       position,
       updated_at: sql`now()`,
     })
-    .onConflict((oc) =>
-      oc.column("module_id").doUpdateSet({
-        updated_at: sql`now()`,
-      }),
-    )
     .execute();
 
-  const payload: JsonObject = { ...data, id: moduleId };
-  delete payload.position;
-  await replaceModuleValuesInTrx(trx, moduleId, payload);
+  const merged: StoredModulePayload = { ...data, id: moduleId };
+  await replaceModuleValuesInTrx(trx, moduleId, merged);
 }
 
 /**
@@ -188,8 +184,8 @@ export async function readModule(
     [{ key: id }],
     valueRows,
   );
-  const raw = parseJsonObject(rebuilt[id]) ?? {};
-  return buildModuleFields(record.module_id, Number(record.position), raw);
+  const raw = storedModulePayloadSchema.parse(rebuilt[id]);
+  return buildModuleFields(record.module_id, record.position, raw);
 }
 
 /**
@@ -218,7 +214,7 @@ export async function readManyModules(
 
   const foundIds = records.map((record) => record.module_id);
   const positionById = new Map(
-    records.map((record) => [record.module_id, Number(record.position)] as const),
+    records.map((record) => [record.module_id, record.position] as const),
   );
 
   const valueRows = await loadModuleValueRows(db, foundIds);
@@ -232,7 +228,7 @@ export async function readManyModules(
   for (const id of uniqueIds) {
     const position = positionById.get(id);
     if (position === undefined) continue;
-    const raw = parseJsonObject(rebuilt[id]) ?? {};
+    const raw = storedModulePayloadSchema.parse(rebuilt[id]);
     result.push(buildModuleFields(id, position, raw));
   }
   return result;
@@ -254,72 +250,20 @@ export async function updateModule(
     await lockStorageRevision(trx);
 
     const existing = await readModule(trx, id);
-    const merged: JsonObject = { ...existing };
-    delete merged.position;
-    const entries: Array<[string, JsonValue | undefined]> =
-      Object.entries(patch);
-    for (const [key, value] of entries) {
-      if (value === undefined) {
-        delete merged[key];
-      } else {
-        merged[key] = value;
-      }
-    }
-    merged.id = id;
+    if (patch.id !== undefined && patch.id !== id) throw new Error("Module ID mismatch");
+    const { position, ...merged } = { ...existing, ...patch, id };
 
     const rev = await beginRevision(trx, "module:update");
     onRevision?.(rev);
 
     await trx
       .updateTable("system.module_records")
-      .set({ updated_at: sql`now()` })
+      .set({ position, updated_at: sql`now()` })
       .where("module_id", "=", id)
       .execute();
 
     await replaceModuleValuesInTrx(trx, id, merged);
   });
-}
-
-/**
- * Creates a new module appended at the end and returns its ID.
- * 끝에 새 모듈을 추가하고 ID를 반환한다.
- */
-export async function createModule(
-  db: Kysely<PostgresDatabase>,
-  name: string,
-  onRevision?: (rev: number) => void,
-): Promise<string> {
-  if (typeof name !== "string") {
-    throw new PostgresPayloadError("Module name must be a string");
-  }
-  const id = randomUUID();
-
-  await db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-
-    const maxRow = await trx
-      .selectFrom("system.module_records")
-      .select(() =>
-        sql<number>`COALESCE(MAX(position), -1)`.as("maxPosition"),
-      )
-      .executeTakeFirstOrThrow();
-    const nextPosition = maxRow.maxPosition + 1;
-
-    const rev = await beginRevision(trx, "module:create");
-    onRevision?.(rev);
-
-    await upsertModuleInTrx(trx, id, nextPosition, {
-      id,
-      name,
-      description: "",
-      lorebook: [],
-      regex: [],
-      cjs: "",
-      trigger: [],
-    });
-  });
-
-  return id;
 }
 
 /**
@@ -417,7 +361,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
   if (extraKeys.length === 0) {
     return records.map((r) => {
       let full = withProperty(moduleFieldsBase(), "id", r.module_id);
-      full = withProperty(full, "position", Number(r.position));
+      full = withProperty(full, "position", r.position);
       const projectKeys: Array<keyof ModuleFields> = [
         ...keys,
         "id",
@@ -438,8 +382,8 @@ export async function listModules<K extends keyof ModuleFields = never>(
   return records.map((r) => {
     const full = buildModuleFields(
       r.module_id,
-      Number(r.position),
-      parseJsonObject(rebuilt[r.module_id]) ?? {},
+      r.position,
+      storedModulePayloadSchema.parse(rebuilt[r.module_id]),
     );
     const projectKeys: Array<keyof ModuleFields> = [
       ...keys,
@@ -554,7 +498,7 @@ export async function reorderModulesInTrx(
   }
 
   const maxPosition = existing.reduce(
-    (max, r) => Math.max(max, Number(r.position)),
+    (max, r) => Math.max(max, r.position),
     -1,
   );
   const offset = maxPosition + orderedIds.length + 1;

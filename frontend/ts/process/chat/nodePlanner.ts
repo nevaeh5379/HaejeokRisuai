@@ -52,7 +52,7 @@ export async function tryCreateNodeChatGenerationPlan(
       visionQuality: accounting.visionQuality,
       model: options.runtime.getGenerationModel(),
     });
-    if (remotePlan.ok === false) {
+    if (!remotePlan.ok) {
       return { ok: false, requiredTokens: remotePlan.requiredTokens };
     }
 

@@ -1,5 +1,4 @@
-import { type JsonObject, type JsonValue } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
 import type {
   AssetStorageTarget,
   NodeS3MigrationResult,
@@ -20,7 +19,7 @@ import {
 import {
   errorBodyMessage,
   parseSchema,
-  readJsonBody,
+  readErrorBody,
   readRequiredJsonBody,
 } from "./jsonBody";
 import { forEachNdjsonEvent } from "./ndjsonStream";
@@ -55,8 +54,42 @@ export type {
   NodeStorageSummary,
 } from "@risuai/protocol/storageConfig.ts";
 
+const nodeS3ErrorEventSchema = z.strictObject({
+  type: z.literal("error"),
+  error: z.string().optional(),
+});
+
+type NodeS3ErrorEvent = z.infer<typeof nodeS3ErrorEventSchema>;
+
+const nodeS3MigrationEventSchema = z.discriminatedUnion("type", [
+  nodeS3ProgressEventSchema,
+  nodeS3MigrationResultSchema.extend({
+    type: z.literal("done"),
+    errors: z.array(z.string()).default([]),
+  }),
+  nodeS3ErrorEventSchema,
+]);
+
+const nodeS3RollbackEventSchema = z.discriminatedUnion("type", [
+  nodeS3ProgressEventSchema,
+  nodeS3RollbackResultSchema.extend({
+    type: z.literal("done"),
+    errors: z.array(z.string()).default([]),
+  }),
+  nodeS3ErrorEventSchema,
+]);
+
+const nodeS3ThumbnailsEventSchema = z.discriminatedUnion("type", [
+  nodeS3ProgressEventSchema,
+  nodeS3ThumbnailsResultSchema.extend({
+    type: z.literal("done"),
+    errors: z.array(z.string()).default([]),
+  }),
+  nodeS3ErrorEventSchema,
+]);
+
 async function responseError(response: Response, fallback: string) {
-  const body = await readJsonBody(response);
+  const body = await readErrorBody(response);
   return new Error(errorBodyMessage(body, `${fallback} (${response.status})`));
 }
 
@@ -65,20 +98,20 @@ async function responseError(response: Response, fallback: string) {
  *
  * NDJSON 에러 이벤트의 `error` 문자열을 대체 값과 함께 읽음.
  */
-function ndjsonErrorText(event: JsonObject, fallback: string): string {
+function ndjsonErrorText(event: NodeS3ErrorEvent, fallback: string): string {
   const error = event.error;
   if (typeof error === "string" && error) return error;
   return fallback;
 }
 
 /**
- * Returns the first non-empty string among the given JSON values, or an
+ * Returns the first non-empty string among the given optional strings, or an
  * empty string when none qualifies.
  *
- * 주어진 JSON 값 중 첫 번째 비어 있지 않은 문자열을 반환하며,
+ * 주어진 선택적 문자열 중 첫 번째 비어 있지 않은 문자열을 반환하며,
  * 조건에 맞는 값이 없으면 빈 문자열을 반환함.
  */
-function firstNonEmptyString(...values: (JsonValue | undefined)[]): string {
+function firstNonEmptyString(...values: (string | undefined)[]): string {
   for (const value of values) {
     if (typeof value === "string" && value) return value;
   }
@@ -155,7 +188,7 @@ export class NodeS3Storage {
       },
     });
     if (response.status < 200 || response.status >= 300) {
-      const body = parseJsonObject(await readJsonBody(response));
+      const body = await readErrorBody(response);
       return {
         success: false,
         bucketExists: false,
@@ -215,23 +248,17 @@ export class NodeS3Storage {
       errors: [],
     };
 
-    await forEachNdjsonEvent(reader, (event) => {
+    await forEachNdjsonEvent(reader, nodeS3MigrationEventSchema, (event) => {
       if (event.type === "progress") {
-        onProgress?.(
-          parseSchema(
-            nodeS3ProgressEventSchema,
-            event,
-            "The storage server returned an invalid migration progress event.",
-          ),
-        );
+        onProgress?.(event);
       } else if (event.type === "done") {
-        const done = parseSchema(
-          nodeS3MigrationResultSchema,
-          { ...event, errors: event.errors ?? [] },
-          "The storage server returned an invalid migration result.",
-        );
-        finalResult = done;
-      } else if (event.type === "error") {
+        finalResult = {
+          total: event.total,
+          migrated: event.migrated,
+          skipped: event.skipped,
+          errors: event.errors,
+        };
+      } else {
         throw new Error(
           ndjsonErrorText(event, "Local to S3 migration failed"),
         );
@@ -267,23 +294,16 @@ export class NodeS3Storage {
       errors: [],
     };
 
-    await forEachNdjsonEvent(reader, (event) => {
+    await forEachNdjsonEvent(reader, nodeS3RollbackEventSchema, (event) => {
       if (event.type === "progress") {
-        onProgress?.(
-          parseSchema(
-            nodeS3ProgressEventSchema,
-            event,
-            "The storage server returned an invalid rollback progress event.",
-          ),
-        );
+        onProgress?.(event);
       } else if (event.type === "done") {
-        const done = parseSchema(
-          nodeS3RollbackResultSchema,
-          { ...event, errors: event.errors ?? [] },
-          "The storage server returned an invalid rollback result.",
-        );
-        finalResult = done;
-      } else if (event.type === "error") {
+        finalResult = {
+          total: event.total,
+          downloaded: event.downloaded,
+          errors: event.errors,
+        };
+      } else {
         throw new Error(ndjsonErrorText(event, "S3 to local rollback failed"));
       }
     });
@@ -321,23 +341,17 @@ export class NodeS3Storage {
       errors: [],
     };
 
-    await forEachNdjsonEvent(reader, (event) => {
+    await forEachNdjsonEvent(reader, nodeS3ThumbnailsEventSchema, (event) => {
       if (event.type === "progress") {
-        onProgress?.(
-          parseSchema(
-            nodeS3ProgressEventSchema,
-            event,
-            "The storage server returned an invalid thumbnails progress event.",
-          ),
-        );
+        onProgress?.(event);
       } else if (event.type === "done") {
-        const done = parseSchema(
-          nodeS3ThumbnailsResultSchema,
-          { ...event, errors: event.errors ?? [] },
-          "The storage server returned an invalid thumbnails result.",
-        );
-        finalResult = done;
-      } else if (event.type === "error") {
+        finalResult = {
+          total: event.total,
+          created: event.created,
+          skipped: event.skipped,
+          errors: event.errors,
+        };
+      } else {
         throw new Error(
           ndjsonErrorText(event, "S3 thumbnail generation failed"),
         );

@@ -47,7 +47,7 @@ Node 서버는 기본적으로 기기(휴대폰) 로컬에서만 접속할 수 �
 haejeok lan on
 ```
 
-이 명령어는 `RISU_HOST`를 `0.0.0.0`으로 변경합니다. 다시 localhost 전용으로 되돌리려면:
+이 명령어는 `HAEJEOK_HOST`를 `0.0.0.0`으로 변경합니다. 다시 localhost 전용으로 되돌리려면:
 
 ```sh
 haejeok lan off

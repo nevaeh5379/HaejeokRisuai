@@ -5,7 +5,6 @@ import type {
   PluginMetadata,
   PluginRecordWithScript,
   PluginScript,
-  PluginStorageValue,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import {
   pluginExtensionData,
@@ -15,19 +14,18 @@ import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   decodeJsonValue,
   decodeScript,
-  encodeJsonValue,
   encodeScript,
 } from "../jsonCodec.ts";
 import { splitSetting } from "../settingsCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { PluginExtension } from "../../common/domainSchemas.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { createPluginArgumentPatcher } from "../../common/pluginArguments.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
 
-function assertId(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
+function assertId(value: string, label: string): string {
+  if (value.trim().length === 0) {
     throw new PostgresPayloadError(`${label} must be a non-empty string`);
   }
   return value;
@@ -37,8 +35,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options.offset));
-  const limit = Math.floor(Number(options.limit));
+  const offset = Math.floor(options.offset);
+  const limit = Math.floor(options.limit);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -303,7 +301,7 @@ export async function loadAllPluginsWithScripts(
 async function replacePluginValueRows(
   trx: Transaction<PostgresDatabase>,
   pluginId: string,
-  extensionData: JsonObject,
+  extensionData: PluginExtension,
 ): Promise<void> {
   await trx
     .deleteFrom("system.plugin_values")
@@ -414,11 +412,11 @@ export async function upsertPluginsInTrx(
     .execute();
   const state: PluginPositionState = {
     positions: new Map(
-      existingRows.map((r) => [r.plugin_id, Number(r.position)]),
+      existingRows.map((r) => [r.plugin_id, r.position]),
     ),
-    occupied: new Set(existingRows.map((r) => Number(r.position))),
+    occupied: new Set(existingRows.map((r) => r.position)),
     maxPosition: existingRows.reduce(
-      (max, r) => Math.max(max, Number(r.position)),
+      (max, r) => Math.max(max, r.position),
       -1,
     ),
   };
@@ -508,7 +506,7 @@ export async function reorderPluginsInTrx(
   }
 
   const maxPosition = existing.reduce(
-    (max, r) => Math.max(max, Number(r.position)),
+    (max, r) => Math.max(max, r.position),
     -1,
   );
   const offset = maxPosition + orderedIds.length + 1;
@@ -580,7 +578,7 @@ export async function setPluginEnabled(
 
     await trx
       .updateTable("system.plugin_records")
-      .set({ enabled: Boolean(enabled), updated_at: sql`now()` })
+      .set({ enabled, updated_at: sql`now()` })
       .where("plugin_id", "=", pluginId)
       .execute();
   });
@@ -657,55 +655,16 @@ export async function listPluginCustomStorageKeys(
 export async function getPluginCustomStorageValue(
   db: DbOrTrx,
   key: string,
-): Promise<PluginStorageValue> {
+): Promise<string | undefined> {
   const row = await db
     .selectFrom("system.plugin_custom_storage")
     .select("value")
     .where("key", "=", key)
     .executeTakeFirst();
   if (!row) return undefined;
-  return decodeJsonValue(row.value);
-}
-
-/**
- * Upserts (or deletes when `undefined`) a key-value entry in `system.plugin_custom_storage`.
- *
- * @param db - Kysely database instance.
- * @param key - Storage key.
- * @param value - Value to store, or `undefined` to remove the key.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function setPluginCustomStorageValue(
-  db: Kysely<PostgresDatabase>,
-  key: string,
-  value: PluginStorageValue,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-    const rev = await beginRevision(trx, "pluginCustomStorage:set");
-    onRevision?.(rev);
-
-    if (value === undefined) {
-      await trx
-        .deleteFrom("system.plugin_custom_storage")
-        .where("key", "=", key)
-        .execute();
-      return;
-    }
-
-    const encoded = JSON.stringify(encodeJsonValue(value));
-    await trx
-      .insertInto("system.plugin_custom_storage")
-      .values({ key, value: encoded, updated_at: sql`now()` })
-      .onConflict((oc) =>
-        oc.column("key").doUpdateSet({
-          value: encoded,
-          updated_at: sql`now()`,
-        }),
-      )
-      .execute();
-  });
+  const decoded = decodeJsonValue(row.value);
+  if (decoded === undefined) return undefined;
+  return typeof decoded === "string" ? decoded : JSON.stringify(decoded);
 }
 
 /**

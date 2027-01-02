@@ -27,7 +27,6 @@
     syncActiveParserRoom,
   } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import {
     activeGenerationChatIds,
@@ -417,7 +416,7 @@
       hasOlderMessages,
       loadPages,
       additionalLoadPages: getAdditionalChatLoadPages(appSettings),
-      fixedChatTextarea: Boolean(appSettings.fixedChatTextarea),
+      fixedChatTextarea: appSettings.fixedChatTextarea,
       setLoadPages: (v) => { loadPagesUserExpanded = true; loadPages = v; },
       setShowNewMessageButton: (v) => { showNewMessageButton = v; },
     });
@@ -478,7 +477,8 @@
     messageInputTranslate = "";
     fileInput = result.fileInput;
     if (result.appendedUserMessage) {
-      await saveChatMessage(activeChat.id, result.appendedUserMessage);
+      const sql = await getSqlStorage();
+      await sql.message.create(activeChat.id, result.appendedUserMessage);
     }
     await sleep(10);
     await sendChatMain(continueResponse);
@@ -717,7 +717,7 @@
       {#if appSettings.chatEdgeFade}
         <div
           class="pointer-events-none absolute left-0 right-0 z-20 rs-chat-edge-fade-top"
-          class:top-0={!showTabBar || appSettings.showChatTabs === false}
+          class:top-0={!showTabBar || !appSettings.showChatTabs}
           class:top-10={showTabBar && appSettings.showChatTabs}
           style={topFadeStyle}
           aria-hidden="true"

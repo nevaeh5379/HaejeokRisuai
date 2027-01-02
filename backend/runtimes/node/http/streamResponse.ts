@@ -1,3 +1,5 @@
+import { onBoundaryError } from "../boundaries/error.ts";
+
 /** Sink that applies Web Streams backpressure to each written chunk. 각 청크에 Web Streams 배압을 적용하는 싱크. */
 export type ByteSink = (chunk: Uint8Array) => Promise<void>;
 
@@ -21,13 +23,15 @@ export function streamResponse(
 
   void write(sink)
     .then(() => writer.close())
-    .catch(async (error) => {
-      try {
-        await writer.abort(error);
-      } catch {
-        // The stream may already be aborted; nothing left to clean up.
-      }
-    });
+    .catch(
+      onBoundaryError(async (error) => {
+        try {
+          await writer.abort(error);
+        } catch {
+          // The stream may already be aborted; nothing left to clean up.
+        }
+      }),
+    );
   return new Response(readable, init);
 }
 
@@ -40,7 +44,7 @@ export function streamResponse(
  * @returns Streaming `application/x-ndjson` response. `application/x-ndjson` 스트리밍 응답.
  */
 export function ndjsonResponse(
-  write: (emit: (value: unknown) => Promise<void>) => Promise<void>,
+  write: (emit: (value: object) => Promise<void>) => Promise<void>,
   init: ResponseInit = {},
 ): Response {
   const headers = new Headers(init.headers);

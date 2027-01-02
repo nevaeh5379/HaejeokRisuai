@@ -1,18 +1,27 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { LocalBackupImportProgress } from "../../protocol/api.ts";
-import type { JsonObject } from "../../../../protocol/json.ts";
 import {
-  getColdStorageBackupKey,
-  isColdStorageBackupData,
-} from "../../format/coldStorage.ts";
+  readStreamFragmentFile,
+  readStreamManifestFile,
+  retainAndStageColdStorageFile,
+} from "../../boundaries/nodeBackup.ts";
+import {
+  fieldValueSchema,
+  parseLegacyDatabaseView,
+  type LegacyDatabaseView,
+} from "../../format/plainObject.ts";
+import { getColdStorageBackupKey } from "../../format/coldStorage.ts";
 import { normalizeBackupAssetPath } from "../../container/entryPolicy.ts";
 import {
   iterateLegacyBackupSqlRecords,
   type LegacyBackupSqlRecord,
 } from "../../format/legacyRecords.ts";
-import { Fragment, Manifest, MANIFEST_NAME } from "../../stream/databaseBackup.ts";
-import { restoreUpstreamPluginStorage } from "../../format/upstreamPluginStorage.ts";
+import { Fragment, MANIFEST_NAME } from "../../stream/databaseBackup.ts";
+import {
+  hasUpstreamColdPluginPointers,
+  restoreUpstreamPluginStorage,
+} from "../../format/upstreamPluginStorage.ts";
 import { decodeLegacyBackupDatabase } from "../legacy/format.ts";
 import {
   BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES,
@@ -64,28 +73,6 @@ export interface OpenImportParams {
   sourceKind: ImportSourceKind;
   totalBytes: number;
   progress: ProgressReporter;
-}
-
-/**
- * Decoded legacy database view; only the cold-storage slot needs a record view.
- * 디코딩된 레거시 DB 뷰. 콜드 스토리지 슬롯만 레코드 형태로 노출.
- */
-interface LegacyDatabase {
-  pluginCustomStorage?: JsonObject;
-}
-
-/**
- * Narrows an unknown decoded value to a non-array legacy database object view.
- * 미지 디코딩 값을 비배열 레거시 DB 객체 뷰로 좁힘.
- *
- * @param value - Decoded legacy database value. 디코딩된 레거시 DB 값.
- * @returns Legacy database view, or `null` for non-objects and arrays. 레거시 DB 뷰, 비객체·배열이면 `null`.
- */
-function asLegacyDatabase(value: unknown): LegacyDatabase | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value;
 }
 
 /**
@@ -214,7 +201,7 @@ export class ActiveImport implements StreamConsumer {
    * @returns Committed restore revision and record count summary. 커밋된 복원 리비전·레코드 수 요약.
    * @throws Error when parsing completion, validation, or commit fails. 파싱 완료·검증·커밋 실패 시.
    */
-  async complete(sourceClientId: unknown): Promise<RestoreResult> {
+  async complete(sourceClientId: string | undefined): Promise<RestoreResult> {
     this.finalizing = true;
     await this.requireParser().finish();
     const prepared = validateDatabase(this.database);
@@ -359,8 +346,10 @@ export class ActiveImport implements StreamConsumer {
     }
   }
 
-  private async decodeLegacyDb(entry: BufferedEntry): Promise<LegacyDatabase> {
-    const decoded = asLegacyDatabase(
+  private async decodeLegacyDb(
+    entry: BufferedEntry,
+  ): Promise<LegacyDatabaseView> {
+    const parsed = parseLegacyDatabaseView(
       decodeLegacyBackupDatabase(
         new Uint8Array(await fs.readFile(entry.filePath)),
         {
@@ -368,10 +357,10 @@ export class ActiveImport implements StreamConsumer {
         },
       ),
     );
-    if (decoded === null) {
+    if (!parsed) {
       throw new Error("Legacy backup database must be an object");
     }
-    return decoded;
+    return parsed;
   }
 
   private async deferLegacyEntry(entry: BufferedEntry): Promise<void> {
@@ -381,18 +370,21 @@ export class ActiveImport implements StreamConsumer {
   }
 
   private async restorePluginCold(
-    decoded: LegacyDatabase,
-    pluginStorage: JsonObject,
+    decoded: LegacyDatabaseView,
+    pluginStorage: object,
   ): Promise<void> {
-    decoded.pluginCustomStorage = await restoreUpstreamPluginStorage(
+    const restored = await restoreUpstreamPluginStorage(
       pluginStorage,
       async (key) => {
         const path = this.coldEntries.get(key);
         if (!path) return undefined;
-        const value: unknown = JSON.parse(await fs.readFile(path, "utf8"));
-        return value;
+        return fieldValueSchema.parse(
+          JSON.parse(await fs.readFile(path, "utf8")),
+        );
       },
     );
+    decoded.database = { ...decoded.database, pluginCustomStorage: restored };
+    decoded.pluginCustomStorage = restored;
   }
 
   private async stageRecordBatch(batch: LegacyBackupSqlRecord[]): Promise<void> {
@@ -407,9 +399,11 @@ export class ActiveImport implements StreamConsumer {
     });
   }
 
-  private async stageLegacyRecords(decoded: LegacyDatabase): Promise<void> {
+  private async stageLegacyRecords(
+    decoded: LegacyDatabaseView,
+  ): Promise<void> {
     const batch: LegacyBackupSqlRecord[] = [];
-    for (const record of iterateLegacyBackupSqlRecords(decoded, {
+    for (const record of iterateLegacyBackupSqlRecords(decoded.database, {
       sourceRevision: 0,
       idFactory: randomUUID,
     })) {
@@ -432,10 +426,7 @@ export class ActiveImport implements StreamConsumer {
     this.database.mode = "legacy";
     const decoded = await this.decodeLegacyDb(entry);
     const pluginStorage = decoded.pluginCustomStorage;
-    if (
-      pluginStorage &&
-      (pluginStorage._coldpluginIndex || pluginStorage._coldplugin)
-    ) {
+    if (pluginStorage && hasUpstreamColdPluginPointers(pluginStorage)) {
       if (!this.finalizing) {
         await this.deferLegacyEntry(entry);
         return;
@@ -451,51 +442,40 @@ export class ActiveImport implements StreamConsumer {
     }
 
     this.database.mode = "stream";
-    const decoded = decodeLegacyBackupDatabase(
-      new Uint8Array(await fs.readFile(entry.filePath)),
-      { maxOutputBytes: BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES * 2 },
-    );
+    const maxOutputBytes = BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES * 2;
     if (entry.name === MANIFEST_NAME) {
-      this.acceptStreamManifest(decoded);
+      if (this.database.manifest) {
+        throw new Error("Backup contains more than one streaming manifest");
+      }
+      this.database.manifest = await readStreamManifestFile(entry.filePath, {
+        maxOutputBytes,
+      });
       return;
     }
-    await this.acceptStreamFragment(entry.name, decoded);
-  }
 
-  private acceptStreamManifest(decoded: unknown): void {
-    if (this.database.manifest) {
-      throw new Error("Backup contains more than one streaming manifest");
-    }
-    const manifest = Manifest.read(decoded);
-    if (!manifest) {
-      throw new Error("Portable database stream manifest is invalid");
-    }
-    this.database.manifest = manifest;
-  }
-
-  private async acceptStreamFragment(
-    entryName: string,
-    decoded: unknown,
-  ): Promise<void> {
     if (this.database.manifest) {
       throw new Error("Database stream fragment appears after the manifest");
     }
 
-    const nameIndex = Fragment.parseName(entryName);
+    const nameIndex = Fragment.parseName(entry.name);
     if (nameIndex !== this.database.expectedFragmentIndex) {
       throw new Error(
         `Streaming backup fragment order is incomplete; expected ${this.database.expectedFragmentIndex}, got ${String(nameIndex)}`,
       );
     }
 
-    const fragment = Fragment.read(decoded, {
+    const fragment = await readStreamFragmentFile(entry.filePath, {
       expectedIndex: this.database.expectedFragmentIndex,
+      name: entry.name,
+      maxOutputBytes,
     });
-    if (!fragment) {
-      throw new Error(`Invalid portable database fragment: ${entryName}`);
-    }
+    await this.acceptStreamFragment(entry.name, fragment.records);
+  }
 
-    const records = fragment.records;
+  private async acceptStreamFragment(
+    entryName: string,
+    records: LegacyBackupSqlRecord[],
+  ): Promise<void> {
     const before = this.database.recordCount;
     acceptDatabaseRecords(this.database, records);
     try {
@@ -512,13 +492,14 @@ export class ActiveImport implements StreamConsumer {
     if (!key) {
       throw new Error(`Invalid cold storage backup entry '${entry.name}'`);
     }
-    const value: unknown = JSON.parse(await fs.readFile(entry.filePath, "utf8"));
     const retained = `${entry.filePath}.${entry.index}.upstream`;
-    await fs.rename(entry.filePath, retained);
+    await retainAndStageColdStorageFile(
+      entry.filePath,
+      retained,
+      key,
+      (coldKey, value) => this.restore.stageColdStorage(coldKey, value),
+    );
     this.coldEntries.set(key, retained);
-    if (isColdStorageBackupData(value)) {
-      await this.restore.stageColdStorage(key, value);
-    }
     this.progress.reportProgress({
       id: this.id,
       stage: "coldStorage",

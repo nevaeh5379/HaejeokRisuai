@@ -1,10 +1,11 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
-import { encodeScript } from "../codecs/jsonCodec.ts";
+import { storedModulePayloadSchema } from "../../../shared/protocol/domain/moduleSchema.ts";
+import { sqliteV1PluginDataSchema } from "./legacyV1RecordSchemas.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
+import { encodeScript } from "../../postgres/jsonCodec.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
-import { asJsonObject } from "./extensionNodes.ts";
 import {
   CUSTOM_STORAGE_KEY_BATCH,
   GENERIC_STREAM_BATCH,
@@ -20,13 +21,13 @@ import {
   writeSettingRow,
 } from "./migrationHelpers.ts";
 
-const keyOnlyRowSchema = z.object({ key: z.string() });
-const moduleHeaderRowSchema = z.object({
+const keyOnlyRowSchema = z.strictObject({ key: z.string() });
+const moduleHeaderRowSchema = z.strictObject({
   module_id: z.string(),
   position: z.number(),
   name: z.string(),
 });
-const pluginHeaderRowSchema = z.object({
+const pluginHeaderRowSchema = z.strictObject({
   plugin_id: z.string(),
   position: z.number(),
   name: z.string(),
@@ -37,15 +38,15 @@ const pluginHeaderRowSchema = z.object({
   enabled: z.union([z.number(), z.boolean()]),
 });
 
-const settingRowSchema = z.object({
+const settingRowSchema = z.strictObject({
   key: z.string(),
   value_json: z.string(),
 });
-const customStorageRowSchema = z.object({
+const customStorageRowSchema = z.strictObject({
   key: z.string(),
   value_json: z.string(),
 });
-const presetRowSchema = z.object({
+const presetRowSchema = z.strictObject({
   preset_id: z.string(),
   position: z.number(),
   name: z.string(),
@@ -55,13 +56,13 @@ const presetRowSchema = z.object({
   data_json: z.string(),
   content_hash: z.string(),
 });
-const moduleRowSchema = z.object({
+const moduleRowSchema = z.strictObject({
   module_id: z.string(),
   position: z.number(),
   name: z.string(),
   data_json: z.string(),
 });
-const pluginRowSchema = z.object({
+const pluginRowSchema = z.strictObject({
   plugin_id: z.string(),
   position: z.number(),
   name: z.string(),
@@ -72,21 +73,21 @@ const pluginRowSchema = z.object({
   enabled: z.union([z.number(), z.boolean()]),
   data_json: z.string(),
 });
-const pluginScriptRowSchema = z.object({
+const pluginScriptRowSchema = z.strictObject({
   plugin_id: z.string(),
   script: z.string(),
 });
-const coldArchiveRowSchema = z.object({
+const coldArchiveRowSchema = z.strictObject({
   id: z.string(),
   payload_json: z.string(),
 });
-const assetCatalogRowSchema = z.object({
+const assetCatalogRowSchema = z.strictObject({
   asset_key: z.string(),
   size_bytes: z.number().nullable(),
   etag: z.string().nullable(),
   updated_at: z.number(),
 });
-const assetCatalogStateRowSchema = z.object({
+const assetCatalogStateRowSchema = z.strictObject({
   initialized: z.union([z.number(), z.boolean()]),
   source_id: z.string().nullable(),
   synced_at: z.number().nullable(),
@@ -241,13 +242,17 @@ export async function migrateSqliteV1Modules(
     const firstRow = rowResult.rows.at(0);
     if (!firstRow) continue;
     const row = moduleRowSchema.parse(firstRow);
-    const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
-    const payload: JsonObject = {
-      ...parsed,
-      id: row.module_id,
-      name: typeof parsed.name === "string" ? parsed.name : row.name,
-    };
-    delete payload.position;
+    const parsedResult = storedModulePayloadSchema.safeParse(
+      parseJsonText(row.data_json),
+    );
+    const parsed = parsedResult.success ? parsedResult.data : {};
+    const payload: SqlRow = Object.fromEntries(
+      Object.entries({
+        ...parsed,
+        id: row.module_id,
+        name: parsed.name ?? row.name,
+      }).filter(([key]) => key !== "position"),
+    );
 
     await trx
       .insertInto("system.module_records")
@@ -342,7 +347,10 @@ export async function migrateSqliteV1Plugins(
       })
       .execute();
 
-    const parsed = asJsonObject(parseJsonText(row.data_json)) ?? {};
+    const parsedResult = sqliteV1PluginDataSchema.safeParse(
+      parseJsonText(row.data_json),
+    );
+    const parsed: SqlRow = parsedResult.success ? parsedResult.data : {};
     await insertChunked(
       trx,
       "system.plugin_values",

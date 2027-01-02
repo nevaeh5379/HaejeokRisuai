@@ -6,15 +6,12 @@ import type {
   PersonaUpdate,
 } from "../../../shared/protocol/domain/persona.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
-import { risuPersonaSchema } from "../../common/domainSchemas.ts";
 import { projectFields } from "../../common/fieldProjection.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { normalizePersonaList } from "../../common/settingNormalization.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
   deleteSettingInTrx,
-  entryText,
   normalizePagination,
   readSettingInTrx,
   readSettingsManyInTrx,
@@ -24,36 +21,6 @@ import {
 
 const ACTIVE_PERSONA_SETTING_KEY = "activePersonaId";
 const PERSONAS_SETTING_KEY = "personas";
-
-/** Id of one persona entry, falling back to its list index. */
-function personaId(entry: object, idx: number): string {
-  const id = entryText(entry, "id");
-  return id !== undefined && id.length > 0 ? id : `persona-${idx}`;
-}
-
-function normalizePersonaList(raw: unknown): RisuPersona[] {
-  const list = asUnknownArray(raw);
-  if (list === null) return [];
-  const personas: RisuPersona[] = [];
-  for (const [idx, entry] of list.entries()) {
-    if (
-      entry === null ||
-      typeof entry !== "object" ||
-      Array.isArray(entry)
-    ) {
-      continue;
-    }
-    const persona: JsonObject = {
-      ...entry,
-      id: personaId(entry, idx),
-      name: entryText(entry, "name") ?? "",
-      personaPrompt: entryText(entry, "personaPrompt") ?? "",
-      icon: entryText(entry, "icon") ?? "",
-    };
-    personas.push(risuPersonaSchema.parse(persona));
-  }
-  return personas;
-}
 
 function toPersonaFields(item: RisuPersona, position: number): PersonaFields {
   return {
@@ -128,18 +95,11 @@ export async function updatePersona(
       throw new Error(`Persona not found: ${id}`);
     }
 
-    const updated: JsonObject = { ...personas[idx] };
-    const entries: Array<[string, JsonObject[string] | undefined]> =
-      Object.entries(patch);
-    for (const [key, value] of entries) {
-      if (value === undefined) {
-        delete updated[key];
-      } else {
-        updated[key] = value;
-      }
-    }
-    updated.id = id;
-    personas[idx] = risuPersonaSchema.parse(updated);
+    const { position, id: suppliedId, ...fields } = patch;
+    if (suppliedId !== undefined && suppliedId !== id) throw new Error("Persona ID mismatch");
+    const updated = { ...personas[idx], ...fields };
+    personas.splice(idx, 1);
+    personas.splice(position ?? idx, 0, updated);
 
     const rev = await beginRevision(trx, "persona:update");
     onRevision?.(rev);
@@ -158,24 +118,22 @@ export async function updatePersona(
 export async function createPersona(
   db: Kysely<PostgresDatabase>,
   name: string,
+  initial: PersonaUpdate = {},
   onRevision?: (rev: number) => void,
 ): Promise<string> {
   if (typeof name !== "string") {
     throw new PostgresPayloadError("Persona name must be a string");
   }
-  const id = randomUuid();
+  const { position, ...fields } = initial;
+  const id = fields.id ?? randomUuid();
 
   await db.transaction().execute(async (trx) => {
     await lockStorageRevision(trx);
     const personas = normalizePersonaList(
       await readSettingInTrx(trx, PERSONAS_SETTING_KEY),
     );
-    personas.push({
-      id,
-      name,
-      personaPrompt: "",
-      icon: "",
-    });
+    if (personas.some(persona => persona.id === id)) throw new Error("Duplicate persona ID");
+    personas.splice(position ?? personas.length, 0, { personaPrompt: "", icon: "", ...fields, id, name });
 
     const rev = await beginRevision(trx, "persona:create");
     onRevision?.(rev);

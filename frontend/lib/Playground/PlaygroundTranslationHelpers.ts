@@ -1,17 +1,24 @@
 import { z } from "zod";
 import { runTranslator } from "src/ts/translator/translator";
 import { tokenize } from "src/ts/tokenizer/tokenizer";
+import { parseJsonOrFormatFallback } from "src/ts/boundaries/ui";
 
 const PREVIOUS_CONTENT_NOTE =
   "Previous Content is the content that was translated before the current content. This is used to keep the context of the translation. do not retranslate or return it.";
 
-const bulkJsonItemSchema = z.looseObject({
+const bulkJsonItemSchema = z.strictObject({
   text: z.string().optional(),
 });
 
-const bulkJsonValueSchema = z.json();
-const bulkJsonArraySchema = z.array(bulkJsonValueSchema);
-type BulkJsonValue = z.infer<typeof bulkJsonValueSchema>;
+const bulkJsonArraySchema = z.array(
+  z.union([
+    bulkJsonItemSchema,
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+  ]),
+);
 
 type BulkInput = {
   chunks: string[];
@@ -37,18 +44,19 @@ export type BulkTranslationOptions = {
 };
 
 /**
- * Extracts the `text` field from one parsed JSON array entry when it is a string.
- * 파싱된 JSON 배열 항목에서 문자열 `text` 필드를 추출함.
+ * Extracts the `text` field from one validated bulk JSON array entry.
+ * 검증된 벌크 JSON 배열 항목에서 문자열 `text` 필드를 추출함.
  *
- * @param item - Parsed JSON value from the array. 배열에서 파싱된 JSON 값.
+ * @param item - Validated entry from the bulk JSON array. 벌크 JSON 배열의 검증된 항목.
  * @returns The text field or an empty string. 텍스트 필드 또는 빈 문자열.
  */
-function getBulkItemText(item: BulkJsonValue): string {
-  const parsed = bulkJsonItemSchema.safeParse(item);
-  if (!parsed.success) {
-    return "";
+function getBulkItemText(
+  item: z.infer<typeof bulkJsonArraySchema>[number],
+): string {
+  if (typeof item === "object" && item !== null) {
+    return item.text ?? "";
   }
-  return parsed.data.text ?? "";
+  return "";
 }
 
 /**
@@ -60,15 +68,11 @@ function getBulkItemText(item: BulkJsonValue): string {
  */
 function parseBulkInput(rawInput: string): BulkInput {
   try {
-    const parsed: unknown = JSON.parse(rawInput.trim());
-    const arrayResult = bulkJsonArraySchema.safeParse(parsed);
-    if (arrayResult.success) {
-      return {
-        chunks: arrayResult.data.map(getBulkItemText),
-        jsonMode: true,
-      };
-    }
-    return { chunks: [], jsonMode: true };
+    const parsed = bulkJsonArraySchema.safeParse(JSON.parse(rawInput.trim()));
+    return {
+      chunks: parsed.success ? parsed.data.map(getBulkItemText) : [],
+      jsonMode: true,
+    };
   } catch {
     return { chunks: rawInput.split("\n\n"), jsonMode: false };
   }
@@ -94,22 +98,16 @@ function formatBulkOutput(
     return joined;
   }
 
-  const parsed: unknown = JSON.parse(rawInput);
-  const arrayResult = bulkJsonArraySchema.safeParse(parsed);
-  if (!arrayResult.success) {
-    return JSON.stringify(parsed, null, 2);
+  const result = parseJsonOrFormatFallback(rawInput, bulkJsonArraySchema);
+  if (!result.matched) {
+    return result.formatted;
   }
 
-  const items = arrayResult.data;
+  const items = result.data;
   for (let i = 0; i < items.length; i++) {
     const translated = translatedChunks[i];
     const item = items[i];
-    if (
-      translated &&
-      typeof item === "object" &&
-      item !== null &&
-      !Array.isArray(item)
-    ) {
+    if (translated && typeof item === "object" && item !== null) {
       item.text = translated;
     }
   }

@@ -1,5 +1,6 @@
 <script lang="ts">
 
+  import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import {
@@ -25,6 +26,7 @@
   import { appVer } from "../../ts/core/appVersion";
   import { translateStackTrace } from "../../ts/util/sourcemap";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
   import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
   import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
   import {
@@ -125,7 +127,7 @@
       const chatId = activeSelection.chatId;
       if (!chatId) return [];
       const sql = await getSqlStorage();
-      return sql.message.list(chatId);
+      return loadChatMessages(sql, chatId);
     },
   });
   let activeMessages = $derived(messagesQuery.data ?? []);
@@ -315,12 +317,14 @@
       }
       persistedBranchGraph = snapshot;
       branchGraphLoading = false;
-    })().catch((error) => {
-      // Keep the immediate snapshot non-interactive when the persistent
-      // graph could not be loaded; closing the modal resets this state.
-      if (generation === branchGraphLoadGeneration) branchGraphLoading = true;
-      console.error("[BranchGraph] Failed to load persistent graph", error);
-    });
+    })().catch(
+      onBoundaryError((error) => {
+        // Keep the immediate snapshot non-interactive when the persistent
+        // graph could not be loaded; closing the modal resets this state.
+        if (generation === branchGraphLoadGeneration) branchGraphLoading = true;
+        console.error("[BranchGraph] Failed to load persistent graph", error);
+      }),
+    );
   });
 </script>
 
