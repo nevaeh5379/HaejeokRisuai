@@ -2,7 +2,9 @@
 import type { SqlBindValue } from "../../common/sqlDialect.ts";
 import type {
   Database as SqliteWasmDatabase,
+  SAHPoolUtil,
   SqlValue,
+  Sqlite3Static,
 } from "@sqlite.org/sqlite-wasm";
 import {
   SqliteWriteQueue,
@@ -12,6 +14,470 @@ import {
   type SqliteRunResult,
 } from "./executor.ts";
 
+/**
+ * Default SQLite database filename inside OPFS.
+ * OPFS 내부의 기본 SQLite 데이터베이스 파일 이름.
+ */
+export const DEFAULT_WASM_SQLITE_FILENAME = "risuai-local.sqlite3";
+
+/**
+ * OPFS directory name used by the `opfs-sahpool` VFS. Must remain identical to
+ * the `b7870` path so existing browser databases are opened in place.
+ * `opfs-sahpool` VFS가 사용하는 OPFS 디렉토리 이름. 기존 브라우저 데이터베이스를
+ * 제자리에서 열 수 있도록 `b7870` 경로와 동일하게 유지해야 한다.
+ */
+export const SAH_POOL_DIRECTORY = "/.risuai-sahpool-v1";
+
+/**
+ * Marker file written to OPFS root after a database is initialized or migrated
+ * into the SAH pool.
+ * 데이터베이스가 SAH 풀에 초기화되거나 마이그레이션된 뒤 OPFS 루트에 기록되는 마커 파일.
+ */
+export const SAH_POOL_MARKER = ".risuai-sahpool-v1-migrated";
+
+/**
+ * Minimum number of SyncAccessHandle slots reserved in the SAH pool.
+ * SAH 풀에 예약할 SyncAccessHandle 슬롯의 최소 개수.
+ */
+export const SAH_POOL_CAPACITY = 8;
+
+/**
+ * Narrow structural subset of `SAHPoolUtil` required by the WASM adapter.
+ * WASM 어댑터가 필요로 하는 `SAHPoolUtil`의 최소 구조적 부분집합.
+ */
+export type WasmSahPoolUtil = Pick<
+  SAHPoolUtil,
+  | "OpfsSAHPoolDb"
+  | "getFileNames"
+  | "importDb"
+  | "reserveMinimumCapacity"
+  | "unlink"
+  | "pauseVfs"
+  | "isPaused"
+  | "unpauseVfs"
+>;
+
+/**
+ * Narrow structural subset of `@sqlite.org/sqlite-wasm`'s initialized module
+ * required by the WASM adapter.
+ * WASM 어댑터가 필요로 하는 `@sqlite.org/sqlite-wasm` 초기화 모듈의 최소 구조적 부분집합.
+ */
+export interface WasmSqliteModule {
+  readonly oo1: {
+    readonly OpfsDb?: Sqlite3Static["oo1"]["OpfsDb"];
+    readonly DB: Sqlite3Static["oo1"]["DB"];
+  };
+  readonly capi: {
+    readonly sqlite3_js_db_export: (db: SqliteWasmDatabase) => Uint8Array;
+  };
+  readonly installOpfsSAHPoolVfs?: (opts: {
+    directory?: string;
+    initialCapacity?: number;
+    preserveOnInitFailure?: boolean;
+    clearOnInit?: boolean;
+    name?: string;
+  }) => Promise<WasmSahPoolUtil>;
+}
+
+/**
+ * OPFS host environment hooks used by the WASM adapter. Injectable for testing.
+ * WASM 어댑터가 사용하는 OPFS 호스트 환경 훅. 테스트를 위해 주입할 수 있다.
+ */
+export interface WasmOpfsEnvironment {
+  readonly hasSyncAccessHandleSupport: () => boolean;
+  readonly opfsRootFileExists: (dbPath: string) => Promise<boolean>;
+  readonly writeSahMigrationMarker: (dbPath: string) => Promise<void>;
+}
+
+type WasmVfsKind = "opfs-sahpool" | "opfs" | "memory";
+
+interface OpenedWasmDatabase {
+  readonly db: SqliteWasmDatabase;
+  readonly vfs: WasmVfsKind;
+  readonly sahPool: WasmSahPoolUtil | null;
+}
+
+/**
+ * Normalizes a database filename into an absolute OPFS path starting with `/`.
+ * 데이터베이스 파일 이름을 `/`로 시작하는 절대 OPFS 경로로 정규화한다.
+ *
+ * @param filename - Raw database filename. 원본 데이터베이스 파일 이름.
+ * @returns Normalized OPFS path such as `"/risuai-local.sqlite3"`. `"/risuai-local.sqlite3"` 형식의 정규화된 OPFS 경로.
+ */
+function normalizeOpfsDbPath(filename: string): string {
+  const stripped = filename.trim().replace(/^\/+/, "");
+  return `/${stripped || DEFAULT_WASM_SQLITE_FILENAME}`;
+}
+
+/**
+ * Returns the browser `StorageManager` when `navigator` is defined.
+ * `navigator`가 정의되어 있을 때 브라우저의 `StorageManager`를 반환한다.
+ *
+ * @returns Optional `StorageManager`. 선택적 `StorageManager`.
+ */
+function readStorageManager(): Partial<StorageManager> | undefined {
+  if (typeof navigator === "undefined") return undefined;
+  return navigator.storage;
+}
+
+/**
+ * Checks whether the current runtime exposes OPFS and Worker-only
+ * `FileSystemFileHandle.prototype.createSyncAccessHandle`.
+ * 현재 런타임이 OPFS와 워커 전용 `FileSystemFileHandle.prototype.createSyncAccessHandle`을
+ * 지원하는지 확인한다.
+ *
+ * @returns `true` when OPFS SyncAccessHandle APIs are available. OPFS SyncAccessHandle API를 사용할 수 있으면 `true`.
+ */
+function defaultHasSyncAccessHandleSupport(): boolean {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return false;
+  if (typeof FileSystemFileHandle === "undefined") return false;
+  return "createSyncAccessHandle" in FileSystemFileHandle.prototype;
+}
+
+/**
+ * Checks whether a legacy SQLite database file exists at the OPFS root.
+ * OPFS 루트에 레거시 SQLite 데이터베이스 파일이 존재하는지 확인한다.
+ *
+ * @param dbPath - Normalized OPFS path. 정규화된 OPFS 경로.
+ * @returns `true` if the file exists in the OPFS root directory. OPFS 루트 디렉토리에 파일이 존재하면 `true`.
+ */
+async function defaultOpfsRootFileExists(dbPath: string): Promise<boolean> {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return false;
+  try {
+    const root = await storage.getDirectory();
+    await root.getFileHandle(dbPath.replace(/^\/+/, ""), { create: false });
+    return true;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Writes the SAH pool migration marker file to the OPFS root directory.
+ * SAH 풀 마이그레이션 마커 파일을 OPFS 루트 디렉토리에 기록한다.
+ *
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ */
+async function defaultWriteSahMigrationMarker(dbPath: string): Promise<void> {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return;
+  const root = await storage.getDirectory();
+  const handle = await root.getFileHandle(SAH_POOL_MARKER, { create: true });
+  const writable = await handle.createWritable();
+  try {
+    await writable.write(
+      JSON.stringify({
+        vfs: "opfs-sahpool",
+        database: dbPath,
+        migratedAt: new Date().toISOString(),
+      }),
+    );
+  } finally {
+    await writable.close();
+  }
+}
+
+const defaultOpfsEnvironment: WasmOpfsEnvironment = {
+  hasSyncAccessHandleSupport: defaultHasSyncAccessHandleSupport,
+  opfsRootFileExists: defaultOpfsRootFileExists,
+  writeSahMigrationMarker: defaultWriteSahMigrationMarker,
+};
+
+/**
+ * Returns the `OpfsDb` constructor when the SQLite WASM module exposes it.
+ * SQLite WASM 모듈이 `OpfsDb` 생성자를 노출하는 경우 반환한다.
+ *
+ * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
+ * @returns `OpfsDb` constructor or `undefined`. `OpfsDb` 생성자 또는 `undefined`.
+ */
+function readOpfsDbConstructor(
+  sqlite3: WasmSqliteModule,
+): Sqlite3Static["oo1"]["OpfsDb"] | undefined {
+  if (!Object.hasOwn(sqlite3.oo1, "OpfsDb")) return undefined;
+  return typeof sqlite3.oo1.OpfsDb === "function"
+    ? sqlite3.oo1.OpfsDb
+    : undefined;
+}
+
+/**
+ * Runs `PRAGMA quick_check` on a newly created or migrated SAH pool database
+ * and throws if SQLite reports integrity errors.
+ * 새로 생성되거나 마이그레이션된 SAH 풀 데이터베이스에서 `PRAGMA quick_check`를
+ * 실행하고 무결성 오류가 보고되면 예외를 던진다.
+ *
+ * @param db - Opened SQLite WASM database handle. 열린 SQLite WASM 데이터베이스 핸들.
+ */
+function validateDatabaseFile(db: SqliteWasmDatabase): void {
+  const rows: Record<string, SqlValue>[] = [];
+  db.exec({ sql: "PRAGMA quick_check", rowMode: "object", resultRows: rows });
+  const firstRow = rows.at(0);
+  const firstValue = firstRow ? Object.values(firstRow).at(0) : undefined;
+  const quickCheck =
+    typeof firstValue === "string" ? firstValue : typeof firstValue;
+  if (quickCheck !== "ok") {
+    throw new Error(
+      `SQLite quick_check failed after SAH migration: ${quickCheck}`,
+    );
+  }
+}
+
+/**
+ * Safely pauses a SAH pool VFS if it is currently active, suppressing cleanup
+ * errors so the original caller error is preserved.
+ * SAH 풀 VFS가 활성 상태이면 안전하게 일시 중지하고, 원래 오류를 보존하기 위해
+ * 정리 중 발생하는 오류는 무시한다.
+ *
+ * @param pool - SAH pool handle to pause. 일시 중지할 SAH 풀 핸들.
+ */
+function pauseSahPoolQuietly(pool: WasmSahPoolUtil | null): void {
+  if (!pool) return;
+  try {
+    if (!pool.isPaused()) pool.pauseVfs();
+  } catch {
+    // Ignore VFS pause errors during cleanup.
+  }
+}
+
+/**
+ * Best-effort wrapper around writing the SAH migration marker file.
+ * SAH 마이그레이션 마커 파일 기록을 최선형(best-effort)으로 수행한다.
+ *
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ */
+async function writeSahMigrationMarkerBestEffort(
+  env: WasmOpfsEnvironment,
+  dbPath: string,
+): Promise<void> {
+  try {
+    await env.writeSahMigrationMarker(dbPath);
+  } catch (error) {
+    console.warn("[SqliteWasm] Failed to write SAH migration marker:", error);
+  }
+}
+
+/**
+ * Acquires and reserves capacity in the `opfs-sahpool` VFS, unpausing it if
+ * previously paused within the same worker.
+ * `opfs-sahpool` VFS를 획득하고 용량을 예약하며, 같은 워커에서 이전에 일시 중지된
+ * 상태라면 재개한다.
+ *
+ * @param installOpfsSAHPoolVfs - SAH pool installer from SQLite WASM. SQLite WASM의 SAH 풀 설치 함수.
+ * @returns Active {@link WasmSahPoolUtil} handle. 활성 {@link WasmSahPoolUtil} 핸들.
+ */
+async function acquireSahPool(
+  installOpfsSAHPoolVfs: NonNullable<WasmSqliteModule["installOpfsSAHPoolVfs"]>,
+): Promise<WasmSahPoolUtil> {
+  let pool: WasmSahPoolUtil | null = null;
+  try {
+    pool = await installOpfsSAHPoolVfs({
+      directory: SAH_POOL_DIRECTORY,
+      initialCapacity: SAH_POOL_CAPACITY,
+      preserveOnInitFailure: true,
+    });
+    if (pool.isPaused()) {
+      await pool.unpauseVfs();
+    }
+    await pool.reserveMinimumCapacity(SAH_POOL_CAPACITY);
+    return pool;
+  } catch (error) {
+    pauseSahPoolQuietly(pool);
+    // Never fall back to the legacy OPFS database here. Once migration has
+    // completed that copy is intentionally stale, so doing so in a second tab
+    // could silently fork user data. SAH-pool lock failures must remain errors.
+    throw new Error(
+      `Failed to acquire SQLite SAH pool. Close other RisuAI tabs and retry. ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * Migrates an existing legacy OPFS root SQLite database into the SAH pool via
+ * `sqlite3_js_db_export` and `pool.importDb`.
+ * 기존 레거시 OPFS 루트 SQLite 데이터베이스를 `sqlite3_js_db_export`와
+ * `pool.importDb`를 통해 SAH 풀로 마이그레이션한다.
+ *
+ * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
+ * @param pool - Active SAH pool handle. 활성 SAH 풀 핸들.
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ * @returns Opened migrated database handle inside the SAH pool. SAH 풀 내부에서 열린 마이그레이션된 데이터베이스 핸들.
+ */
+async function migrateLegacyOpfsToSahPool(
+  sqlite3: WasmSqliteModule,
+  pool: WasmSahPoolUtil,
+  dbPath: string,
+  env: WasmOpfsEnvironment,
+): Promise<SqliteWasmDatabase> {
+  const OpfsDb = readOpfsDbConstructor(sqlite3);
+  if (!OpfsDb) {
+    throw new Error(
+      "Legacy OPFS database exists, but OpfsDb is unavailable to migrate it to SAH pool.",
+    );
+  }
+
+  const legacy = new OpfsDb(dbPath);
+  let exported: Uint8Array;
+  try {
+    // Fold any legacy WAL pages into the logical image before serialization.
+    // sqlite3_js_db_export() serializes the live database through SQLite and
+    // avoids depending on the physical OPFS/WAL file layout.
+    try {
+      legacy.exec({ sql: "PRAGMA wal_checkpoint(TRUNCATE);" });
+    } catch {
+      // Serialization below is still the authoritative migration path.
+    }
+    exported = sqlite3.capi.sqlite3_js_db_export(legacy);
+  } finally {
+    legacy.close();
+  }
+
+  try {
+    await pool.importDb(dbPath, exported);
+    const migrated = new pool.OpfsSAHPoolDb(dbPath);
+    try {
+      validateDatabaseFile(migrated);
+    } catch (error) {
+      migrated.close();
+      pool.unlink(dbPath);
+      throw error;
+    }
+    await writeSahMigrationMarkerBestEffort(env, dbPath);
+    return migrated;
+  } catch (error) {
+    pool.unlink(dbPath);
+    throw new Error(
+      `Failed to migrate browser SQLite database to SAH pool: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * Opens or migrates a database inside the acquired `opfs-sahpool` VFS.
+ * 획득한 `opfs-sahpool` VFS 내부에서 데이터베이스를 열거나 마이그레이션한다.
+ *
+ * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
+ * @param installOpfsSAHPoolVfs - SAH pool installer. SAH 풀 설치 함수.
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ * @returns Opened SAH pool database metadata. 열린 SAH 풀 데이터베이스 메타데이터.
+ */
+async function openInSahPool(
+  sqlite3: WasmSqliteModule,
+  installOpfsSAHPoolVfs: NonNullable<WasmSqliteModule["installOpfsSAHPoolVfs"]>,
+  dbPath: string,
+  env: WasmOpfsEnvironment,
+): Promise<OpenedWasmDatabase> {
+  const pool = await acquireSahPool(installOpfsSAHPoolVfs);
+  try {
+    if (pool.getFileNames().includes(dbPath)) {
+      // Existing SAH databases are validated by schema checks during init.
+      // Avoid running a full quick_check on every startup.
+      return {
+        db: new pool.OpfsSAHPoolDb(dbPath),
+        vfs: "opfs-sahpool",
+        sahPool: pool,
+      };
+    }
+
+    if (await env.opfsRootFileExists(dbPath)) {
+      const migrated = await migrateLegacyOpfsToSahPool(
+        sqlite3,
+        pool,
+        dbPath,
+        env,
+      );
+      return { db: migrated, vfs: "opfs-sahpool", sahPool: pool };
+    }
+
+    const fresh = new pool.OpfsSAHPoolDb(dbPath);
+    try {
+      validateDatabaseFile(fresh);
+    } catch (error) {
+      fresh.close();
+      pool.unlink(dbPath);
+      throw error;
+    }
+    await writeSahMigrationMarkerBestEffort(env, dbPath);
+    return { db: fresh, vfs: "opfs-sahpool", sahPool: pool };
+  } catch (error) {
+    pauseSahPoolQuietly(pool);
+    throw error;
+  }
+}
+
+/**
+ * Opens the persistent Web SQLite database using `opfs-sahpool` when supported,
+ * migrating any legacy OPFS root file on first run, or falling back to legacy
+ * `OpfsDb` / in-memory SQLite when SAH pool APIs are unavailable.
+ * 지원되는 경우 `opfs-sahpool`로 영구 웹 SQLite 데이터베이스를 열고(최초 실행 시
+ * 레거시 OPFS 루트 파일 마이그레이션 포함), SAH 풀 API를 사용할 수 없으면 레거시
+ * `OpfsDb` 또는 인메모리 SQLite로 폴백한다.
+ *
+ * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
+ * @param filename - Requested database filename or `":memory:"`. 요청된 데이터베이스 파일 이름 또는 `":memory:"`.
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ * @returns Opened database handle, active VFS kind, and optional SAH pool handle. 열린 데이터베이스 핸들, 활성 VFS 종류, 선택적 SAH 풀 핸들.
+ */
+async function openWasmDatabase(
+  sqlite3: WasmSqliteModule,
+  filename: string,
+  env: WasmOpfsEnvironment,
+): Promise<OpenedWasmDatabase> {
+  if (filename.trim() === ":memory:") {
+    return {
+      db: new sqlite3.oo1.DB(":memory:", "ct"),
+      vfs: "memory",
+      sahPool: null,
+    };
+  }
+
+  const dbPath = normalizeOpfsDbPath(filename);
+
+  if (
+    typeof sqlite3.installOpfsSAHPoolVfs === "function" &&
+    env.hasSyncAccessHandleSupport()
+  ) {
+    return openInSahPool(sqlite3, sqlite3.installOpfsSAHPoolVfs, dbPath, env);
+  }
+
+  const OpfsDb = readOpfsDbConstructor(sqlite3);
+  if (OpfsDb) {
+    return {
+      db: new OpfsDb(dbPath),
+      vfs: "opfs",
+      sahPool: null,
+    };
+  }
+
+  console.warn(
+    "[SqliteWasm] OPFS is unavailable (requires HTTPS or localhost inside a Dedicated Web Worker). Falling back to in-memory SQLite — data will not persist across reloads.",
+  );
+  return {
+    db: new sqlite3.oo1.DB(":memory:", "ct"),
+    vfs: "memory",
+    sahPool: null,
+  };
+}
+
+/**
+ * Wraps an opened SQLite WASM database in an unqueued {@link ISqliteExecutor}.
+ * 열린 SQLite WASM 데이터베이스를 큐가 없는 {@link ISqliteExecutor}로 감싼다.
+ *
+ * @param db - Opened SQLite WASM database handle. 열린 SQLite WASM 데이터베이스 핸들.
+ * @returns Raw {@link ISqliteExecutor} implementation. 원시 {@link ISqliteExecutor} 구현체.
+ */
 function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
   const executor: ISqliteExecutor = {
     query(
@@ -54,36 +520,44 @@ function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
 }
 
 /**
- * Creates a Web SQLite executor backed by `@sqlite.org/sqlite-wasm` using OPFS
- * persistence when available inside a Dedicated Web Worker, falling back to an
- * in-memory database when OPFS is unavailable.
+ * Creates a Web SQLite executor from an already-initialized SQLite WASM module
+ * and OPFS environment hooks. Exported for driver-specific unit tests.
+ * 이미 초기화된 SQLite WASM 모듈과 OPFS 환경 훅으로부터 웹 SQLite 실행기를 생성한다.
+ * 드라이버 전용 단위 테스트를 위해 내보낸다.
  *
- * @param filename - Database file name inside OPFS (default `"risuai-local.sqlite3"`).
- * @returns An initialized {@link ISqliteExecutor}.
+ * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
+ * @param filename - Database file name inside OPFS (default `"risuai-local.sqlite3"`). OPFS 내부 데이터베이스 파일 이름(기본값 `"risuai-local.sqlite3"`).
+ * @param env - Optional OPFS environment hooks. 선택적 OPFS 환경 훅.
+ * @returns An initialized {@link ISqliteExecutor}. 초기화된 {@link ISqliteExecutor}.
  */
-export async function createWasmSqliteExecutor(
-  filename = "risuai-local.sqlite3",
+export async function createWasmSqliteExecutorFromModule(
+  sqlite3: WasmSqliteModule,
+  filename = DEFAULT_WASM_SQLITE_FILENAME,
+  env: WasmOpfsEnvironment = defaultOpfsEnvironment,
 ): Promise<ISqliteExecutor> {
-  const mod = await import("@sqlite.org/sqlite-wasm");
-  const sqlite3 = await mod.default();
-  const OpfsDb: typeof sqlite3.oo1.OpfsDb | undefined = Object.hasOwn(
-    sqlite3.oo1,
-    "OpfsDb",
-  )
-    ? sqlite3.oo1.OpfsDb
-    : undefined;
-  if (!OpfsDb) {
-    console.warn(
-      "[SqliteWasm] OPFS is unavailable (requires HTTPS or localhost with COOP/COEP headers). Falling back to in-memory SQLite — data will not persist across reloads.",
-    );
-  }
-  const db: SqliteWasmDatabase = OpfsDb
-    ? new OpfsDb(`/${filename}`)
-    : new sqlite3.oo1.DB(":memory:", "ct");
+  const opened = await openWasmDatabase(sqlite3, filename, env);
+  const { db, vfs, sahPool } = opened;
 
-  db.exec({ sql: "PRAGMA foreign_keys = ON;" });
-  db.exec({ sql: "PRAGMA cache_size = -4000;" });
-  db.exec({ sql: "PRAGMA temp_store = MEMORY;" });
+  try {
+    // Do not force WAL for the SAH-pool VFS: SAH-pool imports disable WAL and
+    // rollback journal avoids multi-megabyte Firefox checkpoint bursts.
+    if (vfs === "opfs") {
+      db.exec({ sql: "PRAGMA journal_mode = WAL;" });
+    } else if (vfs === "opfs-sahpool") {
+      db.exec({ sql: "PRAGMA journal_mode = DELETE;" });
+    }
+    db.exec({ sql: "PRAGMA foreign_keys = ON;" });
+    db.exec({ sql: "PRAGMA cache_size = -4000;" });
+    db.exec({ sql: "PRAGMA temp_store = MEMORY;" });
+  } catch (error) {
+    try {
+      db.close();
+    } catch {
+      // Preserve the initialization error.
+    }
+    pauseSahPoolQuietly(sahPool);
+    throw error;
+  }
 
   const queue = new SqliteWriteQueue();
   const rawExecutor = createRawExecutor(db);
@@ -108,6 +582,34 @@ export async function createWasmSqliteExecutor(
           throw error;
         }
       }),
-    close: () => queue.run(() => rawExecutor.close()),
+    close: () =>
+      queue.run(async () => {
+        try {
+          await rawExecutor.close();
+        } finally {
+          pauseSahPoolQuietly(sahPool);
+        }
+      }),
   };
+}
+
+/**
+ * Creates a Web SQLite executor backed by `@sqlite.org/sqlite-wasm` using the
+ * `opfs-sahpool` VFS (`/.risuai-sahpool-v1`) when available inside a Dedicated
+ * Web Worker, migrating legacy OPFS root databases automatically, and falling
+ * back to legacy OPFS or in-memory SQLite when SAH pool APIs are unavailable.
+ * Dedicated Web Worker에서 사용 가능한 경우 `opfs-sahpool` VFS(`/.risuai-sahpool-v1`)를
+ * 사용하는 `@sqlite.org/sqlite-wasm` 기반 웹 SQLite 실행기를 생성한다. 레거시 OPFS 루트
+ * 데이터베이스를 자동 마이그레이션하며, SAH 풀 API를 사용할 수 없으면 레거시 OPFS 또는
+ * 인메모리 SQLite로 폴백한다.
+ *
+ * @param filename - Database file name inside OPFS (default `"risuai-local.sqlite3"`). OPFS 내부 데이터베이스 파일 이름(기본값 `"risuai-local.sqlite3"`).
+ * @returns An initialized {@link ISqliteExecutor}. 초기화된 {@link ISqliteExecutor}.
+ */
+export async function createWasmSqliteExecutor(
+  filename = DEFAULT_WASM_SQLITE_FILENAME,
+): Promise<ISqliteExecutor> {
+  const mod = await import("@sqlite.org/sqlite-wasm");
+  const sqlite3 = await mod.default();
+  return createWasmSqliteExecutorFromModule(sqlite3, filename);
 }
