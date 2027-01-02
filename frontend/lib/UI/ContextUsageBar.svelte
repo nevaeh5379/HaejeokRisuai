@@ -365,7 +365,7 @@
             {formatCompactTokenCount(remainingTokens)}
           </span>
         </span>
-        {#if safeReservedOutput > 0}
+        {#if reservedOutputTokens !== undefined}
           <span class="inline-flex items-center gap-1.5">
             <span
               class="rounded-full border border-dashed border-emerald-400/80 bg-emerald-500/20 shrink-0 {compact

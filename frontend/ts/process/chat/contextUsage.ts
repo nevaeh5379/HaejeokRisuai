@@ -483,6 +483,7 @@ export async function estimateLiveContextUsage(
     return {
       breakdown: latestMessage.generationInfo.contextBreakdown,
       maxContext,
+      reservedOutputTokens: Math.round(maxResponse),
       source: "exact",
     };
   }
