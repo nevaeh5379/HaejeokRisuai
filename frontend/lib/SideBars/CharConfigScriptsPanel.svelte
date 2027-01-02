@@ -31,6 +31,7 @@
     highlight
     margin="both"
     autocomplete="off"
+    popupLanguage="html"
     bind:value={config.backgroundHTML}
   ></TextAreaInput>
 

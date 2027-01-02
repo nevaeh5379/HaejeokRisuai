@@ -32,4 +32,5 @@
 <TextAreaInput
     bind:value={input.get, input.set}
     placeholder={item.options?.placeholder}
+    popupLanguage={item.options?.popupLanguage}
 />
