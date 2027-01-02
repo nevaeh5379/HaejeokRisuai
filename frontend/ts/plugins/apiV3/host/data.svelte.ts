@@ -164,10 +164,8 @@ export async function loadPluginModules(): Promise<RisuModule[]> {
   logger.debug("loading plugin modules");
   return await moduleCollectionSync.loadAll();
 }
-export async function replacePluginRecords(
-  values: RisuPlugin[],
-): Promise<void> {
-  logger.debug("replacing plugin records: {count}", {
+async function mergeApprovedPlugins(values: RisuPlugin[]): Promise<void> {
+  logger.debug("merging approved plugin records: {count}", {
     count: values.length,
   });
   const storage = await getSqlStorage();
@@ -175,14 +173,17 @@ export async function replacePluginRecords(
   const existingByName = new SvelteMap(existing.map((p) => [p.name, p]));
   const metadata: PluginMetadata[] = [];
   const scripts: PluginScript[] = [];
-  const nextIds = new SvelteSet<string>();
-  for (const [position, value] of values.entries()) {
+  const approvedByName = new SvelteMap(values.map((p) => [p.name, p]));
+  let nextPosition = existing.reduce(
+    (next, plugin) => Math.max(next, plugin.position + 1),
+    0,
+  );
+  for (const value of approvedByName.values()) {
     const current = existingByName.get(value.name);
     const id = current?.id ?? v4();
-    nextIds.add(id);
     metadata.push({
       id,
-      position,
+      position: current?.position ?? nextPosition++,
       name: value.name,
       displayName: value.displayName,
       arguments: structuredClone(value.arguments),
@@ -197,19 +198,8 @@ export async function replacePluginRecords(
     });
     scripts.push({ pluginId: id, script: value.script });
   }
-  const removedIds = existing
-    .filter((p) => !nextIds.has(p.id))
-    .map((p) => p.id);
-  await batchStorageNotifications(async () => {
-    if (removedIds.length > 0) {
-      await storage.plugin.deleteMany(removedIds);
-    }
-    if (metadata.length > 0) {
-      await storage.plugin.upsertMany(metadata);
-      await storage.plugin.script.upsertMany(scripts);
-      await storage.plugin.reorder(metadata.map((m) => m.id));
-    }
-  });
+  await storage.plugin.upsertMany(metadata);
+  await storage.plugin.script.upsertMany(scripts);
 }
 
 export async function getCurrentCharacterIndex(): Promise<number> {
@@ -512,7 +502,8 @@ async function applyPluginsDatabaseField(
   if (!Array.isArray(plugins)) {
     throw new TypeError("Plugin database plugins must be an array");
   }
-  await replacePluginRecords(await handlePluginInstallViaPlugin(plugins));
+  const approved = await handlePluginInstallViaPlugin(plugins);
+  if (approved.length > 0) await mergeApprovedPlugins(approved);
 }
 
 /**
