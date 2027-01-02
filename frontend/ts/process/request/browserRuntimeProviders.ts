@@ -1,5 +1,6 @@
 import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
 import * as m from "src/paraglide/messages";
+import { addFetchLog, getFetchData } from "../../core/globalApi.svelte";
 import {
   pluginProcess,
   pluginV2,
@@ -31,6 +32,7 @@ type PluginResult = {
 type PluginProviderFunction = (
   arg: PluginV2ProviderArgument,
   abortSignal?: AbortSignal,
+  context?: { chatId?: string },
 ) => Promise<PluginResult>;
 
 async function readPluginConfig() {
@@ -93,24 +95,36 @@ async function invokePluginProvider(
   arg: RequestDataArgumentExtended,
   config: Awaited<ReturnType<typeof readPluginConfig>>,
   v2Function: PluginProviderFunction | undefined,
-): Promise<PluginResult | undefined> {
+): Promise<{ result: PluginResult | undefined; providerArg?: PluginV2ProviderArgument }> {
   if (v2Function) {
     const pluginArgument = await buildPluginV2Argument(arg);
-    return await v2Function(pluginArgument, arg.abortSignal);
+    return {
+      result: await v2Function(pluginArgument, arg.abortSignal, {
+        chatId: arg.chatId,
+      }),
+      providerArg: pluginArgument,
+    };
   }
-  return await pluginProcess({
-    bias: arg.biasString ?? [],
-    prompt_chat: arg.formated,
-    temperature: config.presetTemperature / 100,
-    max_tokens: arg.maxTokens,
-    presence_penalty: config.presencePenalty / 100,
-    frequency_penalty: config.frequencyPenalty / 100,
-  });
+  return {
+    result: await pluginProcess({
+      bias: arg.biasString ?? [],
+      prompt_chat: arg.formated,
+      temperature: config.presetTemperature / 100,
+      max_tokens: arg.maxTokens,
+      presence_penalty: config.presencePenalty / 100,
+      frequency_penalty: config.frequencyPenalty / 100,
+    }),
+  };
 }
 
 async function formatPluginResponse(
   d: PluginResult | undefined,
   responseModel: string,
+  logContext: {
+    chatId?: string;
+    model: string;
+    providerArg?: PluginV2ProviderArgument;
+  },
 ): Promise<requestDataResponse> {
   if (!d) {
     return {
@@ -120,12 +134,22 @@ async function formatPluginResponse(
     };
   }
   if (!d.success) {
+    const failText =
+      d.content instanceof ReadableStream
+        ? await new Response(d.content).text()
+        : d.content;
+    if (logContext.chatId && !getFetchData(logContext.chatId)) {
+      addFetchLog({
+        url: `plugin://${logContext.model}`,
+        body: logContext.providerArg ?? {},
+        response: failText ?? "",
+        success: false,
+        chatId: logContext.chatId,
+      });
+    }
     return {
       type: "fail",
-      result:
-        d.content instanceof ReadableStream
-          ? await new Response(d.content).text()
-          : d.content,
+      result: failText,
       model: responseModel,
     };
   }
@@ -136,12 +160,32 @@ async function formatPluginResponse(
         fullText += chunk;
         control.enqueue({ "0": fullText });
       },
+      flush() {
+        if (logContext.chatId && !getFetchData(logContext.chatId)) {
+          addFetchLog({
+            url: `plugin://${logContext.model}`,
+            body: logContext.providerArg ?? {},
+            response: fullText,
+            success: true,
+            chatId: logContext.chatId,
+          });
+        }
+      },
     });
     return {
       type: "streaming",
       result: d.content.pipeThrough(piper),
       model: responseModel,
     };
+  }
+  if (logContext.chatId && !getFetchData(logContext.chatId)) {
+    addFetchLog({
+      url: `plugin://${logContext.model}`,
+      body: logContext.providerArg ?? {},
+      response: d.content ?? "",
+      success: true,
+      chatId: logContext.chatId,
+    });
   }
   return {
     type: "success",
@@ -173,8 +217,16 @@ export async function requestPlugin(
     }
 
     const v2Function = pluginV2.providers.get(model);
-    const d = await invokePluginProvider(arg, config, v2Function);
-    return await formatPluginResponse(d, responseModel);
+    const { result: d, providerArg } = await invokePluginProvider(
+      arg,
+      config,
+      v2Function,
+    );
+    return await formatPluginResponse(d, responseModel, {
+      chatId: arg.chatId,
+      model,
+      providerArg,
+    });
   } catch (error) {
     console.error(error);
     return {
