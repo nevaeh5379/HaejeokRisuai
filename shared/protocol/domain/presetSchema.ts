@@ -255,7 +255,11 @@ const promptItemSchema = z.discriminatedUnion("type", [
       "postEverything",
       "memory",
     ]),
-    innerFormat: z.string().optional(),
+    innerFormat: z
+      .string()
+      .nullable()
+      .transform((value) => value ?? undefined)
+      .optional(),
     role2: promptRoleSchema.optional(),
     name: z.string().optional(),
   }),
