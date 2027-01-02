@@ -54,6 +54,7 @@ interface SahHarnessOptions {
   readonly hasSyncAccessHandleSupport?: boolean;
   readonly exposeInstallOpfsSAHPoolVfs?: boolean;
   readonly exposeOpfsDb?: boolean;
+  readonly streamOpfsChunkBytes?: number;
 }
 
 interface SahHarnessState {
@@ -65,6 +66,8 @@ interface SahHarnessState {
   }>;
   reserveCalls: number[];
   importCalls: string[];
+  importChunkCounts: number[];
+  exportCalls: number;
   unlinkCalls: string[];
   markerWrites: string[];
   opfsDbOpens: string[];
@@ -140,18 +143,40 @@ function attachVirtualFilePersistence(opts: VirtualFilePersistenceOptions): void
 }
 
 /**
- * Copies an imported `Uint8Array` or `ArrayBuffer` into a fresh `Uint8Array`.
- * 가져온 `Uint8Array` 또는 `ArrayBuffer`를 새 `Uint8Array`로 복사한다.
+ * Collects imported bytes from a buffer or chunked async/sync callback into a
+ * single `Uint8Array`, recording how many chunks were streamed.
+ * 버퍼 또는 청크 콜백에서 가져온 바이트를 하나의 `Uint8Array`로 수집하고
+ * 스트리밍된 청크 수를 기록한다.
  *
- * @param data - Imported database bytes. 가져온 데이터베이스 바이트.
- * @returns Copied byte array. 복사된 바이트 배열.
+ * @param data - Imported database payload or chunk callback. 가져온 데이터베이스 페이로드 또는 청크 콜백.
+ * @returns Collected byte array and chunk count. 수집된 바이트 배열과 청크 수.
  */
-function copyImportedBytes(
+async function collectImportedBytes(
   data: Parameters<WasmSahPoolUtil["importDb"]>[1],
-): Uint8Array {
-  if (data instanceof Uint8Array) return new Uint8Array(data);
-  if (data instanceof ArrayBuffer) return new Uint8Array(data);
-  return new Uint8Array();
+): Promise<{ bytes: Uint8Array; chunkCount: number }> {
+  if (data instanceof Uint8Array) {
+    return { bytes: new Uint8Array(data), chunkCount: 0 };
+  }
+  if (data instanceof ArrayBuffer) {
+    return { bytes: new Uint8Array(data), chunkCount: 0 };
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const next = await data();
+    if (next === undefined) break;
+    const view =
+      next instanceof Uint8Array ? next : new Uint8Array(next);
+    chunks.push(view);
+    total += view.byteLength;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes: merged, chunkCount: chunks.length };
 }
 
 /**
@@ -184,11 +209,12 @@ function createHarnessSahPool(
   const pool: WasmSahPoolUtil = {
     OpfsSAHPoolDb: HarnessSahPoolDb,
     getFileNames: () => [...sahFiles.keys()],
-    importDb: (name, data) => {
+    importDb: async (name, data) => {
       state.importCalls.push(name);
-      const bytes = copyImportedBytes(data);
+      const { bytes, chunkCount } = await collectImportedBytes(data);
+      state.importChunkCounts.push(chunkCount);
       sahFiles.set(name, bytes);
-      return Promise.resolve(bytes.byteLength);
+      return bytes.byteLength;
     },
     reserveMinimumCapacity: (minimum) => {
       state.reserveCalls.push(minimum);
@@ -243,6 +269,48 @@ function createHarnessOpfsDbConstructor(
 }
 
 /**
+ * Builds the OPFS environment hooks for the test harness.
+ * 테스트 하네스용 OPFS 환경 훅을 생성한다.
+ *
+ * @param opfsRootFiles - Virtual OPFS root file map. 가상 OPFS 루트 파일 맵.
+ * @param options - Harness options. 하네스 옵션.
+ * @param state - Shared harness state. 공유 하네스 상태.
+ * @returns Configured {@link WasmOpfsEnvironment}. 구성된 {@link WasmOpfsEnvironment}.
+ */
+function createHarnessOpfsEnv(
+  opfsRootFiles: Map<string, Uint8Array>,
+  options: SahHarnessOptions,
+  state: SahHarnessState,
+): WasmOpfsEnvironment {
+  return {
+    hasSyncAccessHandleSupport: () =>
+      options.hasSyncAccessHandleSupport ?? true,
+    opfsRootFileExists: (dbPath) => Promise.resolve(opfsRootFiles.has(dbPath)),
+    ...(options.streamOpfsChunkBytes
+      ? {
+          readOpfsRootFileChunks: (dbPath) => {
+            const bytes = opfsRootFiles.get(dbPath);
+            if (!bytes) return Promise.resolve(null);
+            const chunkSize = options.streamOpfsChunkBytes ?? bytes.byteLength;
+            let offset = 0;
+            return Promise.resolve(() => {
+              if (offset >= bytes.byteLength) return Promise.resolve(undefined);
+              const end = Math.min(offset + chunkSize, bytes.byteLength);
+              const slice = bytes.slice(offset, end);
+              offset = end;
+              return Promise.resolve(slice);
+            });
+          },
+        }
+      : {}),
+    writeSahMigrationMarker: (dbPath) => {
+      state.markerWrites.push(dbPath);
+      return Promise.resolve();
+    },
+  };
+}
+
+/**
  * Builds a test harness backed by real `@sqlite.org/sqlite-wasm` databases
  * while recording OPFS and SAH-pool lifecycle transitions.
  * 실제 `@sqlite.org/sqlite-wasm` 데이터베이스를 사용하면서 OPFS 및 SAH 풀
@@ -264,6 +332,8 @@ function createRealSqliteSahHarness(
     installCalls: [],
     reserveCalls: [],
     importCalls: [],
+    importChunkCounts: [],
+    exportCalls: 0,
     unlinkCalls: [],
     markerWrites: [],
     opfsDbOpens: [],
@@ -284,7 +354,10 @@ function createRealSqliteSahHarness(
       ...(exposeOpfsDb ? { OpfsDb } : {}),
     },
     capi: {
-      sqlite3_js_db_export: (db) => sqlite3.capi.sqlite3_js_db_export(db),
+      sqlite3_js_db_export: (db) => {
+        state.exportCalls += 1;
+        return sqlite3.capi.sqlite3_js_db_export(db);
+      },
     },
     ...(exposeInstall
       ? {
@@ -303,16 +376,7 @@ function createRealSqliteSahHarness(
       : {}),
   };
 
-  const env: WasmOpfsEnvironment = {
-    hasSyncAccessHandleSupport: () =>
-      options.hasSyncAccessHandleSupport ?? true,
-    opfsRootFileExists: (dbPath) => Promise.resolve(opfsRootFiles.has(dbPath)),
-    writeSahMigrationMarker: (dbPath) => {
-      state.markerWrites.push(dbPath);
-      return Promise.resolve();
-    },
-  };
-
+  const env = createHarnessOpfsEnv(opfsRootFiles, options, state);
   return { module, env, state };
 }
 
@@ -390,6 +454,40 @@ describe("createWasmSqliteExecutorFromModule — SAH pool migration", () => {
         ["char-1"],
       );
       expect(rows).toEqual([{ id: "char-1", name: "Iris" }]);
+    } finally {
+      await executor.close();
+    }
+  });
+});
+
+describe("createWasmSqliteExecutorFromModule — streamed chunk migration", () => {
+  test("streams legacy OPFS migration in chunks without calling sqlite3_js_db_export", async () => {
+    const legacyBytes = createSeededSqliteBytes(
+      realSqlite3,
+      `
+        CREATE TABLE characters (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+        INSERT INTO characters (id, name) VALUES ('char-stream', 'Safari');
+      `,
+    );
+    const harness = createRealSqliteSahHarness(realSqlite3, {
+      opfsRootFiles: new Map([["/risuai-local.sqlite3", legacyBytes]]),
+      streamOpfsChunkBytes: 4096,
+    });
+
+    const executor = await createWasmSqliteExecutorFromModule(
+      harness.module,
+      "risuai-local.sqlite3",
+      harness.env,
+    );
+    try {
+      expect(harness.state.exportCalls).toBe(0);
+      expect(harness.state.importChunkCounts[0]).toBeGreaterThan(1);
+      expect(harness.state.markerWrites).toEqual(["/risuai-local.sqlite3"]);
+      const rows = await executor.query(
+        "SELECT id, name FROM characters WHERE id = ?",
+        ["char-stream"],
+      );
+      expect(rows).toEqual([{ id: "char-stream", name: "Safari" }]);
     } finally {
       await executor.close();
     }

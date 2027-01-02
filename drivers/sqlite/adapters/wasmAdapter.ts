@@ -42,6 +42,16 @@ export const SAH_POOL_MARKER = ".risuai-sahpool-v1-migrated";
 export const SAH_POOL_CAPACITY = 8;
 
 /**
+ * Chunk size (4 MiB) used when streaming a legacy OPFS database into the SAH
+ * pool so migration avoids holding two full database copies in RAM (especially
+ * important on iOS Safari's tight per-tab memory budget).
+ * 레거시 OPFS 데이터베이스를 SAH 풀로 스트리밍할 때 사용하는 청크 크기(4 MiB).
+ * 마이그레이션 중 메모리에 전체 DB 복사본 두 개가 동시에 올라가는 것을 방지한다
+ * (특히 탭당 메모리 제한이 엄격한 iOS Safari 환경에서 중요함).
+ */
+export const LEGACY_MIGRATION_CHUNK_BYTES = 4 * 1024 * 1024;
+
+/**
  * Narrow structural subset of `SAHPoolUtil` required by the WASM adapter.
  * WASM 어댑터가 필요로 하는 `SAHPoolUtil`의 최소 구조적 부분집합.
  */
@@ -81,12 +91,24 @@ export interface WasmSqliteModule {
 }
 
 /**
+ * Async chunk callback accepted by `SAHPoolUtil.importDb` for streaming imports.
+ * 스트리밍 임포트를 위해 `SAHPoolUtil.importDb`가 받는 비동기 청크 콜백.
+ */
+export type LegacyMigrationChunkReader = () => Promise<
+  Uint8Array | ArrayBuffer | undefined
+>;
+
+/**
  * OPFS host environment hooks used by the WASM adapter. Injectable for testing.
  * WASM 어댑터가 사용하는 OPFS 호스트 환경 훅. 테스트를 위해 주입할 수 있다.
  */
 export interface WasmOpfsEnvironment {
   readonly hasSyncAccessHandleSupport: () => boolean;
   readonly opfsRootFileExists: (dbPath: string) => Promise<boolean>;
+  readonly readOpfsRootFileChunks?: (
+    dbPath: string,
+    chunkBytes: number,
+  ) => Promise<LegacyMigrationChunkReader | null>;
   readonly writeSahMigrationMarker: (dbPath: string) => Promise<void>;
 }
 
@@ -238,9 +260,42 @@ async function defaultWriteSahMigrationMarker(dbPath: string): Promise<void> {
   }
 }
 
+/**
+ * Opens a legacy OPFS database file as a sequential chunk reader so
+ * `pool.importDb` can stream bytes in bounded memory without holding the full
+ * database in RAM.
+ * 전체 데이터베이스를 RAM에 올리지 않고 `pool.importDb`가 제한된 메모리로 바이트를
+ * 스트리밍할 수 있도록 레거시 OPFS 데이터베이스 파일을 순차 청크 리더로 연다.
+ *
+ * @param dbPath - Normalized OPFS path. 정규화된 OPFS 경로.
+ * @param chunkBytes - Maximum byte size per chunk. 청크당 최대 바이트 크기.
+ * @returns Async chunk reader, or `null` if the file is unavailable or empty. 비동기 청크 리더, 파일이 없거나 비어 있으면 `null`.
+ */
+async function defaultReadOpfsRootFileChunks(
+  dbPath: string,
+  chunkBytes: number,
+): Promise<LegacyMigrationChunkReader | null> {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return null;
+  const root = await storage.getDirectory();
+  const handle = await openOpfsFileHandle(root, dbPath);
+  if (!handle) return null;
+  const file = await handle.getFile();
+  if (file.size === 0) return null;
+  let offset = 0;
+  return async () => {
+    if (offset >= file.size) return undefined;
+    const end = Math.min(offset + chunkBytes, file.size);
+    const slice = file.slice(offset, end);
+    offset = end;
+    return slice.arrayBuffer();
+  };
+}
+
 const defaultOpfsEnvironment: WasmOpfsEnvironment = {
   hasSyncAccessHandleSupport: defaultHasSyncAccessHandleSupport,
   opfsRootFileExists: defaultOpfsRootFileExists,
+  readOpfsRootFileChunks: defaultReadOpfsRootFileChunks,
   writeSahMigrationMarker: defaultWriteSahMigrationMarker,
 };
 
@@ -357,10 +412,88 @@ async function acquireSahPool(
 }
 
 /**
- * Migrates an existing legacy OPFS root SQLite database into the SAH pool via
- * `sqlite3_js_db_export` and `pool.importDb`.
- * 기존 레거시 OPFS 루트 SQLite 데이터베이스를 `sqlite3_js_db_export`와
- * `pool.importDb`를 통해 SAH 풀로 마이그레이션한다.
+ * Attempts to fold all legacy WAL pages into the main database file via
+ * `PRAGMA wal_checkpoint(TRUNCATE)`. Returns `true` only when SQLite confirms
+ * no busy readers and zero uncheckpointed frames remain.
+ * `PRAGMA wal_checkpoint(TRUNCATE)`로 모든 레거시 WAL 페이지를 메인 데이터베이스
+ * 파일에 병합한다. SQLite가 대기 중인 리더가 없고 미체크포인트 프레임이 0임을
+ * 확인한 경우에만 `true`를 반환한다.
+ *
+ * @param legacy - Opened legacy OPFS database handle. 열린 레거시 OPFS 데이터베이스 핸들.
+ * @returns `true` if the on-disk main file is self-contained. 디스크의 메인 파일이 완결 상태이면 `true`.
+ */
+function tryCheckpointLegacyWal(legacy: SqliteWasmDatabase): boolean {
+  try {
+    const rows: Record<string, SqlValue>[] = [];
+    legacy.exec({
+      sql: "PRAGMA wal_checkpoint(TRUNCATE);",
+      rowMode: "object",
+      resultRows: rows,
+    });
+    const row = rows.at(0);
+    return (
+      row !== undefined && row.busy === 0 && row.log === row.checkpointed
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Prepares the legacy database payload for `pool.importDb`, preferring a
+ * bounded-memory OPFS chunk stream after WAL truncation and falling back to
+ * `sqlite3_js_db_export` if WAL could not be folded or chunked reading is
+ * unavailable.
+ * `pool.importDb`용 레거시 데이터베이스 입력을 준비한다. WAL 절단 후 제한된
+ * 메모리의 OPFS 청크 스트림을 우선 사용하며, WAL 병합이 불가능하거나 청크 읽기를
+ * 사용할 수 없으면 `sqlite3_js_db_export`로 폴백한다.
+ *
+ * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
+ * @param OpfsDb - Legacy `OpfsDb` constructor. 레거시 `OpfsDb` 생성자.
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ * @returns Chunk stream callback or serialized bytes. 청크 스트림 콜백 또는 직렬화 바이트.
+ */
+async function readLegacyMigrationSource(
+  sqlite3: WasmSqliteModule,
+  OpfsDb: NonNullable<WasmSqliteModule["oo1"]["OpfsDb"]>,
+  dbPath: string,
+  env: WasmOpfsEnvironment,
+): Promise<Uint8Array | LegacyMigrationChunkReader> {
+  const legacy = new OpfsDb(dbPath);
+  let exported: Uint8Array | null = null;
+  try {
+    const checkpointed = tryCheckpointLegacyWal(legacy);
+    if (!checkpointed || !env.readOpfsRootFileChunks) {
+      exported = sqlite3.capi.sqlite3_js_db_export(legacy);
+    }
+  } finally {
+    legacy.close();
+  }
+
+  if (exported) return exported;
+
+  if (env.readOpfsRootFileChunks) {
+    const chunkReader = await env.readOpfsRootFileChunks(
+      dbPath,
+      LEGACY_MIGRATION_CHUNK_BYTES,
+    );
+    if (chunkReader) return chunkReader;
+  }
+
+  const fallbackLegacy = new OpfsDb(dbPath);
+  try {
+    return sqlite3.capi.sqlite3_js_db_export(fallbackLegacy);
+  } finally {
+    fallbackLegacy.close();
+  }
+}
+
+/**
+ * Migrates an existing legacy OPFS root SQLite database into the SAH pool,
+ * streaming in bounded chunks when possible to avoid large memory spikes.
+ * 기존 레거시 OPFS 루트 SQLite 데이터베이스를 SAH 풀로 마이그레이션하며,
+ * 메모리 스파이크를 방지하기 위해 가능할 때 제한된 청크 단위로 스트리밍한다.
  *
  * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
  * @param pool - Active SAH pool handle. 활성 SAH 풀 핸들.
@@ -381,24 +514,15 @@ async function migrateLegacyOpfsToSahPool(
     );
   }
 
-  const legacy = new OpfsDb(dbPath);
-  let exported: Uint8Array;
-  try {
-    // Fold any legacy WAL pages into the logical image before serialization.
-    // sqlite3_js_db_export() serializes the live database through SQLite and
-    // avoids depending on the physical OPFS/WAL file layout.
-    try {
-      legacy.exec({ sql: "PRAGMA wal_checkpoint(TRUNCATE);" });
-    } catch {
-      // Serialization below is still the authoritative migration path.
-    }
-    exported = sqlite3.capi.sqlite3_js_db_export(legacy);
-  } finally {
-    legacy.close();
-  }
+  const migrationSource = await readLegacyMigrationSource(
+    sqlite3,
+    OpfsDb,
+    dbPath,
+    env,
+  );
 
   try {
-    await pool.importDb(dbPath, exported);
+    await pool.importDb(dbPath, migrationSource);
     const migrated = new pool.OpfsSAHPoolDb(dbPath);
     try {
       validateDatabaseFile(migrated);
