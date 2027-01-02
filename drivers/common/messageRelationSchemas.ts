@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { contextTokenBreakdownSchema } from "../../shared/protocol/domain/restoreRecord.ts";
 import { illustrationSchema } from "../../shared/protocol/src/illustration.ts";
 import { openAIChatSchema } from "./domainSchemas.ts";
 
@@ -49,13 +50,22 @@ const storedPromptItemSchema = z.strictObject({
 
 export type StoredPromptItemRow = z.infer<typeof storedPromptItemSchema>;
 
-const storedMessageAttributeSchema = z.strictObject({
-  chat_id: z.string().optional(),
-  message_id: z.string().optional(),
-  archive_id: z.string().optional(),
-  key: z.literal("illustrations"),
-  value: z.array(illustrationSchema),
-});
+const storedMessageAttributeSchema = z.discriminatedUnion("key", [
+  z.strictObject({
+    chat_id: z.string().optional(),
+    message_id: z.string().optional(),
+    archive_id: z.string().optional(),
+    key: z.literal("illustrations"),
+    value: z.array(illustrationSchema),
+  }),
+  z.strictObject({
+    chat_id: z.string().optional(),
+    message_id: z.string().optional(),
+    archive_id: z.string().optional(),
+    key: z.literal("generationInfo.contextBreakdown"),
+    value: contextTokenBreakdownSchema,
+  }),
+]);
 
 /**
  * Zod schema validating related rows passed to `rebuildMessage`.

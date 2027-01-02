@@ -37,12 +37,22 @@ export const pluginDataSchema = pluginSchema
   .omit({ script: true })
   .extend({ id: z.string().optional(), position: z.number().optional() });
 
+export const contextTokenBreakdownSchema = z.object({
+  prompt: z.number(),
+  persona: z.number(),
+  description: z.number(),
+  lorebook: z.number(),
+  memory: z.number(),
+  chat: z.number(),
+});
+
 export const messageGenerationInfoSchema = z.object({
   model: z.string().optional(),
   generationId: z.string().optional(),
   inputTokens: z.number().optional(),
   outputTokens: z.number().optional(),
   maxContext: z.number().optional(),
+  contextBreakdown: contextTokenBreakdownSchema.optional(),
   stageTiming: z
     .object({
       stage1: z.number().optional(),

@@ -25,6 +25,14 @@ const HYDRATED_MESSAGE: Message = {
     inputTokens: 256,
     outputTokens: 64,
     maxContext: 8192,
+    contextBreakdown: {
+      prompt: 100,
+      persona: 20,
+      description: 40,
+      lorebook: 30,
+      memory: 16,
+      chat: 50,
+    },
     stageTiming: {
       stage1: 10.5,
       stage2: 20.25,

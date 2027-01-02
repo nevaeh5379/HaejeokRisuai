@@ -239,6 +239,7 @@ async function loadSnapshotMessages(trx: Transaction<PostgresDatabase>) {
       trx
         .selectFrom("chat.message_attributes")
         .selectAll()
+        .where("key", "in", ["illustrations", "generationInfo.contextBreakdown"])
         .orderBy("chat_id", "asc")
         .orderBy("message_id", "asc")
         .orderBy("key", "asc")

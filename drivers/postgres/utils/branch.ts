@@ -12,6 +12,7 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { messageSchema } from "../../common/domainSchemas.ts";
+import { messageAttributeRowSchema } from "../../common/rowSchemas.ts";
 import type {
   MessageAttributeRow,
   MessageGenerationRow,
@@ -377,23 +378,20 @@ async function loadMessageRelations(
   };
 
   if (mode === "graph") {
-    const generations = await trx
-      .selectFrom("chat.message_generation")
-      .selectAll()
-      .where("chat_id", "in", chatIds)
-      .where("message_id", "in", ids)
-      .execute();
-    return { ...empty, generations };
+    const [generations, rawGraphAttributes] = await Promise.all([
+      trx.selectFrom("chat.message_generation").selectAll().where("chat_id", "in", chatIds).where("message_id", "in", ids).execute(),
+      trx.selectFrom("chat.message_attributes").selectAll().where("chat_id", "in", chatIds).where("message_id", "in", ids).where("key", "=", "generationInfo.contextBreakdown").execute(),
+    ]);
+    return {
+      ...empty,
+      attributes: rawGraphAttributes.map((row) => messageAttributeRowSchema.parse(row)),
+      generations,
+    };
   }
 
-  const attributes = await trx
-    .selectFrom("chat.message_attributes")
-    .selectAll()
-    .where("chat_id", "in", chatIds)
-    .where("message_id", "in", ids)
-    .orderBy("message_id", "asc")
-    .orderBy("key", "asc")
-    .execute();
+  const attributes = (
+    await trx.selectFrom("chat.message_attributes").selectAll().where("chat_id", "in", chatIds).where("message_id", "in", ids).where("key", "in", ["illustrations", "generationInfo.contextBreakdown"]).orderBy("message_id", "asc").orderBy("key", "asc").execute()
+  ).map((row) => messageAttributeRowSchema.parse(row));
 
   if (mode === "generation") {
     return { ...empty, attributes };

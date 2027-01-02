@@ -1,8 +1,13 @@
 <script lang="ts">
-  import type { Message } from "@risuai/protocol/domain/database.ts";
+  import type {
+    ContextTokenBreakdown,
+    Message,
+  } from "@risuai/protocol/domain/database.ts";
   import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
   import { alertGenerationInfoStore } from "src/ts/gui/alert";
   import { alertStore } from "src/ts/core/stores.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { estimateLiveContextUsage } from "src/ts/process/chat/contextUsage";
   import { aiLawApplies, getFetchData } from "src/ts/core/globalApi.svelte";
   import { getModelInfo } from "src/ts/model/modellist";
   import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -10,6 +15,7 @@
   import * as m from "src/paraglide/messages";
   import Button from "../UI/GUI/Button.svelte";
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
+  import ContextUsageBar from "../UI/ContextUsageBar.svelte";
   import { beautifyJSON } from "./AlertCompUtils";
 
   interface Props {
@@ -24,7 +30,51 @@
     activeChatData,
   }: Props = $props();
 
+  let estimatedBreakdown = $state<ContextTokenBreakdown | null>(null);
+  let estimatingBreakdown = $state(false);
   const customModelsQuery = createSettingsQuery(["customModels"]);
+
+  $effect(() => {
+    const isOpen = $alertStore.type === "requestdata";
+    const genStore = $alertGenerationInfoStore;
+    const savedBreakdown = genStore?.genInfo.contextBreakdown ?? null;
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+
+    if (
+      !isOpen ||
+      generationInfoMenuIndex !== 0 ||
+      savedBreakdown !== null ||
+      !chaId ||
+      !chatId ||
+      chaId === "§playground"
+    ) {
+      estimatedBreakdown = null;
+      estimatingBreakdown = false;
+      return;
+    }
+
+    const controller = new AbortController();
+    estimatingBreakdown = true;
+    void estimateLiveContextUsage(chaId, chatId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        estimatedBreakdown = result?.breakdown ?? null;
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        estimatedBreakdown = null;
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          estimatingBreakdown = false;
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  });
 </script>
 
 {#if $alertStore.type === "requestdata"}
@@ -89,36 +139,18 @@
           {@const outputTokens = genStore.genInfo.outputTokens ?? 0}
           {@const maxContext = genStore.genInfo.maxContext || 1}
           {#if generationInfoMenuIndex === 0}
-            <div class="mt-4 flex justify-center w-full">
-              <div
-                class="w-32 h-32 border-darkborderc border-4 rounded-lg"
-                style:background={`linear-gradient(0deg,
-                            rgb(59,130,246) 0%,
-                            rgb(59,130,246) ${(inputTokens / maxContext) * 100}%,
-                            rgb(34 197 94) ${(inputTokens / maxContext) * 100}%,
-                            rgb(34 197 94) ${((outputTokens + inputTokens) / maxContext) * 100}%,
-                            rgb(156 163 175) ${((outputTokens + inputTokens) / maxContext) * 100}%,
-                            rgb(156 163 175) 100%)`}
-              ></div>
+            <div class="mt-4 w-full">
+              <ContextUsageBar
+                breakdown={genStore.genInfo.contextBreakdown ?? estimatedBreakdown}
+                {maxContext}
+                fallbackInputTokens={inputTokens}
+                {outputTokens}
+                loading={estimatingBreakdown}
+              />
             </div>
-            <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">
-              <span class="text-blue-500">{m.inputTokens()}</span>
-              <span class="text-blue-500 justify-self-end">
-                {genStore.genInfo.inputTokens ?? "?"}
-                {m.tokens()}
-              </span>
-              <span class="text-green-500">{m.outputTokens()}</span>
-              <span class="text-green-500 justify-self-end">
-                {genStore.genInfo.outputTokens ?? "?"}
-                {m.tokens()}
-              </span>
-              <span class="text-gray-400">{m.maxContextSize()}</span>
-              <span class="text-gray-400 justify-self-end">
-                {genStore.genInfo.maxContext ?? "?"}
-                {m.tokens()}
-              </span>
-            </div>
-            <span class="text-textcolor2 text-sm">{m.tokenWarning()}</span>
+            <span class="text-textcolor2 text-sm mt-3 block">
+              {m.tokenWarning()}
+            </span>
           {/if}
           {#if generationInfoMenuIndex === 1}
             <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">

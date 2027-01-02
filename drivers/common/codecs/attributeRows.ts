@@ -314,6 +314,16 @@ export function chatAttributeRows(
 export function messageAttributeRows(
   data: Partial<MessageFields>,
 ): MessageAttributeValueRow[] {
-  if (data.illustrations === undefined) return [];
-  return [{ key: "illustrations", value: data.illustrations }];
+  const rows: MessageAttributeValueRow[] = [];
+  if (data.illustrations !== undefined) {
+    rows.push({ key: "illustrations", value: data.illustrations });
+  }
+  const breakdown = data.generationInfo?.contextBreakdown;
+  if (breakdown !== undefined) {
+    rows.push({
+      key: "generationInfo.contextBreakdown",
+      value: breakdown,
+    });
+  }
+  return rows;
 }

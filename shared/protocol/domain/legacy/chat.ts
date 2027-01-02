@@ -49,12 +49,22 @@ export interface Message {
   isComment?: boolean;
 }
 
+export interface ContextTokenBreakdown {
+  prompt: number;
+  persona: number;
+  description: number;
+  lorebook: number;
+  memory: number;
+  chat: number;
+}
+
 export interface MessageGenerationInfo {
   model?: string;
   generationId?: string;
   inputTokens?: number;
   outputTokens?: number;
   maxContext?: number;
+  contextBreakdown?: ContextTokenBreakdown;
   stageTiming?: {
     stage1?: number;
     stage2?: number;

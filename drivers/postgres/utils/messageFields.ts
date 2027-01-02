@@ -40,6 +40,17 @@ const postgresMessageFieldOps = createMessageFieldOps<PostgresDatabase>({
       })
       .execute();
   },
+  insertContextBreakdown: async (trx, chatId, messageId, value) => {
+    await trx
+      .insertInto("chat.message_attributes")
+      .values({
+        chat_id: chatId,
+        message_id: messageId,
+        key: "generationInfo.contextBreakdown",
+        value,
+      })
+      .execute();
+  },
   lockStorageRevision,
   beginRevision,
   ensureChatBranchGraph,

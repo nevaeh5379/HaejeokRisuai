@@ -11,6 +11,7 @@ import {
   type StoredPromptToggleRow,
 } from "../messageRelationSchemas.ts";
 import { openAIChatSchema } from "../domainSchemas.ts";
+import type { ContextTokenBreakdown } from "../../../shared/protocol/domain/databaseRecords.ts";
 import type {
   Message,
   MessageGenerationInfo,
@@ -316,8 +317,23 @@ function applyPromptInfo(
 function messageIllustrations(
   attributes: StoredMessageRelated["attributes"],
 ): Illustration[] {
-  const row = attributes?.[0];
-  return row ? row.value : [];
+  for (const row of attributes ?? []) {
+    if (row.key === "illustrations") return row.value;
+  }
+  return [];
+}
+
+/**
+ * Extracts persisted context token breakdown from message attribute rows.
+ * 메시지 속성 행에서 저장된 컨텍스트 토큰 분류를 추출한다.
+ */
+function messageContextBreakdown(
+  attributes: StoredMessageRelated["attributes"],
+): ContextTokenBreakdown | undefined {
+  for (const row of attributes ?? []) {
+    if (row.key === "generationInfo.contextBreakdown") return row.value;
+  }
+  return undefined;
 }
 
 /** Reassembles one message from its core row and relation rows. 핵심 행과 관계 행에서 메시지 하나를 재조립한다. */
@@ -344,6 +360,13 @@ export function rebuildMessage(
   applySimpleColumns(message, parsedRow);
   applyDisabledScope(message, parsedRow);
   applyGenerationInfo(message, parsedRelated.generation);
+  const breakdown = messageContextBreakdown(parsedRelated.attributes);
+  if (breakdown !== undefined) {
+    message.generationInfo = {
+      ...message.generationInfo,
+      contextBreakdown: breakdown,
+    };
+  }
   applyPromptInfo(
     message,
     parsedRelated.promptInfo,

@@ -44,6 +44,17 @@ const sqliteMessageFieldOps = createMessageFieldOps<PostgresDatabase>({
       })
       .execute();
   },
+  insertContextBreakdown: async (trx, chatId, messageId, breakdown) => {
+    await trx
+      .insertInto("chat.message_attributes")
+      .values({
+        chat_id: chatId,
+        message_id: messageId,
+        key: "generationInfo.contextBreakdown",
+        value: JSON.stringify(breakdown),
+      })
+      .execute();
+  },
   lockStorageRevision,
   beginRevision,
   ensureChatBranchGraph,

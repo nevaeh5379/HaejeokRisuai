@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   characterUpdateObjectSchema,
   chatUpdateObjectSchema,
+  contextTokenBreakdownSchema,
   groupChatUpdateObjectSchema,
   messageSchema,
 } from "../../shared/protocol/domain/restoreRecord.ts";
@@ -229,17 +230,30 @@ ownedAttributeRow(chatOwnerShape, "globalAuthorNoteId", chatUpdateObjectSchema.s
 ]);
 
 /** Schema of a `chat.message_attributes` value row. `chat.message_attributes` 값 행 스키마. */
-export const messageAttributeValueRowSchema = z.strictObject({
-  key: z.literal("illustrations"),
-  value: decodedValue(messageSchema.shape.illustrations),
-});
+export const messageAttributeValueRowSchema = z.discriminatedUnion("key", [
+  z.strictObject({
+    key: z.literal("illustrations"),
+    value: decodedValue(messageSchema.shape.illustrations),
+  }),
+  z.strictObject({
+    key: z.literal("generationInfo.contextBreakdown"),
+    value: decodedValue(contextTokenBreakdownSchema),
+  }),
+]);
 
 /** Schema of a `chat.message_attributes` row. */
-export const messageAttributeRowSchema = z.strictObject({
-  ...messageOwnerShape,
-  key: z.literal("illustrations"),
-  value: decodedValue(messageSchema.shape.illustrations),
-});
+export const messageAttributeRowSchema = z.discriminatedUnion("key", [
+  z.strictObject({
+    ...messageOwnerShape,
+    key: z.literal("illustrations"),
+    value: decodedValue(messageSchema.shape.illustrations),
+  }),
+  z.strictObject({
+    ...messageOwnerShape,
+    key: z.literal("generationInfo.contextBreakdown"),
+    value: decodedValue(contextTokenBreakdownSchema),
+  }),
+]);
 
 /** Schema of a `character.tags` row. */
 export const characterTagRowSchema = z.strictObject({
