@@ -17,10 +17,11 @@ import type {
 } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { InFlightGroup } from "src/ts/storage/sql/inFlight";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
 import type { Database } from "@risuai/protocol/domain/legacy/database";
-import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin";
 import {
   fromLegacyChat,
   toLegacyCharacter,
@@ -229,26 +230,6 @@ export async function loadAllCharacterSnapshots(
   return [];
 }
 
-/**
- * Loads every plugin record (with scripts) in legacy format using the shared
- * single-RPC `exportSnapshot()` cache.
- * 공유 단일 RPC `exportSnapshot()` 캐시를 사용해 모든 플러그인(스크립트 포함)을
- * 레거시 형식으로 불러옴.
- *
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
- * @returns Cloned legacy plugin array, or null when snapshot is unavailable. 복제된 레거시 플러그인 배열이거나, 스냅샷이 없으면 null.
- */
-export async function loadAllPluginSnapshots(
-  storage?: ISqlStorage,
-): Promise<RisuPlugin[] | null> {
-  logger.debug("loading All Plugin Snapshots....");
-  const db = await loadLegacyDatabaseSnapshot(storage);
-  if (db && Array.isArray(db.plugins)) {
-    return structuredClone(db.plugins);
-  }
-  return null;
-}
-
 export type SnapshotTarget = number | string;
 
 async function resolveCharacterId(
@@ -299,7 +280,7 @@ export async function loadChatSnapshot(
   try {
     const [fields, messages] = await Promise.all([
       sql.chat.read(chatId, ...CHAT_READ_KEYS),
-      sql.message.list(chatId, { mode: "full" }),
+      loadChatMessages(sql, chatId),
     ]);
     return { ...fields, message: messages };
   } catch (error) {
@@ -373,7 +354,14 @@ async function loadCharacterFromStorage(
     }
     const [chatList, messageList] = await Promise.all([
       sql.chat.readMany(chatIds, CHAT_READ_KEYS),
-      sql.message.listMany(chatIds, { mode: "full" }),
+      Promise.all(
+        chatIds.map(
+          async (chatId): Promise<[string, Message[]]> => [
+            chatId,
+            await loadChatMessages(sql, chatId),
+          ],
+        ),
+      ).then((entries) => Object.fromEntries(entries)),
     ]);
     const legacyChats = chatList.map((chat) => {
       const messages = messageList[chat.id] ?? [];
@@ -481,17 +469,21 @@ async function syncChatMessages(
   converted: DomainChatSnapshot,
 ): Promise<void> {
   const existingMessages = current?.message ?? [];
-  const nextIds = new Set<string>();
-  for (const message of converted.message) {
-    if (message.chatId) nextIds.add(message.chatId);
-  }
-  for (const oldMsg of existingMessages) {
-    if (oldMsg.chatId && !nextIds.has(oldMsg.chatId)) {
-      await sql.message.delete(chatId, oldMsg.chatId);
+  const nextIds = new Set(converted.message.map((m) => m.chatId).filter(Boolean));
+  const existingIds = new Set(existingMessages.map((m) => m.chatId).filter(Boolean));
+
+  for (const id of existingIds) {
+    if (!nextIds.has(id)) {
+      await sql.message.delete(id);
     }
   }
-  for (let i = 0; i < converted.message.length; i++) {
-    await sql.message.save(chatId, { ...converted.message[i], position: i });
+  for (const msg of converted.message) {
+    if (existingIds.has(msg.chatId)) {
+      const { chatId: id, ...patch } = msg;
+      await sql.message.update(id, patch);
+    } else {
+      await sql.message.create(chatId, msg);
+    }
   }
 }
 

@@ -9,21 +9,22 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { DbCellValue } from '../dbExplorerHelpers'
+    import type { NodePostgresTableRow } from '../types'
     import { formatRawValue, getObjectKeyCount, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableData: NodePostgresTableData
         sortColumn: string
         sortOrder: 'asc' | 'desc'
-        detailRow: JsonObject | null
+        detailRow: NodePostgresTableRow | null
         onToggleSort: (column: NodePostgresColumnInfo) => void
-        onSelectRow: (row: JsonObject) => void
+        onSelectRow: (row: NodePostgresTableRow) => void
         onCellContextMenu: (
             e: MouseEvent,
             column: NodePostgresColumnInfo,
-            row: JsonObject,
-            value: unknown
+            row: NodePostgresTableRow,
+            value: DbCellValue | undefined
         ) => void
         onHeaderContextMenu: (
             e: MouseEvent,
@@ -118,7 +119,7 @@
                                 <span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold {value ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'}">
                                     {value ? 'true' : 'false'}
                                 </span>
-                            {:else if Array.isArray(value)}
+                            {:else if typeof value === 'object' && value.kind === 'array'}
                                 <span class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] bg-violet-500/15 text-violet-300 border border-violet-500/30 font-medium">
                                     <BracesIcon size={10} />
                                     <span>Array({value.length})</span>
@@ -142,7 +143,7 @@
                                 </span>
                             {:else}
                                 <span class="text-textcolor/90">
-                                    {String(value)}
+                                    {value}
                                 </span>
                             {/if}
                         </td>

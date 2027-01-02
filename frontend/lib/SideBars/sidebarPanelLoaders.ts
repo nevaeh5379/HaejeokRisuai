@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type { Component } from "svelte";
 
 type ComponentModule = { default: Component };
@@ -9,10 +10,12 @@ export function createCachedLoader<T>(
 
   return () => {
     if (!pending) {
-      pending = loader().catch((error) => {
-        pending = undefined;
-        throw error;
-      });
+      pending = loader().catch(
+        onBoundaryError((error) => {
+          pending = undefined;
+          throw error;
+        }),
+      );
     }
 
     return pending;

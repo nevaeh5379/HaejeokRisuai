@@ -1,10 +1,13 @@
+import {
+  onBoundaryError,
+  toBoundaryError,
+} from "@risuai/protocol/boundaries/error.ts";
 import { alertError } from "../../gui/alert";
 import { chatTabsStore } from "../../chat/chatTabs.svelte";
 import { changeLanguage } from "../../../lang";
 import { notifyChatResponse } from "../../chat/chatNotifications";
 import { applyStartupAppearance } from "../../bootstrap/appAppearance";
 import { loadInitialData } from "../../bootstrap/loadInitialData";
-import { initPresetDomain } from "../../bootstrap/presetStartup";
 import { initRuntimeSettings } from "../../bootstrap/runtimeSettings";
 import { isCapacitor, isNodeServer, isTauri } from "../../core/platform";
 import {
@@ -123,6 +126,7 @@ async function pruneInvalidChatTabs(): Promise<void> {
 }
 
 async function applyFullResync(storage: ISqlStorage): Promise<void> {
+  notifyStorageChanged("pluginCustomStorage");
   const selectedCharacterId = activeSelection.chaId;
   const selectedChatId = activeSelection.chatId;
   const startup = await loadInitialData(storage);
@@ -132,7 +136,6 @@ async function applyFullResync(storage: ISqlStorage): Promise<void> {
 
   await installStartupData(startup, storage);
   await pruneInvalidChatTabs();
-  await initPresetDomain(storage);
   if (startup.settings.language) {
     await changeLanguage(startup.settings.language);
   }
@@ -361,8 +364,13 @@ async function refreshChats(
   const refreshableChatIds = analysis.chatIds.filter(
     (chatId) => !isLocalChatGenerationActive(chatId),
   );
-  if (refreshableChatIds.length === 0 && !change.chatsChanged) return;
-  await notifyStorageChangedAsync("chat");
+  const chatsChanged =
+    change.chatsChanged !== false &&
+    (Boolean(change.chatsChanged) || refreshableChatIds.length > 0);
+  if (refreshableChatIds.length === 0 && !chatsChanged) return;
+  if (chatsChanged) {
+    await notifyStorageChangedAsync("chat");
+  }
   const activeChatId = activeSelection.chatId;
   if (activeChatId && refreshableChatIds.includes(activeChatId)) {
     await notifyStorageChangedAsync("message");
@@ -497,26 +505,6 @@ export async function cancelNodeChatGeneration(
   return true;
 }
 
-type JsonParseResult =
-  | { ok: true; value: unknown }
-  | { ok: false };
-
-/**
- * Parses raw SSE data text into an unknown JSON value.
- * 원본 SSE 데이터 텍스트를 unknown JSON 값으로 해석함.
- *
- * @param rawData - Raw JSON text. 원본 JSON 텍스트.
- * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과.
- */
-function parseRawJson(rawData: string): JsonParseResult {
-  try {
-    const value: unknown = JSON.parse(rawData);
-    return { ok: true, value };
-  } catch {
-    return { ok: false };
-  }
-}
-
 /**
  * Enqueues a full resync request for a malformed database delta.
  * 잘못된 데이터베이스 델타에 대해 전체 재동기화 요청을 큐에 넣음.
@@ -552,8 +540,10 @@ function handleIllustrationProgress(
   // A saved image must not wait behind full chat hydration or the polling timer.
   void import("../illustration/illustrationApp")
     .then(({ refreshServerIllustration }) => refreshServerIllustration(data))
-    .catch((error) =>
-      console.warn("Illustration progress refresh failed", error),
+    .catch(
+      onBoundaryError((error) =>
+        console.warn("Illustration progress refresh failed", error),
+      ),
     );
 }
 
@@ -646,19 +636,21 @@ async function dispatchParsedFrame(
   }
 }
 
-async function dispatchEvent(
+/**
+ * Handles a validated or malformed realtime event frame.
+ * 검증되었거나 잘못된 실시간 이벤트 프레임을 처리함.
+ *
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트.
+ * @param eventName - Event name from the transport frame. 전송 프레임의 이벤트 이름.
+ * @param frame - Parsed frame, or null when malformed. 해석된 프레임, 잘못된 경우 null.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부.
+ */
+async function dispatchEventFrame(
   storage: ISqlStorage,
   eventName: string,
-  rawData: string,
+  frame: RealtimeEventFrame | null,
   allowNodeFeatures: boolean,
 ): Promise<void> {
-  const parsed = parseRawJson(rawData);
-  if (!parsed.ok) return;
-  // The SSE/WebSocket boundary is untrusted: JSON.parse results are narrowed
-  // against the shared event map instead of being cast blindly.
-  // SSE/WebSocket 경계는 신뢰할 수 없으므로, JSON.parse 결과를
-  // 공유 이벤트 맵으로 검증해 좁힘.
-  const frame = parseRealtimeEvent(eventName, parsed.value);
   if (frame === null) {
     // A malformed database delta has no deletion authority. Request a full
     // refresh instead of silently leaving the local client stale.
@@ -668,6 +660,25 @@ async function dispatchEvent(
     return;
   }
   await dispatchParsedFrame(storage, frame, allowNodeFeatures);
+}
+
+async function dispatchEvent(
+  storage: ISqlStorage,
+  eventName: string,
+  rawData: string,
+  allowNodeFeatures: boolean,
+): Promise<void> {
+  // The SSE/WebSocket boundary is untrusted: JSON.parse results are narrowed
+  // against the shared event map instead of being cast blindly.
+  // SSE/WebSocket 경계는 신뢰할 수 없으므로, JSON.parse 결과를
+  // 공유 이벤트 맵으로 검증해 좁힘.
+  let frame: RealtimeEventFrame | null;
+  try {
+    frame = parseRealtimeEvent(eventName, JSON.parse(rawData));
+  } catch {
+    return;
+  }
+  await dispatchEventFrame(storage, eventName, frame, allowNodeFeatures);
 }
 
 type SseFrame = {
@@ -792,10 +803,10 @@ async function connectViaWebSocket(
     lastEventId,
     signal,
     onFrame: async (frame) => {
-      await dispatchEvent(
+      await dispatchEventFrame(
         storage,
         frame.event,
-        JSON.stringify(frame.data ?? null),
+        frame.frame,
         allowNodeFeatures,
       );
       if (Number.isSafeInteger(frame.id) && Number(frame.id) >= 0) {
@@ -849,7 +860,7 @@ async function connectViaSse(
  */
 function finalizeConnectAttempt(
   controller: AbortController,
-  attemptError: unknown,
+  attemptError: Error | null,
   context: {
     storage: ISqlStorage;
     apiClient: NodeApiClient;
@@ -879,7 +890,7 @@ async function connect(
   const controller = new AbortController();
   streamController = controller;
   receivedReadyThisAttempt = false;
-  let attemptError: unknown = null;
+  let attemptError: Error | null = null;
   try {
     if (isTauri || isCapacitor) {
       await connectViaWebSocket(
@@ -897,7 +908,7 @@ async function connect(
       controller.signal,
     );
   } catch (error) {
-    attemptError = error;
+    attemptError = toBoundaryError(error);
     if (!controller.signal.aborted) {
       console.warn("[NodeRealtimeSync] connection lost", error);
     }

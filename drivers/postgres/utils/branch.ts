@@ -1,6 +1,6 @@
 //TODO Files requiring code review
 
-import { sql, type Kysely, type Transaction } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type {
   SqlChatBranchGraphData,
@@ -12,12 +12,26 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { messageSchema } from "../../common/domainSchemas.ts";
+import type {
+  MessageAttributeRow,
+  MessageGenerationRow,
+  MessagePromptInfoRow,
+  MessagePromptItemRow,
+  MessagePromptToggleRow,
+} from "../../common/relationalRows.ts";
 import { rebuildMessage } from "../relationalCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { MessagesTable } from "../../../shared/protocol/tables/chat.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
+
+/** One `chat.messages` row loaded by the branch queries. */
+type MessageRow = Selectable<MessagesTable>;
+/** Message row joined with its branch link columns. */
+type MessageWithBranchLinkRow = MessageRow & {
+  parent_message_id: string | null; origin_branch_id: string;
+};
 
 interface BranchRow {
   id: string;
@@ -42,8 +56,8 @@ function mapBranchRow(row: BranchRow): SqlChatBranchSummary {
   };
 }
 
-function assertNonEmptyId(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
+function assertNonEmptyId(value: string, label: string): string {
+  if (value.trim().length === 0) {
     throw new PostgresPayloadError(`${label} must be a non-empty string`);
   }
   return value;
@@ -288,11 +302,11 @@ type MessageRelationRow = { chat_id: string; message_id: string };
 
 /** Message relation rows loaded for one hydration pass. 단일 하이드레이션용으로 로드한 메시지 관계 행. */
 type HydrationRelations = {
-  attributes: readonly MessageRelationRow[];
-  generations: readonly MessageRelationRow[];
-  promptInfos: readonly MessageRelationRow[];
-  promptToggles: readonly MessageRelationRow[];
-  promptItems: readonly MessageRelationRow[];
+  attributes: readonly MessageAttributeRow[];
+  generations: readonly MessageGenerationRow[];
+  promptInfos: readonly MessagePromptInfoRow[];
+  promptToggles: readonly MessagePromptToggleRow[];
+  promptItems: readonly MessagePromptItemRow[];
 };
 
 /** Groups rows by chat/message key, preserving row order. 행 순서를 유지하며 채팅·메시지 키별로 묶는다. */
@@ -392,8 +406,7 @@ async function loadMessageRelations(
 
 /** Rebuilds message rows with their loaded relation rows. 로드된 관계 행으로 메시지 행을 재구성한다. */
 function hydrateMessageRows(
-  messageRows: readonly JsonObject[],
-  relations: HydrationRelations,
+  messageRows: readonly MessageRow[], relations: HydrationRelations,
 ): Message[] {
   const attrMap = groupRowsByMessage(relations.attributes);
   const genMap = groupRowsByMessage(relations.generations);
@@ -406,8 +419,8 @@ function hydrateMessageRows(
     return messageSchema.parse(
       rebuildMessage(row, {
         attributes: attrMap.get(key),
-        generation: genMap.get(key),
-        promptInfo: promptInfoMap.get(key),
+        generation: genMap.get(key)?.[0],
+        promptInfo: promptInfoMap.get(key)?.[0],
         promptToggles: promptTogglesMap.get(key),
         promptItems: promptItemsMap.get(key),
       }),
@@ -416,12 +429,11 @@ function hydrateMessageRows(
 }
 
 async function hydrateMessagesForChats(
-  trx: DbOrTrx,
-  chatIds: readonly string[],
-  messageRows: readonly JsonObject[],
+  trx: DbOrTrx, chatIds: readonly string[],
+  messageRows: readonly MessageRow[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
-  const ids = messageRows.map((row) => String(row.id));
+  const ids = messageRows.map((row) => row.id);
   if (ids.length === 0 || chatIds.length === 0) return [];
 
   const relations = await loadMessageRelations(trx, chatIds, ids, mode);
@@ -429,9 +441,7 @@ async function hydrateMessagesForChats(
 }
 
 async function hydrateMessages(
-  trx: DbOrTrx,
-  chatId: string,
-  messageRows: readonly JsonObject[],
+  trx: DbOrTrx, chatId: string, messageRows: readonly MessageRow[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   return hydrateMessagesForChats(trx, [chatId], messageRows, mode);
@@ -440,29 +450,19 @@ async function hydrateMessages(
 /**
  * Loads ordered active-branch messages for multiple chats in one batched pass.
  * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 순서대로 불러온다.
- *
- * @param trx - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들.
- * @param chatIds - Chat IDs to load. 조회할 채팅 ID 목록.
- * @param mode - Hydration mode. 하이드레이션 모드.
- * @returns Record mapping each chat ID to its ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵.
  */
 export async function loadActiveBranchMessagesMany(
   trx: DbOrTrx,
   chatIds: readonly string[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Record<string, Message[]>> {
-  const uniqueIds = [
-    ...new Set(chatIds.filter((id) => typeof id === "string" && id.trim().length > 0)),
-  ];
-  const result: Record<string, Message[]> = {};
-  for (const id of uniqueIds) {
-    result[id] = [];
-  }
+  const uniqueIds = [...new Set(chatIds.filter((id) => typeof id === "string" && id.trim().length > 0))];
+  const result: Record<string, Message[]> = Object.fromEntries(uniqueIds.map((id) => [id, []]));
   if (uniqueIds.length === 0) return result;
 
   await ensureChatBranchGraphs(trx, uniqueIds);
 
-  const messagesResult = await sql<JsonObject>`
+  const messagesResult = await sql<MessageRow & { depth: number }>`
     WITH RECURSIVE branch_path(chat_id, message_id, depth) AS (
       SELECT active.chat_id, branches.head_message_id, 0
       FROM chat.active_branches active
@@ -487,7 +487,7 @@ export async function loadActiveBranchMessagesMany(
   if (messagesResult.rows.length === 0) return result;
 
   const activeChatIds = [
-    ...new Set(messagesResult.rows.map((row) => String(row.chat_id))),
+    ...new Set(messagesResult.rows.map((row) => row.chat_id)),
   ];
   const hydrated = await hydrateMessagesForChats(
     trx,
@@ -496,7 +496,7 @@ export async function loadActiveBranchMessagesMany(
     mode,
   );
   for (let i = 0; i < messagesResult.rows.length; i++) {
-    const cid = String(messagesResult.rows[i].chat_id);
+    const cid = messagesResult.rows[i].chat_id;
     result[cid].push(hydrated[i]);
   }
   return result;
@@ -510,11 +510,11 @@ function branchPageWindow(
   const end =
     options.before === undefined
       ? total
-      : Math.max(0, Math.min(total, Math.floor(Number(options.before) || 0)));
+      : Math.max(0, Math.min(total, Math.floor(options.before || 0)));
   const requestedLimit =
     options.limit === undefined
       ? end
-      : Math.max(1, Math.floor(Number(options.limit) || 1));
+      : Math.max(1, Math.floor(options.limit || 1));
   const offset = Math.max(0, end - requestedLimit);
   const pageSize = Math.max(0, end - offset);
   return { offset, pageSize };
@@ -554,7 +554,7 @@ export async function loadBranchPage(
     return { messages: [], offset, total, hasMore: offset > 0 };
   }
 
-  const messagesResult = await sql<JsonObject>`
+  const messagesResult = await sql<MessageRow & { depth: number }>`
     WITH RECURSIVE branch_path(message_id, depth) AS (
       SELECT head_message_id, 0 FROM chat.branches WHERE chat_id = ${chatId} AND id = ${branchId}
       UNION ALL
@@ -634,15 +634,43 @@ async function loadBranchRowsWithActive(trx: DbOrTrx, chatId: string) {
 }
 
 /** Link summaries for branch-linked message rows. 브랜치 연결 메시지 행의 링크 요약. */
-function mapBranchLinks(rows: readonly JsonObject[]) {
+function mapBranchLinks(rows: readonly MessageWithBranchLinkRow[]) {
   return rows.map((row) => ({
-    messageId: String(row.id),
-    position: Number(row.position) || 0,
+    messageId: row.id,
+    position: row.position || 0,
     ...(row.parent_message_id
-      ? { parentMessageId: String(row.parent_message_id) }
+      ? { parentMessageId: row.parent_message_id }
       : {}),
-    originBranchId: String(row.origin_branch_id),
+    originBranchId: row.origin_branch_id,
   }));
+}
+
+/**
+ * Lists ordered active-branch message IDs for a chat without hydrating payloads.
+ * 페이로드를 하이드레이션하지 않고 채팅의 활성 브랜치 메시지 ID 목록을 순서대로 조회한다.
+ */
+export async function loadActiveBranchMessageIds(
+  trx: DbOrTrx,
+  chatId: string,
+): Promise<string[]> {
+  const branchId = await ensureChatBranchGraph(trx, chatId);
+  if (!branchId) return [];
+  const result = await sql<{ id: string }>`
+    WITH RECURSIVE branch_path(message_id, depth) AS (
+      SELECT head_message_id, 0 FROM chat.branches WHERE chat_id = ${chatId} AND id = ${branchId}
+      UNION ALL
+      SELECT links.parent_message_id, path.depth + 1
+      FROM branch_path path
+      JOIN chat.message_branch_links links
+        ON links.chat_id = ${chatId} AND links.message_id = path.message_id
+      WHERE links.parent_message_id IS NOT NULL
+    )
+    SELECT message_id AS id
+    FROM branch_path
+    WHERE message_id IS NOT NULL
+    ORDER BY depth DESC
+  `.execute(trx);
+  return result.rows.map((row) => row.id);
 }
 
 /**
@@ -659,7 +687,7 @@ export async function loadChatBranchGraph(
 
     const branchRows = await loadBranchRowsWithActive(trx, chatId);
 
-    const graphResult = await sql<JsonObject>`
+    const graphResult = await sql<MessageWithBranchLinkRow>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat.message_branch_links links
       JOIN chat.messages messages
@@ -690,8 +718,8 @@ export async function loadChatBranchGraphPage(
   rawLimit: number,
 ): Promise<SqlChatBranchGraphPage> {
   assertNonEmptyId(chatId, "chatId");
-  const offset = Math.max(0, Math.floor(Number(rawOffset) || 0));
-  const limit = Math.min(1000, Math.max(1, Math.floor(Number(rawLimit) || 256)));
+  const offset = Math.max(0, Math.floor(rawOffset || 0));
+  const limit = Math.min(1000, Math.max(1, Math.floor(rawLimit || 256)));
 
   return db.transaction().execute(async (trx) => {
     await ensureChatBranchGraph(trx, chatId);
@@ -705,7 +733,7 @@ export async function loadChatBranchGraphPage(
       .executeTakeFirstOrThrow();
     const total = Number(countRow.total);
 
-    const rowsResult = await sql<JsonObject>`
+    const rowsResult = await sql<MessageWithBranchLinkRow>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat.message_branch_links links
       JOIN chat.messages messages
@@ -780,8 +808,8 @@ function normalizeBranchCreateInput(
   if (!["manual", "reroll"].includes(input.reason)) {
     throw new PostgresPayloadError("Invalid chat branch reason");
   }
-  const createdAt = Number.isFinite(Number(input.createdAt))
-    ? Math.trunc(Number(input.createdAt))
+  const createdAt = Number.isFinite(input.createdAt)
+    ? Math.trunc(input.createdAt)
     : Date.now();
   return {
     chatId,

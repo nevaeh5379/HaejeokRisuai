@@ -86,7 +86,7 @@ export class RangeCbsFunction extends CbsFunction {
       const fast = tryFastSimpleRange(args[0]);
       if (fast !== null) return fast;
 
-      const arr = ctx.parseArray(args[0]);
+      const arr = Array.from(ctx.parseArray(args[0]));
       const start = arr.length > 1 ? Number(arr[0]) : 0;
       const end = arr.length > 1 ? Number(arr[1]) : Number(arr[0]);
       const step = arr.length > 2 ? Number(arr[2]) : 1;

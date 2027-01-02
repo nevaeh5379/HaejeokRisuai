@@ -2,9 +2,10 @@
     import type { SettingItem, SettingContext, SettingsState } from 'src/ts/setting/types';
     import type { LLMModel } from 'src/ts/model/types';
     import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-    import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
+    import { presetSchema, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { isPresetStoreSettingKey } from "src/ts/storage/sql/sqlDeferredSettings";
     import { getModelInfo } from 'src/ts/model/modellist';
     import { settingRegistry } from 'src/ts/setting/settingRegistry';
     import { checkCondition } from 'src/ts/setting/utils';
@@ -29,16 +30,9 @@
             const sql = await getSqlStorage();
             const keys = await sql.setting.keys();
             const values = keys.length > 0 ? await sql.setting.getMany(keys) : {};
-            return { ...createPresetSettings(), ...values };
+            return { ...presetSchema.parse({}), ...values };
         },
     });
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
@@ -54,22 +48,27 @@
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
 
     // `dbState` is only ever replaced wholesale (never mutated in place), so
     // raw state is enough here. $dbState는 전체 교체만으로 사용하므로 raw면 충분함.
-    let dbState = $state.raw<Partial<SettingsState>>(createPresetSettings());
+    let dbState = $state.raw<Partial<SettingsState>>(presetSchema.parse({}));
     let previousDbState: Partial<SettingsState> | null = null;
     let lastSettingsSnapshot = "";
 
@@ -101,7 +100,7 @@
     });
 
     let presetState = $state<PresetFields>({
-        ...createPresetSettings(),
+        ...presetSchema.parse({}),
         id: "",
         position: 0,
         name: "",
@@ -135,12 +134,22 @@
         }
         const previous = previousPresetState;
         previousPresetState = snapshot;
-        void persistPresetFieldChanges(snapshot, previous, ALL_PRESET_READ_KEYS);
+        void persistPresetFieldChanges(snapshot, previous, PRESET_SETTING_KEYS);
     });
 
     // Derive modelInfo if not provided
-    let effectiveModelInfo = $derived(modelInfo ?? getModelInfo(presetState.aiModel));
-    let effectiveSubModelInfo = $derived(subModelInfo ?? getModelInfo(presetState.subModel));
+    let effectiveModelInfo = $derived(
+        modelInfo ??
+            getModelInfo(presetState.aiModel, {
+                customModels: dbState.customModels,
+            }),
+    );
+    let effectiveSubModelInfo = $derived(
+        subModelInfo ??
+            getModelInfo(presetState.subModel, {
+                customModels: dbState.customModels,
+            }),
+    );
 
     // Build context for condition checks
     let ctx: SettingContext = $derived({
@@ -149,17 +158,48 @@
         modelInfo: effectiveModelInfo,
         subModelInfo: effectiveSubModelInfo,
     });
+
+    let queryError = $derived(settingsQuery.error ?? presetQuery.error);
+
+    /**
+     * Retries any initial settings or preset SQL query that failed.
+     * 실패한 초기 설정 또는 프리셋 SQL 쿼리를 다시 시도함.
+     */
+    function retryLoadSettings(): void {
+        if (settingsQuery.error) settingsQuery.refresh();
+        if (presetQuery.error) presetQuery.refresh();
+    }
 </script>
 
-{#each items as item (item.id)}
-    {#if checkCondition(item, ctx)}
-        {@const Component = settingRegistry[item.type]}
-        {#if Component}
-            <div class="contents" data-setting-id={item.id}>
-                <Component {item} {ctx} />
-            </div>
-        {:else}
-            <div class="text-draculared text-xs mt-2">Unknown setting type: {item.type}</div>
+{#if settingsQuery.data && presetQuery.data}
+    {#each items as item (item.id)}
+        {#if checkCondition(item, ctx)}
+            {@const Component = settingRegistry[item.type]}
+            {#if Component}
+                <div class="contents" data-setting-id={item.id}>
+                    {#key item.bindKey && isPresetStoreSettingKey(item.bindKey) ? ctx.preset.id : item.id}
+                        <Component {item} {ctx} />
+                    {/key}
+                </div>
+            {:else}
+                <div class="text-draculared text-xs mt-2">Unknown setting type: {item.type}</div>
+            {/if}
         {/if}
-    {/if}
-{/each}
+    {/each}
+{:else if queryError}
+    <div
+        class="mt-2 flex flex-col gap-2 rounded-md border border-draculared/40 bg-darkbg p-3 text-sm"
+        role="alert"
+    >
+        <p class="text-draculared">
+            {queryError.message || "Failed to load settings."}
+        </p>
+        <button
+            type="button"
+            class="self-start rounded-md border border-darkborderc px-3 py-1 text-xs text-textcolor hover:border-selected"
+            onclick={retryLoadSettings}
+        >
+            Retry
+        </button>
+    </div>
+{/if}

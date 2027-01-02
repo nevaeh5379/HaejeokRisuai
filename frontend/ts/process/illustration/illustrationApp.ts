@@ -1,13 +1,16 @@
 import {
+  onBoundaryError,
+  toBoundaryError,
+} from "@risuai/protocol/boundaries/error.ts";
+import {
+  applyIllustrationAction,
   buildIllustrationPrompt,
+  composeIllustrationPrompts,
   findIllustrationMarkers,
   fitIllustrationPrompt,
-  illustrationSourceHash,
   isIllustrationBusy,
   needsIllustrationTags,
   prepareIllustrations,
-  prepareIllustrationRegeneration,
-  retainIllustrationImageTags,
   resolveIllustrationSettings,
   validIllustration,
   describeIllustrationError,
@@ -45,13 +48,13 @@ import { LLMFormat } from "../../model/modellist";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
-import {
-  illustrationJobResponseSchema,
-  preparedSubmodelRequestSchema,
-} from "./illustrationSchemas";
+import { illustrationJobResponseSchema } from "./illustrationSchemas";
+import { parsePreparedSubmodelRequestText } from "./boundaries/submodelRequest";
 import {
   illustrationReader,
+  readTargetMessage,
   resolveTarget,
+  resolveTargetIllustrationSettings,
   update,
   type IllustrationChat,
   type ResolvedIllustrationTarget,
@@ -98,7 +101,10 @@ async function chatIllustrationsEnabled(storage: SqlStorage): Promise<boolean> {
  *
  * @throws When the resident chat no longer exists. / 적재된 대상 채팅이 사라진 경우.
  */
-async function getSettings(target: IllustrationTarget) {
+async function getSettings(
+  target: IllustrationTarget,
+  existing?: ResolvedIllustrationTarget,
+) {
   const storage = await getSqlStorage();
   const settings = await storage.setting.getMany([
     "useChatIllustrations",
@@ -107,11 +113,13 @@ async function getSettings(target: IllustrationTarget) {
   if (!settings.useChatIllustrations) {
     throw new Error("Chat illustrations are disabled");
   }
-  const resolved = await resolveTarget(target);
-  if (!resolved) throw new Error("The illustration chat was removed");
+  const resolvedChar = existing
+    ? { illustration: existing.char.illustration }
+    : await resolveTargetIllustrationSettings(storage, target);
+  if (!resolvedChar) throw new Error("The illustration chat was removed");
   return resolveIllustrationSettings(
     settings.illustration,
-    resolved.char.illustration,
+    resolvedChar.illustration,
   );
 }
 
@@ -127,7 +135,7 @@ async function loadTagPreparation(
   if (!located || !resolved) {
     throw new Error("The illustration message was removed");
   }
-  const settings = await getSettings(target);
+  const settings = await getSettings(target, resolved);
   const history = await readIllustrationHistory(
     illustrationReader(storage),
     target.chatId,
@@ -214,13 +222,13 @@ async function tagArguments(
   const { prepared } = await prepareBrowserProviderContext(arg, "submodel");
   const maxContext = await resolveMaxContext(preparation.storage);
   const formated = await fitIllustrationPrompt(
-    buildIllustrationPrompt(
-      preparation.settings,
-      preparation.history,
-      record.message,
-      record.item,
+    buildIllustrationPrompt({
+      settings: preparation.settings,
+      history: preparation.history,
+      message: record.message,
+      item: record.item,
       context,
-    ),
+    }),
     async (messages) => {
       let total = 0;
       for (const message of messages) {
@@ -301,13 +309,8 @@ const runner = createIllustrationRunner({
    *
    * 한국어: 장면 태그에 대상의 현재 삽화 전용 기본·네거티브 프롬프트를 적용하는 함수.
    */
-  prompts: async (tags, target) => {
-    const settings = await getSettings(target);
-    return {
-      prompt: [settings.basePrompt, tags].filter(Boolean).join(", "),
-      negativePrompt: settings.negativePrompt,
-    };
-  },
+  prompts: async (tags, target) =>
+    composeIllustrationPrompts(await getSettings(target), tags),
   /**
    * Lazily loads the image core/browser adapter and generates an image for the latest character.
    *
@@ -378,7 +381,7 @@ const runner = createIllustrationRunner({
 async function serverRequest(
   storage: NodeStorage,
   path: string,
-  body?: unknown,
+  body?: IllustrationJobRequest,
 ): Promise<IllustrationJobResponse> {
   const response = await storage.apiClient.request(path, {
     method: body ? "POST" : "GET",
@@ -394,21 +397,9 @@ async function serverRequest(
       response.status,
     );
   }
-  const rawResponse: unknown = await response.json();
-  const parsed = illustrationJobResponseSchema.safeParse(rawResponse);
+  const parsed = illustrationJobResponseSchema.safeParse(await response.json());
   if (!parsed.success) {
     throw new Error("Invalid illustration server response");
-  }
-  return parsed.data;
-}
-
-function parsePreparedSubmodelRequest(text: string) {
-  const raw: unknown = JSON.parse(text);
-  const parsed = preparedSubmodelRequestSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new Error(
-      "This submodel cannot prepare a server illustration request",
-    );
   }
   return parsed.data;
 }
@@ -434,12 +425,7 @@ async function prepareTagRequest(
         : "Unable to prepare the submodel request",
     );
   }
-  const prepared = parsePreparedSubmodelRequest(response.result);
-  return {
-    url: prepared.url,
-    headers: prepared.headers ?? {},
-    body: prepared.body,
-  };
+  return parsePreparedSubmodelRequestText(response.result);
 }
 
 async function locateValidSubmissionSlot(
@@ -491,7 +477,7 @@ async function prepareServerSubmission(
 
 async function shouldIgnoreServerDispatchFailure(
   target: IllustrationTarget,
-  error: unknown,
+  error: Error,
 ): Promise<boolean> {
   const recovered = await queryServerIllustration(target);
   if (recovered) return true;
@@ -514,7 +500,9 @@ async function enqueueServerSubmission(
     try {
       await serverRequest(storage, "/api/illustrations/jobs", prepared);
     } catch (error) {
-      if (await shouldIgnoreServerDispatchFailure(target, error)) return;
+      if (await shouldIgnoreServerDispatchFailure(target, toBoundaryError(error))) {
+        return;
+      }
       throw error;
     }
   });
@@ -523,7 +511,7 @@ async function enqueueServerSubmission(
 async function markSubmissionFailed(
   target: IllustrationTarget,
   version: number,
-  error: unknown,
+  error: Error,
 ): Promise<void> {
   await update(target, version, ({ item }) => {
     item.status = "failed";
@@ -570,7 +558,7 @@ async function submit(
       await runner.run(target, item.version);
     }
   } catch (error) {
-    await markSubmissionFailed(target, item.version, error);
+    await markSubmissionFailed(target, item.version, toBoundaryError(error));
   } finally {
     submissions.delete(key);
     contexts.delete(key);
@@ -709,7 +697,7 @@ async function locateActionSlot(
   const message = resolved?.chat.message.find(
     (entry) => entry.chatId === target.messageId,
   );
-  const item = message?.illustrations?.find(
+  const item = message?.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (!resolved || !message || !item || !message.data.includes(item.token)) {
@@ -736,14 +724,6 @@ async function refreshBusyServerSlot(
   return await locateActionSlot(target);
 }
 
-function resetRewrittenIllustration(item: Illustration): void {
-  retainIllustrationImageTags(item);
-  delete item.batch;
-  delete item.tags;
-  delete item.prompt;
-  delete item.negativePrompt;
-}
-
 async function prepareActionSlot(
   target: IllustrationTarget,
   located: LocatedIllustration,
@@ -751,23 +731,20 @@ async function prepareActionSlot(
   selectedImageId?: string,
 ): Promise<void> {
   const { resolved, message, item } = located;
-  if (action === "regenerate") {
-    prepareIllustrationRegeneration(
-      item,
-      selectedImageId,
-      (await getSettings(target)).generationCount,
-    );
-  }
-  item.version++;
-  if (action === "retry" && item.batch) item.batch.version = item.version;
-  item.branchId = resolved.chat.activeBranchId;
-  item.sourceHash = illustrationSourceHash(message);
+  const generationCount =
+    action === "regenerate"
+      ? (await getSettings(target, resolved)).generationCount
+      : 1;
+  applyIllustrationAction(item, message, resolved.chat.activeBranchId, {
+    action,
+    generationCount,
+    selectedImageId,
+  });
   item.status = "queued";
   item.runId = appRunId;
   item.executor = (await usesAppIllustrationExecutor()) ? "app" : "server";
   delete item.error;
   delete item.errorDetails;
-  if (action === "rewrite") resetRewrittenIllustration(item);
 }
 
 /**
@@ -850,10 +827,12 @@ export async function queryServerIllustration(
     });
     statusQueries.set(key, task);
   }
-  return task.catch((error) => {
-    if (throwOnFailure) throw error;
-    return null;
-  });
+  return task.catch(
+    onBoundaryError((error) => {
+      if (throwOnFailure) throw error;
+      return null;
+    }),
+  );
 }
 
 /** Refreshes only an already resident slot when its server commit notification arrives. */
@@ -869,10 +848,11 @@ function isRefreshDirty(refresh: { dirty: boolean }): boolean {
 export async function refreshServerIllustration(
   target: IllustrationTarget,
 ): Promise<void> {
-  const resolved = await resolveTarget(target);
-  const item = resolved?.chat.message
-    .find((message) => message.chatId === target.messageId)
-    ?.illustrations?.find((entry) => entry.id === target.illustrationId);
+  const storage = await getSqlStorage();
+  const located = await readTargetMessage(storage, target);
+  const item = located?.message.illustrations.find(
+    (entry) => entry.id === target.illustrationId,
+  );
   if (item?.executor !== "server") return Promise.resolve();
   const key = illustrationJobKey(target);
   const pending = progressRefreshes.get(key);
@@ -909,11 +889,10 @@ function isTargetPending(target: IllustrationTarget): boolean {
 async function locateRecoverSlot(
   target: IllustrationTarget,
 ): Promise<{ message: Message; item: Illustration } | null> {
-  const resolved = await resolveTarget(target);
-  const message = resolved?.chat.message.find(
-    (entry) => entry.chatId === target.messageId,
-  );
-  const item = message?.illustrations?.find(
+  const storage = await getSqlStorage();
+  const located = await readTargetMessage(storage, target);
+  const message = located?.message;
+  const item = message?.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (!message || !item || !isIllustrationBusy(item.status)) return null;

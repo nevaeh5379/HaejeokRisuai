@@ -3,6 +3,7 @@ import * as fsSync from "node:fs";
 import { Readable } from "node:stream";
 import { z } from "zod";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
+import { readHonoJson, safeReadHonoJson } from "../../boundaries/httpJson.ts";
 import { ndjsonResponse } from "../../http/streamResponse.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import { toServerError } from "../../http/serverError.ts";
@@ -60,7 +61,7 @@ export interface AssetRouteDependencies {
   getAssetDetailsByTarget: (target: string) => Promise<AssetDetailsReport>;
   getCatalogedAssetDetails: () => Promise<CatalogedAssetDetails | null>;
   canUseAssetCatalog: () => boolean;
-  isHexPath: (value: unknown) => boolean;
+  isHexPath: (value: string) => boolean;
   deleteAssetKeysOperation: (
     keys: string[],
     target: string,
@@ -90,7 +91,7 @@ export interface AssetRouteDependencies {
   cleanLocalAssets: () => Promise<{ deleted: number; freedBytes: number }>;
 }
 
-const assetConfigUpdateSchema = z.object({
+const assetConfigUpdateSchema = z.strictObject({
   storageType: z.string().optional(),
   enabled: z.boolean().optional(),
   endpoint: z.string().optional(),
@@ -107,7 +108,7 @@ const assetConfigUpdateSchema = z.object({
   azurePort: z.union([z.number(), z.string()]).optional(),
 });
 
-const deleteAssetsBodySchema = z.object({
+const deleteAssetsBodySchema = z.strictObject({
   keys: z.array(z.string()),
   target: z.string().optional(),
 });
@@ -159,9 +160,10 @@ function registerConfigRoutes(app: Hono, deps: AssetRouteDependencies): void {
       );
     }
     try {
-      const parsed = assetConfigUpdateSchema.safeParse(
-        await c.req.json<unknown>().catch(() => undefined),
-      );
+      const parsed = await safeReadHonoJson(c, assetConfigUpdateSchema);
+      if (parsed === null) {
+        return c.json({ error: "Invalid JSON body" }, 400);
+      }
       if (!parsed.success) {
         return c.json({ error: z.prettifyError(parsed.error) }, 400);
       }
@@ -183,18 +185,9 @@ async function testAzureConfig(
   const azureConfig = deps.getAzureConfig();
   const azureMerged = {
     ...azureConfig,
-    server: optionalTrimmed(
-      typeof body.azureServer === "string" ? body.azureServer : undefined,
-      azureConfig.server,
-    ),
-    database: optionalTrimmed(
-      typeof body.azureDatabase === "string" ? body.azureDatabase : undefined,
-      azureConfig.database,
-    ),
-    user: optionalTrimmed(
-      typeof body.azureUser === "string" ? body.azureUser : undefined,
-      azureConfig.user,
-    ),
+    server: optionalTrimmed(body.azureServer, azureConfig.server),
+    database: optionalTrimmed(body.azureDatabase, azureConfig.database),
+    user: optionalTrimmed(body.azureUser, azureConfig.user),
     password:
       body.azurePassword === undefined || body.azurePassword === ""
         ? azureConfig.password
@@ -215,14 +208,9 @@ async function testStoredConfig(
   const merged = {
     ...storedConfig,
     ...body,
-    accessKeyId: optionalTrimmed(
-      typeof body.accessKeyId === "string" ? body.accessKeyId : undefined,
-      storedConfig.accessKeyId,
-    ),
+    accessKeyId: optionalTrimmed(body.accessKeyId, storedConfig.accessKeyId),
     secretAccessKey: optionalTrimmed(
-      typeof body.secretAccessKey === "string"
-        ? body.secretAccessKey
-        : undefined,
+      body.secretAccessKey,
       storedConfig.secretAccessKey,
     ),
   };
@@ -232,9 +220,10 @@ async function testStoredConfig(
 function registerTestRoute(app: Hono, deps: AssetRouteDependencies): void {
   app.post("/s3-test", deps.limiter, deps.requireAuth, async (c) => {
     try {
-      const parsed = assetConfigUpdateSchema.safeParse(
-        await c.req.json<unknown>().catch(() => undefined),
-      );
+      const parsed = await safeReadHonoJson(c, assetConfigUpdateSchema);
+      if (parsed === null) {
+        return c.json({ success: false, message: "Invalid JSON body" }, 400);
+      }
       if (!parsed.success) {
         return c.json(
           { success: false, message: z.prettifyError(parsed.error) },
@@ -298,15 +287,13 @@ function registerDeleteRoutes(app: Hono, deps: AssetRouteDependencies): void {
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const parsed = deleteAssetsBodySchema.safeParse(
-        await c.req.json<unknown>().catch(() => undefined),
-      );
-      if (!parsed.success) {
+      const body = await readHonoJson(c, deleteAssetsBodySchema);
+      if (body === null) {
         return c.json({ error: "keys must be an array of asset keys" }, 400);
       }
-      const target = parsed.data.target ? parsed.data.target : "active";
+      const target = body.target ? body.target : "active";
       return c.json(
-        await deps.deleteAssetKeysOperation(parsed.data.keys, target),
+        await deps.deleteAssetKeysOperation(body.keys, target),
       );
     },
   );
@@ -560,7 +547,7 @@ async function handleRead(
   const options = readOptions(c);
   if (!options.filePath) return c.json({ error: "File path required" }, 400);
   if (!deps.isHexPath(options.filePath)) {
-    options.filePath = String(keyToHex(options.filePath));
+    options.filePath = keyToHex(options.filePath);
   }
   const storage = deps.getAssetStorageForTarget(options.target);
   if (!storage) {

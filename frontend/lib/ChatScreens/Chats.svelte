@@ -115,7 +115,7 @@
       isSameChat &&
       totalCount > previousLength &&
       messages[messages.length - 1]?.role === "char" &&
-      autoScroll === true
+      autoScroll
     );
   }
 
@@ -135,7 +135,7 @@
    */
   function canAutoScrollToLatestMessage(wasAtBottom: boolean): boolean {
     const alwaysScroll = untrack(() => appSettings.alwaysScrollToNewMessage);
-    return !renderFromBeginning && (wasAtBottom || alwaysScroll === true);
+    return !renderFromBeginning && (wasAtBottom || alwaysScroll);
   }
 
   /**
@@ -198,7 +198,9 @@
     const currentChatRoomId = getCurrentChatRoomId();
     const isSameChat = currentChatRoomId === previousChatRoomId;
     if (!isSameChat) {
-      renderer.clear();
+      untrack(() => {
+        renderer.clear();
+      });
     }
     if (!messagesReady) {
       previousLength = 0;
@@ -218,7 +220,7 @@
           activeStreamingDisplayOptimizationMode: sharedChatStreamingMode,
         }
       : undefined;
-    void renderer.sync({
+    const syncInput = {
       messages,
       messageOffset,
       totalMessageCount: totalCount,
@@ -233,6 +235,9 @@
       character: sharedChatScreen?.character,
       chat: streamingChatFields,
       streamingDisplayOptimizationMode: sharedStreamingMode,
+    };
+    untrack(() => {
+      void renderer.sync(syncInput);
     });
 
     if (shouldReactToNewMessage) {

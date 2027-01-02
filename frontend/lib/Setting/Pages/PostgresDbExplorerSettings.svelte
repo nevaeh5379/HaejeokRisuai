@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onDestroy, onMount } from 'svelte'
     import { SvelteMap, SvelteSet } from 'svelte/reactivity'
     import {
@@ -9,6 +10,7 @@
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
+    import { readForageBytes } from 'src/ts/boundaries/media'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte'
     import { trackSettingKeys } from 'src/ts/storage/sql/storageEvents.svelte'
@@ -211,10 +213,7 @@
      */
     async function readForageThumbnail(key: string): Promise<Uint8Array | null> {
         try {
-            const data: unknown = await forageStorage.getItem(key)
-            return data instanceof Uint8Array && data.length > 0
-                ? new Uint8Array(data)
-                : null
+            return await readForageBytes(key, true)
         } catch {
             return null
         }
@@ -256,7 +255,7 @@
             tokenUsage = config.enabled ? await storage.stats.tokenUsage() : []
             remoteBotStats = config.enabled && typeof storage.stats.botChats === 'function' ? await storage.stats.botChats() : null
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             busy = false
         }

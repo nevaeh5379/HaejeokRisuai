@@ -4,7 +4,6 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { z } from "zod";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
 import {
   StorageSyncSqlRecordError,
@@ -14,7 +13,7 @@ import type {
   StorageSyncSqlRecord,
   StorageSyncSqlValidationResult,
 } from "./storageSyncSqlRecords.ts";
-import { hashReadable } from "./storageSyncStaging.ts";
+import { hashReadable, type StagedAsset } from "./storageSyncStaging.ts";
 import {
   hasErrorCode,
   requireChunkBuffer,
@@ -31,16 +30,16 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
-const sqlPlanInputSchema = z.object({
-  formatVersion: z.unknown().optional(),
-  size: z.unknown().optional(),
-  recordCount: z.unknown().optional(),
-  sha256: z.unknown().optional(),
+const sqlPlanFieldsSchema = z.strictObject({
+  formatVersion: z.number().int(),
+  size: z.number().int().nonnegative(),
+  recordCount: z.number().int().nonnegative(),
+  sha256: z.string(),
 });
+type SqlStreamPlanInput = z.infer<typeof sqlPlanFieldsSchema>;
 
-const sqlStreamProgressSchema = z.object({
-  offset: z.number().refine((n) => Number.isSafeInteger(n) && n >= 0),
-  state: z.string(),
+const persistedSqlPlanSchema = sqlPlanFieldsSchema.extend({
+  version: z.literal(1),
 });
 
 /** Failure raised while validating or staging storage-sync SQL streams. 저장소 동기화 SQL 스트림 검증·스테이징 실패. */
@@ -80,23 +79,26 @@ interface SqlStreamState extends SqlStreamPlan {
 
 /** Serialized SQL stream plan returned to API consumers. API 소비자에게 반환되는 직렬화된 SQL 스트림 플랜. */
 interface SerializedSqlPlan extends SqlStreamState {
-  status: unknown;
+  status: string | undefined;
 }
 
 /** Mutable view of the storage-sync session mutated by SQL staging. SQL 스테이징이 변경하는 저장소 동기화 세션의 가변 뷰. */
 interface SqlStagingSession {
-  id?: unknown;
-  role?: unknown;
-  status?: unknown;
-  assets?: unknown;
-  sql?: unknown;
-  sqlUploadInProgress?: unknown;
-  peerRevision?: unknown;
+  id?: string;
+  role?: "target" | "source";
+  status?: string;
+  assets?: Record<string, StagedAsset>;
+  sql?: SqlStreamState;
+  sqlUploadInProgress?: boolean;
+  peerRevision?: number | null;
 }
 
 /** Options accepted by SQL stream validation. SQL 스트림 검증 옵션. */
 interface SqlValidateOptions {
-  onRecord?: (record: StorageSyncSqlRecord, index: number) => unknown;
+  onRecord?: (
+    record: StorageSyncSqlRecord,
+    index: number,
+  ) => void | Promise<void>;
 }
 
 /** Checks whether a number is a non-negative safe integer within a bound. 범위 내 음이 아닌 안전 정수인지 확인한다. */
@@ -105,15 +107,11 @@ function isBoundedInteger(value: number, max: number): boolean {
 }
 
 /** Validates SQL stream plan fields without throwing. 예외를 던지지 않고 SQL 스트림 플랜 필드를 검증한다. */
-function parsePlanFields(input: unknown): SqlStreamPlan | null {
-  const parsed = sqlPlanInputSchema.safeParse(input);
-  if (!parsed.success) return null;
-  const formatVersion = Number(parsed.data.formatVersion);
-  const size = Number(parsed.data.size);
-  const recordCount = Number(parsed.data.recordCount);
-  const sha256Value = parsed.data.sha256;
-  const sha256 =
-    typeof sha256Value === "string" ? sha256Value.toLowerCase() : "";
+function parsePlanFields(input: SqlStreamPlanInput): SqlStreamPlan | null {
+  const formatVersion = input.formatVersion;
+  const size = input.size;
+  const recordCount = input.recordCount;
+  const sha256 = input.sha256.toLowerCase();
   if (
     formatVersion !== STORAGE_SYNC_SQL_FORMAT_VERSION ||
     !isBoundedInteger(size, MAX_SYNC_SQL_STREAM_BYTES) ||
@@ -127,7 +125,7 @@ function parsePlanFields(input: unknown): SqlStreamPlan | null {
 }
 
 /** Validates and normalizes an incoming SQL stream plan descriptor. 수신된 SQL 스트림 플랜 서술자를 검증하고 정규화한다. */
-function normalizePlan(input: unknown): SqlStreamPlan {
+function normalizePlan(input: SqlStreamPlanInput): SqlStreamPlan {
   const plan = parsePlanFields(input);
   if (!plan) {
     throw new StorageSyncSqlError("Storage sync SQL stream plan is invalid");
@@ -135,22 +133,9 @@ function normalizePlan(input: unknown): SqlStreamPlan {
   return plan;
 }
 
-/** Parses the persisted SQL stream state attached to a session. 세션에 첨부된 영속 SQL 스트림 상태를 파싱한다. */
-function parseSqlStreamState(value: unknown): SqlStreamState | null {
-  const plan = parsePlanFields(value);
-  if (!plan) return null;
-  const progress = sqlStreamProgressSchema.safeParse(value);
-  if (!progress.success) return null;
-  return {
-    ...plan,
-    offset: progress.data.offset,
-    state: progress.data.state,
-  };
-}
-
 /** Serializes the session SQL plan for API responses. API 응답용 세션 SQL 플랜을 직렬화한다. */
 function serializePlan(session: SqlStagingSession): SerializedSqlPlan {
-  const state = parseSqlStreamState(session.sql);
+  const state = session.sql;
   if (!state) {
     throw new StorageSyncSqlError(
       "Storage sync SQL stream has not been planned",
@@ -158,15 +143,6 @@ function serializePlan(session: SqlStagingSession): SerializedSqlPlan {
   }
 
   return { ...state, status: session.status };
-}
-
-/** Converts a session peer revision into the record validator option. 세션 피어 리비전을 레코드 검증기 옵션으로 변환한다. */
-function parseExpectedSourceRevision(
-  value: unknown,
-): number | null | undefined {
-  if (typeof value === "number") return value;
-  if (value === null) return null;
-  return undefined;
 }
 
 /** On-disk staging store for storage-sync SQL streams. 저장소 동기화 SQL 스트림용 디스크 스테이징 저장소. */
@@ -199,25 +175,26 @@ class StorageSyncSqlStagingStore {
 
   /** Persists the SQL plan file for a session. 세션의 SQL 플랜 파일을 영속화한다. */
   persistPlan(session: SqlStagingSession): void {
-    const state = parseSqlStreamState(session.sql);
+    const state = session.sql;
     if (!state) {
       throw new StorageSyncSqlError(
         "Storage sync SQL stream has not been planned",
       );
     }
-    writeJsonAtomic(this.planPath(requireSessionId(session)), {
+    const plan = {
       version: 1,
       formatVersion: state.formatVersion,
       size: state.size,
       recordCount: state.recordCount,
       sha256: state.sha256,
-    });
+    };
+    writeJsonAtomic(this.planPath(requireSessionId(session)), plan);
   }
 
   /** Declares and initializes a SQL stream plan for a target session. 대상 세션의 SQL 스트림 플랜을 선언하고 초기화한다. */
   async plan(
     session: SqlStagingSession,
-    input: unknown,
+    input: SqlStreamPlanInput,
   ): Promise<SerializedSqlPlan> {
     if (session.role !== "target") {
       throw new StorageSyncSqlError(
@@ -276,15 +253,13 @@ class StorageSyncSqlStagingStore {
   /** Appends a SQL stream chunk to the staged file. 스테이징된 파일에 SQL 스트림 청크를 추가한다. */
   async writeChunk(
     session: SqlStagingSession,
-    offset: unknown,
-    data: unknown,
+    offset: number,
+    data: Uint8Array,
   ): Promise<SerializedSqlPlan> {
-    const state =
-      session.role === "target" ? parseSqlStreamState(session.sql) : null;
+    const state = session.role === "target" ? session.sql : undefined;
     if (!state) {
       throw new StorageSyncSqlError("Storage sync SQL stream is not planned");
     }
-    session.sql = state;
     const buffer = requireChunkBuffer(data, "SQL", makeSqlError);
     const chunkOffset = requireChunkOffset(
       state.offset,
@@ -354,8 +329,7 @@ class StorageSyncSqlStagingStore {
     session: SqlStagingSession,
     options: SqlValidateOptions = {},
   ): Promise<StorageSyncSqlValidationResult> {
-    const state =
-      session.role === "target" ? parseSqlStreamState(session.sql) : null;
+    const state = session.role === "target" ? session.sql : undefined;
     if (!state || state.state !== "ready" || state.offset !== state.size) {
       throw new StorageSyncSqlError(
         "Storage sync SQL stream is not ready for validation",
@@ -368,9 +342,7 @@ class StorageSyncSqlStagingStore {
         this.filePath(requireSessionId(session)),
         {
           expectedRecordCount: state.recordCount,
-          expectedSourceRevision: parseExpectedSourceRevision(
-            session.peerRevision,
-          ),
+          expectedSourceRevision: session.peerRevision,
           onRecord: options.onRecord,
         },
       );
@@ -406,23 +378,23 @@ class StorageSyncSqlStagingStore {
   private async loadPersistedPlan(
     sessionId: string,
   ): Promise<SqlStreamPlan | null> {
-    let raw: unknown;
+    let text: string;
     try {
-      raw = JSON.parse(
-        await fs.promises.readFile(this.planPath(sessionId), "utf8"),
-      );
+      text = await fs.promises.readFile(this.planPath(sessionId), "utf8");
     } catch (error) {
       if (hasErrorCode(error, "ENOENT")) return null;
       await this.cleanupSql(sessionId);
       return null;
     }
-    const parsed = parseJsonObject(raw);
-    const plan = parsed && parsed.version === 1 ? parsePlanFields(parsed) : null;
-    if (!plan) {
-      await this.cleanupSql(sessionId);
-      return null;
+    try {
+      const parsed = persistedSqlPlanSchema.parse(JSON.parse(text));
+      const plan = parsePlanFields(parsed);
+      if (plan) return plan;
+    } catch {
+      // Corrupt or incompatible plan file is cleaned up below.
     }
-    return plan;
+    await this.cleanupSql(sessionId);
+    return null;
   }
 
   /** Hydrates the staged SQL file state for a validated plan. 검증된 플랜의 스테이징 SQL 파일 상태를 하이드레이션한다. */
@@ -479,5 +451,6 @@ export {
   type SerializedSqlPlan,
   type SqlStagingSession,
   type SqlStreamPlan,
+  type SqlStreamPlanInput,
   type SqlStreamState,
 };

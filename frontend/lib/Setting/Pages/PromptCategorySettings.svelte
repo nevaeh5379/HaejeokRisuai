@@ -1,9 +1,10 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { SETTINGS_DEBOUNCE_MS } from "src/ts/setting/debouncedWrite";
+    import { onDestroy, untrack } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
     import * as m from "src/paraglide/messages";
     import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-    import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -11,13 +12,11 @@
     import BotSettingsOtherSection from "./BotSettingsOtherSection.svelte";
     import BotSettingsPromptSection from "./BotSettingsPromptSection.svelte";
     import {
-        ALL_PRESET_READ_KEYS,
         ALL_PRESET_UPDATE_KEYS,
         buildPresetUpdatePatch,
         findChangedKeys,
         normalizePresetSettings,
         type BotPresetSettings,
-        type PresetSnapshot,
     } from "./BotSettingsHelpers";
 
     const promptCategorySettingKeys = [
@@ -42,24 +41,29 @@
     }
 
     /**
-     * Applies a partial update to the active preset, creating or selecting one if absent.
-     * 활성 프리셋에 부분 업데이트를 적용하며, 없으면 생성하거나 선택함.
+     * Applies a partial update to the active preset (or an explicit target preset), creating or selecting one if absent.
+     * 활성 프리셋(또는 명시된 대상 프리셋)에 부분 업데이트를 적용하며, 없으면 생성하거나 선택함.
      *
      * @param patch - Partial preset update to persist. 저장할 부분 프리셋 업데이트.
+     * @param targetPresetId - Optional explicit preset ID to update directly. 직접 업데이트할 선택적 프리셋 ID.
      */
-    async function updateActivePreset(patch: PresetUpdate): Promise<void> {
+    async function updateActivePreset(patch: PresetUpdate, targetPresetId?: string): Promise<void> {
         if (Object.keys(patch).length === 0) return;
         const sql = await getSqlStorage();
+        if (targetPresetId) {
+            await sql.preset.update(targetPresetId, patch);
+            return;
+        }
         let active = await sql.preset.active.get();
         if (!active) {
             const first = await sql.preset.list({ offset: 0, limit: 1 });
             if (first.length === 0) {
-                active = await sql.preset.create(activePresetMeta.name || "Default");
+                active = await sql.preset.create(activePreset.name || "Default");
             } else {
                 active = sql.preset.ref(first[0].id);
             }
             await sql.preset.active.set(active.id);
-            activePresetMeta = { ...activePresetMeta, id: active.id };
+            activePreset.id = active.id;
         }
         await active.update(patch);
     }
@@ -122,7 +126,7 @@
             pendingSettingKeys.add(key);
         }
         if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
-        settingsSaveTimer = setTimeout(flushSettingsSave, 150);
+        settingsSaveTimer = setTimeout(flushSettingsSave, SETTINGS_DEBOUNCE_MS);
     });
 
     const activePresetQuery = createSqlQuery({
@@ -137,106 +141,102 @@
             }
             if (!targetId) {
                 return {
-                    id: null,
+                    id: "",
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
-    let activePreset = $state<BotPresetSettings>(normalizePresetSettings(createPresetSettings()));
-    let activePresetMeta = $state<{ id: string | null; name: string; image: string }>({
-        id: null,
-        name: "",
-        image: "",
-    });
-    const presetMeta = $derived({
-        activeImage: activePresetMeta.image,
-        activeName: activePresetMeta.name,
-    });
+    let activePreset = $state<BotPresetSettings>(normalizePresetSettings(presetSchema.parse({})));
     let presetInitialized = $state(false);
-    let lastPresetSnapshot: PresetSnapshot | null = null;
+    let lastPresetSnapshot: BotPresetSettings | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
-    const pendingPresetKeys = new SvelteSet<keyof PresetUpdate>();
+    let pendingPresetTargetId = "";
+    const pendingPresetKeys = new SvelteSet<keyof BotPresetSettings>();
 
     $effect(() => {
-        if (presetInitialized) return;
         const data = activePresetQuery.data;
         if (!data) return;
-        const normalized = normalizePresetSettings(data.settings);
-        activePreset = normalized;
-        activePresetMeta = { id: data.id, name: data.name, image: data.image };
-        lastPresetSnapshot = {
-            ...$state.snapshot(normalized),
-            name: data.name,
-            image: data.image,
-        };
-        presetInitialized = true;
+        untrack(() => {
+            if (presetInitialized && data.id === activePreset.id) return;
+            if (presetInitialized) {
+                flushPresetSave(true);
+            }
+            const normalized = normalizePresetSettings(data.settings, {
+                id: data.id,
+                name: data.name,
+                image: data.image,
+            });
+            activePreset = normalized;
+            lastPresetSnapshot = $state.snapshot(normalized);
+            presetInitialized = true;
+        });
     });
 
     /**
      * Immediately persists all pending active preset changes and clears any scheduled debounce timer.
      * 대기 중인 모든 활성 프리셋 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리함.
+     *
+     * @param discardIfUnbound - When `true`, discards pending writes if no preset ID was bound during editing (prevents overwriting a newly active preset on switch). `true`이면 편집 중 바인딩된 프리셋 ID가 없을 때 대기 중인 쓰기를 폐기함(전환 시 새 활성 프리셋 덮어쓰기 방지).
      */
-    function flushPresetSave(): void {
+    function flushPresetSave(discardIfUnbound = false): void {
         if (presetSaveTimer) {
             clearTimeout(presetSaveTimer);
             presetSaveTimer = null;
         }
+        const targetPresetId = pendingPresetTargetId;
+        pendingPresetTargetId = "";
         if (pendingPresetKeys.size === 0) return;
         const keys = [...pendingPresetKeys];
         pendingPresetKeys.clear();
-        const current: PresetSnapshot = {
-            ...$state.snapshot(activePreset),
-            name: activePresetMeta.name,
-            image: activePresetMeta.image,
-        };
+        if (!targetPresetId && discardIfUnbound) return;
+        const current = $state.snapshot(activePreset);
         const patch = buildPresetUpdatePatch(current, keys);
         if (Object.keys(patch).length === 0) return;
-        void updateActivePreset(patch);
+        void updateActivePreset(patch, targetPresetId || undefined);
     }
 
     $effect(() => {
         if (!presetInitialized) return;
         const previous = lastPresetSnapshot;
         if (previous === null) return;
-        const snapshot = $state.snapshot(activePreset);
-        const currentPatch: PresetSnapshot = {
-            ...snapshot,
-            name: activePresetMeta.name,
-            image: activePresetMeta.image,
-        };
+        const currentPatch = $state.snapshot(activePreset);
         const changed = findChangedKeys(previous, currentPatch, ALL_PRESET_UPDATE_KEYS);
         if (changed.length === 0) return;
         lastPresetSnapshot = currentPatch;
+        pendingPresetTargetId = currentPatch.id;
         for (const key of changed) {
             pendingPresetKeys.add(key);
         }
         if (presetSaveTimer) clearTimeout(presetSaveTimer);
-        presetSaveTimer = setTimeout(flushPresetSave, 150);
+        presetSaveTimer = setTimeout(() => flushPresetSave(), SETTINGS_DEBOUNCE_MS);
     });
 
     /**
-     * Records a saved preset icon in local state and resets the preset snapshot.
-     * 저장된 프리셋 아이콘을 로컬 상태에 기록하고 프리셋 스냅샷을 재설정함.
+     * Records a saved preset icon in local state and resets the preset snapshot when the target preset is still active.
+     * 대상 프리셋이 여전히 활성 상태일 때 저장된 프리셋 아이콘을 로컬 상태에 기록하고 프리셋 스냅샷을 재설정함.
      *
      * @param data - Data URL of the resized icon. 조정된 아이콘의 데이터 URL.
+     * @param targetPresetId - Preset ID captured when icon selection began. 아이콘 선택 시작 시 캡처된 프리셋 ID.
      */
-    function handlePresetIconSaved(data: string): void {
-        activePresetMeta = { ...activePresetMeta, image: data };
-        lastPresetSnapshot = {
-            ...$state.snapshot(activePreset),
-            name: activePresetMeta.name,
-            image: data,
-        };
+    function handlePresetIconSaved(data: string, targetPresetId: string): void {
+        if (activePreset.id !== targetPresetId) return;
+        activePreset.image = data;
+        lastPresetSnapshot = $state.snapshot(activePreset);
     }
 
     onDestroy(() => {
@@ -331,7 +331,6 @@
         bind:additionalParams={appSettings.additionalParams}
         bind:activePreset
         isLegacy={submenu === -1}
-        {presetMeta}
         {updateActivePreset}
         onIconSaved={handlePresetIconSaved}
     />

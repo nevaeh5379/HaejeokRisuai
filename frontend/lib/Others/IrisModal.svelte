@@ -1,10 +1,10 @@
 <script lang="ts">
 
+    import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-    import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+    import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { fade, fly } from "svelte/transition";
     import { onMount } from "svelte";
     import IrisImage from "../../etc/Airisu.webp";
@@ -78,13 +78,6 @@ import { fade, fly } from "svelte/transition";
     });
     const languageCode = $derived(settings.language || "en");
 
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
@@ -98,15 +91,20 @@ import { fade, fly } from "svelte/transition";
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
@@ -224,10 +222,11 @@ import { fade, fly } from "svelte/transition";
     }
 
     function saveDialogue() {
-        forageInstance.setItem("current_dialogue", safeStructuredClone(dialogue)).catch((e) => {
-
-            console.warn("Failed to save dialogue to localforage.", e);
-        });
+        forageInstance.setItem("current_dialogue", safeStructuredClone(dialogue)).catch(
+            onBoundaryError((e) => {
+                console.warn("Failed to save dialogue to localforage.", e);
+            }),
+        );
     }
 
     async function submitUserInput() {
@@ -300,7 +299,8 @@ import { fade, fly } from "svelte/transition";
         if(res.type === 'success') {
             pushDialogue({speaker: 'Iris', text: res.result});
         } else {
-            void alertError("Failed to get response from LLM: " + res.result);
+            const detail = res.type === 'fail' ? res.result : res.type;
+            void alertError("Failed to get response from LLM: " + detail);
             dialogue.pop();
         }
     }

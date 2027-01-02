@@ -1,28 +1,48 @@
 import { Buffer } from "buffer";
-import { parseJsonObject } from "../jsonValue.ts";
+import { parseAndInjectComfyWorkflow } from "../boundaries/comfyWorkflow.ts";
 import {
+  comfyHistoryResponseSchema,
+  comfyPromptResponseSchema,
+  falImageResponseSchema,
   getComfyGenerationConfig,
-  parseComfyHistoryItem,
+  openAIImageResponseSchema,
   randomInt,
   readCharacterImageBase64,
   rethrowAsError,
-  responseObject,
   sleep,
   throwProviderError,
   toPngDataUrl,
-  type ComfyConfig,
+  webUiImageResponseSchema,
   type ComfyHistoryItem,
+  type ComfyPromptRequestBody,
+  type DallEImageRequestBody,
+  type FalRequestBody,
   type ImageGenerationContext,
   type ImageGenerationResponseData,
   type ImageGenerationResult,
   type ImageGenerationRuntime,
   type ImageGenerationSettings,
   type NAIImgConfig,
-  type NAIImgConfigV4CharCaption,
-  type NAIImgConfigV4NegativePrompt,
-  type NAIImgConfigV4Prompt,
   type NAIVibeEncoding,
+  type NovelAIDirectorReference,
+  type NovelAIImageRequestBody,
+  type NovelAIParameters,
+  type NovelAIRequest,
+  type OpenAICompatibleImageRequestBody,
+  type WebUiTxt2ImgRequestBody,
 } from "./imageGeneration.ts";
+
+export type {
+  ComfyPromptRequestBody,
+  DallEImageRequestBody,
+  FalRequestBody,
+  NovelAIDirectorReference,
+  NovelAIImageRequestBody,
+  NovelAIParameters,
+  NovelAIRequest,
+  OpenAICompatibleImageRequestBody,
+  WebUiTxt2ImgRequestBody,
+};
 
 // ---------------------------------------------------------------------------
 // Stable Diffusion WebUI
@@ -40,104 +60,38 @@ export async function generateWithWebUi(
   const uri = new URL(db.webUiUrl);
   uri.pathname = "/sdapi/v1/txt2img";
   return rethrowAsError(async () => {
+    const body: WebUiTxt2ImgRequestBody = {
+      width: db.sdConfig.width,
+      height: db.sdConfig.height,
+      seed: -1,
+      steps: db.sdSteps,
+      cfg_scale: db.sdCFG,
+      prompt,
+      negative_prompt: negativePrompt,
+      sampler_name: db.sdConfig.sampler_name,
+      enable_hr: db.sdConfig.enable_hr,
+      denoising_strength: db.sdConfig.denoising_strength,
+      hr_scale: db.sdConfig.hr_scale,
+      hr_upscaler: db.sdConfig.hr_upscaler,
+    };
     const response = await fetchJson(uri.toString(), {
-      body: {
-        width: db.sdConfig.width,
-        height: db.sdConfig.height,
-        seed: -1,
-        steps: db.sdSteps,
-        cfg_scale: db.sdCFG,
-        prompt,
-        negative_prompt: negativePrompt,
-        sampler_name: db.sdConfig.sampler_name,
-        enable_hr: db.sdConfig.enable_hr,
-        denoising_strength: db.sdConfig.denoising_strength,
-        hr_scale: db.sdConfig.hr_scale,
-        hr_upscaler: db.sdConfig.hr_upscaler,
-      },
+      body,
       headers: {
         "Content-Type": "application/json",
       },
     });
-    const data = responseObject(response.data);
-    const images = data?.images;
-    if (!Array.isArray(images) || typeof images[0] !== "string") {
+    const parsed = webUiImageResponseSchema.safeParse(response.data);
+    const image = parsed.success ? parsed.data.images[0] : undefined;
+    if (!image) {
       throwProviderError(JSON.stringify(response.data));
     }
-    return toPngDataUrl(images[0]);
+    return toPngDataUrl(image);
   });
 }
 
 // ---------------------------------------------------------------------------
 // NovelAI
 // ---------------------------------------------------------------------------
-
-type NovelAIDirectorReference = {
-  caption: {
-    base_caption: string;
-    char_captions: NAIImgConfigV4CharCaption[];
-  };
-  legacy_uc: boolean;
-};
-
-type NovelAIParameters = {
-  params_version: number;
-  add_original_image: boolean;
-  cfg_rescale: number;
-  controlnet_strength: number;
-  dynamic_thresholding: boolean;
-  n_samples: number;
-  width: number;
-  height: number;
-  sampler: string;
-  steps: number;
-  scale: number;
-  negative_prompt: string;
-  sm?: boolean;
-  sm_dyn?: boolean;
-  noise_schedule: string;
-  normalize_reference_strength_multiple: boolean;
-  ucPreset: number;
-  uncond_scale: number;
-  qualityToggle: boolean;
-  legacy_v3_extend: boolean;
-  legacy: boolean;
-  autoSmea: boolean;
-  use_coords: boolean;
-  legacy_uc: boolean;
-  v4_prompt: NAIImgConfigV4Prompt;
-  v4_negative_prompt: NAIImgConfigV4NegativePrompt;
-  reference_image_multiple: string[];
-  reference_strength_multiple: number[];
-  image?: string;
-  strength?: number;
-  noise?: number;
-  seed: number;
-  extra_noise_seed: number;
-  prefer_brownian: boolean;
-  deliberate_euler_ancestral_bug: boolean;
-  skip_cfg_above_sigma: number | null;
-  director_reference_images: string[];
-  director_reference_descriptions: NovelAIDirectorReference[];
-  director_reference_information_extracted: number[];
-  director_reference_strength_values: number[];
-};
-
-/**
- * Request shape sent to the NovelAI image endpoint.
- *
- * 한국어: NovelAI 이미지 엔드포인트로 보내는 요청 형태.
- */
-type NovelAIRequest = {
-  body: {
-    input: string;
-    model: string;
-    action?: string;
-    parameters: NovelAIParameters;
-  };
-  headers: Record<string, string>;
-  rawResponse: boolean;
-};
 
 /** V2/V3 model families that accept SMEA and decrisp. / SMEA·decrisp를 지원하는 V2·V3 모델 계열. */
 const NAI_SMEA_MODELS = [
@@ -322,7 +276,7 @@ function applyNovelAIVarietyPlus(
  *
  * 한국어: 사용할 vibe 인코딩 묶음을 명시 선택값 또는 현재 모델에서 추론해 결정하는 함수.
  */
-function resolveNovelAIVibeModelKey(
+function selectNovelAIVibeModelKey(
   config: NAIImgConfig,
   model: string,
 ): string | null {
@@ -362,7 +316,7 @@ function applyNovelAIVibeReference(
 ): void {
   if (config.reference_mode !== "vibe" || !config.vibe_data) return;
   const vibeData = config.vibe_data;
-  const modelKey = resolveNovelAIVibeModelKey(config, model);
+  const modelKey = selectNovelAIVibeModelKey(config, model);
   const encodings =
     modelKey !== null ? vibeData.encodings[modelKey] : undefined;
   if (!encodings) return;
@@ -481,13 +435,9 @@ export async function generateWithNovelAI(
  * 한국어: OpenAI 이미지 응답의 첫 `b64_json` 그림을 PNG 데이터 URL로 추출하는 함수.
  */
 function readOpenAIImageResponse(data: ImageGenerationResponseData): string {
-  const root = responseObject(data);
-  const items = root?.data;
-  const base64 =
-    Array.isArray(items) && items.length > 0
-      ? responseObject(items[0])?.b64_json
-      : undefined;
-  if (typeof base64 !== "string" || !base64) {
+  const parsed = openAIImageResponseSchema.safeParse(data);
+  const base64 = parsed.success ? parsed.data.data[0]?.b64_json : undefined;
+  if (!base64) {
     throwProviderError(JSON.stringify(data));
   }
   return toPngDataUrl(base64);
@@ -502,16 +452,17 @@ export async function generateWithDallE(
   context: ImageGenerationContext,
 ): Promise<ImageGenerationResult> {
   const { db, fetchJson, prompt } = context;
+  const body: DallEImageRequestBody = {
+    prompt,
+    model: "dall-e-3",
+    response_format: "b64_json",
+    style: "natural",
+    quality: db.dallEQuality || "standard",
+  };
   const response = await fetchJson(
     "https://api.openai.com/v1/images/generations",
     {
-      body: {
-        prompt,
-        model: "dall-e-3",
-        response_format: "b64_json",
-        style: "natural",
-        quality: db.dallEQuality || "standard",
-      },
+      body,
       headers: {
         Authorization: "Bearer " + db.openAIKey,
       },
@@ -531,13 +482,7 @@ export async function generateWithOpenAICompatible(
   const { db, fetchJson, prompt } = context;
   const config = db.openaiCompatImage;
   if (!config.url) throwProviderError("OpenAI Compatible API URL is not set");
-  const body: {
-    prompt: string;
-    response_format: "b64_json";
-    size: string;
-    quality: string;
-    model?: string;
-  } = {
+  const body: OpenAICompatibleImageRequestBody = {
     prompt,
     response_format: "b64_json",
     size: config.size || "1024x1024",
@@ -591,7 +536,7 @@ function buildStabilityFormData(
  *
  * 한국어: 선택한 모델의 Stability 엔드포인트를 결정하며, core·ultra 외에는 SD3를 사용하는 함수.
  */
-function resolveStabilityEndpoint(model: string): string {
+function selectStabilityEndpoint(model: string): string {
   let path = "sd3";
   if (model === "core") path = "core";
   else if (model === "ultra") path = "ultra";
@@ -608,7 +553,7 @@ export async function generateWithStability(
 ): Promise<ImageGenerationResult> {
   const { db, fetchNative, prompt, negativePrompt } = context;
   const response = await fetchNative(
-    resolveStabilityEndpoint(db.stabilityModel),
+    selectStabilityEndpoint(db.stabilityModel),
     {
       body: buildStabilityFormData(db, prompt, negativePrompt),
       headers: {
@@ -655,12 +600,6 @@ export function createComfyUrlBuilder(
   };
 }
 
-type ComfyWorkflowNode = {
-  inputs: Record<string, string | number>;
-};
-
-type ComfyWorkflowGraph = Record<string, ComfyWorkflowNode>;
-
 /**
  * Writes the prompts into a parsed ComfyUI workflow in place.
  *
@@ -672,68 +611,6 @@ type ComfyWorkflowGraph = Record<string, ComfyWorkflowNode>;
  * 한국어: 기존 방식은 설정한 노드 입력에 기록. 현재 방식은 모든 문자열 입력의
  * `{{risu_prompt}}`·`{{risu_neg}}` 자리 표시자를 치환하고 숫자형 `seed` 입력을 새로 뽑음.
  */
-interface InjectComfyPromptsOptions {
-  workflow: ComfyWorkflowGraph;
-  legacy: boolean;
-  config: ComfyConfig;
-  prompt: string;
-  negativePrompt: string;
-}
-
-function injectComfyPrompts(options: InjectComfyPromptsOptions): void {
-  const { workflow, legacy, config, prompt, negativePrompt } = options;
-  if (legacy) {
-    workflow[config.posNodeID].inputs[config.posInputName] = prompt;
-    workflow[config.negNodeID].inputs[config.negInputName] = negativePrompt;
-    return;
-  }
-  for (const node of Object.values(workflow)) {
-    for (const inputName of Object.keys(node.inputs)) {
-      let input = node.inputs[inputName];
-      if (typeof input === "string") {
-        input = input.replaceAll("{{risu_prompt}}", prompt);
-        input = input.replaceAll("{{risu_neg}}", negativePrompt);
-      }
-      if (inputName === "seed" && typeof input === "number") {
-        input = randomInt(0, 999_999_999);
-      }
-
-      node.inputs[inputName] = input;
-    }
-  }
-}
-
-function parseWorkflowInputs(
-  value: unknown,
-): ComfyWorkflowNode["inputs"] | null {
-  const inputs = parseJsonObject(value);
-  if (!inputs) return null;
-  const result: ComfyWorkflowNode["inputs"] = {};
-  for (const [inputKey, input] of Object.entries(inputs)) {
-    if (
-      (typeof input !== "string" && typeof input !== "number") ||
-      (typeof input === "number" && !Number.isFinite(input))
-    ) {
-      return null;
-    }
-    result[inputKey] = input;
-  }
-  return result;
-}
-
-function parseComfyWorkflow(value: unknown): ComfyWorkflowGraph | null {
-  const root = parseJsonObject(value);
-  if (!root) return null;
-  const result: ComfyWorkflowGraph = {};
-  for (const [key, nodeValue] of Object.entries(root)) {
-    const node = parseJsonObject(nodeValue);
-    const inputs = node ? parseWorkflowInputs(node.inputs) : null;
-    if (!inputs) return null;
-    result[key] = { inputs };
-  }
-  return result;
-}
-
 /**
  * Polls ComfyUI history until the queued prompt appears or the timeout elapses.
  *
@@ -751,12 +628,16 @@ async function waitForComfyHistoryItem(
       headers: { "Content-Type": "application/json" },
       method: "GET",
     });
-    const body: unknown = JSON.parse(await response.text());
-    const item = responseObject(body)?.[promptId];
-    if (item) {
-      const historyItem = parseComfyHistoryItem(item);
-      if (historyItem) return historyItem;
+    let historyItem: ComfyHistoryItem | undefined;
+    try {
+      const parsed = comfyHistoryResponseSchema.safeParse(
+        JSON.parse(await response.text()),
+      );
+      if (parsed.success) historyItem = parsed.data[promptId];
+    } catch {
+      historyItem = undefined;
     }
+    if (historyItem) return historyItem;
     if (Date.now() - startTime >= timeoutMs) {
       throwProviderError("Error: Image generation took longer than expected.");
     }
@@ -814,26 +695,29 @@ export async function generateWithComfyUi(
   const createUrl = createComfyUrlBuilder(db.comfyUiUrl);
   return rethrowAsError(async () => {
     const config = getComfyGenerationConfig(db.comfyConfig);
-    const parsedWorkflow: unknown = JSON.parse(config.workflow);
-    const workflow = parseComfyWorkflow(parsedWorkflow);
+    const workflow = parseAndInjectComfyWorkflow(config.workflow, {
+      legacy,
+      posNodeID: db.comfyConfig.posNodeID,
+      posInputName: db.comfyConfig.posInputName,
+      negNodeID: db.comfyConfig.negNodeID,
+      negInputName: db.comfyConfig.negInputName,
+      prompt,
+      negativePrompt,
+      nextSeed: () => randomInt(0, 999_999_999),
+    });
     if (!workflow) {
       throwProviderError("ComfyUI workflow is invalid");
     }
-    injectComfyPrompts({
-      workflow,
-      legacy,
-      config: db.comfyConfig,
-      prompt,
-      negativePrompt,
-    });
     const queued = await fetchJson(createUrl("/prompt"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: { prompt: workflow },
     });
-    const queuedData = responseObject(queued.data);
-    const promptId = queuedData?.prompt_id;
-    if (typeof promptId !== "string" || !promptId) {
+    const queuedParsed = comfyPromptResponseSchema.safeParse(queued.data);
+    const promptId = queuedParsed.success
+      ? queuedParsed.data.prompt_id
+      : undefined;
+    if (!promptId) {
       throwProviderError("ComfyUI did not return a prompt id");
     }
     const historyItem = await waitForComfyHistoryItem(
@@ -872,7 +756,7 @@ export function rejectKeiProvider(): Promise<ImageGenerationResult> {
  *
  * 한국어: Civitai `urn:`·`civitai:` LoRA 식별자를 SafeTensor 직접 다운로드 주소로 바꾸는 함수.
  */
-function resolveFalLoraPath(loraPath: string): string {
+function buildFalLoraPath(loraPath: string): string {
   if (!loraPath.startsWith("urn:") && !loraPath.startsWith("civitai:")) {
     return loraPath;
   }
@@ -880,20 +764,6 @@ function resolveFalLoraPath(loraPath: string): string {
   const id = loraPath.split("@").pop();
   return `https://civitai.com/api/download/models/${id}?type=Model&format=SafeTensor`;
 }
-
-type FalRequestBody = {
-  prompt: string;
-  enable_safety_checker?: boolean;
-  sync_mode: boolean;
-  image_size: {
-    width: number;
-    height: number;
-  };
-  loras?: Array<{
-    path: string;
-    scale: number;
-  }>;
-};
 
 /**
  * Builds the fal.ai request body with model-specific LoRA and safety-checker handling.
@@ -916,7 +786,7 @@ function buildFalRequestBody(
   if (db.falModel === "fal-ai/flux-lora") {
     body.loras = [
       {
-        path: resolveFalLoraPath(db.falLora),
+        path: buildFalLoraPath(db.falLora),
         scale: db.falLoraScale,
       },
     ];
@@ -945,13 +815,11 @@ export async function generateWithFal(
     method: "POST",
     body: buildFalRequestBody(db, prompt),
   });
-  const responseData = responseObject(response.data);
-  const responseImages = responseData?.images;
-  const image =
-    Array.isArray(responseImages) && responseImages.length > 0
-      ? responseObject(responseImages[0])?.url
-      : undefined;
-  if (typeof image !== "string" || !image) {
+  const responseData = falImageResponseSchema.safeParse(response.data);
+  const image = responseData.success
+    ? responseData.data.images[0]?.url
+    : undefined;
+  if (!image) {
     throwProviderError(JSON.stringify(response.data));
   }
   const downloaded = await fetchJson(image, {

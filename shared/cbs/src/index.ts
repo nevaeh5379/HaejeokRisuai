@@ -8,15 +8,6 @@ export {
 export { CbsContext, type CbsRoomInfo } from "./context";
 export { createAllCbsEntries } from "./functions";
 export {
-  parseJsonArrayText,
-  parseJsonObject,
-  parseJsonObjectText,
-  parseJsonValue,
-  type JsonObject,
-  type JsonPrimitive,
-  type JsonValue,
-} from "./json";
-export {
   defaultCBSRegisterArg,
   getDefaultCbsRegistry,
   registerCBS,
@@ -41,6 +32,9 @@ export {
   type CbsChatFields,
   type CbsChatTarget,
   type CbsConditions,
+  type CbsArray,
+  type CbsDict,
+  type CbsPrimitive,
   type CbsGroupCharacter,
   type CbsLoreBook,
   type CbsMessage,
@@ -56,6 +50,10 @@ export {
   encodeBase64,
   makeArray,
   parseArray,
+  parseCbsArrayText,
+  parseCbsContainerText,
+  parseCbsDictText,
+  parseCbsValueText,
   parseDict,
   pickHashRand,
   risuEscape,

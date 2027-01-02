@@ -735,6 +735,9 @@
   "noPluginSelected": "Modell als Plugin ausgewählt, aber kein Plugin ausgewählt",
   "text": "Text",
   "UISize": "Chat Textgröße",
+  "updateChannel": "Update-Kanal",
+  "updateStable": "Stabil",
+  "updateBuild": "Entwicklung",
   "newVersion": "Update gefunden, möchten Sie installieren?",
   "remindLaterQuestion": "Wann soll ich Sie erinnern?",
   "remindIgnore": "Ignorieren",
@@ -1611,5 +1614,9 @@
   "settingsSectionChat": "Chat",
   "settingsSectionInterface": "Oberfläche",
   "settingsSectionSystem": "System",
-  "pluginCustomSettings": "Benutzerdefinierte Plugin-Einstellungen"
+  "pluginCustomSettings": "Benutzerdefinierte Plugin-Einstellungen",
+  "mcp": "MCP",
+  "importMcp": "MCP importieren",
+  "noMcps": "Keine MCP-Server installiert",
+  "chatMcpInfo": "MCP-Server für diesen Chat oder Charakter aktivieren oder deaktivieren."
 }

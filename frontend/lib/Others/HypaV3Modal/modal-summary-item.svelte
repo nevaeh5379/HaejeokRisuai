@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { tick, untrack } from "svelte";
   import {
     LanguagesIcon,
@@ -22,6 +23,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
   import type {
     SummaryItemState,
     ExpandedMessageState,
@@ -107,7 +109,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       const chatId = activeSelection.chatId;
       if (!chatId) return [];
       const sql = await getSqlStorage();
-      return sql.message.list(chatId);
+      return loadChatMessages(sql, chatId);
     },
   });
   const messages = $derived(messagesQuery.data ?? []);
@@ -176,7 +178,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     try {
       return await translateHTML(text, false, "", -1, regenerate);
     } catch (error) {
-      return `Translation failed: ${error}`;
+      return `Translation failed: ${describeBoundaryError(error)}`;
     }
   }
 
@@ -237,7 +239,20 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       const firstMessage = await getFirstMessage();
 
       if (!firstMessage) return null;
-      const firstMsg: Message = { role: "char", data: firstMessage };
+      const firstMsg: Message = {
+        chatId: "first",
+        illustrations: [],
+        role: "char",
+        data: firstMessage,
+        saying: "",
+        time: 0,
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
+      };
       return shouldProcess
         ? await processRegexScript(firstMsg, -1)
         : firstMsg;

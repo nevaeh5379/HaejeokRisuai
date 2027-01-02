@@ -1,19 +1,21 @@
 import { z } from "zod";
+import { positiveSafeIntegerSchema } from "../../../../../shared/protocol/domain/primitives.ts";
 import {
-  SQL_DATABASE_VENDORS,
-  SQL_RUNTIME_STATUSES,
-} from "../../../../../shared/protocol/storageConfig.ts";
+  dbVendorSchema,
+  sqlStorageRuntimeSchema,
+  sqlVendorConnectionParamsSchema,
+} from "../../../../../shared/protocol/domain/storageConfigSchemas.ts";
 
-export const dbVendorSchema = z.enum(SQL_DATABASE_VENDORS);
+export { dbVendorSchema };
 
-const poolMax = z.number().int().positive();
+const poolMax = positiveSafeIntegerSchema;
 
-const postgresParamsSchema = z.object({
+const postgresParamsSchema = z.strictObject({
   connectionString: z.string(),
   poolMax,
 });
 
-const oracleParamsSchema = z.object({
+const oracleParamsSchema = z.strictObject({
   user: z.string(),
   password: z.string(),
   tnsAlias: z.string(),
@@ -22,35 +24,35 @@ const oracleParamsSchema = z.object({
   poolMax,
 });
 
-const azureParamsSchema = z.object({
+const azureParamsSchema = z.strictObject({
   server: z.string(),
   database: z.string(),
   user: z.string(),
   password: z.string(),
-  port: z.number().int().positive().default(1433),
+  port: positiveSafeIntegerSchema.default(1433),
   poolMax,
 });
 
 export const dbVendorConfigSchema = z.discriminatedUnion("vendor", [
-  z.object({ vendor: z.literal("postgres"), params: postgresParamsSchema }),
-  z.object({ vendor: z.literal("oracle"), params: oracleParamsSchema }),
-  z.object({ vendor: z.literal("azure"), params: azureParamsSchema }),
+  z.strictObject({ vendor: z.literal("postgres"), params: postgresParamsSchema }),
+  z.strictObject({ vendor: z.literal("oracle"), params: oracleParamsSchema }),
+  z.strictObject({ vendor: z.literal("azure"), params: azureParamsSchema }),
 ]);
 
 const migrateSchema = z.boolean().optional().default(false);
 
 export const dbConfigUpdateRequestSchema = z.discriminatedUnion("vendor", [
-  z.object({
+  z.strictObject({
     vendor: z.literal("postgres"),
     params: postgresParamsSchema,
     migrate: migrateSchema,
   }),
-  z.object({
+  z.strictObject({
     vendor: z.literal("oracle"),
     params: oracleParamsSchema,
     migrate: migrateSchema,
   }),
-  z.object({
+  z.strictObject({
     vendor: z.literal("azure"),
     params: azureParamsSchema,
     migrate: migrateSchema,
@@ -59,7 +61,16 @@ export const dbConfigUpdateRequestSchema = z.discriminatedUnion("vendor", [
 
 export const dbConfigTestRequestSchema = dbVendorConfigSchema;
 
-export const dbConfigResponseSchema = z.object({
+/**
+ * Masked view of stored vendor connection parameters returned by `/api/db-config`.
+ * `/api/db-config`가 반환하는 저장 벤더 연결 파라미터의 마스킹 뷰 스키마.
+ */
+export const maskedDbParamsSchema = sqlVendorConnectionParamsSchema.extend({
+  hasPassword: z.boolean().optional(),
+  hasWalletPassword: z.boolean().optional(),
+});
+
+export const dbConfigResponseSchema = z.strictObject({
   success: z.literal(true).optional(),
   vendor: dbVendorSchema,
   enabled: z.boolean(),
@@ -68,24 +79,11 @@ export const dbConfigResponseSchema = z.object({
   revision: z.number().nullable(),
   initialized: z.boolean(),
   storedVendor: dbVendorSchema.nullable(),
-  params: z.record(z.string(), z.unknown()),
-  runtime: z.object({
-    status: z.enum(SQL_RUNTIME_STATUSES),
-    vendor: dbVendorSchema,
-    error: z
-      .object({
-        code: z.string(),
-        message: z.string(),
-        hint: z.string().nullable(),
-        operation: z.string(),
-        failedAt: z.string(),
-      })
-      .nullable(),
-    attemptStartedAt: z.string().nullable(),
-    readyAt: z.string().nullable(),
-  }),
+  params: maskedDbParamsSchema,
+  runtime: sqlStorageRuntimeSchema,
 });
 
+export type MaskedDbParams = z.infer<typeof maskedDbParamsSchema>;
 export type DbVendorConfig = z.infer<typeof dbVendorConfigSchema>;
 export type DbConfigUpdateRequest = z.infer<typeof dbConfigUpdateRequestSchema>;
 export type DbConfigTestRequest = z.infer<typeof dbConfigTestRequestSchema>;

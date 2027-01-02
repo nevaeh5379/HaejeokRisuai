@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useSettingsSave } from "src/ts/setting/debouncedWrite";
     import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -46,22 +47,27 @@
         colorInitialized = true;
     });
 
+    const settingsSave = useSettingsSave();
+
     /**
      * Persists or clears one nullable text color setting.
      * nullable 텍스트 색상 설정 하나를 저장하거나 삭제함.
      *
      * @param value - Color value to persist, or `null` to clear. 저장할 색상 값, 삭제 시 `null`.
      */
-    async function saveColor(value: string | null): Promise<void> {
+    function saveColor(value: string | null): void {
         currentValue = value ?? undefined;
-        const sql = await getSqlStorage();
-        if (value === null) {
-            await sql.setting.delete(field);
-        } else if (field === 'textScreenColor') {
-            await sql.setting.set('textScreenColor', value);
-        } else {
-            await sql.setting.set('textScreenBorder', value);
-        }
+        const target = field;
+        settingsSave.schedule(async () => {
+            const sql = await getSqlStorage();
+            if (value === null) {
+                await sql.setting.delete(target);
+            } else if (target === 'textScreenColor') {
+                await sql.setting.set('textScreenColor', value);
+            } else {
+                await sql.setting.set('textScreenBorder', value);
+            }
+        });
     }
 </script>
 
@@ -70,7 +76,7 @@
         <Check
             check={true}
             onChange={() => {
-                void saveColor(null);
+                saveColor(null);
             }}
             name={labelTextMap[labelKey]()}
             hiddenName
@@ -80,7 +86,7 @@
             class="style2 text-sm mr-2"
             value={currentValue}
             oninput={(e) => {
-                void saveColor(e.currentTarget.value);
+                saveColor(e.currentTarget.value);
             }}
         />
         <span>{labelTextMap[labelKey]()}</span>
@@ -90,7 +96,7 @@
         <Check
             check={false}
             onChange={() => {
-                void saveColor(defaultColor);
+                saveColor(defaultColor);
             }}
             name={labelTextMap[labelKey]()}
         />

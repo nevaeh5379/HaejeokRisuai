@@ -3,8 +3,13 @@ name: Publish Arch Repo
 on:
   workflow_call:
     inputs:
+      stable_tag:
+        description: Stable release tag (leave empty for a development build)
+        type: string
+        required: false
+        default: ""
       build_number:
-        description: GitHub release build number without the b prefix
+        description: Numeric Git commit count of the release
         required: true
         type: string
       arch:
@@ -37,8 +42,13 @@ on:
         required: false
   workflow_dispatch:
     inputs:
+      stable_tag:
+        description: Stable release tag (leave empty for a development build)
+        type: string
+        required: false
+        default: ""
       build_number:
-        description: GitHub release build number without the b prefix
+        description: Numeric Git commit count of the release
         required: true
         type: string
       arch:
@@ -60,7 +70,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: arch-repo-${{ inputs.build_number }}-${{ inputs.pkgrel }}
+  group: arch-repo-${{ inputs.stable_tag || inputs.build_number }}-${{ inputs.pkgrel }}
   cancel-in-progress: false
 
 jobs:
@@ -74,10 +84,15 @@ jobs:
         id: targets
         shell: bash
         env:
+          STABLE_TAG: ${{ inputs.stable_tag }}
           BUILD_NUMBER: ${{ inputs.build_number }}
           ARCH: ${{ inputs.arch }}
           PKGREL: ${{ inputs.pkgrel }}
         run: |
+          if [[ -n "$STABLE_TAG" && ! "$STABLE_TAG" =~ ^v[0-9]{2}\.([1-9]|1[0-2])\.[1-9][0-9]*$ ]]; then
+            echo "Invalid stable tag: $STABLE_TAG" >&2
+            exit 2
+          fi
           if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
             echo "Invalid build number: $BUILD_NUMBER" >&2
             exit 2
@@ -121,10 +136,15 @@ jobs:
       - name: Checkout release tag if available
         shell: bash
         env:
-          BUILD_TAG: b${{ inputs.build_number }}
+          BUILD_TAG: ${{ inputs.stable_tag || format('b{0}', inputs.build_number) }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           if git rev-parse --verify --quiet "refs/tags/${BUILD_TAG}" >/dev/null; then
             git checkout --detach "refs/tags/${BUILD_TAG}"
+            [[ "$(git rev-list --count HEAD)" == "$BUILD_NUMBER" ]]
+          elif [[ "$BUILD_TAG" == v* ]]; then
+            echo "Stable tag $BUILD_TAG does not exist" >&2
+            exit 1
           else
             echo "::notice::Tag ${BUILD_TAG} was not found; building from current HEAD."
           fi
@@ -150,10 +170,11 @@ jobs:
         shell: bash
         env:
           ARCH_CONTAINER_IMAGE: ${{ matrix.target.image }}
+          STABLE_TAG: ${{ inputs.stable_tag }}
           BUILD_NUMBER: ${{ inputs.build_number }}
           PKGREL: ${{ inputs.pkgrel }}
           HAEJEOK_PREBUILT_DIST_DIR: ${{ inputs.frontend_artifact != '' && format('{0}/dist-prebuilt', github.workspace) || '' }}
-          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
+          HAEJEOK_VITE_LEGAL_CONFIGURED: ${{ vars.HAEJEOK_VITE_LEGAL_CONFIGURED }}
         run: |
           chmod +x packaging/arch/build-arch-package.sh
           ./packaging/arch/build-arch-package.sh \
@@ -170,8 +191,12 @@ jobs:
 
   publish:
     name: Publish
+    concurrency:
+      group: arch-r2-publish
+      queue: max
+      cancel-in-progress: false
     needs: [prepare, build]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'failure') }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || (inputs.stable_tag == '' && needs.build.result == 'failure')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -211,7 +236,7 @@ jobs:
         if: steps.creds.outputs.configured == 'true'
         shell: bash
         run: |
-          if find "$RUNNER_TEMP/arch-incoming" -type f -name '*.pkg.tar.zst' | grep -q .; then
+          if [[ -n "$(find "$RUNNER_TEMP/arch-incoming" -type f -name '*.pkg.tar.zst' -print -quit)" ]]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::No built Arch packages were found; skipping R2 publish."
@@ -236,7 +261,7 @@ jobs:
             "s3://${R2_BUCKET}/" \
             "$REPO_DIR/" \
             --endpoint-url "$R2_ENDPOINT" \
-            --no-progress || true
+            --no-progress
 
           for arch_dir in "$RUNNER_TEMP"/arch-incoming/arch-pkg-*; do
             [ -d "$arch_dir" ] || continue

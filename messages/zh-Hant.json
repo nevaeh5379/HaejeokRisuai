@@ -756,6 +756,9 @@
   "noPluginSelected": "已選擇外掛模型，但尚未選擇外掛",
   "text": "文字",
   "UISize": "對話文字大小",
+  "updateChannel": "更新頻道",
+  "updateStable": "穩定版",
+  "updateBuild": "開發版",
   "newVersion": "發現更新，要立即安裝嗎？",
   "remindLaterQuestion": "要在什麼時候再次提醒？",
   "remindIgnore": "忽略",
@@ -1720,5 +1723,9 @@
   "settingsSectionChat": "聊天",
   "settingsSectionInterface": "介面",
   "settingsSectionSystem": "系統",
-  "pluginCustomSettings": "外掛自訂設定"
+  "pluginCustomSettings": "外掛自訂設定",
+  "mcp": "MCP",
+  "importMcp": "匯入 MCP",
+  "noMcps": "未安裝 MCP 伺服器",
+  "chatMcpInfo": "為此聊天或角色啟用或停用 MCP 伺服器。"
 }

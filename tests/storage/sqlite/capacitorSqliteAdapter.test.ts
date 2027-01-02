@@ -14,7 +14,7 @@ import {
 const MAX_TRANSPORT_CHUNK_CHARS = 256 * 1024;
 const MAX_BRIDGE_BATCH_CHARS = 256 * 1024;
 
-const streamedStatementSchema = z.object({
+const streamedStatementSchema = z.strictObject({
   sql: z.string(),
   bind: z
     .array(z.union([z.string(), z.number(), z.boolean(), z.null()]))

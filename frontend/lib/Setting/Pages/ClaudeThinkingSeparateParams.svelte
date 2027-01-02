@@ -123,6 +123,15 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     let modelInfo = $derived(getModelInfo(effectiveModel))
 
     let hasXHighEffort = $derived(modelInfo.flags.includes(LLMFlags.claudeXHighEffort))
+    let hasClaudeThinking = $derived(
+        modelInfo.flags.includes(LLMFlags.claudeThinking) ||
+        modelInfo.flags.includes(LLMFlags.claudeAdaptiveThinking)
+    )
+    let hasGeminiThinkingTokens = $derived(
+        !hasClaudeThinking &&
+        modelInfo.flags.includes(LLMFlags.geminiThinking) &&
+        modelInfo.parameters.includes('thinking_tokens')
+    )
 
     let adaptiveThinkingEffortOptions = $derived([
         { value: 'low', label: 'Low' },
@@ -139,17 +148,19 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     })
 </script>
 
+{#if hasClaudeThinking}
 <span class="text-textcolor">{m.thinkingType()}</span>
 <SelectInput bind:value={thinkingTypeBinding.value}>
     <OptionInput value="off">Off</OptionInput>
     <OptionInput value="budget">Budget (Manual Tokens)</OptionInput>
     <OptionInput value="adaptive">Adaptive</OptionInput>
 </SelectInput>
-{#if value.thinking_type === 'budget'}
-    <span class="text-textcolor">{m.thinkingTokens()}</span>
-    <SliderInput min={0} max={64000} marginBottom step={200} fixed={0} bind:value={thinkingTokensBinding.value} disableable/>
 {/if}
-{#if value.thinking_type === 'adaptive'}
+{#if (hasClaudeThinking && value.thinking_type === 'budget') || hasGeminiThinkingTokens}
+    <span class="text-textcolor">{m.thinkingTokens()}</span>
+    <SliderInput min={hasGeminiThinkingTokens ? -1 : 0} max={64000} marginBottom step={hasGeminiThinkingTokens ? 1 : 200} fixed={0} bind:value={thinkingTokensBinding.value} disableable/>
+{/if}
+{#if hasClaudeThinking && value.thinking_type === 'adaptive'}
     <span class="text-textcolor">{m.adaptiveThinkingEffort()}</span>
     <SelectInput bind:value={adaptiveThinkingEffortBinding.value}>
         {#each adaptiveThinkingEffortOptions as option (option.value)}

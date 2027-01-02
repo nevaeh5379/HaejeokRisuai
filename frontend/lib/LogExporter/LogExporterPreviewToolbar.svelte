@@ -41,7 +41,7 @@
             value={format}
             size="sm"
             className="bg-darkbg/90 backdrop-blur-md border border-darkborderc rounded-xl shadow-lg text-textcolor font-bold text-xs"
-            onchange={(e) => onFormatChange(selectOptionValue(readEventValue(e), EXPORT_FORMAT_OPTIONS, format))}
+            onchange={(e: Event) => onFormatChange(selectOptionValue(readEventValue(e), EXPORT_FORMAT_OPTIONS, format))}
         >
             {#each EXPORT_FORMAT_OPTIONS as opt (opt.value)}
                 <option value={opt.value}>{opt.label}</option>

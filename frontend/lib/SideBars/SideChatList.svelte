@@ -114,16 +114,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   const MIN_CHAT_LIST_HEIGHT = 80;
   const MIN_BOTTOM_HEIGHT = 80;
   const STORAGE_KEY = "risu_sidechat_bottom_height";
-  const FOLDER_COLORS = [
-    "red",
-    "green",
-    "blue",
-    "yellow",
-    "indigo",
-    "purple",
-    "pink",
-    "default",
-  ] as const;
+  const FOLDER_COLORS = ["red", "green", "blue", "yellow", "indigo", "purple", "pink", "default"] as const;
 
   let bottomHeight = $state(
     typeof localStorage !== "undefined"
@@ -790,9 +781,17 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
         );
         const initialMessages = memberIds.map((c) => ({
           chatId: v4(),
+          illustrations: [],
           saying: c,
           role: "char" as const,
           data: firstMessages.get(c) ?? "",
+          time: Date.now(),
+          generationInfo: {},
+          promptInfo: {},
+          name: "",
+          otherUser: false,
+          disabled: false,
+          isComment: false,
         }));
         if (chat.id) {
           await persistNewChatMessages(chaId, chat.id, initialMessages);

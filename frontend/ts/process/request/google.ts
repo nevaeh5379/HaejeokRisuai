@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
@@ -168,7 +167,7 @@ function buildGoogleTools(arg: RequestDataArgumentExtended) {
       return {
         name: tool.name,
         description: tool.description,
-        parameters: z.json().parse(simplifySchema(tool.inputSchema)),
+        parameters: simplifySchema(tool.inputSchema),
       };
     }),
   };
@@ -224,12 +223,10 @@ async function applyGoogleJsonSchema(
 ): Promise<void> {
   if (!jsonSchemaEnabled && !arg.schema) return;
   body.generation_config.response_mime_type = "application/json";
-  body.generation_config.response_schema = z.json().parse(
-    await getGeneralJSONSchema(
-      arg.schema,
-      ["$schema", "additionalProperties"],
-      await resolveRequestParserContext(arg),
-    ),
+  body.generation_config.response_schema = await getGeneralJSONSchema(
+    arg.schema,
+    ["$schema", "additionalProperties"],
+    await resolveRequestParserContext(arg),
   );
   console.log(body.generation_config.response_schema);
 }

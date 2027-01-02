@@ -1,12 +1,13 @@
 <script lang="ts">
     import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon } from '@lucide/svelte'
     import { SvelteSet } from 'svelte/reactivity'
-    import type { JsonObject, JsonValue } from '@risuai/protocol/json.ts'
+    import type { DbCellValue } from '../dbExplorerHelpers'
+    import type { NodePostgresTableRow } from '../types'
     import { readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
-        beforeRow: JsonObject | null
-        afterRow: JsonObject | null
+        beforeRow: NodePostgresTableRow | null
+        afterRow: NodePostgresTableRow | null
         operation: 'INSERT' | 'UPDATE' | 'DELETE'
     }
 
@@ -27,29 +28,25 @@
     interface FieldDiff {
         key: string
         status: 'added' | 'removed' | 'modified' | 'unchanged'
-        beforeVal: unknown
-        afterVal: unknown
+        beforeVal: DbCellValue | undefined
+        afterVal: DbCellValue | undefined
         beforeStr: string
         afterStr: string
         isComplex: boolean
     }
 
     interface FieldValues {
-        beforeVal: JsonValue | undefined
-        afterVal: JsonValue | undefined
+        beforeVal: DbCellValue | undefined
+        afterVal: DbCellValue | undefined
         beforeStr: string
         afterStr: string
     }
 
-    function formatVal(val: unknown): string {
+    function formatVal(val: DbCellValue | undefined): string {
         if (val === null) return 'null'
         if (val === undefined) return 'undefined'
         if (typeof val === 'object') {
-            try {
-                return JSON.stringify(val, null, 2)
-            } catch {
-                return String(val)
-            }
+            return val.prettyJson
         }
         return String(val)
     }
@@ -99,8 +96,8 @@
      */
     function createFieldDiff(
         key: string,
-        before: JsonObject | null,
-        after: JsonObject | null,
+        before: NodePostgresTableRow | null,
+        after: NodePostgresTableRow | null,
         op: Props['operation']
     ): FieldDiff {
         const beforeVal = readRowValue(before, key)

@@ -18,7 +18,7 @@ export class FilterCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
-      const array = ctx.parseArray(args[0]);
+      const array = Array.from(ctx.parseArray(args[0]));
       const filterTypes = ["all", "nonempty", "unique"];
       let filterType = filterTypes.indexOf(args[1]);
       if (filterType === -1) filterType = 0;

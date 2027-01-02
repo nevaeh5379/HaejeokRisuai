@@ -17,6 +17,10 @@ import { isCapacitor, isTauri } from "src/ts/core/platform";
 import { forageStorage } from "../../../core/globalApi.svelte";
 import type { LocalBackupSource } from "@risuai/backup-core/container/importSource";
 import {
+  createBackupErrorCallback,
+} from "../../../boundaries/backup";
+import { describeBoundaryError } from "../../../boundaries/error";
+import {
   reportLocalBackupRestoreProgress,
   usesRemoteBackupApi,
 } from "./shared";
@@ -168,7 +172,7 @@ export async function restoreLocalBackupFile(file: File) {
  * 로컬 백업 선택용 숨김 브라우저 파일 입력 오픈.
  */
 class BrowserFilePicker {
-  private readonly onError: (error: unknown) => void;
+  private readonly onError: (error: Error) => void;
 
   /**
    * Creates a hidden browser file picker with an error handler.
@@ -176,7 +180,7 @@ class BrowserFilePicker {
    *
    * @param onError - Callback invoked when restoring the selected file fails. 선택 파일 복원 실패 시 호출할 콜백.
    */
-  constructor(onError: (error: unknown) => void) {
+  constructor(onError: (error: Error) => void) {
     this.onError = onError;
   }
 
@@ -215,7 +219,7 @@ class BrowserFilePicker {
     try {
       await restoreLocalBackupFile(file);
     } catch (error) {
-      this.onError(error);
+      createBackupErrorCallback(this.onError)(error);
     }
   }
 }
@@ -226,9 +230,9 @@ class BrowserFilePicker {
  *
  * @param error - Thrown error value. 발생한 오류 값.
  */
-function reportLoadFailure(error: unknown): void {
+function reportLoadFailure(error: Error): void {
   console.error(error);
-  const detail = error instanceof Error ? error.message : `${error}`;
+  const detail = describeBoundaryError(error, String(error));
   void alertError(
     `Failed to load local backup: ${detail}\nCheck the server console or logs for details.`,
   );
@@ -270,6 +274,8 @@ export async function LoadLocalBackup(): Promise<void> {
     }
     new BrowserFilePicker(reportLoadFailure).open();
   } catch (error) {
-    reportLoadFailure(error);
+    reportLoadFailure(
+      error instanceof Error ? error : new Error(String(error)),
+    );
   }
 }

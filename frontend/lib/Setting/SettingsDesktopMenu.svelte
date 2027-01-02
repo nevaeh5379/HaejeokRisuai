@@ -25,6 +25,7 @@
     SmileIcon,
     SparkleIcon,
     Volume2Icon,
+    WaypointsIcon,
   } from "@lucide/svelte";
   import * as m from "src/paraglide/messages";
   import {
@@ -376,6 +377,18 @@
     >
       <PackageIcon size={17} class="shrink-0" />
       <span class="truncate">{m.modules()}</span>
+    </button>
+    <button
+      class="{menuBtnBase} {$SettingsMenuIndex === 20
+        ? menuBtnActive
+        : menuBtnInactive}"
+      onclick={() => {
+        $SettingsMenuIndex = 20;
+      }}
+      data-testid="settings-mcp-button"
+    >
+      <WaypointsIcon size={17} class="shrink-0" />
+      <span class="truncate">{m.mcp()}</span>
     </button>
   {/if}
 

@@ -1,5 +1,6 @@
 import { writable } from "svelte/store";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 
 /** Drafts and debounce belong to editing sessions, never to the SQL store. */
 export class AuthorNoteEditor {
@@ -80,11 +81,12 @@ export class AuthorNoteEditor {
         this.saved = draft;
         this.error = null;
       })
-      .catch((error: unknown) => {
-        this.error =
-          error instanceof Error ? error : new Error(String(error));
-        throw this.error;
-      })
+      .catch(
+        onBoundaryError((error) => {
+          this.error = error;
+          throw this.error;
+        }),
+      )
       .finally(() => {
         this.pending = null;
         this.notify();

@@ -283,7 +283,7 @@ export class LocalChatExecutor implements ChatExecutor {
       session.maxContextTokens,
       session.tokenizer,
     );
-    if (plan.ok === false) {
+    if (!plan.ok) {
       setup.throwError(
         m.errors_toomuchtoken() +
           "\n\nAt token rechecking. Required Tokens: " +

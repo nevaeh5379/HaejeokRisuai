@@ -1,10 +1,8 @@
 import type { Kysely } from "kysely";
 import type { customscript } from "../../../shared/protocol/domain/database.ts";
-import { customScriptSchema } from "../../common/domainSchemas.ts";
-import { withProperty } from "../../common/fieldProjection.ts";
+import { applyScriptPatch } from "../../common/fieldProjection.ts";
+import { normalizeScripts } from "../../common/settingNormalization.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
-import type { JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
@@ -16,17 +14,6 @@ import {
 } from "./settingCore.ts";
 
 const GLOBAL_SCRIPT_SETTING_KEY = "globalscript";
-
-function normalizeScripts(raw: unknown): customscript[] {
-  const list = asUnknownArray(raw);
-  if (list === null) return [];
-  const scripts: customscript[] = [];
-  for (const entry of list) {
-    if (entry === null || typeof entry !== "object") continue;
-    scripts.push(customScriptSchema.parse(entry));
-  }
-  return scripts;
-}
 
 /**
  * Counts global regex scripts.
@@ -113,17 +100,7 @@ export async function updateScript(
     );
     assertValidIndex(position, scripts.length, "script");
 
-    let updated: customscript = { ...scripts[position] };
-    const entries: Array<[string, JsonValue | undefined]> =
-      Object.entries(patch);
-    for (const [key, value] of entries) {
-      if (value === undefined) {
-        Reflect.deleteProperty(updated, key);
-      } else {
-        updated = withProperty(updated, key, value);
-      }
-    }
-    scripts[position] = updated;
+    scripts[position] = applyScriptPatch(scripts[position], patch);
 
     const rev = await beginRevision(trx, "script:update");
     onRevision?.(rev);

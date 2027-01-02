@@ -15,12 +15,12 @@ export const LOCAL_BACKUP_EXPORT_DEFAULT_FRAGMENT_RECORDS = 128;
 export const LOCAL_BACKUP_EXPORT_MAX_PAGE_SIZE = 500;
 
 export interface LocalBackupExportServiceCreateInput {
-  mode?: unknown;
-  pageSize?: unknown;
-  fragmentRecords?: unknown;
+  mode?: string;
+  pageSize?: string | number;
+  fragmentRecords?: string | number;
 }
 
-export interface LocalBackupExportAdapter<TContext = unknown> {
+export interface LocalBackupExportAdapter<TContext = undefined> {
   stream(
     job: LocalBackupExportJob,
     context: TContext,
@@ -29,7 +29,7 @@ export interface LocalBackupExportAdapter<TContext = unknown> {
 }
 
 function normalizeInteger(
-  value: unknown,
+  value: string | number | undefined,
   fallback: number,
   min: number,
   max: number,
@@ -39,11 +39,11 @@ function normalizeInteger(
   return Math.max(min, Math.min(max, Math.round(numeric)));
 }
 
-function normalizeMode(value: unknown): LocalBackupMode {
+function normalizeMode(value: string | undefined): LocalBackupMode {
   return value === "compatible" || value === "partial" ? value : "native";
 }
 
-export class LocalBackupExportService<TContext = unknown> {
+export class LocalBackupExportService<TContext = undefined> {
   readonly jobs: LocalBackupExportJobStore;
   private readonly adapter: LocalBackupExportAdapter<TContext>;
   constructor(

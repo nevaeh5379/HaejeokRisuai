@@ -1,0 +1,10 @@
+services:
+  risuai:
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    name: ${HAEJEOK_PROXY_NETWORK:?Set HAEJEOK_PROXY_NETWORK}
+    external: true

@@ -14,14 +14,16 @@ import {
   type BulkAssetStorage,
 } from "./bulkWriteProtocol.ts";
 
-const readBulkBodySchema = z.object({
-  filePaths: z.unknown().optional(),
-  prefix: z.unknown().optional(),
-  thumb: z.unknown().optional(),
-  size: z.unknown().optional(),
-  width: z.unknown().optional(),
-  height: z.unknown().optional(),
+const readBulkBodySchema = z.strictObject({
+  filePaths: z.array(z.string()).optional(),
+  prefix: z.string().optional(),
+  thumb: z.boolean().optional(),
+  size: z.string().optional(),
+  width: z.union([z.number(), z.string()]).optional(),
+  height: z.union([z.number(), z.string()]).optional(),
 });
+
+type ReadBulkBody = z.infer<typeof readBulkBodySchema>;
 
 /** Dependencies for the bulk asset routes. 벌크 자산 라우트의 의존성. */
 export interface BulkRouteDependencies {
@@ -32,7 +34,7 @@ export interface BulkRouteDependencies {
     storage: BulkAssetStorage,
     prefix: string,
   ) => Promise<{ keys: string[]; source: string }>;
-  isHexPath: (value: unknown) => boolean;
+  isHexPath: (value: string) => boolean;
   upsertAssetCatalogEntries: (entries: import("../../serverTypes.ts").AssetEntry[]) => Promise<void>;
   writeContentType: string;
   readPrefetchConcurrency: number;
@@ -44,37 +46,6 @@ export interface BulkRouteDependencies {
   createProtocolError: (message: string) => Error;
 }
 
-interface ReadBulkBody {
-  filePaths: unknown;
-  prefix: unknown;
-  thumb: unknown;
-  size: unknown;
-  width: unknown;
-  height: unknown;
-}
-
-function readBody(value: unknown): ReadBulkBody {
-  const parsed = readBulkBodySchema.safeParse(value);
-  if (!parsed.success) {
-    return {
-      filePaths: undefined,
-      prefix: undefined,
-      thumb: undefined,
-      size: undefined,
-      width: undefined,
-      height: undefined,
-    };
-  }
-  return {
-    filePaths: parsed.data.filePaths,
-    prefix: parsed.data.prefix,
-    thumb: parsed.data.thumb,
-    size: parsed.data.size,
-    width: parsed.data.width,
-    height: parsed.data.height,
-  };
-}
-
 function defaultDimension(isDisplay: boolean, isThumb: boolean): number | undefined {
   if (isDisplay) return isThumb ? 768 : 512;
   return isThumb ? 128 : undefined;
@@ -82,11 +53,11 @@ function defaultDimension(isDisplay: boolean, isThumb: boolean): number | undefi
 
 function parseDimension(
   queryValue: string | undefined,
-  bodyValue: unknown,
+  bodyValue: number | string | undefined,
   isDisplay: boolean,
   isThumb: boolean,
 ): number | undefined {
-  const raw = queryValue || (typeof bodyValue === "string" || typeof bodyValue === "number" ? String(bodyValue) : "");
+  const raw = queryValue || (bodyValue !== undefined ? String(bodyValue) : "");
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed !== 0 ? parsed : defaultDimension(isDisplay, isThumb);
 }
@@ -103,9 +74,8 @@ async function resolveFilePaths(
   prefix: string,
 ): Promise<ResolvedFilePaths> {
   if (!prefix) {
-    const raw = Array.isArray(body.filePaths) ? body.filePaths : [];
     return {
-      keys: raw.flatMap((key) => (typeof key === "string" ? [key] : [])),
+      keys: body.filePaths ?? [],
       source: "storage",
     };
   }
@@ -217,8 +187,7 @@ interface ReadBulkOptions {
 }
 
 function readBulkOptions(c: Context, body: ReadBulkBody): ReadBulkOptions {
-  const prefix =
-    typeof body.prefix === "string" ? body.prefix.slice(0, 1024) : "";
+  const prefix = (body.prefix ?? "").slice(0, 1024);
   const isThumb =
     c.req.query("thumb") === "1" ||
     c.req.query("thumb") === "true" ||
@@ -251,7 +220,7 @@ function readBulkOptions(c: Context, body: ReadBulkBody): ReadBulkOptions {
 /** One prefetched bulk asset result or load error. 미리 읽은 벌크 자산 결과 또는 로드 오류. */
 type PrefetchEntry =
   | { item: string; value: AssetReadResult }
-  | { item: string; error: unknown };
+  | { item: string; error: Error };
 
 async function streamPrefetched(
   sink: ByteSink,
@@ -280,13 +249,34 @@ async function streamPrefetched(
   }
 }
 
+/**
+ * Parses an optional JSON request body with `readBulkBodySchema`, treating an empty body as `{}`.
+ * 선택적 JSON 요청 본문을 `readBulkBodySchema`로 파싱하며 빈 본문은 `{}`로 취급한다.
+ */
+async function readBulkRequestBody(
+  c: Context,
+): Promise<ReadBulkBody | Response> {
+  const rawText = await c.req.text();
+  if (rawText.trim().length === 0) return {};
+  try {
+    const parsed = readBulkBodySchema.safeParse(JSON.parse(rawText));
+    if (!parsed.success) {
+      return c.json({ error: z.prettifyError(parsed.error) }, 400);
+    }
+    return parsed.data;
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+}
+
 async function handleReadBulk(
   deps: BulkRouteDependencies,
   c: Context,
 ): Promise<Response> {
-  const body = readBody(await c.req.json<unknown>().catch(() => undefined));
+  const body = await readBulkRequestBody(c);
+  if (body instanceof Response) return body;
   const options = readBulkOptions(c, body);
-  if (!Array.isArray(body.filePaths) && !options.prefix) {
+  if (!body.filePaths && !options.prefix) {
     return c.json(
       { error: "filePaths isn't an array and prefix is missing." },
       400,
@@ -342,7 +332,7 @@ function logWriteFailure(
   deps: BulkRouteDependencies,
   accumulator: BulkWriteAccumulator,
   c: Context,
-  error: unknown,
+  error: Error,
 ): void {
   console.error(
     "[Server] write-bulk failed:",
@@ -390,9 +380,9 @@ async function handleWriteBulk(
     const written = await accumulator.finish();
     return c.json({ success: true, written });
   } catch (error) {
-    logWriteFailure(deps, accumulator, c, error);
-    await accumulator.cleanup();
     const failure = toServerError(error);
+    logWriteFailure(deps, accumulator, c, failure);
+    await accumulator.cleanup();
     if (failure.statusCode) {
       return c.json(
         { error: failure.message },

@@ -1,5 +1,5 @@
 import { Buffer } from "buffer";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
 import { parseJsonText } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
 
@@ -63,6 +63,7 @@ interface BulkStreamContext {
 
 const BULK_IMAGE_CACHE_NAME = "risu-node-bulk-images-v1";
 const BULK_IMAGE_CACHE_MAX_ENTRIES = 256;
+const bulkWriteErrorSchema = z.strictObject({ error: z.string().min(1) });
 
 function writeUint64BE(
   target: Uint8Array,
@@ -199,17 +200,20 @@ function buildBulkWriteParts(
  * (KO) 실패한 벌크 쓰기 에러를 구성하며, 서버 메시지를 우선한다.
  */
 function bulkWriteError(request: XMLHttpRequest): Error {
-  const parsedResponse = parseJsonObject(request.response);
-  const responseError = parsedResponse?.error;
-  let message =
-    typeof responseError === "string" && responseError ? responseError : "";
-  if (!message && request.responseText) {
-    const parsed = parseJsonObject(parseJsonText(request.responseText));
-    const error = parsed?.error;
-    if (typeof error === "string") message = error;
+  const fromResponse = bulkWriteErrorSchema.safeParse(request.response);
+  if (fromResponse.success && fromResponse.data.error) {
+    return new Error(fromResponse.data.error);
+  }
+  if (request.responseText) {
+    const fromText = bulkWriteErrorSchema.safeParse(
+      parseJsonText(request.responseText),
+    );
+    if (fromText.success && fromText.data.error) {
+      return new Error(fromText.data.error);
+    }
   }
 
-  return new Error(message || `setItems Error: ${request.status}`);
+  return new Error(`setItems Error: ${request.status}`);
 }
 
 /**

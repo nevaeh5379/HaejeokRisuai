@@ -10,6 +10,19 @@
     }
 </script>
 
-<Chats messages={currentCharacter.chats[0].message}
+<Chats messages={currentCharacter.chats[0].message.map((m) => ({
+    illustrations: [],
+    role: m.role,
+    data: m.data,
+    saying: m.saying ?? "",
+    chatId: m.chatId ?? "",
+    time: m.time ?? 0,
+    generationInfo: m.generationInfo ?? {},
+    promptInfo: m.promptInfo ?? {},
+    name: m.name ?? "",
+    otherUser: m.otherUser ?? false,
+    disabled: m.disabled ?? false,
+    isComment: m.isComment ?? false,
+}))}
     currentUsername="User" userIcon="" hideButtons={true}
     targetCharacterIndex={0} targetChatIndex={0} />

@@ -1,8 +1,20 @@
-import { type JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
 import type { AssetStorageTarget } from "@risuai/protocol/storageConfig.ts";
-import { parseJsonText, readJsonBody, readRequiredJsonBody } from "./jsonBody";
+import { formatBoundaryError } from "../../boundaries/jsonBody.ts";
+import {
+  errorBodySchema,
+  parseJsonText,
+  parseSchema,
+  readErrorBody,
+  readRequiredJsonBody,
+  type ErrorBody,
+} from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
+
+const assetListResponseSchema = z.strictObject({
+  error: z.string().optional(),
+  content: z.array(z.string()).optional(),
+});
 
 export interface RemoteAssetReadOptions {
   thumbnail?: boolean;
@@ -56,29 +68,6 @@ function formatStorageValueSize(byteLength: number) {
   return `${byteLength} bytes (${size.toFixed(2)} ${units[unitIndex]})`;
 }
 
-/**
- * Serializes an unknown value for error messages, returning `undefined`
- * when serialization fails or yields no text.
- *
- * 에러 메시지용 직렬화로 미지 값을 변환하며, 직렬화에 실패하거나
- * 텍스트가 없으면 `undefined`를 반환함.
- */
-function stringifyErrorValue(error: unknown): string | undefined {
-  try {
-    return JSON.stringify(error);
-  } catch {
-    return undefined;
-  }
-}
-
-function formatUnknownError(error: unknown) {
-  if (error instanceof Error) return error.message;
-
-  if (typeof error === "string") return error;
-
-  return stringifyErrorValue(error) ?? `${error}`;
-}
-
 function normalizeStorageErrorDetail(detail: string) {
   const normalized = detail
     .replace(/<br\s*\/?>/gi, "\n")
@@ -102,21 +91,24 @@ async function getStorageResponseErrorDetail(response: Response) {
   try {
     responseText = await response.text();
   } catch (error) {
-    return `Could not read the server response: ${formatUnknownError(error)}`;
+    return `Could not read the server response: ${formatBoundaryError(error)}`;
   }
 
   if (!responseText.trim()) return "";
 
-  const body = parseJsonObject(parseJsonText(responseText));
-  if (body) {
-    const details = [body.error, body.code, body.message, body.details]
-      .filter(
-        (value, index, values) =>
-          value != null && value !== "" && values.indexOf(value) === index,
-      )
-      .map((value) => formatUnknownError(value));
-    if (details.length > 0) {
-      return normalizeStorageErrorDetail(details.join(" | "));
+  const parsedBody = errorBodySchema.safeParse(
+    parseJsonText(responseText),
+  );
+  if (parsedBody.success) {
+    const { error, code, message, details } = parsedBody.data;
+    const candidates = [error, code, message, details];
+    const uniqueValues = candidates.filter(
+      (value, index, all) =>
+        value !== undefined && value !== "" && all.indexOf(value) === index,
+    );
+    if (uniqueValues.length > 0) {
+      const formatted = uniqueValues.map((value) => formatBoundaryError(value));
+      return normalizeStorageErrorDetail(formatted.join(" | "));
     }
   }
 
@@ -181,7 +173,7 @@ export class RemoteAssetClient {
       });
     } catch (error) {
       throw new Error(
-        `Node storage setItem request failed.\n${context}\nCause: ${formatUnknownError(error)}`,
+        `Node storage setItem request failed.\n${context}\nCause: ${formatBoundaryError(error)}`,
         { cause: error },
       );
     }
@@ -192,19 +184,23 @@ export class RemoteAssetClient {
           (detail ? `\nServer: ${detail}` : ""),
       );
     }
-    let body: JsonObject | null;
+    let body: ErrorBody;
     try {
-      body = parseJsonObject(await readRequiredJsonBody(response));
+      body = parseSchema(
+        errorBodySchema,
+        await readRequiredJsonBody(response),
+        "The server returned an invalid write response.",
+      );
     } catch (error) {
       throw new Error(
-        `Node storage setItem received an invalid response.\n${context}\nCause: ${formatUnknownError(error)}`,
+        `Node storage setItem received an invalid response.\n${context}\nCause: ${formatBoundaryError(error)}`,
         { cause: error },
       );
     }
-    const error = body?.error;
+    const error = body.error;
     if (error) {
       throw new Error(
-        `Node storage setItem failed.\n${context}\nServer: ${formatUnknownError(error)}`,
+        `Node storage setItem failed.\n${context}\nServer: ${error}`,
       );
     }
   }
@@ -260,14 +256,13 @@ export class RemoteAssetClient {
       headers: { "risu-auth": await this.getAuth() },
     });
     if (!response.ok) throw new Error(`listItem Error: ${response.status}`);
-    const body = parseJsonObject(await readJsonBody(response));
-    const error = body?.error;
-    if (typeof error === "string" && error) throw new Error(error);
-    const content = body?.content;
-    if (!Array.isArray(content)) return [];
-    return content.flatMap((entry) =>
-      typeof entry === "string" ? [entry] : [],
+    const body = parseSchema(
+      assetListResponseSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid asset list.",
     );
+    if (body.error) throw new Error(body.error);
+    return body.content ?? [];
   }
 
   async removeItem(key: string | string[]): Promise<void> {
@@ -280,8 +275,8 @@ export class RemoteAssetClient {
       },
     });
     if (!response.ok) throw new Error(`removeItem Error: ${response.status}`);
-    const body = parseJsonObject(await readJsonBody(response));
+    const body = await readErrorBody(response);
     const error = body?.error;
-    if (typeof error === "string" && error) throw new Error(error);
+    if (error) throw new Error(error);
   }
 }

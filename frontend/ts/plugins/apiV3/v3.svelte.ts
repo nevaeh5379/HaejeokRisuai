@@ -1,5 +1,5 @@
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import { SvelteMap } from "svelte/reactivity";
+import type { OpaqueRpcValue } from "../boundaries/rpc";
 import { createPluginServices } from "./host/services";
 import {
   getPluginDatabase,
@@ -90,7 +90,7 @@ const logger = getLogger(["haejeok", "plugin", "api"]);
 */
 
 type PluginChannelCallback = (
-  message: unknown,
+  message: OpaqueRpcValue | undefined,
   context: { sender: string; channel: string },
 ) => void | Promise<void>;
 const pluginChannel = new SvelteMap<string, PluginChannelCallback>();
@@ -219,7 +219,7 @@ const getPluginPermission = async (
       pluginName,
       permissionDesc,
     );
-  } else if (reconfirm === true) {
+  } else if (reconfirm) {
     requiresReconfirm = true;
   }
 
@@ -818,7 +818,7 @@ function postPluginChannelMessage(
   plugin: PluginMetadata,
   targetPluginName: string,
   channelName: string,
-  message: unknown,
+  message: OpaqueRpcValue | undefined,
 ): void {
   logger.debug("posting plugin channel message: {target}", {
     target: `${targetPluginName}/${channelName}`,
@@ -875,7 +875,7 @@ function buildChannelApis(context: ApiBuilderContext) {
     postPluginChannelMessage: (
       pluginName: string,
       channelName: string,
-      message: unknown,
+      message: OpaqueRpcValue | undefined,
     ) => {
       postPluginChannelMessage(plugin, pluginName, channelName, message);
     },
@@ -890,9 +890,13 @@ function buildChannelApis(context: ApiBuilderContext) {
   };
 }
 
-const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
+const makeRisuaiAPIV3 = (
+  iframe: HTMLIFrameElement,
+  plugin: PluginMetadata,
+  initialScriptHash?: Promise<string>,
+) => {
   const services = createPluginServices();
-  let scriptHash: Promise<string> | undefined;
+  let scriptHash: Promise<string> | undefined = initialScriptHash;
   const getPluginScriptHash = () =>
     (scriptHash ??= loadPluginScript(plugin.id).then(({ script }) =>
       createPluginScriptHashGetter(script, hasher)(),
@@ -929,6 +933,8 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     ...buildChannelApis(context),
   };
 };
+
+export type PluginV3Api = ReturnType<typeof makeRisuaiAPIV3>;
 
 type V3PluginInstance = {
   name: string;
@@ -971,7 +977,14 @@ export async function loadV3Plugins(plugins: PluginMetadata[]) {
     // CrashGuard: record which plugin is about to load so a renderer
     // death mid-load can blame it (Android only; no-op elsewhere).
     await crashGuard?.setLoading(plugin.name);
-    await executePluginV3(plugin);
+    try {
+      await executePluginV3(plugin);
+    } catch (error) {
+      logger.error("Failed to load V3 plugin {name}: {error}", {
+        name: plugin.name,
+        error,
+      });
+    }
   }
   // Boot finished loading plugin sandboxes. Keep the last ledger entry
   // for a grace window so an init-path runaway is still attributable,
@@ -999,6 +1012,7 @@ export async function executePluginV3(plugin: PluginMetadata) {
   }
 
   const script = (await loadPluginScript(plugin.id)).script;
+  const initialScriptHash = createPluginScriptHashGetter(script, hasher)();
   const iframe = document.createElement("iframe");
   iframe.style.display = "none";
   const loaded = new Promise<void>((resolve) => {
@@ -1012,7 +1026,9 @@ export async function executePluginV3(plugin: PluginMetadata) {
       { once: true },
     );
   });
-  const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin));
+  const host = new SandboxHost(
+    makeRisuaiAPIV3(iframe, plugin, initialScriptHash),
+  );
   v3PluginInstances.push({
     name: plugin.name,
     host,
@@ -1029,16 +1045,16 @@ export function getV3PluginInstance(name: string) {
 
 declare global {
   var __debugV3Plugin: (
-    code: string | ((...args: JsonValue[]) => unknown),
+    code: string | ((...args: never[]) => OpaqueRpcValue | void),
     pluginName?: string,
-  ) => Promise<unknown>;
+  ) => Promise<OpaqueRpcValue | undefined>;
 }
 
 globalThis.__debugV3Plugin = (
-  code: string | ((...args: JsonValue[]) => unknown),
+  code: string | ((...args: never[]) => OpaqueRpcValue | void),
   pluginName: string = "",
 ) => {
-  let debugCode: string | ((...args: JsonValue[]) => unknown) = code;
+  let debugCode: string | ((...args: never[]) => OpaqueRpcValue | void) = code;
   if (debugCode instanceof Function) {
     debugCode = `(${debugCode.toString()})()`;
   }

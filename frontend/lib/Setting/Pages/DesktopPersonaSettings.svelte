@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { usePatchSave } from "src/ts/setting/debouncedWrite";
   import * as m from "src/paraglide/messages";
   import Button from "src/lib/UI/GUI/Button.svelte";
   import Check from "src/lib/UI/GUI/CheckInput.svelte";
@@ -96,15 +97,14 @@
     personasReady = true;
   }
 
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const personaSave = usePatchSave<PersonaUpdate>(async (patch, id) => {
+    const storage = await getSqlStorage();
+    await storage.persona.update(id, patch);
+  });
   function persistSelectedPatch(patch: PersonaUpdate) {
     const id = selectedPersona.id;
     if (!id) return;
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void getSqlStorage().then((storage) => storage.persona.update(id, patch));
-    }, 150);
+    personaSave.schedule(patch, id);
   }
 
   $effect(() => {
@@ -173,7 +173,6 @@
   });
 
   onDestroy(() => {
-    if (saveTimer) clearTimeout(saveTimer);
     if (stb) {
       try {
         stb.destroy();
@@ -228,6 +227,7 @@
       const deletingId = selectedPersona.id;
       const next = personas.find((p) => p.id !== deletingId);
       const storage = await getSqlStorage();
+      await personaSave.flush();
       await storage.persona.delete(deletingId);
       if (next) {
         await changeUserPersona(next.id);

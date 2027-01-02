@@ -1,9 +1,8 @@
 #!/usr/bin/make -f
 
 DEB_HOST_ARCH ?= $(shell dpkg-architecture -qDEB_HOST_ARCH)
-PACKAGE_VERSION := $(shell dpkg-parsechangelog -SVersion)
-UPSTREAM_VERSION := $(shell printf '%s\n' '$(PACKAGE_VERSION)' | sed 's/-.*//')
-PAYLOAD := payload/HaejeokRisuai_$(UPSTREAM_VERSION)_$(DEB_HOST_ARCH).deb
+PACKAGE := $(shell dpkg-parsechangelog -SSource)
+PAYLOAD := $(wildcard payload/HaejeokRisuai_*_$(DEB_HOST_ARCH).deb)
 
 %:
 	dh $@
@@ -18,9 +17,10 @@ override_dh_auto_build:
 override_dh_auto_test:
 
 override_dh_auto_install:
-	rm -rf debian/haejeok-risuai
-	mkdir -p debian/haejeok-risuai
-	dpkg-deb -x "$(PAYLOAD)" debian/haejeok-risuai
+	rm -rf debian/$(PACKAGE)
+	mkdir -p debian/$(PACKAGE)
+	dpkg-deb -x "$(PAYLOAD)" debian/$(PACKAGE)
+	install -Dm644 /dev/null debian/$(PACKAGE)/usr/share/haejeok-risuai/package-managed
 
 override_dh_strip:
 

@@ -249,7 +249,7 @@
                 backupConfig = null
             }
             await loadTargetAssets()
-        } catch (error: unknown) {
+        } catch (error) {
             loadError = getStorageExplorerSettingsErrorMessage(error)
         } finally {
             loading = false
@@ -280,7 +280,7 @@
                 assetMap.set(key, item)
             }
             applyAnalysisResult(await runStorageAnalysis(assetMap, assetDetails))
-        } catch (err: unknown) {
+        } catch (err) {
             console.warn('Failed to load asset details for target:', viewTarget, err)
             assetDetails = {
                 storageType: viewTarget,

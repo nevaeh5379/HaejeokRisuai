@@ -1,4 +1,7 @@
-import { defaultColorScheme } from "@risuai/protocol/domain/colorScheme.ts";
+import {
+  colorSchemeSchema,
+  defaultColorScheme,
+} from "@risuai/protocol/domain/colorScheme.ts";
 import {
   changeColorScheme,
   updateColorScheme,
@@ -26,33 +29,12 @@ export const appearanceApi = {
   },
   setColorScheme: async (scheme: ColorScheme) => {
     logger.debug("setting color scheme");
-    const requiredKeys = [
-      "bgcolor",
-      "darkbg",
-      "borderc",
-      "selected",
-      "draculared",
-      "textcolor",
-      "textcolor2",
-      "darkBorderc",
-      "darkbutton",
-      "type",
-    ] as const;
-    for (const key of requiredKeys) {
-      if (typeof scheme[key] !== "string") {
-        throw new Error(`Invalid color scheme: missing or invalid '${key}'`);
-      }
-    }
-
-    const schemeType: unknown = scheme.type;
-    if (schemeType !== "light" && schemeType !== "dark") {
-      throw new Error('Invalid color scheme type: must be "light" or "dark"');
-    }
+    const parsedScheme = colorSchemeSchema.parse(scheme);
 
     const sql = await getSqlStorage();
     await sql.setting.set("colorSchemeName", "custom");
-    await sql.setting.set("customColorScheme", scheme);
-    await sql.setting.set("colorScheme", scheme);
+    await sql.setting.set("customColorScheme", parsedScheme);
+    await sql.setting.set("colorScheme", parsedScheme);
     await updateColorScheme();
   },
   getColorScheme: async () => {

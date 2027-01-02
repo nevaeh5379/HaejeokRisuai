@@ -127,8 +127,7 @@
      */
     async function loadPresetPayload(target: string): Promise<FrameUploadData | null> {
         const predata = await downloadPreset(Number(target.split(':')[1]), 'return')
-        const rawBuf: unknown = predata.buf
-        const encodedPredata = normalizeBytes(rawBuf)
+        const encodedPredata = normalizeBytes(predata.buf)
         if (!encodedPredata) return null
         const encodedPredataName = new TextEncoder().encode(predata.data.name + '.risup')
         return {

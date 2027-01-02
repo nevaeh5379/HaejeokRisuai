@@ -12,6 +12,7 @@
 import isEqual from "lodash/isEqual"
     import { sleep } from "src/ts/util/util"
     import { alertError } from "../../ts/gui/alert"
+    import { wrapChatParseError } from "src/ts/boundaries/error"
     import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions,  } from "../../ts/parser/parser.svelte"
     import { getLLMCache, translateHTML } from "../../ts/translator/translator"
     import type { CharacterRuntimeFields } from "../../ts/character/characterParseFields"
@@ -63,7 +64,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         renderRevision = 0,
         reloadKey = '',
         bodyRoot,
-        modelShortName = '',
+        modelShortName,
         renderRawStreaming = false,
         rawStreamingText = '',
         chatTarget,
@@ -386,13 +387,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param options - Original parsing options. 원래 파싱 옵션.
      * @returns Retried result, or the raw body when retries are exhausted. 재시도 결과. 재시도 소진 시 원문 본문.
      */
-    async function handleParseFailure(error: unknown, data: string, tries: number, options: MarkParsingOptions): Promise<string | undefined> {
+    async function handleParseFailure(error: Error, data: string, tries: number, options: MarkParsingOptions): Promise<string | undefined> {
         if(tries > 2){
-            const wrapped = new Error(`Error while parsing chat message: ${error instanceof Error ? error.message : String(error)}`)
-            if(error instanceof Error){
-                wrapped.stack = error.stack
-            }
-            void alertError(wrapped)
+            void alertError(error)
             return data
         }
         return markParsing({ ...options, tries: tries + 1 })
@@ -512,7 +509,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             return marked
         } catch (error) {
             //retry
-            return handleParseFailure(error, data, tries, options)
+            return handleParseFailure(wrapChatParseError(error), data, tries, options)
         }
         finally{
             translationLoadingHtml = ''
@@ -795,6 +792,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             if (illustrationMounts.has(key)) continue;
             const component = mount(IllustrationSlot, { target: host, props: {
                 target: { characterId, chatId, messageId, illustrationId: id },
+                get sourceIllustrations() { return sourceMessage?.illustrations; },
+                get hasSourceMessage() { return sourceMessage !== undefined; },
                 get width() { return illustrationWidth; },
                 get hideImages() { return appSettings.hideAllImages; },
             } });
@@ -820,16 +819,18 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         bindings: readonly IllustrationBinding[],
         rawStreaming: boolean,
     ) {
-        const hosts = new SvelteMap<string, IllustrationHost>();
-        if (root && target && !rawStreaming && bindings.length > 0) {
-            const targetPrefix = `${target.characterId}:${target.chatId}:${target.messageId}`;
-            for (const { id, index } of bindings) {
-                const host = root.querySelector(`[data-risu-illustration="${index}"]`);
-                if (host) hosts.set(`${targetPrefix}:${id}`, { id, host });
+        untrack(() => {
+            const hosts = new SvelteMap<string, IllustrationHost>();
+            if (root && target && !rawStreaming && bindings.length > 0) {
+                const targetPrefix = `${target.characterId}:${target.chatId}:${target.messageId}`;
+                for (const { id, index } of bindings) {
+                    const host = root.querySelector(`[data-risu-illustration="${index}"]`);
+                    if (host) hosts.set(`${targetPrefix}:${id}`, { id, host });
+                }
             }
-        }
-        unmountStaleIllustrations(hosts);
-        mountMissingIllustrations(hosts, target);
+            unmountStaleIllustrations(hosts);
+            mountMissingIllustrations(hosts, target);
+        });
     }
 
     $effect(() => {

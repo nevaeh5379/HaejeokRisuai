@@ -55,7 +55,7 @@ export const displayThemeSettingsItems: SettingItem[] = [
           ? [
               {
                 value: "android",
-                labelKey: "uiThemeAndroid",
+                labelKey: "uiThemeAndroid" as const,
                 label: "Android Material Theme",
               },
             ]

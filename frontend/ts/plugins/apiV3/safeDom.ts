@@ -1,6 +1,8 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import DOMPurify from "dompurify";
 import { v4 } from "uuid";
 import { tagWhitelist } from "../pluginSafeClass";
+import type { OpaqueRpcValue } from "../boundaries/rpc";
 
 type TrackedEventListener = {
   eventTarget: EventTarget;
@@ -10,7 +12,7 @@ type TrackedEventListener = {
 };
 const pluginEventListeners: TrackedEventListener[] = [];
 
-type PluginEventData = {
+export type PluginEventData = {
   type: string;
   clientX?: number;
   clientY?: number;
@@ -105,7 +107,40 @@ function normalizeStyleProperty(property: string): string {
   return /^(webkit|moz|ms|o)-/.test(kebab) ? `-${kebab}` : kebab;
 }
 
-class SafeElement {
+/**
+ * Invokes a plugin DOM or MutationObserver callback and isolates any returned
+ * Promise rejection so plugin callback failures do not leak into the global
+ * `unhandledrejection` handler and flood the app with error modals.
+ * 플러그인 DOM 또는 MutationObserver 콜백을 호출하고 반환된 Promise 거부를
+ * 격리하여 플러그인 콜백 실패가 전역 `unhandledrejection` 핸들러로 새어
+ * 앱에 오류 모달을 띄우지 않도록 함.
+ *
+ * @param callback - Plugin callback function to invoke. 호출할 플러그인 콜백 함수.
+ * @param arg - Argument passed to the callback. 콜백에 전달할 인자.
+ * @param context - Diagnostic label describing the callback source. 콜백 출처를 설명하는 진단 라벨.
+ */
+function invokePluginDomCallback<T>(
+  callback: (
+    arg: T,
+  ) => void | Promise<void> | Promise<OpaqueRpcValue | undefined>,
+  arg: T,
+  context: string,
+): void {
+  try {
+    const result = callback(arg);
+    if (result instanceof Promise) {
+      void result.catch(
+        onBoundaryError((error) => {
+          console.error(`[Plugin ${context}] Unhandled callback rejection:`, error);
+        }),
+      );
+    }
+  } catch (error) {
+    console.error(`[Plugin ${context}] Callback threw synchronously:`, error);
+  }
+}
+
+export class SafeElement {
   #element: HTMLElement;
   #eventTarget: EventTarget; // Differs from #element for SafeDocument
   __classType = "REMOTE_REQUIRED" as const;
@@ -223,7 +258,7 @@ class SafeElement {
     this.#element.childNodes.forEach((node) => {
       if (node instanceof HTMLElement) children.push(new SafeElement(node));
     });
-    return new SafeClassArray<SafeElement>(children);
+    return new SafeElementArray(children);
   }
   public getParent(): SafeElement | null {
     if (this.#element.parentElement) {
@@ -262,7 +297,7 @@ class SafeElement {
     nodeList.forEach((node) => {
       if (node instanceof HTMLElement) elements.push(new SafeElement(node));
     });
-    return new SafeClassArray<SafeElement>(elements);
+    return new SafeElementArray(elements);
   }
   public querySelector(selector: string): SafeElement | null {
     const element = this.#element.querySelector(selector);
@@ -332,7 +367,11 @@ class SafeElement {
         this.#trackListener(
           type,
           (event: Event) => {
-            listener(trimPluginEvent(event));
+            invokePluginDomCallback(
+              listener,
+              trimPluginEvent(event),
+              `event:${type}`,
+            );
           },
           realOptions,
         ),
@@ -348,7 +387,11 @@ class SafeElement {
             // cryptographic sampling and the modulo/scaling bias CodeQL warns about.
             const delay = Math.floor(Math.random() * 100); // 0-99 ms
             setTimeout(() => {
-              listener(trimPluginEvent(event));
+              invokePluginDomCallback(
+                listener,
+                trimPluginEvent(event),
+                `event:${type}`,
+              );
             }, delay);
           },
           realOptions,
@@ -393,20 +436,23 @@ export class SafeDocument extends SafeElement {
     super(document.documentElement, document);
   }
   createElement(tagName: string): SafeElement {
-    let normalizedTagName = tagName.toLowerCase();
-    if (!tagWhitelist.includes(normalizedTagName)) {
+    const normalizedTagName = tagName.toLowerCase();
+    const allowedTagName = tagWhitelist.find(
+      (allowed) => allowed === normalizedTagName,
+    );
+    if (allowedTagName === undefined) {
       console.warn(
         `Creation of <${tagName}> elements is restricted. Creating a <div> instead.`,
       );
-      normalizedTagName = "div";
     }
-    if (normalizedTagName === "a") {
+    const safeTagName = allowedTagName ?? "div";
+    if (safeTagName === "a") {
       console.warn(
         `<a> can be created but href attribute cannot be set directly for security reasons. Use .createAnchorElement(href: string) to create safe anchor elements.`,
       );
     }
 
-    const element = document.createElement(normalizedTagName);
+    const element = document.createElement(safeTagName);
     return new SafeElement(element);
   }
   createAnchorElement(href: string): SafeElement {
@@ -434,7 +480,7 @@ type SafeMutationRecordObject = {
   addedNodes: SafeElement[];
 };
 
-class SafeClassArray<T> {
+export class SafeClassArray<T> {
   #items: T[];
   __classType = "REMOTE_REQUIRED" as const;
   constructor(items: T[] = []) {
@@ -451,15 +497,19 @@ class SafeClassArray<T> {
   }
 }
 
-class SafeMutationRecord {
+export class SafeElementArray extends SafeClassArray<SafeElement> {}
+
+export class SafeMutationRecordArray extends SafeClassArray<SafeMutationRecord> {}
+
+export class SafeMutationRecord {
   __classType = "REMOTE_REQUIRED" as const;
   #type: string;
   #target: SafeElement;
-  #addedNodes: SafeClassArray<SafeElement>;
+  #addedNodes: SafeElementArray;
   constructor(type: string, target: SafeElement, addedNodes: SafeElement[]) {
     this.#type = type;
     this.#target = target;
-    this.#addedNodes = new SafeClassArray<SafeElement>(addedNodes);
+    this.#addedNodes = new SafeElementArray(addedNodes);
   }
   getType(): string {
     return this.#type;
@@ -505,14 +555,14 @@ export class SafeMutationObserver {
         },
       );
 
-      const safeClassed = new SafeClassArray<SafeMutationRecord>([]);
+      const safeClassed = new SafeMutationRecordArray([]);
       for (const record of safeMutations) {
         safeClassed.push(
           new SafeMutationRecord(record.type, record.target, record.addedNodes),
         );
       }
 
-      callback(safeClassed);
+      invokePluginDomCallback(callback, safeClassed, "MutationObserver");
     });
   }
 

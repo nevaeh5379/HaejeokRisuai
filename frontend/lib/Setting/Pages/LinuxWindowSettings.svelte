@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useRootSettingsSave } from "src/ts/setting/settingsSave";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
     import * as m from "src/paraglide/messages";
@@ -23,7 +24,7 @@
 
     $effect(() => {
         requested = settingsQuery.data?.linuxWindowDecoration ?? "ssd";
-        opacity = settingsQuery.data?.linuxCsdSidebarOpacity ?? 94;
+        if (!settingsSave.pending) opacity = settingsQuery.data?.linuxCsdSidebarOpacity ?? 94;
     });
 
     /**
@@ -65,16 +66,17 @@
         ]);
     }
 
+    const settingsSave = useRootSettingsSave();
+
     /**
      * Saves the Linux CSD sidebar opacity setting.
      * Linux CSD 사이드바 불투명도 설정을 저장함.
      *
      * @param value - Opacity percentage to persist. 저장할 불투명도 백분율.
      */
-    async function updateOpacity(value: number) {
+    function updateOpacity(value: number) {
         opacity = value;
-        const sql = await getSqlStorage();
-        await sql.setting.set("linuxCsdSidebarOpacity", value);
+        settingsSave.set("linuxCsdSidebarOpacity", value);
     }
 </script>
 
@@ -100,7 +102,7 @@
             step={1}
             customText={`${opacity}%`}
             bind:value={() => opacity, (value: number) => {
-                void updateOpacity(value);
+                updateOpacity(value);
             }}
         />
     </div>

@@ -2,9 +2,9 @@ import { errorMessage, errorName, errorStatusCode } from "./assetErrorInfo.ts";
 import type { S3ClientType, S3Sdk } from "./assetS3Client.ts";
 import type { S3ConnectionTestResult } from "./assetStorageTypes.ts";
 
-/** Reads a config value as text, defaulting to the empty string. 설정 값을 텍스트로 읽으며 기본값은 빈 문자열이다. */
-export function optionalText(value: unknown): string {
-  return typeof value === "string" ? value : "";
+/** Reads an optional string config value, defaulting to empty string. 선택적 문자열 설정 값을 읽으며 기본값은 빈 문자열이다. */
+export function optionalText(value?: string): string {
+  return value ?? "";
 }
 
 /** S3 credentials resolved from environment variables. 환경 변수에서 해석된 S3 자격 증명. */
@@ -51,7 +51,7 @@ async function handleMissingBucket(
       bucketExists: true,
       message: `Successfully connected to S3 and automatically created bucket "${bucket}".`,
     };
-  } catch (createError: unknown) {
+  } catch (createError) {
     return {
       success: false,
       bucketExists: false,
@@ -74,7 +74,7 @@ export async function probeBucketAccess(
       bucketExists: true,
       message: `Successfully connected to S3. Bucket "${bucket}" is accessible.`,
     };
-  } catch (headError: unknown) {
+  } catch (headError) {
     if (
       errorName(headError) === "NotFound" ||
       errorStatusCode(headError) === 404
@@ -89,7 +89,7 @@ export async function probeBucketAccess(
 
 /** Formats a failed S3 connection attempt into a test result. 실패한 S3 연결 시도를 테스트 결과로 포맷한다. */
 export function formatConnectionFailure(
-  error: unknown,
+  error: Error,
 ): S3ConnectionTestResult {
   let msg = errorMessage(error);
   if (msg.includes("Could not load credentials from any providers")) {

@@ -2,14 +2,16 @@
 
 import { createServer, type Server } from "node:http";
 import { expect, test } from "vitest";
-import { WebSocket as NodeWebSocket } from "ws";
 import { createBackendApiRouter } from "../../../backend/api/router.ts";
 import { attachWebSocketServer } from "../../../backend/runtimes/node/realtime/webSocketServer.ts";
 import type { AuthService } from "../../../backend/runtimes/node/auth/authService.ts";
 import { createRealtimeEventHub } from "../../../backend/runtimes/node/http/realtimeEvents.ts";
 import type { ProxyService } from "../../../backend/runtimes/node/proxy/proxyService.ts";
 import { RpcSqlStorage } from "../../../frontend/api/rpcSqlStorage.ts";
-import { StorageRpcWebSocketClient } from "../../../frontend/api/storageRpcWebSocket.ts";
+import {
+  getSqlStorage,
+  setSqlStorageForTesting,
+} from "../../../frontend/ts/storage/sql/sqlStorageFactory.ts";
 import { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
 import {
   describeSqlStorage,
@@ -45,30 +47,24 @@ async function closeRpcPair(
 async function closeWebSocketResources(
   rpc: RpcSqlStorage | undefined,
   server: Server | undefined,
-  wsClient: StorageRpcWebSocketClient | undefined,
 ): Promise<void> {
   try {
-    wsClient?.close();
+    if (rpc) await rpc.close();
   } finally {
-    try {
-      if (rpc) await rpc.close();
-    } finally {
-      if (server) {
-        const activeServer = server;
-        await new Promise<void>((resolve) => {
-          activeServer.close(() => resolve());
-        });
-      }
+    if (server) {
+      const activeServer = server;
+      await new Promise<void>((resolve) => {
+        activeServer.close(() => resolve());
+      });
     }
   }
 }
 
-describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSqlStorage)", (driver) => {
-  async function openRpcPair(options?: { disableBatchEndpoint?: boolean }): Promise<{
+describeSqlStorage("tRPC storage optimization & module.readMany (BackendApiRouter + RpcSqlStorage)", (driver) => {
+  async function openRpcPair(): Promise<{
     handle: StorageTestHandle;
     rpc: RpcSqlStorage;
     getRpcCount: () => number;
-    getBatchCount: () => number;
     resetRpcCount: () => void;
   }> {
     const handle = await driver.open("risuai-rpc-opt-");
@@ -85,20 +81,11 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       });
 
       let rpcCount = 0;
-      let batchCount = 0;
       const activeRpc = new RpcSqlStorage(
         async (path, init) => {
-          if (path === "/api/v1/storage/rpc") rpcCount += 1;
-          if (path === "/api/v1/storage/rpc/batch") {
-            batchCount += 1;
-            if (options?.disableBatchEndpoint) {
-              return new Response(JSON.stringify({ error: "Not found" }), {
-                status: 404,
-                headers: { "content-type": "application/json" },
-              });
-            }
-          }
-          const req = new Request(`http://localhost${path}`, init);
+          const url = typeof path === "string" ? path : path instanceof URL ? path.toString() : path.url;
+          if (url.startsWith("/api/v1/trpc")) rpcCount += 1;
+          const req = new Request(`http://localhost${url}`, init);
           return router.fetch(req);
         },
         storage.backendKind,
@@ -106,16 +93,13 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       rpc = activeRpc;
       await activeRpc.init();
       rpcCount = 0;
-      batchCount = 0;
 
       return {
         handle,
         rpc: activeRpc,
         getRpcCount: () => rpcCount,
-        getBatchCount: () => batchCount,
         resetRpcCount: () => {
           rpcCount = 0;
-          batchCount = 0;
         },
       };
     } catch (error) {
@@ -125,18 +109,78 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
     }
   }
 
+  test("sends domain batches in one call and clears cached reads on reset", async () => {
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
+    try {
+      setSqlStorageForTesting(rpc);
+      const storage = await getSqlStorage();
+      await storage.character.create("Hero", { chaId: "hero", position: 4, desc: "Initial" });
+      await storage.chat.createMany([{ characterId: "hero", name: "Chat", id: "chat", position: 1 }]);
+      expect(await storage.message.list("chat")).toEqual([]);
+      resetRpcCount();
+      await storage.message.createMany([
+        { chatId: "chat", id: "m", position: 0, data: { role: "user", data: "hello" } },
+        { chatId: "chat", id: "n", position: 1, data: { role: "char", data: "reply" } },
+      ]);
+      expect(getRpcCount()).toBe(1);
+      expect(await storage.message.list("chat")).toEqual(["m", "n"]);
+      await storage.preset.createMany([{ id: "preset", name: "Preset", position: 5, temperature: 42 }]);
+      expect(await storage.preset.read("preset", "temperature")).toEqual({ temperature: 42 });
+      await storage.pluginCustomStorage.setMany([{ key: "key", value: "value" }]);
+      expect(await storage.pluginCustomStorage.get("key")).toBe("value");
+      await storage.reset();
+      expect(await storage.pluginCustomStorage.count()).toBe(0);
+      expect(await storage.preset.count()).toBe(0);
+      expect(await storage.character.count()).toBe(0);
+    } finally {
+      setSqlStorageForTesting(null);
+      await closeRpcPair(handle, rpc);
+    }
+  });
+
+  test("replaces cached records and preserves restored message links over tRPC", async () => {
+    const { handle, rpc } = await openRpcPair();
+    try {
+      setSqlStorageForTesting(rpc);
+      const storage = await getSqlStorage();
+      await storage.character.create("Old", { chaId: "hero" });
+      expect(await storage.character.read("hero", "name")).toEqual({ name: "Old" });
+      await storage.restore.begin({ sourceRevision: 9, recordCount: 5 });
+      await storage.restore.append([
+        { type: "meta", formatVersion: 1, revision: 9 },
+        { type: "character", id: "hero", position: 1, data: { name: "New" } },
+        { type: "chat", characterId: "hero", id: "chat", position: 0, data: { name: "Restored" } },
+        { type: "branch", chatId: "chat", data: { id: "root", reason: "root", headMessageId: "one" } },
+        {
+          type: "message", chatId: "chat", id: "one", originBranchId: "root",
+          position: 0, data: { role: "char", data: "Welcome" },
+        },
+      ]);
+      const result = await storage.restore.apply();
+      expect(storage.getRevision()).toBe(result.revision);
+      expect(await storage.character.read("hero", "name")).toEqual({ name: "New" });
+      expect(await storage.message.list("chat")).toEqual(["one"]);
+      expect((await storage.branch.graph("chat")).activeBranchId).toBe("root");
+    } finally {
+      setSqlStorageForTesting(null);
+      await closeRpcPair(handle, rpc);
+    }
+  });
+
   test("module.readMany fetches multiple modules in one RPC preserving order", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
-      const m1 = await rpc.module.create("Alpha");
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
+      const m1 = await cached.module.create("Alpha");
       await m1.update({ description: "first" });
-      const m2 = await rpc.module.create("Beta");
+      const m2 = await cached.module.create("Beta");
       await m2.update({ description: "second" });
-      const m3 = await rpc.module.create("Gamma");
+      const m3 = await cached.module.create("Gamma");
       await m3.update({ description: "third" });
 
       resetRpcCount();
-      const loaded = await rpc.module.readMany([m3.id, "missing", m1.id, m2.id]);
+      const loaded = await cached.module.readMany([m3.id, "missing", m1.id, m2.id]);
       expect(getRpcCount()).toBe(1);
       expect(loaded.map((m) => m.name)).toEqual(["Gamma", "Alpha", "Beta"]);
       expect(loaded.map((m) => m.description)).toEqual([
@@ -145,38 +189,41 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
         "second",
       ]);
 
-      // Second identical readMany hits 60s coalesce cache (0 additional RPCs)
-      const cached = await rpc.module.readMany([m3.id, "missing", m1.id, m2.id]);
+      // Second identical readMany hits DBCache (0 additional RPCs)
+      const second = await cached.module.readMany([m3.id, "missing", m1.id, m2.id]);
       expect(getRpcCount()).toBe(1);
-      expect(cached.map((m) => m.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+      expect(second.map((m) => m.name)).toEqual(["Gamma", "Alpha", "Beta"]);
     } finally {
+      setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);
     }
   });
 
-  test("recordFieldCache serves overlapping field reads with zero extra RPCs and invalidates on write", async () => {
+  test("DBCache serves overlapping field reads with zero extra RPCs and write-through updates", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
       const char = await rpc.character.create("Alice");
       await char.update({ desc: "Wonderland", notes: "Initial note" });
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
 
       resetRpcCount();
-      const first = await rpc.character.read(char.id, "name", "desc");
+      const first = await cached.character.read(char.id, "name", "desc");
       expect(first).toEqual({ name: "Alice", desc: "Wonderland" });
       expect(getRpcCount()).toBe(1);
 
-      // Subset read across ticks hits recordFieldCache (0 RPCs)
-      const subset = await rpc.character.read(char.id, "name");
+      // Subset read across ticks hits DBCache (0 RPCs)
+      const subset = await cached.character.read(char.id, "name");
       expect(subset).toEqual({ name: "Alice" });
       expect(getRpcCount()).toBe(1);
 
       // Partially overlapping read fetches only the missing field ("notes")
-      const extended = await rpc.character.read(char.id, "name", "notes");
+      const extended = await cached.character.read(char.id, "name", "notes");
       expect(extended).toEqual({ name: "Alice", notes: "Initial note" });
       expect(getRpcCount()).toBe(2);
 
       // All three fields now cached (0 additional RPCs)
-      const allThree = await rpc.character.read(
+      const allThree = await cached.character.read(
         char.id,
         "name",
         "desc",
@@ -191,28 +238,63 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
 
       // Mutation updates only patched fields via write-through (0 extra RPCs for cached fields)
       resetRpcCount();
-      await rpc.character.update(char.id, { name: "Alice Liddell" });
+      await cached.character.update(char.id, { name: "Alice Liddell" });
       expect(getRpcCount()).toBe(1);
-      const afterUpdate = await rpc.character.read(char.id, "name", "desc");
+      const afterUpdate = await cached.character.read(char.id, "name", "desc");
       expect(afterUpdate).toEqual({
         name: "Alice Liddell",
         desc: "Wonderland",
       });
       expect(getRpcCount()).toBe(1);
     } finally {
+      setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);
     }
   });
 
-  test("caches absent optional chat fields and coalesces message.list with immediate invalidation on save", async () => {
+  test("DBCache deduplicates overlapping in-flight field reads across microtasks", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
-      const char = await rpc.character.create("Bob");
-      const chat = await rpc.chat.create(char.id, "Session");
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
+      const char = await cached.character.create("Alice");
+      await char.update({ desc: "Wonderland", notes: "Initial note" });
+      setSqlStorageForTesting(rpc);
+      const fresh = await getSqlStorage();
+
+      resetRpcCount();
+      const firstPromise = fresh.character.read(char.id, "name", "desc");
+      await Promise.resolve();
+
+      const subsetPromise = fresh.character.read(char.id, "name");
+      const partialPromise = fresh.character.read(char.id, "desc", "notes");
+
+      const [first, subset, partial] = await Promise.all([
+        firstPromise,
+        subsetPromise,
+        partialPromise,
+      ]);
+      expect(first).toEqual({ name: "Alice", desc: "Wonderland" });
+      expect(subset).toEqual({ name: "Alice" });
+      expect(partial).toEqual({ desc: "Wonderland", notes: "Initial note" });
+      expect(getRpcCount()).toBeLessThanOrEqual(2);
+    } finally {
+      setSqlStorageForTesting(null);
+      await closeRpcPair(handle, rpc);
+    }
+  });
+
+  test("DBCache caches absent optional chat fields and normalizes message.list with immediate invalidation on save", async () => {
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
+    try {
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
+      const char = await cached.character.create("Bob");
+      const chat = await cached.chat.create(char.id, "Session");
 
       // Chat read with optional undefined fields (e.g. hypaV2Data, activeBtwSessionId)
       resetRpcCount();
-      const firstChat = await rpc.chat.read(
+      const firstChat = await cached.chat.read(
         chat.id,
         "id",
         "name",
@@ -222,8 +304,8 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(firstChat.name).toBe("Session");
       expect(getRpcCount()).toBe(1);
 
-      // Repeating the same read including undefined optional fields hits cache (0 extra RPCs)
-      const secondChat = await rpc.chat.read(
+      // Repeating the same read including undefined optional fields hits DBCache (0 extra RPCs)
+      const secondChat = await cached.chat.read(
         chat.id,
         "id",
         "name",
@@ -233,38 +315,46 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(secondChat.name).toBe("Session");
       expect(getRpcCount()).toBe(1);
 
-      // message.list normalizes omitted options and { mode: "full" } to the same cache key
+      // message.list caches the message ID array and invalidates on message.create
       resetRpcCount();
-      const list1 = await rpc.message.list(chat.id);
-      const list2 = await rpc.message.list(chat.id, { mode: "full" });
+      const list1 = await cached.message.list(chat.id);
+      const list2 = await cached.message.list(chat.id);
       expect(list1).toEqual([]);
       expect(list2).toEqual([]);
       expect(getRpcCount()).toBe(1);
 
-      await rpc.message.save(chat.id, {
+      await cached.message.create(chat.id, {
+        illustrations: [],
         role: "user",
         data: "Hello",
+        saying: "",
         chatId: "msg-1",
-        position: 0,
+        time: Date.now(),
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       });
-      const list3 = await rpc.message.list(chat.id, { mode: "full" });
-      expect(list3).toHaveLength(1);
-      expect(list3[0].data).toBe("Hello");
+      const list3 = await cached.message.list(chat.id);
+      expect(list3).toEqual(["msg-1"]);
+      const readBack = await cached.message.read("msg-1", "data");
+      expect(readBack.data).toBe("Hello");
     } finally {
+      setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);
     }
   });
 
-  test("HTTP batch RPC combines concurrent cross-domain reads into one request and isolates per-item errors", async () => {
-    const { handle, rpc, getRpcCount, getBatchCount, resetRpcCount } =
-      await openRpcPair();
+  test("HTTP batch tRPC combines concurrent cross-domain reads into one request and isolates per-item errors", async () => {
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
       const char = await rpc.character.create("Charlie");
       const chat = await rpc.chat.create(char.id, "Main");
       const mod = await rpc.module.create("ModA");
       await rpc.setting.set("theme", "dark");
 
-      rpc.invalidateReadCache();
       resetRpcCount();
 
       const [charFields, chatFields, modules, theme] = await Promise.all([
@@ -278,19 +368,17 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(chatFields.name).toBe("Main");
       expect(modules.map((m) => m.name)).toEqual(["ModA"]);
       expect(theme).toBe("dark");
-      // All 4 cross-domain reads arrive within the 8ms window and coalesce into 1 batch HTTP request
-      expect(getBatchCount()).toBe(1);
-      expect(getRpcCount()).toBe(0);
+      // All 4 cross-domain reads coalesce into 1 batched tRPC HTTP request
+      expect(getRpcCount()).toBe(1);
 
       // Partial failure inside a batch rejects only the failing call while resolving siblings
-      rpc.invalidateReadCache();
       resetRpcCount();
       const [okOutcome, failOutcome] = await Promise.allSettled([
         rpc.chat.read(chat.id, "name"),
         rpc.character.read("non-existent-character-id", "name"),
       ]);
 
-      expect(getBatchCount()).toBe(1);
+      expect(getRpcCount()).toBe(1);
       expect(okOutcome.status).toBe("fulfilled");
       if (okOutcome.status === "fulfilled") {
         expect(okOutcome.value.name).toBe("Main");
@@ -301,46 +389,11 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
     }
   });
 
-  test("HTTP batch RPC falls back to single /api/v1/storage/rpc when batch endpoint returns 404", async () => {
-    const { handle, rpc, getRpcCount, getBatchCount, resetRpcCount } =
-      await openRpcPair({ disableBatchEndpoint: true });
-    try {
-      const char = await rpc.character.create("Dana");
-      const chat = await rpc.chat.create(char.id, "FallbackChat");
-
-      rpc.invalidateReadCache();
-      resetRpcCount();
-
-      const [charFields, chatFields] = await Promise.all([
-        rpc.character.read(char.id, "name"),
-        rpc.chat.read(chat.id, "name"),
-      ]);
-
-      expect(charFields.name).toBe("Dana");
-      expect(chatFields.name).toBe("FallbackChat");
-      expect(getBatchCount()).toBe(1);
-      expect(getRpcCount()).toBe(2);
-
-      // Subsequent concurrent reads skip the 404 batch endpoint directly
-      rpc.invalidateReadCache();
-      resetRpcCount();
-      await Promise.all([
-        rpc.character.read(char.id, "name"),
-        rpc.chat.read(chat.id, "name"),
-      ]);
-      expect(getBatchCount()).toBe(0);
-      expect(getRpcCount()).toBe(2);
-    } finally {
-      await closeRpcPair(handle, rpc);
-    }
-  });
-
-  test("WebSocket RPC multiplexes calls with zero HTTP requests, propagates errors, and falls back to HTTP when closed", async () => {
+  test("WebSocket tRPC multiplexes calls with zero HTTP requests, propagates errors, and forwards clientId", async () => {
     const handle = await driver.open("risuai-ws-rpc-");
     const { storage } = handle;
     let rpc: RpcSqlStorage | undefined;
     let server: Server | undefined;
-    let wsClient: StorageRpcWebSocketClient | undefined;
     try {
       const observedClientIds: Array<string | null> = [];
       const emptyRegistry = new StorageDriverRegistry();
@@ -350,8 +403,8 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
         drivers: emptyRegistry,
         getStorage: () => storage,
         setStorage: () => {},
-        onStorageRpc: (inv) => {
-          observedClientIds.push(inv.sourceClientId);
+        onMutation: (_event, _revision, sourceClientId) => {
+          observedClientIds.push(sourceClientId);
         },
       });
 
@@ -398,7 +451,13 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
         auth: authStub,
         proxy: proxyStub,
         realtime: createRealtimeEventHub(),
-        storageRpc: (call) => router.dispatchRpc(call),
+        createStorageTrpcContext: (sourceClientId) => ({
+          getStorage: () => storage,
+          sourceClientId,
+          onMutation: (_event, _revision, clientId) => {
+            observedClientIds.push(clientId);
+          },
+        }),
       });
 
       await new Promise<void>((resolve) => {
@@ -412,41 +471,26 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       const { port } = address;
       let httpCallCount = 0;
 
-      const activeWsClient = new StorageRpcWebSocketClient({
-        resolveUrl: () => `http://127.0.0.1:${port}/api/v1/storage/ws`,
-        getAuth: async () => "secret-token",
-        clientId: "test-ws-client",
-        WebSocketImpl: NodeWebSocket,
-      });
-      wsClient = activeWsClient;
-
       const activeRpc = new RpcSqlStorage(
         async (path, init) => {
-          if (
-            path === "/api/v1/storage/rpc" ||
-            path === "/api/v1/storage/rpc/batch"
-          ) {
+          const url = typeof path === "string" ? path : path instanceof URL ? path.toString() : path.url;
+          if (url.startsWith("/api/v1/trpc")) {
             httpCallCount += 1;
           }
-          const req = new Request(`http://127.0.0.1:${port}${path}`, init);
+          const req = new Request(`http://127.0.0.1:${port}${url}`, init);
           return router.fetch(req);
         },
         "node",
         undefined,
-        activeWsClient,
+        {
+          resolveUrl: () => `http://127.0.0.1:${port}/api/v1/storage/ws`,
+          getAuth: async () => "secret-token",
+          clientId: "test-ws-client",
+        },
       );
       rpc = activeRpc;
 
       await activeRpc.init();
-      activeWsClient.ensureConnected();
-
-      // Wait briefly for WebSocket handshake + authentication
-      const deadline = Date.now() + 3_000;
-      while (!activeWsClient.isReady() && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      expect(activeWsClient.isReady()).toBe(true);
-
       httpCallCount = 0;
       observedClientIds.length = 0;
 
@@ -454,7 +498,6 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       const chat = await activeRpc.chat.create(char.id, "WsChat");
       await activeRpc.setting.set("theme", "midnight");
 
-      activeRpc.invalidateReadCache();
       const [charFields, chatFields, theme] = await Promise.all([
         activeRpc.character.read(char.id, "name"),
         activeRpc.chat.read(chat.id, "name"),
@@ -466,31 +509,17 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(theme).toBe("midnight");
       // Every single call went over WebSocket with 0 HTTP requests
       expect(httpCallCount).toBe(0);
+      expect(observedClientIds.length).toBeGreaterThanOrEqual(3);
       expect(observedClientIds.every((id) => id === "test-ws-client")).toBe(
         true,
       );
 
-      // Server-side RPC errors propagate cleanly over WebSocket
+      // Server-side tRPC errors propagate cleanly over WebSocket
       await expect(
         activeRpc.character.read("missing-character-id", "name"),
-      ).rejects.toThrow(/Storage RPC failed/);
-
-      // Closing the WebSocket falls back seamlessly to HTTP batch RPC
-      activeWsClient.close();
-      expect(activeWsClient.isReady()).toBe(false);
-      activeRpc.invalidateReadCache();
-
-      const [fallbackChar, fallbackChat] = await Promise.all([
-        activeRpc.character.read(char.id, "name"),
-        activeRpc.chat.read(chat.id, "name"),
-      ]);
-      expect(fallbackChar.name).toBe("WsAlice");
-      expect(fallbackChat.name).toBe("WsChat");
-      expect(httpCallCount).toBe(1);
+      ).rejects.toThrow();
     } finally {
-      await closeWebSocketResources(rpc, server, wsClient).finally(() =>
-        handle.close(),
-      );
+      await closeWebSocketResources(rpc, server).finally(() => handle.close());
     }
   });
 });

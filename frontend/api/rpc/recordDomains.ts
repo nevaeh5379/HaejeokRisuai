@@ -1,49 +1,13 @@
-import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
-import {
-  AuthorNote,
-  type AuthorNoteFields,
-  type AuthorNoteUpdate,
-} from "../../../shared/protocol/domain/authorNote.ts";
-import {
-  Character,
-  type CharacterFields,
-  type CharacterUpdate,
-} from "../../../shared/protocol/domain/character.ts";
-import {
-  Chat,
-  type ChatFields,
-  type ChatFolder,
-  type ChatFolderUpdate,
-  type ChatUpdate,
-} from "../../../shared/protocol/domain/chat.ts";
-import {
-  GroupChat,
-  type GroupChatFields,
-  type GroupChatUpdate,
-} from "../../../shared/protocol/domain/groupChat.ts";
-import {
-  Module,
-  type ModuleFields,
-  type ModuleUpdate,
-} from "../../../shared/protocol/domain/module.ts";
-import {
-  Persona,
-  type PersonaFields,
-  type PersonaUpdate,
-} from "../../../shared/protocol/domain/persona.ts";
-import {
-  Preset,
-  type PresetFields,
-  type PresetUpdate,
-} from "../../../shared/protocol/domain/preset.ts";
+import { AuthorNote } from "../../../shared/protocol/domain/authorNote.ts";
+import { Character, type CharacterFields } from "../../../shared/protocol/domain/character.ts";
+import { Chat, type ChatFields } from "../../../shared/protocol/domain/chat.ts";
+import { GroupChat, type GroupChatFields } from "../../../shared/protocol/domain/groupChat.ts";
+import { Module, type ModuleFields } from "../../../shared/protocol/domain/module.ts";
+import { Persona, type PersonaFields } from "../../../shared/protocol/domain/persona.ts";
+import { Preset, type PresetFields } from "../../../shared/protocol/domain/preset.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
-import type {
-  RecentChat,
-  SqlCharacterListItem,
-  SqlChatListItem,
-} from "../../../shared/storage/src/sqlStorageTypes.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
-import { projectRuntimeFields } from "../../../drivers/common/fieldProjection.ts";
+import { projectFields, projectRuntimeFields } from "../../../drivers/common/fieldProjection.ts";
 import {
   authorNoteFieldsBase,
   characterFieldsBase,
@@ -53,521 +17,461 @@ import {
   personaFieldsBase,
   presetFieldsBase,
 } from "../../../drivers/common/projectionBases.ts";
-import { parseKnownSettingKeys } from "../../../drivers/common/settingKeys.ts";
-import type { RpcDomainContext } from "./domainContext.ts";
-import {
-  authorNoteFieldsSchema,
-  booleanSchema,
-  characterListSchema,
-  characterSearchListSchema,
-  chatFolderListSchema,
-  chatFolderSchema,
-  chatListSchema,
-  handleIdSchema,
-  moduleFieldsListSchema,
-  moduleFieldsSchema,
-  nullableHandleIdSchema,
-  numberSchema,
-  parseShallowObjectList,
-  personaFieldsSchema,
-  projectRowsWithChaId,
-  projectRowsWithId,
-  projectRowsWithIdAndPosition,
-  recentChatListSchema,
-  stringArraySchema,
-  toShallowJsonObject,
-} from "./wireSchemas.ts";
+import type { StorageTrpcClient } from "./trpcClient.ts";
 
 /**
- * Creates the `character` domain with batched field reads and write-through
- * handle references.
- * 필드 단위 배치 읽기와 write-through 핸들 참조를 갖춘 `character` 도메인을
- * 생성함.
+ * Projects a partial record row returned over tRPC onto `Pick<T, K>`.
+ * tRPC로 반환된 부분 레코드 행을 `Pick<T, K>`로 투영함.
+ */
+function projectRow<T extends object, K extends keyof T>(
+  base: T,
+  row: Partial<T>,
+  keys: readonly K[],
+): Pick<T, K> {
+  return projectRuntimeFields(base, row, keys);
+}
+
+/**
+ * Creates the `character` domain backed by tRPC.
+ * tRPC에 기반한 `character` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The character domain. 캐릭터 도메인.
  */
-export function createCharacterDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["character"] {
+export function createCharacterDomain(trpc: StorageTrpcClient): ISqlStorage["character"] {
   const readFields = async <K extends keyof CharacterFields>(
     id: string,
-    keys: readonly K[],
+    keys: readonly [K, ...K[]],
   ): Promise<Pick<CharacterFields, K>> =>
-    projectRuntimeFields(
+    projectRow(
       characterFieldsBase(),
-      await ctx.readRecordFields("character", id, keys),
+      await trpc.character.read.query({
+        id,
+        keys: [keys[0], ...keys.slice(1)],
+      }),
       keys,
     );
+
   const character: ISqlStorage["character"] = {
-    count: (): Promise<number> => ctx.rpc("character", "count", numberSchema),
-    list: (options): Promise<SqlCharacterListItem[]> =>
-      ctx.rpc("character", "list", characterListSchema, [options]),
-    searchByTag: (tag, limit): Promise<NodePostgresCharacterSearchResult[]> =>
-      ctx.rpc("character", "searchByTag", characterSearchListSchema, [tag, limit]),
-    searchByName: (name, limit): Promise<NodePostgresCharacterSearchResult[]> =>
-      ctx.rpc("character", "searchByName", characterSearchListSchema, [name, limit]),
-    ref: (id: string): Character =>
-      new Character(id, (...keys) => readFields(id, keys), (patch) => character.update(id, patch)),
-    load: async (id: string): Promise<Character> => {
-      await ctx.rpcVoid("character", "load", [id]);
-      return character.ref(id);
-    },
-    create: async (name: string, chaId?: string): Promise<Character> =>
-      character.ref((await ctx.rpc("character", "create", handleIdSchema, [name, chaId])).id),
-    read: (id, ...keys) => readFields(id, keys),
-    readMany: async <K extends keyof CharacterFields>(
-      ids: readonly string[],
-      keys: readonly K[],
-    ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> =>
-      projectRowsWithChaId(
-        parseShallowObjectList(await ctx.rpcRaw("character", "readMany", [ids, keys])),
-        characterFieldsBase,
-        keys,
+    count: () => trpc.character.count.query(),
+    list: (options) => trpc.character.list.query(options),
+    searchByTag: (tag, limit) => trpc.character.searchByTag.query({ tag, limit }),
+    searchByName: (name, limit) => trpc.character.searchByName.query({ name, limit }),
+    ref: (id) =>
+      new Character(
+        id,
+        <K extends keyof CharacterFields>(...keys: [K, ...K[]]) => readFields(id, keys),
+        (patch) => trpc.character.update.mutate({ id, patch }),
       ),
-    update: (id: string, patch: CharacterUpdate): Promise<void> =>
-      ctx.rpcVoid("character", "update", [id, patch]),
-    delete: (id: string): Promise<void> =>
-      ctx.rpcVoid("character", "delete", [id]),
-    position: {
-      max: (): Promise<number> => ctx.rpc("character.position", "max", numberSchema),
+    load: async (id) => character.ref((await trpc.character.load.query({ id })).id),
+    createMany: (rows) => trpc.character.createMany.mutate([...rows]),
+    create: async (name, initial) =>
+      character.ref(
+        (
+          await trpc.character.create.mutate({
+            name,
+            initial: typeof initial === "string" ? { chaId: initial } : initial,
+          })
+        ).id,
+      ),
+    read: <K extends keyof CharacterFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
+    readMany: async <K extends keyof CharacterFields>(ids: readonly string[], keys: readonly K[]) => {
+      if (ids.length === 0) return [];
+      const rows = await trpc.character.readMany.query({
+        ids: [...ids],
+        keys: [...keys],
+      });
+      return rows.map((row) => ({
+        ...projectRow(characterFieldsBase(), row, keys),
+        chaId: row.chaId,
+      }));
     },
+    update: (id, patch) => trpc.character.update.mutate({ id, patch }),
+    delete: (id) => trpc.character.delete.mutate({ id }),
+    position: { max: () => trpc.character.position.max.query() },
   };
   return character;
 }
 
 /**
- * Creates the `group` domain with batched field reads and handle references.
- * 필드 단위 배치 읽기와 핸들 참조를 갖춘 `group` 도메인을 생성함.
+ * Creates the `group` domain backed by tRPC.
+ * tRPC에 기반한 `group` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The group domain. 그룹 도메인.
  */
-export function createGroupDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["group"] {
+export function createGroupDomain(trpc: StorageTrpcClient): ISqlStorage["group"] {
+  const readFields = async <K extends keyof GroupChatFields>(
+    id: string,
+    keys: readonly [K, ...K[]],
+  ): Promise<Pick<GroupChatFields, K>> => {
+    const row = await trpc.group.read.query({
+      id,
+      keys: [keys[0], ...keys.slice(1)],
+    });
+    return projectRow(groupChatFieldsBase(), row, keys);
+  };
+
   const group: ISqlStorage["group"] = {
-    ref: (id: string): GroupChat =>
+    ref: (id) =>
       new GroupChat(
         id,
         <K extends keyof GroupChatFields>(
-          ...keys: [K, ...K[]]
-        ): Promise<Pick<GroupChatFields, K>> => group.read(id, ...keys),
-        (patch) => group.update(id, patch),
+          ...keys: readonly K[]
+        ): Promise<Pick<GroupChatFields, K>> => {
+          const first = keys.at(0);
+          if (first === undefined) {
+            return Promise.resolve(projectRow(groupChatFieldsBase(), {}, keys));
+          }
+          return readFields(id, [first, ...keys.slice(1)]);
+        },
+        (patch) => trpc.group.update.mutate({ id, patch }),
       ),
-    load: async (id: string): Promise<GroupChat> => {
-      await ctx.rpcVoid("group", "load", [id]);
-      return group.ref(id);
+    load: async (id) => {
+      const res = await trpc.group.load.query({ id });
+      return group.ref(res.id);
     },
-    create: async (name: string, chaId?: string): Promise<GroupChat> => {
-      const handle = await ctx.rpc("group", "create", handleIdSchema, [
+    createMany: (rows) => trpc.group.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.group.create.mutate({
         name,
-        chaId,
-      ]);
-      return group.ref(handle.id);
+        initial: typeof initial === "string" ? { chaId: initial } : initial,
+      });
+      return group.ref(res.id);
     },
-    read: async <K extends keyof GroupChatFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ): Promise<Pick<GroupChatFields, K>> => {
-      const raw = await ctx.readRecordFields("group", id, keys);
-      return projectRuntimeFields(groupChatFieldsBase(), raw, keys);
+    read: <K extends keyof GroupChatFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
+    readMany: async <K extends keyof GroupChatFields>(ids: readonly string[], keys: readonly K[]) => {
+      if (ids.length === 0) return [];
+      const rows = await trpc.group.readMany.query({
+        ids: [...ids],
+        keys: [...keys],
+      });
+      return rows.map((row) => ({
+        ...projectRow(groupChatFieldsBase(), row, keys),
+        chaId: row.chaId,
+      }));
     },
-    readMany: async <K extends keyof GroupChatFields>(
-      ids: readonly string[],
-      keys: readonly K[],
-    ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> => {
-      const raw = await ctx.rpcRaw("group", "readMany", [ids, keys]);
-      return projectRowsWithChaId(
-        parseShallowObjectList(raw),
-        groupChatFieldsBase,
-        keys,
-      );
-    },
-    update: (id: string, patch: GroupChatUpdate): Promise<void> =>
-      ctx.rpcVoid("group", "update", [id, patch]),
-    delete: (id: string): Promise<void> =>
-      ctx.rpcVoid("group", "delete", [id]),
+    update: (id, patch) => trpc.group.update.mutate({ id, patch }),
+    delete: (id) => trpc.group.delete.mutate({ id }),
   };
   return group;
 }
 
 /**
- * Creates the `chat` domain with batched field reads, folders, and recent
- * listing.
- * 필드 단위 배치 읽기, 폴더, 최근 목록을 갖춘 `chat` 도메인을 생성함.
+ * Creates the `chat` domain backed by tRPC.
+ * tRPC에 기반한 `chat` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The chat domain. 채팅 도메인.
  */
-export function createChatDomain(ctx: RpcDomainContext): ISqlStorage["chat"] {
-  const read = async <K extends keyof ChatFields>(
+function createChatFolderDomain(trpc: StorageTrpcClient): ISqlStorage["chat"]["folder"] {
+  return {
+    list: (characterId) => trpc.chat.folder.list.query({ characterId }),
+    create: (characterId, name, position) =>
+      trpc.chat.folder.create.mutate({ characterId, name, position }),
+    update: (characterId, folderId, patch) =>
+      trpc.chat.folder.update.mutate({ characterId, folderId, patch }),
+    delete: (characterId, folderId) => trpc.chat.folder.delete.mutate({ characterId, folderId }),
+    move: (characterId, folderId, position) =>
+      trpc.chat.folder.move.mutate({ characterId, folderId, position }),
+  };
+}
+
+/**
+ * Creates the `chat` domain backed by tRPC.
+ * tRPC에 기반한 `chat` 도메인을 생성함.
+ *
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
+ * @returns The chat domain. 채팅 도메인.
+ */
+export function createChatDomain(trpc: StorageTrpcClient): ISqlStorage["chat"] {
+  const readFields = async <K extends keyof ChatFields>(
     id: string,
-    ...keys: [K, ...K[]]
+    keys: readonly [K, ...K[]],
   ): Promise<Pick<ChatFields, K>> =>
-    projectRuntimeFields(
+    projectRow(
       chatFieldsBase(),
-      await ctx.readRecordFields("chat", id, keys),
+      await trpc.chat.read.query({ id, keys: [keys[0], ...keys.slice(1)] }),
       keys,
     );
+
   const chat: ISqlStorage["chat"] = {
-    ref: (id: string): Chat =>
-      new Chat(id, (...keys) => read(id, ...keys), (patch) => chat.update(id, patch)),
-    load: async (id: string): Promise<Chat> => {
-      await ctx.rpcVoid("chat", "load", [id]);
-      return chat.ref(id);
-    },
-    read,
-    readMany: async <K extends keyof ChatFields>(
-      ids: readonly string[],
-      keys: readonly [K, ...K[]],
-    ): Promise<Array<Pick<ChatFields, K> & { id: string }>> =>
-      projectRowsWithId(
-        parseShallowObjectList(await ctx.rpcRaw("chat", "readMany", [ids, keys])),
-        chatFieldsBase,
-        keys,
+    ref: (id) =>
+      new Chat(
+        id,
+        <K extends keyof ChatFields>(...keys: [K, ...K[]]) => readFields(id, keys),
+        (patch) => trpc.chat.update.mutate({ id, patch }),
       ),
-    update: (id: string, patch: ChatUpdate): Promise<void> =>
-      ctx.rpcVoid("chat", "update", [id, patch]),
-    count: (characterId: string): Promise<number> =>
-      ctx.rpc("chat", "count", numberSchema, [characterId]),
-    list: (characterId, options): Promise<SqlChatListItem[]> =>
-      ctx.rpc("chat", "list", chatListSchema, [characterId, options]),
-    create: async (characterId, name, position): Promise<Chat> =>
-      chat.ref((await ctx.rpc("chat", "create", handleIdSchema, [characterId, name, position])).id),
-    delete: (id: string): Promise<void> => ctx.rpcVoid("chat", "delete", [id]),
-    move: (id: string, position: number): Promise<void> =>
-      ctx.rpcVoid("chat", "move", [id, position]),
-    listRecent: (limit, activeChatId): Promise<RecentChat[]> =>
-      ctx.rpc("chat", "listRecent", recentChatListSchema, [limit, activeChatId]),
-    position: createChatPositionDomain(ctx),
-    folder: createChatFolderDomain(ctx),
+    load: async (id) => chat.ref((await trpc.chat.load.query({ id })).id),
+    read: <K extends keyof ChatFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
+    readMany: async <K extends keyof ChatFields>(ids: readonly string[], keys: readonly [K, ...K[]]) => {
+      if (ids.length === 0) return [];
+      const rows = await trpc.chat.readMany.query({
+        ids: [...ids],
+        keys: [keys[0], ...keys.slice(1)],
+      });
+      return rows.map((row) => ({
+        ...projectRow(chatFieldsBase(), row, keys),
+        id: row.id,
+      }));
+    },
+    update: (id, patch) => trpc.chat.update.mutate({ id, patch }),
+    count: (characterId) => trpc.chat.count.query({ characterId }),
+    list: (characterId, options) => trpc.chat.list.query({ characterId, options }),
+    createMany: (rows) => trpc.chat.createMany.mutate([...rows]),
+    create: async (characterId, name, initial) =>
+      chat.ref(
+        (
+          await trpc.chat.create.mutate({
+            characterId,
+            name,
+            initial: typeof initial === "number" ? { position: initial } : initial,
+          })
+        ).id,
+      ),
+    delete: (id) => trpc.chat.delete.mutate({ id }),
+    move: (id, position) => trpc.chat.move.mutate({ id, position }),
+    listRecent: (limit, activeChatId) => trpc.chat.listRecent.query({ limit, activeChatId }),
+    position: { max: (id) => trpc.chat.position.max.query({ id }) },
+    folder: createChatFolderDomain(trpc),
   };
   return chat;
 }
 
 /**
- * Creates the chat position sub-domain (max position query).
- * 채팅 위치 하위 도메인(최대 위치 조회)을 생성함.
+ * Creates the `authorNote` domain backed by tRPC.
+ * tRPC에 기반한 `authorNote` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The chat position domain. 채팅 위치 도메인.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
+ * @returns The authorNote domain. 작성자 노트 도메인.
  */
-function createChatPositionDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["chat"]["position"] {
-  return {
-    max: (id: string): Promise<number> =>
-      ctx.rpc("chat.position", "max", numberSchema, [id]),
-  };
-}
-
-/**
- * Creates the chat folder sub-domain (list, create, update, delete, move).
- * 채팅 폴더 하위 도메인(목록, 생성, 수정, 삭제, 이동)을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The chat folder domain. 채팅 폴더 도메인.
- */
-function createChatFolderDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["chat"]["folder"] {
-  return {
-    list: (characterId: string): Promise<ChatFolder[]> =>
-      ctx.rpc("chat.folder", "list", chatFolderListSchema, [characterId]),
-    create: (
-      characterId: string,
-      name: string,
-      position?: number,
-    ): Promise<ChatFolder> =>
-      ctx.rpc("chat.folder", "create", chatFolderSchema, [
-        characterId,
-        name,
-        position,
-      ]),
-    update: (
-      characterId: string,
-      folderId: string,
-      patch: ChatFolderUpdate,
-    ): Promise<void> =>
-      ctx.rpcVoid("chat.folder", "update", [characterId, folderId, patch]),
-    delete: (characterId: string, folderId: string): Promise<void> =>
-      ctx.rpcVoid("chat.folder", "delete", [characterId, folderId]),
-    move: (
-      characterId: string,
-      folderId: string,
-      position: number,
-    ): Promise<void> =>
-      ctx.rpcVoid("chat.folder", "move", [characterId, folderId, position]),
-  };
-}
-
-/**
- * Creates the `authorNote` domain with handle references and script-write
- * toggles.
- * 핸들 참조와 스크립트 쓰기 토글을 갖춘 `authorNote` 도메인을 생성함.
- *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
- * @returns The author note domain. 작가 노트 도메인.
- */
-export function createAuthorNoteDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["authorNote"] {
+export function createAuthorNoteDomain(trpc: StorageTrpcClient): ISqlStorage["authorNote"] {
   const authorNote: ISqlStorage["authorNote"] = {
-    ref: (id: string): AuthorNote =>
+    ref: (id) =>
       new AuthorNote(
         id,
-        () => authorNote.read(id),
-        (patch) => authorNote.update(id, patch),
+        () => trpc.authorNote.read.query({ id }),
+        (patch) => trpc.authorNote.update.mutate({ id, patch }),
       ),
-    load: async (id: string): Promise<AuthorNote> => {
-      await ctx.rpcVoid("authorNote", "load", [id]);
-      return authorNote.ref(id);
+    load: async (id) => {
+      const res = await trpc.authorNote.load.query({ id });
+      return authorNote.ref(res.id);
     },
-    read: (id: string): Promise<AuthorNoteFields> =>
-      ctx.rpc("authorNote", "read", authorNoteFieldsSchema, [id]),
-    update: (id: string, patch: AuthorNoteUpdate): Promise<void> =>
-      ctx.rpcVoid("authorNote", "update", [id, patch]),
-    create: async (name: string, content?: string): Promise<AuthorNote> => {
-      const handle = await ctx.rpc("authorNote", "create", handleIdSchema, [
+    read: (id) => trpc.authorNote.read.query({ id }),
+    update: (id, patch) => trpc.authorNote.update.mutate({ id, patch }),
+    createMany: (rows) => trpc.authorNote.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.authorNote.create.mutate({
         name,
-        content,
-      ]);
-      return authorNote.ref(handle.id);
+        initial: typeof initial === "string" ? { content: initial } : initial,
+      });
+      return authorNote.ref(res.id);
     },
-    delete: (id: string): Promise<void> =>
-      ctx.rpcVoid("authorNote", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("authorNote", "count", numberSchema),
+    delete: (id) => trpc.authorNote.delete.mutate({ id }),
+    count: () => trpc.authorNote.count.query(),
     list: async <K extends "name" | "updatedAt" = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
-    ): Promise<Array<Pick<AuthorNoteFields, K> & { id: string }>> => {
-      const raw = await ctx.rpcRaw("authorNote", "list", [options, ...keys]);
-      return projectRowsWithId(
-        parseShallowObjectList(raw),
-        authorNoteFieldsBase,
-        keys,
-      );
+    ) => {
+      const rows = await trpc.authorNote.list.query({ options, keys });
+      return rows.map((row) => ({
+        ...projectRow(authorNoteFieldsBase(), row, keys),
+        id: row.id,
+      }));
     },
     scriptWrite: {
-      get: (): Promise<boolean> =>
-        ctx.rpc("authorNote.scriptWrite", "get", booleanSchema),
-      set: (enabled: boolean): Promise<void> =>
-        ctx.rpcVoid("authorNote.scriptWrite", "set", [enabled]),
+      get: () => trpc.authorNote.scriptWrite.get.query(),
+      set: (enabled) => trpc.authorNote.scriptWrite.set.mutate({ enabled }),
     },
   };
   return authorNote;
 }
 
 /**
- * Creates the `persona` domain with handle references and the active
- * persona pointer.
- * 핸들 참조와 활성 페르소나 포인터를 갖춘 `persona` 도메인을 생성함.
+ * Creates the `persona` domain backed by tRPC.
+ * tRPC에 기반한 `persona` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The persona domain. 페르소나 도메인.
  */
-export function createPersonaDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["persona"] {
+export function createPersonaDomain(trpc: StorageTrpcClient): ISqlStorage["persona"] {
   const persona: ISqlStorage["persona"] = {
-    ref: (id: string): Persona =>
+    ref: (id) =>
       new Persona(
         id,
-        () => persona.read(id),
-        (patch) => persona.update(id, patch),
+        () => trpc.persona.read.query({ id }),
+        (patch) => trpc.persona.update.mutate({ id, patch }),
       ),
-    load: async (id: string): Promise<Persona> => {
-      await ctx.rpcVoid("persona", "load", [id]);
-      return persona.ref(id);
+    load: async (id) => {
+      const res = await trpc.persona.load.query({ id });
+      return persona.ref(res.id);
     },
-    read: (id: string): Promise<PersonaFields> =>
-      ctx.rpc("persona", "read", personaFieldsSchema, [id]),
-    update: (id: string, patch: PersonaUpdate): Promise<void> =>
-      ctx.rpcVoid("persona", "update", [id, patch]),
-    create: async (name: string): Promise<Persona> => {
-      const handle = await ctx.rpc("persona", "create", handleIdSchema, [name]);
-      return persona.ref(handle.id);
+    read: (id) => trpc.persona.read.query({ id }),
+    update: (id, patch) => trpc.persona.update.mutate({ id, patch }),
+    create: async (name, initial) => {
+      const res = await trpc.persona.create.mutate({ name, initial });
+      return persona.ref(res.id);
     },
-    delete: (id: string): Promise<void> =>
-      ctx.rpcVoid("persona", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("persona", "count", numberSchema),
+    delete: (id) => trpc.persona.delete.mutate({ id }),
+    count: () => trpc.persona.count.query(),
     list: async <K extends keyof PersonaFields = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
-    ): Promise<
-      Array<Pick<PersonaFields, K> & { id: string; position: number }>
-    > => {
-      const raw = await ctx.rpcRaw("persona", "list", [options, ...keys]);
-      return projectRowsWithIdAndPosition(
-        parseShallowObjectList(raw),
-        personaFieldsBase,
-        keys,
-      );
+    ) => {
+      const rows = await trpc.persona.list.query({ options, keys });
+      return rows.map((row) => ({
+        ...projectRow(personaFieldsBase(), row, keys),
+        id: row.id,
+        position: row.position,
+      }));
     },
-    move: (id: string, position: number): Promise<void> =>
-      ctx.rpcVoid("persona", "move", [id, position]),
+    move: (id, position) => trpc.persona.move.mutate({ id, position }),
     active: {
-      get: async (): Promise<Persona | null> => {
-        const handle = await ctx.rpc(
-          "persona.active",
-          "get",
-          nullableHandleIdSchema,
-        );
-        return handle ? persona.ref(handle.id) : null;
+      get: async () => {
+        const res = await trpc.persona.active.get.query();
+        return res ? persona.ref(res.id) : null;
       },
-      set: (id: string): Promise<void> =>
-        ctx.rpcVoid("persona.active", "set", [id]),
+      set: (id) => trpc.persona.active.set.mutate({ id }),
     },
   };
   return persona;
 }
 
 /**
- * Creates the `preset` domain with batched field reads and the active
- * preset pointer.
- * 필드 단위 배치 읽기와 활성 프리셋 포인터를 갖춘 `preset` 도메인을
- * 생성함.
+ * Creates the `preset` domain backed by tRPC.
+ * tRPC에 기반한 `preset` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The preset domain. 프리셋 도메인.
  */
-export function createPresetDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["preset"] {
-  const read = async <K extends keyof PresetFields>(
+export function createPresetDomain(trpc: StorageTrpcClient): ISqlStorage["preset"] {
+  const readFields = async <K extends keyof PresetFields>(
     id: string,
-    ...keys: [K, ...K[]]
-  ): Promise<Pick<PresetFields, K>> =>
-    projectRuntimeFields(
-      presetFieldsBase(),
-      toShallowJsonObject(await ctx.rpcRaw("preset", "read", [id, ...keys])),
-      keys,
-    );
+    keys: readonly [K, ...K[]],
+  ): Promise<Pick<PresetFields, K>> => {
+    const row = await trpc.preset.read.query({
+      id,
+      keys: [keys[0], ...keys.slice(1)],
+    });
+    return projectRow(presetFieldsBase(), row, keys);
+  };
+
   const preset: ISqlStorage["preset"] = {
-    ref: (id: string): Preset =>
-      new Preset(id, (...keys) => read(id, ...keys), (patch) => preset.update(id, patch)),
-    load: async (id: string): Promise<Preset> => {
-      await ctx.rpcVoid("preset", "load", [id]);
-      return preset.ref(id);
+    ref: (id) =>
+      new Preset(
+        id,
+        <K extends keyof PresetFields>(...keys: [K, ...K[]]) => readFields(id, keys),
+        (patch) => trpc.preset.update.mutate({ id, patch }),
+      ),
+    load: async (id) => {
+      const res = await trpc.preset.load.query({ id });
+      return preset.ref(res.id);
     },
-    read,
-    update: (id: string, patch: PresetUpdate): Promise<void> =>
-      ctx.rpcVoid("preset", "update", [id, patch]),
-    create: async (name: string): Promise<Preset> =>
-      preset.ref((await ctx.rpc("preset", "create", handleIdSchema, [name])).id),
-    delete: (id: string): Promise<void> => ctx.rpcVoid("preset", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("preset", "count", numberSchema),
+    read: <K extends keyof PresetFields>(id: string, ...keys: [K, ...K[]]) => readFields(id, keys),
+    update: (id, patch) => trpc.preset.update.mutate({ id, patch }),
+    createMany: (rows) => trpc.preset.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.preset.create.mutate({ name, initial });
+      return preset.ref(res.id);
+    },
+    delete: (id) => trpc.preset.delete.mutate({ id }),
+    count: () => trpc.preset.count.query(),
     list: async <K extends keyof PresetFields = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
-    ): Promise<Array<Pick<PresetFields, K> & { id: string; position: number }>> =>
-      projectRowsWithIdAndPosition(
-        parseShallowObjectList(await ctx.rpcRaw("preset", "list", [options, ...keys])),
-        presetFieldsBase,
-        keys,
-      ),
-    move: (id: string, position: number): Promise<void> =>
-      ctx.rpcVoid("preset", "move", [id, position]),
+    ) => {
+      const rows = await trpc.preset.list.query({ options, keys });
+      return rows.map((row) => ({
+        ...projectRow(presetFieldsBase(), row, keys),
+        id: row.id,
+        position: row.position,
+      }));
+    },
+    move: (id, position) => trpc.preset.move.mutate({ id, position }),
     active: {
-      get: async (): Promise<Preset | null> => {
-        const handle = await ctx.rpc("preset.active", "get", nullableHandleIdSchema);
-        return handle ? preset.ref(handle.id) : null;
+      get: async () => {
+        const res = await trpc.preset.active.get.query();
+        return res ? preset.ref(res.id) : null;
       },
-      set: (id: string): Promise<void> => ctx.rpcVoid("preset.active", "set", [id]),
+      set: (id) => trpc.preset.active.set.mutate({ id }),
     },
   };
   return preset;
 }
 
 /**
- * Creates the `module` domain with batched reads and handle references.
- * 배치 읽기와 핸들 참조를 갖춘 `module` 도메인을 생성함.
+ * Creates the `module` domain backed by tRPC.
+ * tRPC에 기반한 `module` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The module domain. 모듈 도메인.
  */
-export function createModuleDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["module"] {
-  const module: ISqlStorage["module"] = {
-    ref: (id: string): Module =>
+export function createModuleDomain(trpc: StorageTrpcClient): ISqlStorage["module"] {
+  const mod: ISqlStorage["module"] = {
+    ref: (id) =>
       new Module(
         id,
-        () => module.read(id),
-        (patch) => module.update(id, patch),
+        () => trpc.module.read.query({ id }),
+        (patch) => trpc.module.update.mutate({ id, patch }),
       ),
-    load: async (id: string): Promise<Module> => {
-      await ctx.rpcVoid("module", "load", [id]);
-      return module.ref(id);
+    load: async (id) => {
+      const res = await trpc.module.load.query({ id });
+      return mod.ref(res.id);
     },
-    read: (id: string): Promise<ModuleFields> =>
-      ctx.rpc("module", "read", moduleFieldsSchema, [id]),
-    readMany: (ids: readonly string[]): Promise<ModuleFields[]> =>
-      ctx.rpc("module", "readMany", moduleFieldsListSchema, [ids]),
-    update: (id: string, patch: ModuleUpdate): Promise<void> =>
-      ctx.rpcVoid("module", "update", [id, patch]),
-    create: async (name: string): Promise<Module> => {
-      const handle = await ctx.rpc("module", "create", handleIdSchema, [name]);
-      return module.ref(handle.id);
+    read: (id) => trpc.module.read.query({ id }),
+    readMany: (ids) =>
+      ids.length === 0 ? Promise.resolve([]) : trpc.module.readMany.query({ ids: [...ids] }),
+    update: (id, patch) => trpc.module.update.mutate({ id, patch }),
+    createMany: (rows) => trpc.module.createMany.mutate([...rows]),
+    create: async (name, initial) => {
+      const res = await trpc.module.create.mutate({ name, initial });
+      return mod.ref(res.id);
     },
-    delete: (id: string): Promise<void> =>
-      ctx.rpcVoid("module", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("module", "count", numberSchema),
+    delete: (id) => trpc.module.delete.mutate({ id }),
+    count: () => trpc.module.count.query(),
     list: async <K extends keyof ModuleFields = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
-    ): Promise<
-      Array<Pick<ModuleFields, K> & { id: string; position: number }>
-    > => {
-      const raw = await ctx.rpcRaw("module", "list", [options, ...keys]);
-      return projectRowsWithIdAndPosition(
-        parseShallowObjectList(raw),
-        moduleFieldsBase,
-        keys,
-      );
+    ) => {
+      const rows = await trpc.module.list.query({ options, keys });
+      return rows.map((row) => ({
+        ...projectRow(moduleFieldsBase(), row, keys),
+        id: row.id,
+        position: row.position,
+      }));
     },
-    move: (id: string, position: number): Promise<void> =>
-      ctx.rpcVoid("module", "move", [id, position]),
+    move: (id, position) => trpc.module.move.mutate({ id, position }),
   };
-  return module;
+  return mod;
 }
 
 /**
- * Creates the `setting` domain backed by the batched settings reader.
- * 일괄 설정 리더에 기반한 `setting` 도메인을 생성함.
+ * Creates the `setting` domain backed by tRPC.
+ * tRPC에 기반한 `setting` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @param trpc - Typed storage tRPC client. 타입 지정 저장소 tRPC 클라이언트.
  * @returns The setting domain. 설정 도메인.
  */
-export function createSettingDomain(
-  ctx: RpcDomainContext,
-): ISqlStorage["setting"] {
+export function createSettingDomain(trpc: StorageTrpcClient): ISqlStorage["setting"] {
   return {
-    get: async <K extends keyof SettingFields>(
-      key: K,
-    ): Promise<SettingFields[K] | undefined> => {
-      const res = await ctx.readSettingsBatched([key]);
-      return res[key];
+    get: async <K extends keyof SettingFields>(key: K): Promise<SettingFields[K] | undefined> => {
+      const values: Partial<SettingFields> = await trpc.setting.getMany.query({ keys: [key] });
+      return values[key];
     },
-    set: async <K extends keyof SettingFields>(
-      key: K,
-      value: SettingFields[K],
-    ): Promise<void> => {
-      ctx.forgetSetting(key);
-      await ctx.rpcVoid("setting", "set", [key, value]);
+    set: async <K extends keyof SettingFields>(key: K, value: SettingFields[K]) => {
+      const patch: Partial<SettingFields> = {};
+      patch[key] = value;
+      await trpc.setting.setMany.mutate(patch);
     },
-    delete: async <K extends keyof SettingFields>(key: K): Promise<void> => {
-      ctx.forgetSetting(key);
-      await ctx.rpcVoid("setting", "delete", [key]);
-    },
-    keys: async (): Promise<Array<keyof SettingFields>> => {
-      const keys = await ctx.rpc("setting", "keys", stringArraySchema);
-      return parseKnownSettingKeys(keys);
-    },
-    getMany: <K extends keyof SettingFields>(
+    setMany: (patch) => trpc.setting.setMany.mutate(patch),
+    delete: (key) => trpc.setting.delete.mutate({ key }),
+    keys: () => trpc.setting.keys.query(),
+    getMany: async <K extends keyof SettingFields>(
       keys: readonly K[],
-    ): Promise<Partial<Pick<SettingFields, K>>> =>
-      ctx.readSettingsBatched(keys),
+    ): Promise<Partial<Pick<SettingFields, K>>> => {
+      if (keys.length === 0) return {};
+      const values: Partial<SettingFields> = await trpc.setting.getMany.query({ keys: [...keys] });
+      return projectFields(values, keys);
+    },
   };
 }

@@ -1,19 +1,17 @@
 "use strict";
 
-import { sql, type Kysely, type Transaction } from "kysely";
+import { sql, type Kysely } from "kysely";
 import {
   applyRestoreRecords,
-  type RestoreBranchRow,
-  type RestoreMessageBranchLink,
   type RestoreStagingBatch,
   type RestoreStagingPort,
 } from "../../common/restoreApply.ts";
-import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecords.ts";
+import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecordPlan.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { restoreRecordSchema } from "../../common/domainSchemas.ts";
-import { decodeJsonValue, encodeJsonValue } from "../codecs/jsonCodec.ts";
+import { decodeJsonValue, encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
-import { chunkIds, safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
+import { safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import type { SqliteWriteBatchController } from "../kysely/sqlHelpers.ts";
 import type {
   ISqlStorage,
@@ -25,18 +23,6 @@ import type {
 
 const QUEUE_TABLE = "system.restore_queue" as const;
 const RECORDS_TABLE = "system.restore_records" as const;
-
-/**
- * Parses a stored payload back into a restore record.
- * 저장된 페이로드를 복원 레코드로 파싱한다.
- *
- * @param value - Decoded payload. 디코딩된 페이로드.
- * @returns Parsed record, or `null` when the shape does not match. 파싱된 레코드, 형태 불일치 시 `null`.
- */
-function parseRestoreRecord(value: unknown): RestoreRecord | null {
-  const parsed = restoreRecordSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
 
 /** Queue state read back with the remaining record count. 남은 레코드 수와 함께 읽은 큐 상태. */
 type QueueState = {
@@ -74,9 +60,9 @@ async function readQueueState(
     .executeTakeFirst();
 
   return {
-    sourceRevision: Number(queue.source_revision ?? 0),
-    total: Number(queue.total_records ?? 0),
-    appended: Number(queue.appended_records ?? 0),
+    sourceRevision: queue.source_revision ?? 0,
+    total: queue.total_records ?? 0,
+    appended: queue.appended_records ?? 0,
     remaining: Number(remainingRow?.count ?? 0),
   };
 }
@@ -98,24 +84,14 @@ async function readRestoreBatch(
   const rows = await db
     .selectFrom(RECORDS_TABLE)
     .select(["sequence_no", "payload"])
-    .where("sequence_no", ">", String(afterSequence))
+    .where("sequence_no", ">", afterSequence)
     .orderBy("sequence_no", "asc")
     .limit(limit)
     .execute();
   if (rows.length === 0) return null;
 
-  const lastSequence = Number(rows[rows.length - 1].sequence_no);
-  const records: RestoreRecord[] = rows.map((row) => {
-    const decoded = decodeJsonValue(row.payload);
-    const record = parseRestoreRecord(decoded);
-    if (record === null) {
-      throw new StoragePayloadError(
-        "Staged restore record is not an object with a type",
-      );
-    }
-    return record;
-  });
-
+  const lastSequence = rows[rows.length - 1].sequence_no;
+  const records = rows.map(row => restoreRecordSchema.parse(decodeJsonValue(row.payload)));
   return { records, lastSequence };
 }
 
@@ -128,164 +104,6 @@ async function restoreRemainingCount(
     .select((eb) => eb.fn.countAll<string>().as("count"))
     .executeTakeFirst();
   return Number(row?.count ?? 0);
-}
-
-/** Branch graph input of a restore apply step. 복원 적용 단계의 브랜치 그래프 입력. */
-type RestoreBranchGraphInput = {
-  chatIds: readonly string[];
-  branches: readonly RestoreBranchRow[];
-  activeBranches: readonly { chatId: string; branchId: string }[];
-};
-
-/**
- * Deletes existing branch-graph rows for the specified chats inside a transaction.
- * 트랜잭션 안에서 지정된 채팅의 기존 브랜치 그래프 행을 삭제한다.
- *
- * @param trx - Active SQLite transaction. 활성 SQLite 트랜잭션.
- * @param chatIds - Chat IDs whose branch graphs will be replaced. 브랜치 그래프를 교체할 채팅 ID 목록.
- */
-async function deleteRestoreBranchGraphRows(
-  trx: Transaction<PostgresDatabase>,
-  chatIds: readonly string[],
-): Promise<void> {
-  for (const chunk of chunkIds(chatIds, "sqlite")) {
-    await trx
-      .deleteFrom("chat.active_branches")
-      .where("chat_id", "in", chunk)
-      .execute();
-    await trx
-      .deleteFrom("chat.message_branch_links")
-      .where("chat_id", "in", chunk)
-      .execute();
-    await trx
-      .deleteFrom("chat.branches")
-      .where("chat_id", "in", chunk)
-      .execute();
-  }
-}
-
-/**
- * Upserts branch metadata rows for a restore step inside a transaction.
- * 트랜잭션 안에서 복원 단계의 브랜치 메타데이터 행을 업서트한다.
- *
- * @param trx - Active SQLite transaction. 활성 SQLite 트랜잭션.
- * @param branches - Branch rows to upsert. 업서트할 브랜치 행 목록.
- */
-async function upsertRestoreBranchRows(
-  trx: Transaction<PostgresDatabase>,
-  branches: readonly RestoreBranchRow[],
-): Promise<void> {
-  const branchBatch = safeInsertBatchRows("sqlite", 7);
-  for (let i = 0; i < branches.length; i += branchBatch) {
-    const chunk = branches.slice(i, i + branchBatch);
-    await trx
-      .insertInto("chat.branches")
-      .values(
-        chunk.map((branch) => ({
-          chat_id: branch.chatId,
-          id: branch.id,
-          parent_branch_id: branch.parentBranchId,
-          fork_message_id: branch.forkMessageId,
-          head_message_id: branch.headMessageId,
-          reason: branch.reason,
-          created_at: String(branch.createdAt),
-        })),
-      )
-      .onConflict((oc) =>
-        oc.columns(["chat_id", "id"]).doUpdateSet((eb) => ({
-          parent_branch_id: eb.ref("excluded.parent_branch_id"),
-          fork_message_id: eb.ref("excluded.fork_message_id"),
-          head_message_id: eb.ref("excluded.head_message_id"),
-          reason: eb.ref("excluded.reason"),
-          created_at: eb.ref("excluded.created_at"),
-        })),
-      )
-      .execute();
-  }
-}
-
-/**
- * Upserts active branch pointers for a restore step inside a transaction.
- * 트랜잭션 안에서 복원 단계의 활성 브랜치 포인터를 업서트한다.
- *
- * @param trx - Active SQLite transaction. 활성 SQLite 트랜잭션.
- * @param activeBranches - Active branch pointers to upsert. 업서트할 활성 브랜치 포인터 목록.
- */
-async function upsertRestoreActiveBranchRows(
-  trx: Transaction<PostgresDatabase>,
-  activeBranches: readonly { chatId: string; branchId: string }[],
-): Promise<void> {
-  const activeBatch = safeInsertBatchRows("sqlite", 2);
-  for (let i = 0; i < activeBranches.length; i += activeBatch) {
-    const chunk = activeBranches.slice(i, i + activeBatch);
-    await trx
-      .insertInto("chat.active_branches")
-      .values(
-        chunk.map((active) => ({
-          chat_id: active.chatId,
-          branch_id: active.branchId,
-        })),
-      )
-      .onConflict((oc) =>
-        oc.column("chat_id").doUpdateSet((eb) => ({
-          branch_id: eb.ref("excluded.branch_id"),
-        })),
-      )
-      .execute();
-  }
-}
-
-/** Replaces branch graphs of affected chats. 영향받은 채팅의 브랜치 그래프를 교체한다. */
-async function replaceRestoreBranchGraphs(
-  db: Kysely<PostgresDatabase>,
-  input: RestoreBranchGraphInput,
-  batchController?: SqliteWriteBatchController,
-): Promise<void> {
-  if (input.chatIds.length === 0) return;
-  const chatIds = [...input.chatIds];
-  const run = async () => {
-    await db.transaction().execute(async (trx) => {
-      await deleteRestoreBranchGraphRows(trx, chatIds);
-      await upsertRestoreBranchRows(trx, input.branches);
-      await upsertRestoreActiveBranchRows(trx, input.activeBranches);
-    });
-  };
-  await (batchController ? batchController.withBatchedWrites(run) : run());
-}
-
-/** Upserts message-to-branch links for a restore apply step. 복원 적용 단계의 메시지-브랜치 링크를 업서트한다. */
-async function upsertRestoreMessageBranchLinks(
-  db: Kysely<PostgresDatabase>,
-  links: readonly RestoreMessageBranchLink[],
-  batchController?: SqliteWriteBatchController,
-): Promise<void> {
-  if (links.length === 0) return;
-  const run = async () => {
-    await db.transaction().execute(async (trx) => {
-      const batchSize = safeInsertBatchRows("sqlite", 4);
-      for (let i = 0; i < links.length; i += batchSize) {
-        const chunk = links.slice(i, i + batchSize);
-        await trx
-          .insertInto("chat.message_branch_links")
-          .values(
-            chunk.map((link) => ({
-              chat_id: link.chatId,
-              message_id: link.messageId,
-              parent_message_id: link.parentMessageId,
-              origin_branch_id: link.originBranchId,
-            })),
-          )
-          .onConflict((oc) =>
-            oc.columns(["chat_id", "message_id"]).doUpdateSet((eb) => ({
-              parent_message_id: eb.ref("excluded.parent_message_id"),
-              origin_branch_id: eb.ref("excluded.origin_branch_id"),
-            })),
-          )
-          .execute();
-      }
-    });
-  };
-  await (batchController ? batchController.withBatchedWrites(run) : run());
 }
 
 /**
@@ -361,7 +179,7 @@ async function appendRestoreRecords(
       await trx
         .updateTable(QUEUE_TABLE)
         .set((eb) => ({
-          appended_records: sql<string>`${eb.ref("appended_records")} + ${records.length}`,
+          appended_records: sql<number>`${eb.ref("appended_records")} + ${records.length}`,
         }))
         .where("singleton", "=", true)
         .execute();
@@ -392,6 +210,9 @@ async function applyRestoreQueue(
   const state = await readQueueState(db);
   if (!state) {
     throw new StoragePayloadError("No restore was declared");
+  }
+  if (state.remaining < state.total) {
+    throw new StoragePayloadError("The staged backup is incomplete");
   }
   const run = () =>
     applyRestoreRecords(storage(), staging, {
@@ -438,10 +259,6 @@ export function createPostgresRestore(
     readBatch: (afterSequence, limit) =>
       readRestoreBatch(db, afterSequence, limit),
     remaining: () => restoreRemainingCount(db),
-    replaceBranchGraphs: (input) =>
-      replaceRestoreBranchGraphs(db, input, batchController),
-    upsertMessageBranchLinks: (links) =>
-      upsertRestoreMessageBranchLinks(db, links, batchController),
     clearAll: async () => {
       await db.deleteFrom(RECORDS_TABLE).execute();
     },

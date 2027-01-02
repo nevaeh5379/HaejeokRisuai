@@ -1,4 +1,3 @@
-import type { JsonRecord, JsonValue } from "../json.ts";
 import type { Chat } from "./chat.ts";
 import type { character } from "./legacy/character.ts";
 import type { PresetSettings } from "./presetSchema.ts";
@@ -379,8 +378,8 @@ export interface DatabaseSettings extends PresetSettings {
   hypaV3PresetId: number;
   realmDirectOpen: boolean;
   blockedRealmCreators: BlockedRealmCreator[];
-  /** Upstream save key/value space: arbitrary remote payloads keyed by name. */
-  upstreamSaveKV?: JsonRecord;
+  /** Upstream save key/value namespace payloads keyed by namespace name. */
+  upstreamSaveKV?: Record<string, string | Record<string, string>>;
   OaiCompAPIKeys: { [key: string]: string };
   inlayErrorResponse: boolean;
   bulkEnabling: boolean;
@@ -440,7 +439,7 @@ export interface DatabaseSettings extends PresetSettings {
   showFirstMessagePages: boolean;
   streamGeminiThoughts: boolean;
   hubServerType?: string;
-  pluginCustomStorage: JsonRecord;
+  pluginCustomStorage: object;
   ImagenModel: string;
   ImagenImageSize: string;
   ImagenAspectRatio: string;
@@ -631,28 +630,19 @@ export type loreSettings = {
   fullWordMatching?: boolean;
 }
 
-/** Raw `character_book.extensions` object of a character card, kept as-is.
- *  Other apps store arbitrary metadata there, so unknown keys must survive
- *  import/export; only Risu's own keys are typed. */
+/** Known metadata fields of a character card `character_book.extensions` object. */
 export interface charBookExtensions {
-  /** Mirror of loreSettings.fullWordMatching, written on export / read on import. */
-  risu_fullWordMatching?: boolean;
-  [key: string]: JsonValue | undefined;
+  risu_fullWordMatching?: boolean; risu_case_sensitive?: boolean; risu_activationPercent?: number; risu_loreCache?: { key: string; data: string[] };
+  selectiveLogic?: number; useProbability?: boolean; probability?: number; position?: number; depth?: number; role?: number; delay?: number; match_whole_words?: boolean;
 }
 
-/** Raw `extensions` object of a character card, plus Risu's own character-level keys.
- *  Other apps store arbitrary metadata there, so unknown keys must survive
- *  import/export; only Risu's own keys are typed. */
+/** Known Risu character-card extension fields plus character-level metadata. */
 export interface charExtensions {
-  /** Module conversion - auxiliary model id (interchangeability.ts). */
   moduleSubModel?: string;
-  /** Module conversion - auxiliary model routing rules (interchangeability.ts). */
   moduleSubModelRequestRules?: ModuleRequestRule[];
-  /** Marks a module converted to a character without a portrait (process/modules.ts). */
   moduleNoneImage?: boolean;
-  /** Whitelisted PNG tEXt chunks kept with the portrait (characters.ts). */
   pngExif?: Record<string, string>;
-  [key: string]: JsonValue | ModuleRequestRule[] | undefined;
+  risuRealmImportId?: string;
 }
 
 export interface groupChat {

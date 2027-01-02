@@ -5,6 +5,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
   import * as m from "src/paraglide/messages";
   import { getFirstMessage, processRegexScript } from "./utils";
 
@@ -20,7 +21,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       const chatId = activeSelection.chatId;
       if (!chatId) return [];
       const sql = await getSqlStorage();
-      return sql.message.list(chatId);
+      return loadChatMessages(sql, chatId);
     },
   });
   const messages = $derived(messagesQuery.data ?? []);
@@ -80,7 +81,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     if (message.chatId === "first") {
       return m.hypaV3Modal_nextSummarizationFirstMessageLabel();
     }
-    if (message.chatId == null) {
+    if (!message.chatId) {
       return m.hypaV3Modal_nextSummarizationNoMessageIdLabel();
     }
     return message.chatId;
@@ -111,7 +112,20 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     }
 
     // Will summarize first message
-    const next: Message = { role: "char", chatId: "first", data: firstMessage };
+    const next: Message = {
+      illustrations: [],
+      role: "char",
+      chatId: "first",
+      data: firstMessage,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
+    };
 
     return shouldProcess ? await processRegexScript(next) : next;
   }

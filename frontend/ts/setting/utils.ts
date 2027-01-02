@@ -1,39 +1,12 @@
-import { z } from "zod";
 import type { SettingItem, SettingContext, SettingKey } from "./types";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-
-const BLOCKED_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
-const ARRAY_INDEX_PATTERN = /^(0|[1-9]\d*)$/;
-
-/**
- * Reads a single dynamic property from a runtime object or array while blocking
- * prototype-polluting keys.
- * 프로토타입 오염 키를 차단하며 런타임 객체 또는 배열에서 단일 동적 속성을 읽음.
- *
- * @param target - Object or array to inspect. 검사할 객체 또는 배열.
- * @param key - Property name or array index. 속성 이름 또는 배열 인덱스.
- * @returns Property value, or `undefined` when missing or blocked. 속성 값, 없거나 차단되면 `undefined`.
- */
-function readSafeProperty(target: unknown, key: string): unknown {
-  if (BLOCKED_KEYS.has(key)) return undefined;
-  if (typeof target !== "object" || target === null) return undefined;
-  if (Array.isArray(target)) {
-    if (key === "length") return target.length;
-    if (!ARRAY_INDEX_PATTERN.test(key)) return undefined;
-    const item: unknown = target[Number(key)];
-    return item;
-  }
-  const parsed = z.object({ [key]: z.unknown() }).safeParse(target);
-  return parsed.success ? parsed.data[key] : undefined;
-}
+import {
+  buildNestedBindPathObject,
+  readSettingPathControlValue,
+  readSettingRootControlValue,
+  type SettingControlValue,
+} from "../boundaries/settings";
 import {
   isPresetStoreSettingKey,
   PRESET_STORE_SETTING_KEYS,
@@ -144,26 +117,16 @@ function findObjectSettingKey(candidate: string): SettingKey | undefined {
 
 
 /**
- * Reads a root setting value through the typed key overloads.
- * 타입 지정 키 오버로드를 통해 루트 설정 값을 읽음.
+ * Reads a root setting value from a typed `SettingContext`.
+ * 타입된 `SettingContext`에서 루트 설정 값을 읽음.
  */
-function getSetting(
+function readRootObjectValue(
   key: SettingKey,
   ctx: SettingContext,
-): RootSettingValue | undefined {
+): SettingFields[SettingKey] | undefined {
   const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
   if (presetKey !== undefined) return ctx.preset[presetKey];
   return ctx.db[key];
-}
-
-/**
- * Reads a root setting value from an untrusted key string by walking the object.
- * 신뢰할 수 없는 키 문자열로 객체를 순회하며 루트 설정 값을 읽음.
- */
-function readSettingValue(key: string, ctx: SettingContext): unknown {
-  const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
-  if (presetKey !== undefined) return ctx.preset[presetKey];
-  return readSafeProperty(ctx.db, key);
 }
 
 /**
@@ -172,22 +135,18 @@ function readSettingValue(key: string, ctx: SettingContext): unknown {
  *
  * @param key - Root setting key to write. 저장할 루트 설정 키.
  * @param value - Value to persist. 저장할 값.
+ * @param presetId - Preset shown during editing. 편집 시 표시된 프리셋 ID.
  */
 async function setSetting<K extends SettingKey>(
   key: K,
   value: SettingFields[K],
+  presetId: string,
 ): Promise<void> {
   if (isPresetStoreSettingKey(key)) {
     const sql = await getSqlStorage();
-    const active = await sql.preset.active.get();
-    let targetId = active?.id ?? null;
-    if (!targetId) {
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      targetId = first[0]?.id ?? null;
-    }
-    if (targetId) {
+    if (presetId) {
       const patch: PresetUpdate = { [key]: value };
-      await sql.preset.update(targetId, patch);
+      await sql.preset.update(presetId, patch);
     }
     return;
   }
@@ -198,29 +157,33 @@ async function setSetting<K extends SettingKey>(
 export function getLabel(item: SettingItem): string {
   if (item.labelKey) {
     const localized = getMessageByKey(item.labelKey);
-    if (localized) return localized;
+    if (localized.length > 0) return localized;
   }
 
   return item.fallbackLabel ?? "";
 }
 
-export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown {
+export function getSettingValue(
+  item: SettingItem,
+  ctx: SettingContext,
+): SettingControlValue {
   if (item.getValue) return item.getValue(ctx);
-
   if (item.bindPath) {
-    const parts = item.bindPath.split(".");
-    const root = parts.shift();
-    // SettingPath checks the root and nested key when the item is defined.
-    let value: unknown =
-      root === undefined ? undefined : readSettingValue(root, ctx);
-    for (const part of parts) {
-      value = readSafeProperty(value, part);
-    }
-
-    return value;
+    return readSettingPathControlValue(
+      ctx.db,
+      ctx.preset,
+      item.bindPath,
+      PRESET_STORE_SETTING_KEYS,
+    );
   }
-  if (item.bindKey) return readSettingValue(item.bindKey, ctx);
-
+  if (item.bindKey) {
+    return readSettingRootControlValue(
+      ctx.db,
+      ctx.preset,
+      item.bindKey,
+      PRESET_STORE_SETTING_KEYS,
+    );
+  }
   return undefined;
 }
 
@@ -241,20 +204,39 @@ async function writeBindPathValue(
   if (root === undefined || leaf === undefined) return;
   const rootKey = findObjectSettingKey(root);
   if (rootKey === undefined) return;
-  const state = parseJsonObject(readSettingValue(root, ctx)) ?? {};
-  let obj: JsonObject = state;
-  for (const part of parts) {
-    const next = obj[part];
-    if (typeof next === "object" && next !== null && !Array.isArray(next)) {
-      obj = next;
-    } else {
-      const created: JsonObject = {};
-      obj[part] = created;
-      obj = created;
-    }
+  const state = buildNestedBindPathObject(
+    readRootObjectValue(rootKey, ctx),
+    parts,
+    leaf,
+    newValue ?? null,
+  );
+  await setSetting(rootKey, state, ctx.preset.id);
+}
+
+const customWrites = new Map<SettingKey, Promise<void>>();
+
+async function saveCustomSetting(
+  key: SettingKey,
+  apply: NonNullable<SettingItem["setValue"]>,
+  value: RootSettingValue,
+  ctx: SettingContext,
+) {
+  const run = async () => {
+    const sql = await getSqlStorage();
+    const stored = await sql.setting.get(key);
+    const draft: SettingContext = { ...ctx, db: { ...ctx.db, [key]: stored } };
+    apply(draft, value);
+    const current = draft.db[key];
+    if (current !== undefined) await setSetting(key, current, ctx.preset.id);
+  };
+  const previous = customWrites.get(key) ?? Promise.resolve();
+  const write = previous.then(run, run);
+  customWrites.set(key, write);
+  try {
+    await write;
+  } finally {
+    if (customWrites.get(key) === write) customWrites.delete(key);
   }
-  obj[leaf] = parseJsonValue(newValue) ?? null;
-  await setSetting(rootKey, state);
 }
 
 /**
@@ -274,16 +256,14 @@ export async function setSettingValue(
   newValue: RootSettingValue,
   ctx: SettingContext,
 ): Promise<void> {
-  if (item.setValue) {
+  if (item.setValue && item.bindKey) {
+    await saveCustomSetting(item.bindKey, item.setValue, newValue, ctx);
+  } else if (item.setValue) {
     item.setValue(ctx, newValue);
-    if (item.bindKey) {
-      const current = getSetting(item.bindKey, ctx);
-      if (current !== undefined) await setSetting(item.bindKey, current);
-    }
   } else if (item.bindPath) {
     await writeBindPathValue(item.bindPath, newValue, ctx);
   } else if (item.bindKey) {
-    await setSetting(item.bindKey, newValue);
+    await setSetting(item.bindKey, newValue, ctx.preset.id);
   }
 
   if (item.onChange) item.onChange(newValue, ctx);

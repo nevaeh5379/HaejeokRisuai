@@ -9,6 +9,8 @@
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { estimateLiveContextUsage } from "src/ts/process/chat/contextUsage";
   import { aiLawApplies, getFetchData } from "src/ts/core/globalApi.svelte";
+  import { getModelInfo } from "src/ts/model/modellist";
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { tokenize } from "src/ts/tokenizer/tokenizer";
   import * as m from "src/paraglide/messages";
   import Button from "../UI/GUI/Button.svelte";
@@ -30,6 +32,7 @@
 
   let estimatedBreakdown = $state<ContextTokenBreakdown | null>(null);
   let estimatingBreakdown = $state(false);
+  const customModelsQuery = createSettingsQuery(["customModels"]);
 
   $effect(() => {
     const isOpen = $alertStore.type === "requestdata";
@@ -155,7 +158,11 @@
               <span class="text-blue-500 justify-self-end">{genStore.idx}</span>
               <span class="text-amber-500">Model</span>
               <span class="text-amber-500 justify-self-end">
-                {genStore.genInfo.model}
+                {genStore.genInfo.model
+                  ? getModelInfo(genStore.genInfo.model, {
+                      customModels: customModelsQuery.data?.customModels,
+                    }).fullName || genStore.genInfo.model
+                  : ""}
               </span>
               <span class="text-green-500">ID</span>
               <span class="text-green-500 justify-self-end">

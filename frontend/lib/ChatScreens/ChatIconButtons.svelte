@@ -25,7 +25,7 @@
   import { isGroupCharacterLike } from "./chatHelpers";
 
   type CharacterPreview = {
-    readonly type?: unknown;
+    readonly type?: string;
     readonly ttsMode?: string;
   };
 

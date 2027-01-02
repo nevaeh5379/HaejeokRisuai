@@ -4,8 +4,8 @@ const DEFAULT_MESSAGE_PAGE_LIMIT = 40;
 const MAX_MESSAGE_PAGE_LIMIT = 500;
 
 interface MessagePageOptions {
-  limit?: unknown;
-  before?: unknown;
+  limit?: string | number | null;
+  before?: string | number | null;
 }
 
 interface MessagePage<T> {
@@ -16,7 +16,7 @@ interface MessagePage<T> {
 }
 
 function normalizePageInteger(
-  value?: unknown,
+  value?: string | number | null,
   fallback?: number,
   maximum: number = Number.MAX_SAFE_INTEGER,
 ): number | undefined {

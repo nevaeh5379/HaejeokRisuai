@@ -12,11 +12,6 @@ import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../shared/protocol/src/sqlCommit.ts";
-import type {
-  IPluginStorage,
   ISqlStorage,
   SqlBackendKind,
   SqlDatabaseSnapshotResult,
@@ -48,9 +43,17 @@ import {
   StatsStorage,
   TableStorage,
 } from "./domains/system.ts";
+import {
+  SqlDomainStorageBase,
+  createBoundSqlStorageDomains,
+} from "../../shared/storage/src/sqlDomainStorageBase.ts";
 import type { PostgresDatabase } from "./type.ts";
 import { runAttributesFallbackMigration } from "./migrations/attributesFallback.ts";
-import * as commitUtils from "./utils/commit.ts";
+import { exportDatabaseSnapshot } from "./utils/snapshot.ts";
+import { clearRecords, type WriteTables } from "../common/writes/records.ts";
+import { readBigIntNumber } from "../common/sqlDialect.ts";
+import { replaceDatabase } from "../common/replaceDatabase.ts";
+import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
 import * as restoreUtils from "./utils/restore.ts";
 
 const POSTGRES_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -72,41 +75,45 @@ type PoolLike = {
   options?: object;
 };
 
-export class PostgresStorage implements ISqlStorage {
+/**
+ * Creates a Kysely PostgreSQL database instance from a connection string or injected pool.
+ * 연결 문자열 또는 주입된 풀로부터 Kysely PostgreSQL 데이터베이스 인스턴스를 생성한다.
+ *
+ * @param connectionString - PostgreSQL connection URI. PostgreSQL 연결 URI.
+ * @param poolMax - Maximum pool size. 최대 풀 크기.
+ * @param injected - Optional pre-configured pool instance. 선택적 사전 구성 풀 인스턴스.
+ * @returns Configured Kysely database handle. 구성된 Kysely 데이터베이스 핸들.
+ */
+function createPostgresDatabase(
+  connectionString: string,
+  poolMax: number,
+  injected?: PoolLike,
+): Kysely<PostgresDatabase> {
+  const pool = injected ?? new Pool({ max: poolMax, connectionString });
+  const pgPool: PostgresPool = {
+    connect: () => pool.connect(),
+    end: () => pool.end(),
+    options: pool.options ?? {},
+  };
+  return new Kysely<PostgresDatabase>({
+    dialect: new KyselyPostgresDialect({ pool: pgPool }),
+  });
+}
+
+export class PostgresStorage
+  extends SqlDomainStorageBase<ReturnType<typeof restoreUtils.createPostgresRestore>>
+  implements ISqlStorage
+{
   db: Kysely<PostgresDatabase>;
 
   readonly backendKind: SqlBackendKind = "node";
 
   private enabled = false;
-  private currentRevision = 0;
   private initPromise: Promise<boolean> | null = null;
   private readonly hasConnection: boolean;
   private restoreNamespace: ReturnType<
     typeof restoreUtils.createPostgresRestore
   > | null = null;
-
-  private readonly domainContext: PostgresDomainContext;
-  readonly table: ISqlStorage["table"];
-  readonly stats: ISqlStorage["stats"];
-  readonly revision: ISqlStorage["revision"];
-  readonly chat: ISqlStorage["chat"];
-  readonly message: ISqlStorage["message"];
-  readonly branch: ISqlStorage["branch"];
-  readonly plugin: IPluginStorage;
-  readonly character: ISqlStorage["character"];
-  readonly group: ISqlStorage["group"];
-  readonly authorNote: ISqlStorage["authorNote"];
-  readonly persona: ISqlStorage["persona"];
-  readonly preset: ISqlStorage["preset"];
-  readonly lorebook: ISqlStorage["lorebook"];
-  readonly module: ISqlStorage["module"];
-  readonly prompt: ISqlStorage["prompt"];
-  readonly script: ISqlStorage["script"];
-  readonly pluginCustomStorage: ISqlStorage["pluginCustomStorage"];
-  readonly setting: ISqlStorage["setting"];
-  readonly coldStorage: ISqlStorage["coldStorage"];
-  readonly restore: ISqlStorage["restore"];
-  readonly assetCatalog: ISqlStorage["assetCatalog"];
 
   constructor(
     connectionString: string,
@@ -115,76 +122,40 @@ export class PostgresStorage implements ISqlStorage {
       pool?: PoolLike;
     },
   ) {
+    const db = createPostgresDatabase(connectionString, poolMax, options?.pool);
+    super((setCurrentRevision, getRestoreOps) => {
+      const domainContext: PostgresDomainContext = {
+        get db() {
+          return db;
+        },
+        setCurrentRevision,
+      };
+      return createBoundSqlStorageDomains(domainContext, getRestoreOps, {
+        ChatReaders, TableStorage, StatsStorage, RevisionStorage,
+        ChatStorage, MessageStorage, BranchStorage, PluginStorage,
+        CharacterStorage, GroupStorage, AuthorNoteStorage, PersonaStorage,
+        PresetStorage, LorebookStorage, ModuleStorage, PromptStorage,
+        ScriptStorage, PluginCustomStorage, SettingStorage, ColdStorage,
+        RestoreStorage, AssetCatalogStorage,
+      });
+    });
     this.hasConnection =
       Boolean(options?.pool) ||
       (typeof connectionString === "string" &&
         connectionString.trim().length > 0);
-    this.db = this.createDatabase(connectionString, poolMax, options?.pool);
-
-    const getDb = () => this.db;
-    this.domainContext = {
-      get db() {
-        return getDb();
-      },
-      setCurrentRevision: (revision: number) => this.setCurrentRevision(revision),
-    };
-
-    const chatReaders = new ChatReaders(this.domainContext);
-    this.table = new TableStorage(this.domainContext);
-    this.stats = new StatsStorage(this.domainContext);
-    this.revision = new RevisionStorage(this.domainContext);
-    this.chat = new ChatStorage(this.domainContext, chatReaders);
-    this.message = new MessageStorage(this.domainContext);
-    this.branch = new BranchStorage(this.domainContext);
-    this.plugin = new PluginStorage(this.domainContext);
-    this.character = new CharacterStorage(this.domainContext);
-    this.group = new GroupStorage(this.domainContext);
-    this.authorNote = new AuthorNoteStorage(this.domainContext);
-    this.persona = new PersonaStorage(this.domainContext);
-    this.preset = new PresetStorage(this.domainContext);
-    this.lorebook = new LorebookStorage(this.domainContext);
-    this.module = new ModuleStorage(this.domainContext);
-    this.prompt = new PromptStorage(this.domainContext);
-    this.script = new ScriptStorage(this.domainContext);
-    this.pluginCustomStorage = new PluginCustomStorage(this.domainContext);
-    this.setting = new SettingStorage(this.domainContext);
-    this.coldStorage = new ColdStorage(this.domainContext);
-    this.restore = new RestoreStorage(() => this.restoreOps());
-    this.assetCatalog = new AssetCatalogStorage(this.domainContext);
+    this.db = db;
   }
 
   /**
    * Lazily creates restore queue operations using the instance's Kysely handle.
    * 인스턴스의 Kysely 핸들을 사용해 복원 큐 작업을 지연 생성한다.
    */
-  private restoreOps() {
+  protected restoreOps() {
     this.restoreNamespace ??= restoreUtils.createPostgresRestore(
       this.db,
       () => this,
     );
     return this.restoreNamespace;
-  }
-
-  private setCurrentRevision = (revision: number): void => {
-    if (Number.isFinite(revision) && revision >= 0) {
-      this.currentRevision = revision;
-    }
-  };
-
-  private createDatabase(
-    connectionString: string,
-    poolMax: number,
-    injected?: PoolLike,
-  ) {
-    const pool = injected ?? new Pool({ max: poolMax, connectionString });
-    const pgPool: PostgresPool = {
-      connect: () => pool.connect(),
-      end: () => pool.end(),
-      options: pool.options ?? {},
-    };
-    return new Kysely<PostgresDatabase>({
-      dialect: new KyselyPostgresDialect({ pool: pgPool }),
-    });
   }
 
   /**
@@ -237,16 +208,16 @@ export class PostgresStorage implements ISqlStorage {
       .where("singleton", "=", true)
       .executeTakeFirstOrThrow();
 
-    const revision = Number(row.revision || 0);
+    const revision = readBigIntNumber(row.revision || 0);
     this.setCurrentRevision(revision);
     driverLog.debug("getState done", {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
       ms: Date.now() - startedAt,
     });
     return {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
     };
   }
 
@@ -265,7 +236,7 @@ export class PostgresStorage implements ISqlStorage {
       .executeTakeFirstOrThrow();
 
     if (
-      Number(meta.schema_version) !== POSTGRES_SCHEMA_VERSION ||
+      meta.schema_version !== POSTGRES_SCHEMA_VERSION ||
       meta.schema_layout !== RELATIONAL_SCHEMA_LAYOUT
     ) {
       throw new Error(
@@ -274,7 +245,7 @@ export class PostgresStorage implements ISqlStorage {
       );
     }
     driverLog.debug("init schema checked", {
-      schemaVersion: Number(meta.schema_version),
+      schemaVersion: meta.schema_version,
       schemaLayout: meta.schema_layout,
     });
     return meta;
@@ -326,7 +297,7 @@ export class PostgresStorage implements ISqlStorage {
       const meta = await this.initSchema();
       await this.initMessageTrigger();
       await runAttributesFallbackMigration(this.db);
-      this.setCurrentRevision(Number(meta.revision || 0));
+      this.setCurrentRevision(readBigIntNumber(meta.revision || 0));
       this.enabled = true;
       driverLog.debug("init done", {
         revision: this.currentRevision,
@@ -383,7 +354,7 @@ export class PostgresStorage implements ISqlStorage {
 
     const summary: SqlStorageSyncSummary = {
       revision,
-      initialized: Boolean(row.initialized),
+      initialized: row.initialized,
       records: {
         settings,
         characters,
@@ -406,7 +377,7 @@ export class PostgresStorage implements ISqlStorage {
   async exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null> {
     const startedAt = Date.now();
     driverLog.debug("exportSnapshot start");
-    const snapshot = await commitUtils.exportDatabaseSnapshot(this.db);
+    const snapshot = await exportDatabaseSnapshot(this.db);
     if (snapshot) {
       this.setCurrentRevision(snapshot.revision);
     }
@@ -418,52 +389,22 @@ export class PostgresStorage implements ISqlStorage {
     return snapshot;
   }
 
-  /**
-   * Commits atomic storage mutations.
-   * 원자적 저장소 변경을 커밋한다.
-   */
-  async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    const startedAt = Date.now();
-    driverLog.debug("commit start", {
-      baseRevision: commit.baseRevision,
-      action: commit.action ?? null,
-      replaceAll: commit.replaceAll ?? false,
-      characters: commit.characters.length,
-      chats: commit.chats.length,
-      messages: commit.messages.length,
+  /** Clears live domain data in one revision. 단일 리비전에서 현재 도메인 데이터를 비운다. */
+  readonly reset = async (): Promise<void> => {
+    const revision = await this.db.transaction().execute(async trx => {
+      await lockStorageRevision(trx);
+      const next = await beginRevision(trx, "reset");
+      await trx.deleteFrom("chat.messages").execute();
+      await trx.deleteFrom("cold.archives").execute();
+      await clearRecords(trx.$pickTables<keyof WriteTables>());
+      return next;
     });
-    const result = await commitUtils.commitChanges(
-      this.db,
-      commit,
-      this.setCurrentRevision,
-    );
-    driverLog.debug("commit done", {
-      revision: result.revision,
-      ms: Date.now() - startedAt,
-    });
-    return result;
-  }
+    this.setCurrentRevision(revision);
+  };
 
-  /**
-   * Replaces database contents entirely from a snapshot.
-   * 스냅샷으로 데이터베이스 전체 내용을 교체한다.
-   */
-  async replace(
+  /** Replaces data from a snapshot. 스냅샷으로 데이터를 교체한다. */
+  readonly replace = (
     database: Database,
     onProgress?: (status: string, progress?: number) => void,
-  ): Promise<boolean> {
-    const startedAt = Date.now();
-    driverLog.debug("replace start");
-    const replaced = await commitUtils.replaceDatabase(
-      this.db,
-      database,
-      onProgress,
-      this.setCurrentRevision,
-    );
-    driverLog.debug("replace done", {
-      replaced,
-      ms: Date.now() - startedAt,
-    });
-    return replaced;
-  }
+  ): Promise<boolean> => replaceDatabase(this, database, onProgress);
 }

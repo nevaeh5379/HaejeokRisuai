@@ -1,289 +1,215 @@
-"use strict";
-
-import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
-import type { SqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
-import type { AuthorNoteRow } from "../../shared/protocol/src/authorNotes.ts";
-import type { JsonObject } from "../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
+import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
+import type { PluginMetadata, PluginScript } from "../../shared/protocol/domain/pluginTypes.ts";
+import type { BranchGraphWrite, StorageEntry } from "../../shared/protocol/domain/storageWrites.ts";
+import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
+import { settingPatchSchema } from "../../shared/protocol/domain/settingSchema.ts";
+import { NO_AUTHOR_NOTE } from "../../shared/protocol/src/authorNotes.ts";
+import type { CreateRows } from "./writes/records.ts";
+import type { RestoreRecord } from "../../shared/protocol/domain/restoreRecord.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
 
-/** Records applied per `commit()` call. */
 export const RESTORE_APPLY_BATCH_RECORDS = 500;
 
-/** Branch graph operations of one batch, applied after its commit. */
-export interface RestoreBranchPlan {
-  create: Array<{ chatId: string; data: unknown }>;
-  activate: Array<{ chatId: string; branchId: string }>;
-}
-
-/** Planned work of one restore batch. */
 export interface RestoreBatchPlan {
-  commit: SqlCommit;
-  branches: RestoreBranchPlan;
-  coldStorage: Array<{ key: string; value: string }>;
-  authorNotes: {
-    rows: AuthorNoteRow[];
-    allowScriptWrite: boolean;
-    clear: boolean;
-  } | null;
-  allowScriptWrite: boolean;
+  settings: Partial<SettingFields>;
+  characters: CreateRows<"character">[number][];
+  groups: CreateRows<"group">[number][];
+  chats: CreateRows<"chat">[number][];
+  messages: CreateRows<"message">[number][];
+  presets: CreateRows<"preset">[number][];
+  modules: CreateRows<"module">[number][];
+  notes: CreateRows<"authorNote">[number][];
+  allowScriptWrite?: boolean;
+  plugins: PluginMetadata[];
+  scripts: PluginScript[];
+  pluginStorage: StorageEntry[];
+  coldStorage: StorageEntry[];
+  graph: BranchGraphWrite;
 }
 
-interface PlanOptions {
-  baseRevision: number;
-  clearDatabase: boolean;
-  sourceRevision: number;
-  authorNotesAlreadyCleared: boolean;
-  allowScriptWrite: boolean;
-}
-
-interface PlanContext {
-  plan: RestoreBatchPlan;
-  options: PlanOptions;
-  authorNoteRows: AuthorNoteRow[];
-  authorNoteSettingsSeen: boolean;
-  allowScriptWrite: boolean;
-}
-
-function requirePlainObject(value: unknown, label: string): object {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new StoragePayloadError(`restore ${label} data must be an object`);
-  }
-  return value;
-}
-
-function requireJsonObject(value: unknown, label: string): JsonObject {
-  const parsed = parseJsonObject(value);
-  if (!parsed) {
-    throw new StoragePayloadError(`restore ${label} data must be a JSON object`);
-  }
-  return parsed;
-}
-
-function createPlan(options: PlanOptions): RestoreBatchPlan {
-  return {
-    commit: {
-      baseRevision: options.baseRevision,
-      replaceAll: options.clearDatabase,
-      action: options.clearDatabase ? "restore" : "restore-batch",
-      root: { upserts: [], deletes: [] },
-      characters: [],
-      chats: [],
-      chatManifests: [],
-      messages: [],
-      messageManifests: [],
-    },
-    branches: { create: [], activate: [] },
-    coldStorage: [],
-    authorNotes: null,
-    allowScriptWrite: options.allowScriptWrite,
-  };
-}
-
-function applyMeta(
-  record: Extract<RestoreRecord, { type: "meta" }>,
-  context: PlanContext,
+/** Adds a setting to the current patch in place. 현재 패치에 설정을 직접 추가한다. */
+function setField<K extends keyof SettingFields>(
+  patch: Partial<SettingFields>,
+  key: K,
+  value: SettingFields[K],
 ): void {
-  if (
-    context.options.sourceRevision > 0 &&
-    record.revision !== context.options.sourceRevision
-  ) {
-    throw new StoragePayloadError(
-      `Restore revision ${record.revision} does not match the declared source revision ${context.options.sourceRevision}`,
-    );
+  patch[key] = value;
+}
+
+/** Checks the backup header and collects system settings. 백업 헤더를 확인하고 시스템 설정을 수집한다. */
+function collectRecord(plan: RestoreBatchPlan, row: RestoreRecord, sourceRevision: number): void {
+  switch (row.type) {
+    case "meta":
+      if (sourceRevision > 0 && row.revision !== sourceRevision) {
+        throw new StoragePayloadError(
+          `Restore revision ${row.revision} does not match the declared source revision ${sourceRevision}`,
+        );
+      }
+      break;
+    case "setting":
+      setField(plan.settings, row.key, row.value);
+      break;
+    case "author-note":
+      if (row.data.id !== NO_AUTHOR_NOTE) plan.notes.push(row.data);
+      break;
+    case "author-note-settings":
+      plan.allowScriptWrite = row.allowScriptWrite;
+      break;
+    case "cold-storage":
+      plan.coldStorage.push({ key: row.key, value: row.value });
+      break;
+    default:
+      collectCatalog(plan, row);
   }
 }
 
-function applyPlugin(
-  record: Extract<RestoreRecord, { type: "plugin" }>,
-  context: PlanContext,
-): void {
-  const data = requireJsonObject(record.data, "plugin");
-  const plugins = (context.plan.commit.plugins ??= {
-    upserts: [],
-    deletes: [],
-    scripts: [],
-    enabled: [],
-  });
-  plugins.upserts.push({
-    id: record.id,
-    position: record.position,
-    data,
-  });
-  plugins.scripts ??= [];
-  plugins.scripts.push({
-    id: record.id,
-    script: record.script,
-  });
-  if (typeof data.enabled === "boolean") {
-    plugins.enabled ??= [];
-    plugins.enabled.push({
-      id: record.id,
-      enabled: data.enabled,
-    });
-  }
-}
+/** Collects ordered catalog rows and plugin data. 정렬된 카탈로그 행과 플러그인 데이터를 수집한다. */
+type CatalogRecord = Exclude<
+  RestoreRecord,
+  { type: "meta" | "setting" | "author-note" | "author-note-settings" | "cold-storage" }
+>;
+type ConversationRecord = Extract<
+  RestoreRecord,
+  { type: "character" | "chat" | "message" | "branch" | "active-branch" }
+>;
+type GraphRecord = Extract<
+  RestoreRecord,
+  { type: "branch" | "active-branch" }
+>;
 
-function applyAuthorNote(
-  record: Extract<RestoreRecord, { type: "author-note" }>,
-  context: PlanContext,
-): void {
-  context.authorNoteRows.push({
-    id: record.data.id,
-    name: record.data.name,
-    content: record.data.content,
-    contentHash: record.data.contentHash,
-    updatedAt: record.data.updatedAt,
-  });
-}
-
-const handlers: {
-  [K in RestoreRecord["type"]]: (
-    record: RestoreRecord,
-    context: PlanContext,
-  ) => void;
-} = {
-  meta: (record, context) => {
-    if (record.type === "meta") applyMeta(record, context);
-  },
-  setting: (record, context) => {
-    if (record.type === "setting") {
-      context.plan.commit.root.upserts.push({
-        key: record.key,
-        value: record.value,
+function collectCatalog(plan: RestoreBatchPlan, row: CatalogRecord): void {
+  switch (row.type) {
+    case "preset":
+      plan.presets.push({
+        ...row.data,
+        id: row.id,
+        position: row.position,
+        name: row.data.name ?? "",
       });
-    }
-  },
-  "plugin-storage": (record, context) => {
-    if (record.type !== "plugin-storage") return;
-    context.plan.commit.pluginStorage ??= {
-      upserts: [],
-      deletes: [],
-      clear: context.options.clearDatabase,
-    };
-    context.plan.commit.pluginStorage.upserts.push({
-      key: record.key,
-      value: record.value,
-    });
-  },
-  preset: (record, context) => {
-    if (record.type !== "preset") return;
-    context.plan.commit.presets ??= { upserts: [], deletes: [] };
-    context.plan.commit.presets.upserts.push({
-      id: record.id,
-      position: record.position,
-      data: requirePlainObject(record.data, "preset"),
-    });
-  },
-  module: (record, context) => {
-    if (record.type !== "module") return;
-    context.plan.commit.modules ??= { upserts: [], deletes: [] };
-    context.plan.commit.modules.upserts.push({
-      id: record.id,
-      position: record.position,
-      data: requirePlainObject(record.data, "module"),
-    });
-  },
-  plugin: (record, context) => {
-    if (record.type === "plugin") applyPlugin(record, context);
-  },
-  character: (record, context) => {
-    if (record.type !== "character") return;
-    context.plan.commit.characters.push({
-      id: record.id,
-      position: record.position,
-      data: record.data,
-    });
-  },
-  chat: (record, context) => {
-    if (record.type !== "chat") return;
-    context.plan.commit.chats.push({
-      id: record.id,
-      characterId: record.characterId,
-      position: record.position,
-      data: record.data,
-    });
-  },
-  message: (record, context) => {
-    if (record.type !== "message") return;
-    context.plan.commit.messages.push({
-      id: record.id,
-      chatId: record.chatId,
-      position: record.position,
-      data: record.data,
-    });
-  },
-  branch: (record, context) => {
-    if (record.type !== "branch") return;
-    context.plan.branches.create.push({
-      chatId: record.chatId,
-      data: record.data,
-    });
-  },
-  "active-branch": (record, context) => {
-    if (record.type !== "active-branch") return;
-    context.plan.branches.activate.push({
-      chatId: record.chatId,
-      branchId: record.branchId,
-    });
-  },
-  "author-note-settings": (record, context) => {
-    if (record.type !== "author-note-settings") return;
-    context.allowScriptWrite = record.allowScriptWrite;
-    context.authorNoteSettingsSeen = true;
-  },
-  "author-note": (record, context) => {
-    if (record.type === "author-note") applyAuthorNote(record, context);
-  },
-  "cold-storage": (record, context) => {
-    if (record.type !== "cold-storage") return;
-    context.plan.coldStorage.push({ key: record.key, value: record.value });
-  },
-};
-
-function appendAuthorNotes(context: PlanContext): void {
-  const { plan, authorNoteRows, options } = context;
-  const clear = options.clearDatabase && !options.authorNotesAlreadyCleared;
-  if (
-    authorNoteRows.length === 0 &&
-    !context.authorNoteSettingsSeen &&
-    !clear
-  ) {
-    return;
+      break;
+    case "module":
+      plan.modules.push({
+        ...row.data,
+        id: row.id,
+        position: row.position,
+        name: row.data.name ?? "",
+      });
+      break;
+    case "plugin":
+      plan.plugins.push({ ...row.data, id: row.id, position: row.position });
+      plan.scripts.push({ pluginId: row.id, script: row.script });
+      break;
+    case "plugin-storage":
+      plan.pluginStorage.push({ key: row.key, value: row.value });
+      break;
+    default:
+      collectConversation(plan, row);
   }
-
-  plan.authorNotes = {
-    rows: authorNoteRows,
-    allowScriptWrite: context.allowScriptWrite,
-    clear,
-  };
-  plan.commit.authorNotes = [
-    {
-      type: "restore",
-      rows: authorNoteRows,
-      allowScriptWrite: context.allowScriptWrite,
-      clear,
-    },
-  ];
 }
 
-/** Plans the writes for one batch of staged records. */
+/** Collects conversation records in source order. 원본 순서대로 대화 레코드를 수집한다. */
+function collectConversation(plan: RestoreBatchPlan, row: ConversationRecord): void {
+  switch (row.type) {
+    case "character": {
+      const fields = {
+        chaId: row.id,
+        position: row.position,
+        name: row.data.name ?? "",
+      };
+      if (row.data.type === "group") plan.groups.push({ ...row.data, ...fields });
+      else plan.characters.push({ ...row.data, ...fields });
+      break;
+    }
+    case "chat":
+      plan.chats.push({
+        ...row.data,
+        id: row.id,
+        characterId: row.characterId,
+        position: row.position,
+        name: row.data.name ?? "",
+      });
+      break;
+    case "message":
+      plan.messages.push(row);
+      break;
+    default:
+      collectGraph(plan, row);
+  }
+}
+
+/** Returns a non-empty identifier string, or `null` when empty or absent. 비어 있지 않은 식별자 문자열을 반환하며 없거나 빈 문자열이면 `null`을 반환한다. */
+function nonEmptyId(value: string | null | undefined): string | null {
+  return value && value.length > 0 ? value : null;
+}
+
+/** Collects graph metadata for the final link pass. 최종 연결 단계에 사용할 그래프 메타데이터를 수집한다. */
+function collectGraph(plan: RestoreBatchPlan, row: GraphRecord): void {
+  switch (row.type) {
+    case "branch":
+      plan.graph.branches.push({
+        chatId: row.chatId,
+        id: row.data.id,
+        reason: row.data.reason,
+        parentBranchId: nonEmptyId(row.data.parentBranchId),
+        forkMessageId: nonEmptyId(row.data.forkMessageId),
+        headMessageId: nonEmptyId(row.data.headMessageId),
+        createdAt: row.data.createdAt ?? 0,
+      });
+      break;
+    case "active-branch":
+      plan.graph.activeBranches.push({
+        chatId: row.chatId,
+        branchId: row.branchId,
+      });
+      break;
+  }
+}
+
+/** Partitions validated staging rows without copying nested documents. 검증된 스테이징 행을 중첩 문서 복사 없이 분류한다. */
 export function planRestoreBatch(
   records: readonly RestoreRecord[],
-  options: PlanOptions,
+  sourceRevision: number,
 ): RestoreBatchPlan {
-  const plan = createPlan(options);
-  const context: PlanContext = {
-    plan,
-    options,
-    authorNoteRows: [],
-    authorNoteSettingsSeen: false,
-    allowScriptWrite: options.allowScriptWrite,
+  const plan: RestoreBatchPlan = {
+    settings: {},
+    characters: [],
+    groups: [],
+    chats: [],
+    messages: [],
+    presets: [],
+    modules: [],
+    notes: [],
+    plugins: [],
+    scripts: [],
+    pluginStorage: [],
+    coldStorage: [],
+    graph: { branches: [], activeBranches: [] },
   };
-
-  for (const record of records) handlers[record.type](record, context);
-
-  plan.allowScriptWrite = context.allowScriptWrite;
-  appendAuthorNotes(context);
+  for (const row of records) {
+    collectRecord(plan, row, sourceRevision);
+  }
+  plan.settings = settingPatchSchema.parse(plan.settings);
   return plan;
+}
+
+/** Applies one bounded batch through the public domain APIs. 공개 도메인 API를 통해 제한된 배치 하나를 적용한다. */
+export async function writeRestoreBatch(storage: ISqlStorage, plan: RestoreBatchPlan): Promise<void> {
+  if (Object.keys(plan.settings).length) await storage.setting.setMany(plan.settings);
+  if (plan.presets.length) await storage.preset.createMany(plan.presets);
+  if (plan.modules.length) await storage.module.createMany(plan.modules);
+  if (plan.plugins.length) await storage.plugin.upsertMany(plan.plugins);
+  if (plan.scripts.length) await storage.plugin.script.upsertMany(plan.scripts);
+  if (plan.pluginStorage.length) await storage.pluginCustomStorage.setMany(plan.pluginStorage);
+  if (plan.notes.length) await storage.authorNote.createMany(plan.notes);
+  if (plan.allowScriptWrite !== undefined) await storage.authorNote.scriptWrite.set(plan.allowScriptWrite);
+  await writeConversations(storage, plan);
+}
+
+/** Writes parents before their dependent conversations. 상위 레코드를 먼저 기록하고 종속 대화를 기록한다. */
+async function writeConversations(storage: ISqlStorage, plan: RestoreBatchPlan): Promise<void> {
+  if (plan.characters.length) await storage.character.createMany(plan.characters);
+  if (plan.groups.length) await storage.group.createMany(plan.groups);
+  if (plan.chats.length) await storage.chat.createMany(plan.chats);
+  if (plan.messages.length) await storage.message.createMany(plan.messages);
+  if (plan.coldStorage.length) await storage.coldStorage.setMany(plan.coldStorage);
 }

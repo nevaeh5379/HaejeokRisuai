@@ -4,13 +4,13 @@ import { alertNormal, alertSelect } from "../../../gui/alert";
 import { decodeRisuSave } from "../../../storage/backup/risuSave";
 import { installStartupData } from "../../../storage/database/databaseLifecycle";
 import { forageStorage } from "../storage";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { legacyDatabaseSchema } from "../../../storage/database/legacyDatabaseSchema";
 
 /**
  * Retrieves the database backups.
+ * 데이터베이스 백업 목록을 조회함.
  *
- * @returns {Promise<number[]>} - A promise that resolves to an array of backup timestamps.
+ * @returns A promise that resolves to an array of backup timestamps. 백업 타임스탬프 배열로 이행되는 프로미스.
  */
 export async function getDbBackups() {
   // SQL-only: return revision IDs from the SQL backend.
@@ -64,10 +64,9 @@ export async function loadInternalBackup() {
       })
     : await forageStorage.getItem(selectedBackup);
 
-  const decodedRaw: unknown = await decodeRisuSave(
-    new Uint8Array(Buffer.from(data)),
+  const decoded = legacyDatabaseSchema.safeParse(
+    await decodeRisuSave(new Uint8Array(Buffer.from(data))),
   );
-  const decoded = legacyDatabaseSchema.safeParse(decodedRaw);
   if (!decoded.success) {
     throw new Error("Decoded backup is not a database object");
   }
@@ -83,7 +82,7 @@ export async function loadInternalBackup() {
     "../../../process/coldstorage/coldstorage.svelte"
   );
   database.pluginCustomStorage = await restoreUpstreamPluginStorage(
-    parseJsonObject(database.pluginCustomStorage) ?? undefined,
+    database.pluginCustomStorage,
     getColdStorageItem,
   );
   await storage.replace(database);

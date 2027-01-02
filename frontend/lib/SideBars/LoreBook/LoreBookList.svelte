@@ -202,7 +202,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         localLoreSaver.schedule(chatId, snapshot, json, persistLocalLore);
     });
 
-    let lastSettingBooksRef: unknown = null;
+    let lastSettingBooksRef: typeof settings.loreBook | null = null;
     let lastSettingPage: number | null = null;
     let lastGlobalBookLoreJson = "[]";
     let globalBookLoreHydrated = $state(false);

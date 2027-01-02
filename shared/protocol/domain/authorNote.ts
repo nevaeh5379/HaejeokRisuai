@@ -2,13 +2,10 @@ export interface AuthorNoteFields {
   id: string;
   name: string;
   content: string;
-  /** Maintained by storage; never writable directly. */
   updatedAt: number;
 }
 
-export type AuthorNoteUpdate = Partial<
-  Pick<AuthorNoteFields, "name" | "content">
->;
+export type AuthorNoteUpdate = Partial<AuthorNoteFields>;
 
 type AuthorNoteWrite = (patch: AuthorNoteUpdate) => Promise<void>;
 

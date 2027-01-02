@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import {
         ArrowLeftRightIcon,
         RefreshCwIcon,
@@ -61,7 +62,7 @@
                 diffResult = null
             }
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             busy = false
         }

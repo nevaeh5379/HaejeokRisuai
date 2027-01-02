@@ -1,3 +1,4 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { get } from "svelte/store";
 import { isTauri } from "../core/platform";
 import { displayController } from "../chatRender";
@@ -448,9 +449,11 @@ export function scheduleTauriNavigationMenuRefresh(delayMs = 80): void {
   if (navigationRefreshTimer) clearTimeout(navigationRefreshTimer);
   navigationRefreshTimer = setTimeout(() => {
     navigationRefreshTimer = null;
-    void refreshTauriNavigationMenu().catch((error) => {
-      console.warn("[TauriAppMenu] Failed to refresh navigation menu", error);
-    });
+    void refreshTauriNavigationMenu().catch(
+      onBoundaryError((error) => {
+        console.warn("[TauriAppMenu] Failed to refresh navigation menu", error);
+      }),
+    );
   }, delayMs);
 }
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onDestroy, onMount } from 'svelte'
     import {
         FileIcon,
@@ -87,7 +88,7 @@
             storageUsage = estimate.usage ?? null
             storageQuota = estimate.quota ?? null
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
             keys = []
         } finally {
             loading = false
@@ -107,7 +108,7 @@
         try {
             previewUrl = await getFileSrc(key, { transient: true })
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         }
     }
 
@@ -118,7 +119,7 @@
             if (previewKey === key) clearPreview()
             await refresh()
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         }
     }
     onMount(refresh)

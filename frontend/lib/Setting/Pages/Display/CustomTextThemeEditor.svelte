@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useSettingsSave } from "src/ts/setting/debouncedWrite";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -53,15 +54,19 @@
         textThemeInitialized = true;
     });
 
+    const settingsSave = useSettingsSave();
+
     /**
      * Persists the custom text theme and reapplies text CSS variables.
      * 사용자 지정 텍스트 테마를 저장하고 텍스트 CSS 변수를 다시 적용함.
      */
-    async function saveTextTheme(): Promise<void> {
+    function saveTextTheme(): void {
         const snapshot = $state.snapshot(customTextTheme);
-        const sql = await getSqlStorage();
-        await sql.setting.set("customTextTheme", snapshot);
-        await updateTextThemeAndCSS();
+        settingsSave.schedule(async () => {
+            const sql = await getSqlStorage();
+            await sql.setting.set("customTextTheme", snapshot);
+            await updateTextThemeAndCSS();
+        });
     }
 </script>
 
@@ -71,7 +76,7 @@
             <ColorInput
                 nullable={color[2]}
                 bind:value={customTextTheme[color[0]]}
-                oninput={() => void saveTextTheme()}
+                oninput={() => saveTextTheme()}
             />
             <span class="ml-2">{color[1]}</span>
         </div>

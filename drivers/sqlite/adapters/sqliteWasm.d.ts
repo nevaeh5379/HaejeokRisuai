@@ -1,9 +1,9 @@
 declare module "@sqlite.org/sqlite-wasm" {
   export interface SqliteWasmOptions {
     sql: string;
-    bind?: import("../../../shared/protocol/json.ts").SqlBindValue[];
+    bind?: import("../../common/sqlDialect.ts").SqlBindValue[];
     rowMode?: "object";
-    resultRows?: import("../../../shared/protocol/json.ts").JsonObject[];
+    resultRows?: import("./executor.ts").SqliteRow[];
   }
 
   export interface SqliteWasmDatabase {

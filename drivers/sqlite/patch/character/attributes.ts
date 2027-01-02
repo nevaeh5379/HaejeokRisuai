@@ -5,7 +5,7 @@ import type {
 } from "../../../../shared/protocol/domain/character.ts";
 import type { CharacterTables } from "../../../../shared/protocol/tables/character.ts";
 import { isCharacterAttributeKey } from "../../codecs/relationalCodec.ts";
-import { encodeJsonValue } from "../../codecs/jsonCodec.ts";
+import { encodeJsonValue } from "../../../postgres/jsonCodec.ts";
 import { typedKeys } from "../../utils/keys.ts";
 
 export type Rows = Insertable<CharacterTables["character.attributes"]>[];

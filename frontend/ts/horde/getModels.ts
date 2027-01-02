@@ -1,21 +1,19 @@
+import { z } from "zod";
 import { sleep } from "../util/util";
-import {
-  readJsonArray,
-  readJsonProperty,
-  readJsonNumber,
-  readJsonString,
-  type JsonValue,
-} from "../model/unknownReader";
 
-interface HordeModel {
-  performance: number;
-  queued: number;
-  jobs: number;
-  eta: number;
-  type: string;
-  name: string;
-  count: number;
-}
+const hordeModelItemSchema = z.strictObject({
+  performance: z.number().default(0),
+  queued: z.number().default(0),
+  jobs: z.number().default(0),
+  eta: z.number().default(0),
+  type: z.string().default(""),
+  name: z.string().default(""),
+  count: z.number().default(0),
+});
+
+const hordeModelListSchema = z.array(hordeModelItemSchema);
+
+type HordeModel = z.infer<typeof hordeModelItemSchema>;
 
 let modelList: HordeModel[] | "loading" | null = null;
 
@@ -30,27 +28,6 @@ let modelList: HordeModel[] | "loading" | null = null;
  */
 function currentModelList(): HordeModel[] | "loading" | null {
   return modelList;
-}
-
-/**
- * Converts one raw JSON entry of the Horde status response into a
- * `HordeModel`, falling back to neutral defaults for missing fields.
- * Horde 상태 응답의 원시 JSON 항목 하나를 `HordeModel`로 변환하며,
- * 누락된 필드에는 중립적인 기본값을 사용함.
- *
- * @param item - Raw JSON entry. 원시 JSON 항목.
- * @returns Normalized model entry. 정규화된 모델 항목.
- */
-function toHordeModel(item: JsonValue): HordeModel {
-  return {
-    performance: readJsonNumber(readJsonProperty(item, "performance")) ?? 0,
-    queued: readJsonNumber(readJsonProperty(item, "queued")) ?? 0,
-    jobs: readJsonNumber(readJsonProperty(item, "jobs")) ?? 0,
-    eta: readJsonNumber(readJsonProperty(item, "eta")) ?? 0,
-    type: readJsonString(readJsonProperty(item, "type")) ?? "",
-    name: readJsonString(readJsonProperty(item, "name")) ?? "",
-    count: readJsonNumber(readJsonProperty(item, "count")) ?? 0,
-  };
 }
 
 /**
@@ -74,11 +51,8 @@ export async function getHordeModels(): Promise<HordeModel[]> {
     const models = await fetch(
       "https://stablehorde.net/api/v2/status/models?type=text",
     );
-    const res: unknown = await models.json();
-    const parsed: HordeModel[] = [];
-    for (const item of readJsonArray(res) ?? []) {
-      parsed.push(toHordeModel(item));
-    }
+    const validated = hordeModelListSchema.safeParse(await models.json());
+    const parsed: HordeModel[] = validated.success ? validated.data : [];
     modelList = parsed;
     return parsed;
   } catch {

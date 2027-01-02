@@ -1,5 +1,6 @@
 import { get } from "svelte/store";
 import { configureSync, getConsoleSink } from "@logtape/logtape";
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { alertError, alertTOS } from "../gui/alert";
 import { changeLanguage, isLocale, resolveLocale } from "../../lang";
 import { installStartupData } from "../storage/database/databaseLifecycle";
@@ -25,7 +26,6 @@ import { applyStartupAppearance } from "./appAppearance";
 import { cleanChunks } from "./assetCleanup";
 import { checkNewFormat, assignIds } from "./formatChecks";
 import { migrateLegacyDataIfNeeded } from "./legacyMigration";
-import { initPresetDomain } from "./presetStartup";
 import { initRuntimeSettings } from "./runtimeSettings";
 import { createShellRevealer } from "./shellReveal";
 import { startServiceWorker } from "./serviceWorker";
@@ -55,7 +55,9 @@ import {
   describeStorageStartupError,
   openStartupStorageFailureGate,
 } from "../storage/runtime/storageProfileGate";
+import { z } from "zod";
 import { getSafeNavigatorLanguage } from "../util/locale";
+import { toBoundaryError } from "../boundaries/error";
 
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import type { State } from "@risuai/storage-core/sqlStorage";
@@ -92,9 +94,9 @@ type StartupSettings = Partial<
  *   공백 제거된 값, 없거나 비어 있으면 `undefined`.
  */
 function readEnvTrimmed(key: string): string | undefined {
-  const value: unknown = import.meta.env[key];
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
+  const parsed = z.string().safeParse(import.meta.env[key]);
+  if (!parsed.success) return undefined;
+  const trimmed = parsed.data.trim();
   return trimmed === "" ? undefined : trimmed;
 }
 
@@ -103,8 +105,7 @@ function readEnvTrimmed(key: string): string | undefined {
  * Android E2E 빌드 플래그가 활성화되었는지 확인함.
  */
 function isAndroidE2e(): boolean {
-  const value: unknown = import.meta.env.VITE_ANDROID_E2E;
-  return value === "TRUE";
+  return z.literal("TRUE").safeParse(import.meta.env.VITE_ANDROID_E2E).success;
 }
 
 /**
@@ -241,10 +242,10 @@ async function createNodeApiClientIfNeeded(
  */
 async function connectE2eNodePassword(): Promise<void> {
   if (!isAndroidE2e()) return;
-  const password: unknown = import.meta.env.VITE_ANDROID_E2E_REMOTE_PASSWORD;
-  if (typeof password !== "string" || password === "") return;
+  const parsed = z.string().min(1).safeParse(import.meta.env.VITE_ANDROID_E2E_REMOTE_PASSWORD);
+  if (!parsed.success) return;
   if (!(forageStorage.realStorage instanceof NodeStorage)) return;
-  await forageStorage.realStorage.connectWithPassword(password);
+  await forageStorage.realStorage.connectWithPassword(parsed.data);
 }
 
 /**
@@ -281,12 +282,14 @@ async function applyLinuxWindowDecoration(
   if (!isTauriLinux) return;
   await setLinuxWindowDecorationPreference(
     startupSettings.linuxWindowDecoration ?? "ssd",
-  ).catch((error: unknown) => {
-    console.warn(
-      "[Linux Wayland] Failed to sync the native decoration preference:",
-      error,
-    );
-  });
+  ).catch(
+    onBoundaryError((error) => {
+      console.warn(
+        "[Linux Wayland] Failed to sync the native decoration preference:",
+        error,
+      );
+    }),
+  );
 }
 
 /**
@@ -368,7 +371,7 @@ async function runTauriDesktopSteps(
  */
 function handleTosAfterReady(): void {
   void alertTOS().then((a) => {
-    if (a === false) {
+    if (!a) {
       location.reload();
       return;
     }
@@ -383,11 +386,6 @@ interface BootstrapContext {
   storage: ISqlStorage;
   nodeApiClient: NodeApiClient | null;
   initialState?: State;
-}
-
-interface DomainsContext {
-  startupSettings: StartupSettings;
-  presetReady: boolean;
 }
 
 interface ChatRuntimeContext {
@@ -444,14 +442,12 @@ async function bootstrapStorage(
 }
 
 /**
- * Phase 2-4: load startup domains, install them, apply language settings
- * and initialise the preset domain.
- * 단계 2-4: 시작 도메인을 로드하고 설치하며 언어 설정을 적용하고 프리셋
- * 도메인을 초기화함.
+ * Phase 2-4: load startup domains, install them, and apply language settings.
+ * 단계 2-4: 시작 도메인을 로드하고 설치하며 언어 설정을 적용함.
  */
 async function bootstrapDomains(
   context: BootstrapContext,
-): Promise<DomainsContext> {
+): Promise<StartupSettings> {
   // ── Step 2: Load startup domains ─────────────────────────────
   LoadingStatusState.text = "Loading Database...";
   const startup = await loadStartupDomains(
@@ -470,9 +466,6 @@ async function bootstrapDomains(
   ]);
   await applyLinuxWindowDecoration(startupSettings);
 
-  await androidDiagnosticCheckpoint("startup:presets");
-  const presetReady = await initPresetDomain(context.storage);
-
   // Non-English dictionaries are separate chunks. Resolve the one
   // selected by this database before mounting the application so
   // every component sees the final language on its first render.
@@ -482,7 +475,7 @@ async function bootstrapDomains(
   // ── Node server: update SQL config state ──────────────────────
   reportNodeSqlConfigured(context.storage);
 
-  return { startupSettings, presetReady };
+  return startupSettings;
 }
 
 /**
@@ -507,6 +500,11 @@ async function bootstrapChatRuntime(
   // Doing this later can overwrite a character the user selected while
   // the remaining startup work is still loading.
   selectedCharID.set(-1);
+  // Install global error/rejection handlers and fetch stack capture before the
+  // shell is revealed so early plugin or UI interactions never lose rejections.
+  // 셸이 표시되기 전에 전역 오류·거부 핸들러와 fetch 스택 캡처를 설치해
+  // 초기 플러그인이나 UI 상호작용에서 거부가 유실되지 않도록 함.
+  updateErrorHandling();
   const auxiliaryChatWindow = isAuxiliaryChatWindow();
   const revealShell = createShellRevealer(
     auxiliaryChatWindow,
@@ -558,7 +556,7 @@ async function applyStartupFallbackLocale(): Promise<void> {
  * 그 외에는 사용자에게 경고함.
  */
 async function handleStartupFailure(
-  error: unknown,
+  error: Error,
   storageProfile: StorageProfile | null,
 ): Promise<void> {
   await androidDiagnosticCheckpoint("startup:failed");
@@ -598,8 +596,7 @@ export async function loadData() {
     });
     if (!context) return;
     storageProfile = context.storageProfile;
-    const { startupSettings, presetReady } =
-      await bootstrapDomains(context);
+    const startupSettings = await bootstrapDomains(context);
 
     // ── Step 5: Drive sync check ──────────────────────────────────
     LoadingStatusState.text = "Checking Drive Sync...";
@@ -636,12 +633,10 @@ export async function loadData() {
 
     await androidDiagnosticCheckpoint("startup:ready");
     runtime.revealShell();
-    if (presetReady) {
-      startupPhase.set("chat-ready");
-      performance.mark("chat-ready");
-    }
+    startupPhase.set("chat-ready");
+    performance.mark("chat-ready");
     handleTosAfterReady();
   } catch (error) {
-    await handleStartupFailure(error, storageProfile);
+    await handleStartupFailure(toBoundaryError(error), storageProfile);
   }
 }

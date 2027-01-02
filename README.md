@@ -26,28 +26,27 @@ You can use HaejeokRisuai immediately by visiting [risuai.dev](https://risuai.de
 
 ### Using installation files from GitHub Releases (macOS, Linux, Windows, Android)
 
-You can find the latest build versions at [this link](https://github.com/nevaeh5379/HaejeokRisuai/releases/tag/b7476).
+The [latest stable release](https://github.com/nevaeh5379/HaejeokRisuAI/releases/latest) uses a two-digit year, month, and monthly release number, such as `v26.12.1`. [All releases](https://github.com/nevaeh5379/HaejeokRisuAI/releases) also lists development builds prefixed with `b`.
+
+Desktop and Android apps default to the installed release channel. Change it per device under **Settings → Advanced Settings → Update channel**. Starting at the next launch, the app offers only newer builds from the selected channel.
 
 Support for arm64 and amd64 architectures is available for macOS, Linux, and Windows.
-Android supports arm64 only. ### Installation via PPA (Debian-based systems)
+Android supports arm64 only.
 
-1. Register the repository
+### Ubuntu PPA and Arch Linux
 
-`sudo add-apt-repository ppa:nevaeh5379/haejeok-risuai`
+The [Ubuntu PPA](./packaging/ppa/README.md) and [Arch repository](./packaging/arch/README.md) each offer both channels. Choose one package and use APT or pacman for updates.
 
-2. Update the repository
+| Channel | Ubuntu | Arch Linux |
+| --- | --- | --- |
+| Stable | `sudo apt install haejeok-risuai` | `sudo pacman -Syu haejeok-risuai` |
+| Development | `sudo apt install haejeok-risuai-git` | `sudo pacman -Syu haejeok-risuai-git` |
 
-`sudo update`
+On Ubuntu, add the PPA first.
 
-3. Install Haejeok-Risuai
-
-`sudo apt install haejeok-risuai`
-
-Script:
 ```bash
 sudo add-apt-repository ppa:nevaeh5379/haejeok-risuai
-sudo update
-sudo apt install haejeok-risuai
+sudo apt update
 ```
 
 ### Launching the server using Termux
@@ -69,24 +68,35 @@ This will also install Node.js and PostgreSQL.
 
 Your browser will open automatically.
 
-### Installation via cloning (git clone)
+### Running with Docker
 
-Currently, support is available only for Linux and macOS. There is no dedicated script for Windows yet.
+See the [Docker Deployment Guide](./docs/docker.md) for setup options, `.env` configuration, image channels, backups, and the full `HAEJEOK_*` environment variable reference.
 
-**Docker** or **podman** is required.
+Quickest one-line install (no repository clone needed):
 
-1. Clone the repository
+```sh
+curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/install.sh | sh
+```
 
-`git clone https://github.com/nevaeh5379/HaejeokRisuai.git`
+Or clone the repository to run `docker compose` directly or use the guided installer (HTTPS/DDNS/reverse proxy):
 
-2. Install using `risuai.sh`
-`./risuai.sh install`
+```sh
+git clone https://github.com/nevaeh5379/HaejeokRisuai.git
+cd HaejeokRisuai
 
-The server will start automatically once installation is complete.
+# Option A: Direct docker compose
+cp .env.example .env   # set required passwords first
+docker compose up -d
+
+# Option B: Guided installer (Linux/macOS, Docker or Podman)
+./risuai.sh install
+```
 
 ### Other (WIP)
 
-Documentation is currently in progress. ## Compatibility
+Documentation is currently in progress.
+
+## Compatibility
 
 It is compatible with databases backed up from the original [Risu](https://github.com/kwaroran/Risuai) and supports Plugin API V3.
 

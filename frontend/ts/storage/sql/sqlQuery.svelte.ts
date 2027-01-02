@@ -1,15 +1,19 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
   storageVersion,
+  trackSettingKeys,
   type StorageDomain,
 } from "./storageEvents.svelte";
-import type { SqlReadCache } from "./sqlReadCache";
+import { getSqlStorage } from "./sqlStorageFactory";
+import type { DBCache } from "./dbCache";
 
 /**
  * @typeParam T - Unwrapped value type returned by `query` (without `Promise<>`), which becomes the type of `data` (`T | undefined`). For example, if `query` returns `Promise<SqlChatListItem[]>`, `T` is `SqlChatListItem[]`. `query`가 반환하는 실제 값의 타입(`Promise<>` 제외)이며, `data`의 타입(`T | undefined`)이 됨. 예를 들어 `query`가 `Promise<SqlChatListItem[]>`를 반환하면 `T`는 `SqlChatListItem[]`.
  */
 export type SqlQuerySharedCache<T> = {
   /** Shared read cache instance. 공유 읽기 캐시 인스턴스. */
-  store: SqlReadCache<string, T>;
+  store: DBCache<T>;
   /** Builds the cache key for the current query parameters. 현재 조회 매개변수의 캐시 키를 생성함. */
   key: () => string;
   /** Dependency tags invalidated by storage events. 저장소 이벤트로 무효화할 의존 태그. */
@@ -122,9 +126,9 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
         if (capturedGeneration !== generation || seq !== sequence) return;
         data = value;
         loading = false;
-      } catch (reason: unknown) {
+      } catch (reason) {
         if (capturedGeneration !== generation || seq !== sequence) return;
-        error = reason instanceof Error ? reason : new Error(String(reason));
+        error = toBoundaryError(reason);
         loading = false;
       }
     })();
@@ -156,4 +160,28 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
       manualTrigger += 1;
     },
   };
+}
+
+/**
+ * Subscribes a Svelte component to a subset of persisted SQL settings keys.
+ * Re-runs automatically only when one of the tracked keys changes, reusing the
+ * underlying storage read cache without creating an extra cache layer.
+ * Svelte 컴포넌트가 지정된 SQL 설정 키 부분집합을 구독하도록 함.
+ * 추적 중인 키가 변경될 때만 자동으로 다시 실행되며, 별도 캐시 계층 없이
+ * 하위 저장소 읽기 캐시를 그대로 재사용함.
+ *
+ * @typeParam K - Setting key union to read. 조회할 설정 키 유니온.
+ * @param keys - Setting keys to track and load. 추적하고 불러올 설정 키 목록.
+ * @returns Reactive `SqlQuery` handle for the requested settings subset. 요청한 설정 부분집합용 반응형 `SqlQuery` 핸들.
+ */
+export function createSettingsQuery<const K extends keyof SettingFields>(
+  keys: readonly K[],
+): SqlQuery<Partial<Pick<SettingFields, K>>> {
+  return createSqlQuery({
+    query: async () => {
+      trackSettingKeys(keys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(keys);
+    },
+  });
 }

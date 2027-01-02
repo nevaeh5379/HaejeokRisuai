@@ -1,5 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { SqlReadCache } from "src/ts/storage/sql/sqlReadCache";
+import { DBCache } from "src/ts/storage/sql/dbCache";
 import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
 import {
   acquireScriptingEngineState,
@@ -52,7 +52,7 @@ function collectMessageIds(chat: ScriptedExecution["chat"]): string[] {
  * @param arg - Script invocation arguments. 스크립트 실행 인자.
  * @returns Execution context ready for the mutex run. 뮤텍스 실행 준비가 된 컨텍스트.
  */
-const lowSpecModeCache = new SqlReadCache<string, boolean>({ maxEntries: 1 });
+const lowSpecModeCache = new DBCache<boolean>({ maxEntries: 1 });
 
 onStorageChanged("setting", (changedKey) => {
   if (!changedKey || changedKey === "lowSpecMode") {

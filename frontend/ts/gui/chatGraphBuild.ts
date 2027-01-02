@@ -38,7 +38,7 @@ function messagePreview(message: Message): string {
  * @returns Model name, empty when unknown. 알 수 없으면 빈 문자열인 모델 이름.
  */
 function messageModel(message: Message): string {
-  return message.generationInfo?.model ?? "";
+  return message.generationInfo.model ?? "";
 }
 
 /**
@@ -52,10 +52,10 @@ function fallbackSignature(message: Message): string {
   return JSON.stringify([
     message.role,
     message.data,
-    message.saying ?? "",
-    message.time ?? null,
-    message.generationInfo?.model ?? "",
-    message.isComment ?? false,
+    message.saying,
+    message.time,
+    message.generationInfo.model ?? "",
+    message.isComment,
   ]);
 }
 
@@ -218,7 +218,20 @@ function createEmptyTerminalNode(
   const emptyId = `empty:${timeline.branchId}`;
   const node: MutableMessageNode = {
     id: emptyId,
-    message: { role: "char", data: "" },
+    message: {
+      chatId: emptyId,
+      illustrations: [],
+      role: "char",
+      data: "",
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
+    },
     children: [],
     terminals: [],
     messageIndex: 0,
@@ -425,7 +438,7 @@ function toRenderedMessage(
     preview: messagePreview(node.message),
     endPreview: "",
     model: messageModel(node.message),
-    isComment: node.message.isComment ?? false,
+    isComment: node.message.isComment,
     activePath: activeNodeIds.has(node.id),
     activeTerminal: node.terminals.some((terminal) => terminal.active),
     branchPoint: continuationCount > 1,

@@ -1,8 +1,8 @@
 <script lang="ts">
+    import { usePresetSave } from "src/ts/setting/settingsSave";
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-  import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+  import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
   import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
@@ -22,13 +22,6 @@
     }
 
     let { instructionMode = false }: Props = $props();
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
@@ -41,15 +34,20 @@
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
@@ -57,7 +55,8 @@
     let localStopStrings = $state<string[] | undefined>(undefined);
     let hydrated = $state(false);
     let lastPersistedJson = "";
-    let pendingWrites = 0;
+    const oobaSave = usePresetSave();
+    let loadedId: string | null = null;
 
     $effect(() => {
         const settings = presetQuery.data?.settings;
@@ -69,14 +68,15 @@
             ? [...settings.localStopStrings]
             : undefined;
         const incomingJson = JSON.stringify([incomingArgs, incomingStop ?? null]);
-        if (!untrack(() => hydrated)) {
+        if (!untrack(() => hydrated) || loadedId !== presetQuery.data.id) {
+            loadedId = presetQuery.data.id;
             oobaArgs = incomingArgs;
             localStopStrings = incomingStop;
             lastPersistedJson = incomingJson;
             hydrated = true;
             return;
         }
-        if (pendingWrites > 0) return;
+        if (oobaSave.pending) return;
         const localJson = untrack(() =>
             JSON.stringify([oobaArgs, localStopStrings ?? null]),
         );
@@ -96,21 +96,12 @@
         const stopSnapshot = Array.isArray(localStopStrings)
             ? [...localStopStrings]
             : undefined;
-        pendingWrites += 1;
-        void (async () => {
-            const sql = await getSqlStorage();
-            const active = await sql.preset.active.get();
-            const firstPreset = (await sql.preset.list({ offset: 0, limit: 1 })).at(0);
-            const targetId = active?.id ?? firstPreset?.id ?? null;
-            if (targetId) {
-                await sql.preset.update(targetId, {
-                    reverseProxyOobaArgs: argsSnapshot,
-                    localStopStrings: stopSnapshot,
-                });
-            }
-        })().finally(() => {
-            pendingWrites -= 1;
-        });
+        const targetId = loadedId;
+        if (!targetId) return;
+        oobaSave.schedule({
+            reverseProxyOobaArgs: argsSnapshot,
+            localStopStrings: stopSnapshot,
+        }, targetId);
     });
 </script>
 

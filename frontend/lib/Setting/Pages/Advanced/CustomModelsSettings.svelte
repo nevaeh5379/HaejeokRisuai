@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useRootSettingsSave } from "src/ts/setting/settingsSave";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -11,26 +12,15 @@
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
     import { PlusIcon, TrashIcon, ArrowUp, ArrowDown } from "@lucide/svelte";
+    import {
+        llmFormatValueSchema,
+        llmTokenizerValueSchema,
+    } from "@risuai/protocol/domain/databaseValueSchemas.ts";
     import type { LLMFlags, LLMFormat, LLMTokenizer } from "src/ts/model/types";
     import { v4 } from "uuid";
     import { SvelteSet } from "svelte/reactivity";
-    import { z } from "zod";
 
     let openedModels = new SvelteSet<string>();
-
-    const tokenizerSchema = z.union([
-        z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4),
-        z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9),
-        z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14),
-        z.literal(15), z.literal(16),
-    ]);
-    const formatSchema = z.union([
-        z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4),
-        z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9),
-        z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14),
-        z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19),
-        z.literal(20), z.literal(21), z.literal(22), z.literal(23),
-    ]);
 
     type ButtonClickHandler = (event: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) => void;
     type SelectChangeHandler = (event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => void;
@@ -43,7 +33,7 @@
      * @returns Parsed tokenizer, or `null` for an unknown value. 파싱한 토크나이저이며, 알 수 없는 값이면 `null`.
      */
     function parseTokenizerValue(value: string): LLMTokenizer | null {
-        const parsed = tokenizerSchema.safeParse(Number(value));
+        const parsed = llmTokenizerValueSchema.safeParse(Number(value));
         return parsed.success ? parsed.data : null;
     }
 
@@ -55,7 +45,7 @@
      * @returns Parsed format, or `null` for an unknown value. 파싱한 포맷이며, 알 수 없는 값이면 `null`.
      */
     function parseFormatValue(value: string): LLMFormat | null {
-        const parsed = formatSchema.safeParse(Number(value));
+        const parsed = llmFormatValueSchema.safeParse(Number(value));
         return parsed.success ? parsed.data : null;
     }
 
@@ -100,7 +90,7 @@
             const parsed = parseTokenizerValue(event.currentTarget.value);
             if (parsed !== null) {
                 models[index].tokenizer = parsed;
-                void saveModels();
+                saveModels();
             }
         };
     }
@@ -117,7 +107,7 @@
             const parsed = parseFormatValue(event.currentTarget.value);
             if (parsed !== null) {
                 models[index].format = parsed;
-                void saveModels();
+                saveModels();
             }
         };
     }
@@ -147,16 +137,17 @@
         modelsInitialized = true;
     });
 
+    const settingsSave = useRootSettingsSave();
+
     /**
      * Persists the custom model list to SQL storage.
      * 사용자 정의 모델 목록을 SQL 저장소에 저장함.
      *
      * @param next - Custom models to persist; defaults to the current local list. 저장할 모델 목록이며 기본값은 현재 로컬 목록.
      */
-    async function saveModels(next: CustomModel[] = models): Promise<void> {
+    function saveModels(next: CustomModel[] = models): void {
         const snapshot = $state.snapshot(next);
-        const sql = await getSqlStorage();
-        await sql.setting.set("customModels", snapshot);
+        settingsSave.set("customModels", snapshot);
     }
 
     /**
@@ -172,7 +163,7 @@
         const next = [...models];
         [next[index], next[target]] = [next[target], next[index]];
         models = next;
-        void saveModels(next);
+        saveModels(next);
     }
 
     /**
@@ -188,7 +179,7 @@
         if (removed !== undefined) {
             openedModels.delete(removed.id);
         }
-        void saveModels(next);
+        saveModels(next);
     }
 
     /**
@@ -211,7 +202,7 @@
             },
         ];
         models = next;
-        void saveModels(next);
+        saveModels(next);
     }
 
     /**
@@ -232,7 +223,7 @@
             i === index ? { ...model, flags: nextFlags } : model,
         );
         models = next;
-        void saveModels(next);
+        saveModels(next);
     }
 
     let { noAccordion }:{
@@ -279,11 +270,11 @@
             {#if openedModels.has(model.id)}
             <div class="flex flex-col border border-selected p-2 rounded-b-md overflow-x-auto">
             <span class="text-textcolor mt-4">{m.name()}</span>
-            <TextInput size="sm" bind:value={models[index].name} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].name} oninput={() => saveModels()}/>
             <span class="text-textcolor mt-4">{m.proxyRequestModel()}</span>
-            <TextInput size="sm" bind:value={models[index].internalId} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].internalId} oninput={() => saveModels()}/>
             <span class="text-textcolor mt-4">URL</span>
-            <TextInput size="sm" bind:value={models[index].url} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].url} oninput={() => saveModels()}/>
             <span class="text-textcolor mt-4">{m.tokenizer()}</span>
             <SelectInput size="sm" value={models[index].tokenizer.toString()} onchange={tokenizerChangeHandler(index)}>
                 <OptionInput value="0">Unknown</OptionInput>
@@ -322,9 +313,9 @@
                 <OptionInput value="18">OpenAIResponseAPI</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{m.proxyAPIKey()}</span>
-            <TextInput size="sm" bind:value={models[index].key} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].key} oninput={() => saveModels()}/>
             <span class="text-textcolor">{m.additionalParams()}</span>
-            <TextAreaInput bind:value={models[index].params} onInput={() => void saveModels()} placeholder={`temperature=0.7
+            <TextAreaInput bind:value={models[index].params} onInput={() => saveModels()} placeholder={`temperature=0.7
     max_tokens=2000
     reasoning_effort="high"
     header::anthropic-dangerous-direct-browser-access=true

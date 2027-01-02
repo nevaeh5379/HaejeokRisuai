@@ -342,11 +342,21 @@ function handleV2SystemPrompt(runtime: TriggerRuntime, effect: EffectLike): void
 function handleV2Impersonate(runtime: TriggerRuntime, effect: EffectLike): void {
   if (effect.type !== "v2Impersonate") return;
   const value = runtime.resolveValue(effect.value, effect.valueType);
-  if (effect.role === "user") {
-    runtime.chat.message.push({ role: "user", data: value });
-  } else {
-    runtime.chat.message.push({ role: "char", data: value });
-  }
+  const role: "user" | "char" = effect.role === "user" ? "user" : "char";
+  runtime.chat.message.push({
+    chatId: crypto.randomUUID(),
+    illustrations: [],
+    role,
+    data: value,
+    saying: "",
+    time: Date.now(),
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  });
 }
 
 async function handleV2Command(runtime: TriggerRuntime, effect: EffectLike): Promise<void> {

@@ -1,6 +1,6 @@
 <script lang="ts">
+    import { describeBoundaryError } from '@risuai/protocol/boundaries/error.ts'
     import { onMount } from 'svelte'
-    import { z } from 'zod'
     import {
         CopyIcon,
         DatabaseIcon,
@@ -26,7 +26,7 @@
     let newKey = $state('')
     let search = $state('')
     let editor = $state('')
-    let loadedValue = $state<unknown>(undefined)
+    let loadedValue = $state<string | undefined>(undefined)
     let busy = $state(false)
     let saving = $state(false)
     let error = $state('')
@@ -39,18 +39,13 @@
     })
 
     const valueType = $derived.by(() => {
-        if (loadedValue === null) return 'null'
-        if (Array.isArray(loadedValue)) return 'array'
-        return typeof loadedValue
+        if (loadedValue === undefined) return 'undefined'
+        return 'string'
     })
 
     const valueBytes = $derived.by(() => {
-        try {
-            const serialized = loadedValue === undefined ? '' : JSON.stringify(loadedValue)
-            return new TextEncoder().encode(serialized).byteLength
-        } catch {
-            return 0
-        }
+        if (loadedValue === undefined) return 0
+        return new TextEncoder().encode(loadedValue).byteLength
     })
 
     function formatBytes(bytes: number) {
@@ -64,30 +59,20 @@
         return `${bytes} B`
     }
 
-    const jsonValueSchema = z.json()
-
     /**
-     * Parses editor text through the JSON schema before persisting it.
-     * 저장 전에 편집기 텍스트를 JSON 스키마로 파싱함.
+     * Formats stored text for the editor, pretty-printing valid JSON strings.
+     * 저장된 텍스트를 편집기용으로 포맷하며 유효한 JSON 문자열은 들여쓴다.
      *
-     * @param source - JSON text from the editor. 편집기의 JSON 텍스트.
-     * @returns Parsed JSON value. 파싱된 JSON 값.
+     * @param value - Stored string value. 저장된 문자열 값.
+     * @returns Editor text. 편집기 텍스트.
      */
-    function parseEditor(source: string) {
-        const raw: unknown = JSON.parse(source)
-        return jsonValueSchema.parse(raw)
-    }
-
-    /**
-     * Serializes a storage value for the editor, normalizing undefined to null.
-     * undefined를 null로 정규화하여 저장소 값을 편집기용으로 직렬화함.
-     *
-     * @param value - Value to serialize. 직렬화할 값.
-     * @returns Pretty-printed JSON text. 들여쓴 JSON 텍스트.
-     */
-    function serialize(value: unknown) {
-        const normalized = value === undefined ? null : value
-        return JSON.stringify(normalized, null, 2)
+    function formatForEditor(value: string | undefined): string {
+        if (value === undefined) return ''
+        try {
+            return JSON.stringify(JSON.parse(value), null, 2)
+        } catch {
+            return value
+        }
     }
 
     async function refreshKeys() {
@@ -116,10 +101,10 @@
             selectedKey = key
             keyDraft = key
             loadedValue = value
-            editor = serialize(value)
+            editor = formatForEditor(value)
             dirty = false
         } catch (err) {
-            error = `${err}`
+            error = describeBoundaryError(err)
         } finally {
             busy = false
         }
@@ -134,7 +119,7 @@
             return
         }
         error = ''
-        await sql.pluginCustomStorage.set(key, {})
+        await sql.pluginCustomStorage.set(key, '{}')
         newKey = ''
         await refreshKeys()
         await selectKey(key)
@@ -145,16 +130,13 @@
         saving = true
         error = ''
         try {
-            const parsed = parseEditor(editor)
             const sql = await getSqlStorage()
-            await sql.pluginCustomStorage.set(selectedKey, parsed)
-            loadedValue = parsed
-            editor = serialize(parsed)
+            await sql.pluginCustomStorage.set(selectedKey, editor)
+            loadedValue = editor
+            editor = formatForEditor(editor)
             dirty = false
         } catch (err) {
-            error = err instanceof SyntaxError
-                ? m.pluginStorageExplorerInvalidJson()
-                : `${err}`
+            error = describeBoundaryError(err)
         } finally {
             saving = false
         }
@@ -170,19 +152,16 @@
         saving = true
         error = ''
         try {
-            const parsed = parseEditor(editor)
             const sql = await getSqlStorage()
-            await sql.pluginCustomStorage.set(nextKey, parsed)
+            await sql.pluginCustomStorage.set(nextKey, editor)
             await sql.pluginCustomStorage.delete(selectedKey)
             selectedKey = nextKey
             keyDraft = nextKey
-            loadedValue = parsed
+            loadedValue = editor
             dirty = false
             await refreshKeys()
         } catch (err) {
-            error = err instanceof SyntaxError
-                ? m.pluginStorageExplorerInvalidJson()
-                : `${err}`
+            error = describeBoundaryError(err)
         } finally {
             saving = false
         }
@@ -211,7 +190,7 @@
 
     function prettyPrint() {
         try {
-            editor = JSON.stringify(parseEditor(editor), null, 2)
+            editor = JSON.stringify(JSON.parse(editor), null, 2)
             dirty = true
             error = ''
         } catch {

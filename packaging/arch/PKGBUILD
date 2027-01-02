@@ -27,8 +27,14 @@ makedepends=(
   'rust'
   'xdotool'
 )
-provides=('haejeok-risuai' 'risuai')
+provides=('risuai')
 conflicts=('haejeok-risuai' 'risuai')
+if [[ -n "${HAEJEOK_VITE_STABLE_TAG:-}" ]]; then
+  pkgname=haejeok-risuai
+  pkgver="${HAEJEOK_VITE_STABLE_TAG#v}"
+  pkgdesc="Haejeok RisuAI desktop client (stable)"
+  conflicts=('haejeok-risuai-git' 'risuai')
+fi
 replaces=('risuai')
 options=('!debug' '!lto')
 
@@ -103,5 +109,6 @@ package() {
   fi
 
   bsdtar -xOf "$deb_path" "$data_tar" | bsdtar -xf - -C "$pkgdir"
+  install -Dm644 /dev/null "$pkgdir/usr/share/haejeok-risuai/package-managed"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

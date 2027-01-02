@@ -735,6 +735,9 @@
   "noPluginSelected": "已选择模型为插件，但未选择插件。",
   "text": "文字",
   "UISize": "聊天文字大小",
+  "updateChannel": "更新频道",
+  "updateStable": "稳定版",
+  "updateBuild": "开发版",
   "newVersion": "发现更新，是否进行安装？",
   "remindLaterQuestion": "什么时候再提醒您？",
   "remindIgnore": "忽略",
@@ -1653,5 +1656,9 @@
   "settingsSectionChat": "聊天",
   "settingsSectionInterface": "界面",
   "settingsSectionSystem": "系统",
-  "pluginCustomSettings": "插件自定义设置"
+  "pluginCustomSettings": "插件自定义设置",
+  "mcp": "MCP",
+  "importMcp": "导入 MCP",
+  "noMcps": "未安装 MCP 服务器",
+  "chatMcpInfo": "为此聊天或角色启用或禁用 MCP 服务器。"
 }

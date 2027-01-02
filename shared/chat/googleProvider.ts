@@ -1,4 +1,3 @@
-import type { JsonValue } from "../protocol/json.ts";
 import type { MultiModal, OpenAIChat } from "./types.ts";
 
 export type GoogleGenerationParameter =
@@ -8,7 +7,8 @@ export type GoogleGenerationParameter =
   | "presence_penalty"
   | "frequency_penalty"
   | "thinking_tokens"
-  | "reasoning_effort";
+  | "reasoning_effort"
+  | "reasoning_effort_xhigh";
 
 export interface GoogleResponseTextPart {
   text: string;
@@ -18,13 +18,13 @@ export interface GoogleResponseTextPart {
 export interface GeminiFunctionCall {
   id?: string;
   name: string;
-  args: JsonValue;
+  args: object | null;
 }
 
 export interface GeminiFunctionResponse {
   id?: string;
   name: string;
-  response: JsonValue;
+  response: string | object;
 }
 
 export interface GeminiPart {
@@ -122,7 +122,13 @@ function selectGoogleGenerationParameters(
     "presence_penalty",
     "frequency_penalty",
   ];
-  if (options?.thinking) candidates.push("thinking_tokens", "reasoning_effort");
+  if (options?.thinking) {
+    candidates.push(
+      "thinking_tokens",
+      "reasoning_effort",
+      "reasoning_effort_xhigh",
+    );
+  }
 
   return candidates.filter((parameter) =>
     supportedParameters.includes(parameter),

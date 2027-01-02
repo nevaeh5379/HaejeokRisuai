@@ -1,4 +1,4 @@
-import { mount, unmount } from "svelte";
+import { mount, unmount, untrack } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import isEqual from "lodash/isEqual";
 import Chat from "src/lib/ChatScreens/Chat.svelte";
@@ -37,11 +37,6 @@ function memoizedProjectCharacterParseFields(
   projectedCharacterCache.set(character, projected);
   return projected;
 }
-import { z } from "zod";
-
-const chatInstanceHostSchema = z.object({
-  updateStreamingDisplay: z.function(),
-});
 import { chatFoldedStateMessageIndex } from "src/ts/core/globalApi.svelte";
 import { getAbsoluteChatMessageIndex } from "src/ts/chat/chatLoadPages";
 import { illustrationDisplayLayoutEntries } from "src/ts/process/illustration/illustrationDisplay";
@@ -161,13 +156,11 @@ interface MountEntryRequest {
  * @param mounted - Component instance returned by `mount`. `mount`가 반환한 컴포넌트 인스턴스.
  * @returns Instance exposing the imperative streaming updater. 명령형 스트리밍 갱신기를 노출하는 인스턴스.
  */
-function narrowChatInstance(mounted: object): ChatInstance {
-  const parsed = chatInstanceHostSchema.safeParse(mounted);
-  if (!parsed.success) return {};
-  const updateStreamingDisplay = parsed.data.updateStreamingDisplay;
+function narrowChatInstance(mounted: ChatInstance): ChatInstance {
+  if (typeof mounted.updateStreamingDisplay !== "function") return {};
   return {
     updateStreamingDisplay: (state) => {
-      void Reflect.apply(updateStreamingDisplay, mounted, [state]);
+      mounted.updateStreamingDisplay?.(state);
     },
   };
 }
@@ -250,10 +243,12 @@ export class ChatListRenderer {
    */
   clear(): void {
     this.syncSequence += 1;
-    for (const { mounted } of this.entries.values()) {
-      void unmount(mounted);
-    }
-    this.entries.clear();
+    untrack(() => {
+      for (const { mounted } of this.entries.values()) {
+        void unmount(mounted);
+      }
+      this.entries.clear();
+    });
     if (this.container) {
       this.container.innerHTML = "";
     }
@@ -273,7 +268,9 @@ export class ChatListRenderer {
   async sync(input: ChatListSyncInput): Promise<void> {
     const chatBody = this.container;
     if (!chatBody) return;
-    if (input.messages.length === 0 && this.entries.size === 0) return;
+    if (input.messages.length === 0 && untrack(() => this.entries.size) === 0) {
+      return;
+    }
 
     const sequence = ++this.syncSequence;
     const context = await this.loadRenderContext(input, chatBody);
@@ -588,7 +585,7 @@ export class ChatListRenderer {
       largePortrait: messageLargePortrait,
       disabled: message.disabled,
       hideButtons: context.hideButtons,
-      isComment: message.isComment ?? false,
+      isComment: message.isComment,
       activeStreaming: activeStreamingMessage,
       // Message roles are limited to "user" and "char", so the icon always applies.
       rerollIcon: true,
@@ -649,7 +646,7 @@ export class ChatListRenderer {
         role: message.role,
         name: signature.name,
         isComment: signature.isComment,
-        disabled: message.disabled ?? false,
+        disabled: message.disabled,
         isOptimizedStreamingMessage: signature.activeStreaming,
         streamingOptimizationMode: context.performanceMode,
         rawStreamingText: message.data,

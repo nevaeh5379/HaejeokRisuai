@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { openInMemorySqlStorage } from "../helpers/sqliteStorage.ts";
 import {
   getSqlStorage,
@@ -16,7 +16,7 @@ import { getModelInfo } from "src/ts/model/modellist";
  * @returns Setting context suitable for `setSettingValue`. `setSettingValue`에 사용할 설정 컨텍스트.
  */
 function createTestContext(): SettingContext {
-  const defaults = createPresetSettings();
+  const defaults = presetSchema.parse({});
   return {
     db: { ...defaults },
     preset: {

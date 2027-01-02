@@ -99,7 +99,7 @@
     fixed = 0,
     multiple = 1,
     disableable = false,
-    customText = undefined,
+    customText,
     onchange
   }: Props = $props();
 

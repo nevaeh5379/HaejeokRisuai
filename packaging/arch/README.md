@@ -5,9 +5,9 @@ container build helper for publishing `haejeok-risuai-git` (development builds,
 versioned `r<build-number>.g<short-sha>`) to the custom pacman repository hosted
 at `https://arch.risuai.dev`.
 
-The repository itself is named `[haejeok-risuai]` so future stable releases
-(`haejeok-risuai`) can be published alongside `haejeok-risuai-git` without
-changing end-user `pacman.conf` entries.
+The same repository also serves `haejeok-risuai` for stable tags such as
+`v26.12.1` (package version `26.12.1`). The packages conflict with each other.
+Install the desired package to switch channels. Pacman handles updates.
 
 ## Architecture & Build Strategy
 
@@ -34,7 +34,7 @@ Add to `/etc/pacman.conf`:
 Server = https://arch.risuai.dev/$arch
 ```
 
-Then install or upgrade normally:
+For stable releases run `sudo pacman -Syu haejeok-risuai`. For development builds run
 
 ```bash
 sudo pacman -Syu haejeok-risuai-git
@@ -76,6 +76,8 @@ From the repository root (requires Docker or Podman):
 ```bash
 ./packaging/arch/build-arch-package.sh
 ```
+
+For a stable build, check out its tag and run `STABLE_TAG=v26.12.1 ./packaging/arch/build-arch-package.sh`.
 
 Or specify `<build-number>` and `<pkgrel>` explicitly:
 

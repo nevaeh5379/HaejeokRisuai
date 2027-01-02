@@ -251,7 +251,7 @@ async function preparePromptStage(
     sections.runtime.illustration,
     options.currentChar.illustration,
   );
-  illustration.enabled &&= sections.runtime.useChatIllustrations === true;
+  illustration.enabled &&= sections.runtime.useChatIllustrations;
   const markerInstructions: OpenAIChat[] =
     illustration.enabled &&
     options.nowChatroom.type !== "group" &&

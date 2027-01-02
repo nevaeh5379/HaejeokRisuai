@@ -1,4 +1,6 @@
+import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import { invoke } from "@tauri-apps/api/core";
+import { z } from "zod";
 import { listen } from "@tauri-apps/api/event";
 import { registerPlugin } from "@capacitor/core";
 import { sleep } from "../../../util/util";
@@ -23,10 +25,8 @@ import {
   nodeProxy2Url,
   webLocalNetworkBlockedMessage,
 } from "./shared";
-import {
-  parseJsonObject,
-} from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../../../shared/protocol/json.ts";
+import { readTauriStreamedFetchError } from "../../../boundaries/network";
+import { toBoundaryError } from "../../../boundaries/error";
 
 let fetchIndex = 0;
 
@@ -101,72 +101,34 @@ let streamedFetchListening = false;
 /** Streamed fetch plugin instance. 스트리밍 페치 플러그인 인스턴스. */
 let capStreamedFetch: StreamedFetchPlugin | undefined;
 
-/**
- * Converts a parsed JSON object into a plain string-valued header record,
- * dropping entries whose values are not strings.
- * 파싱된 JSON 객체를 문자열 값 전용 헤더 레코드로 변환하고,
- * 문자열이 아닌 값 항목은 제외함.
- */
-function toHeaderRecord(value: JsonObject): { [key: string]: string } {
-  const result: { [key: string]: string } = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") result[key] = item;
-  }
-  return result;
-}
-
-/**
- * Parses the `headers` streamed chunk variant, returning null when the
- * header payload is not a JSON object.
- * `headers` 스트리밍 청크 변형을 파싱하고, 헤더 페이로드가 JSON 객체가
- * 아니면 null을 반환함.
- */
-function parseHeaderChunk(
-  parsed: JsonObject,
-): StreamedFetchHeaderData | null {
-  if (parsed.type !== "headers" || typeof parsed.status !== "number") {
-    return null;
-  }
-  const headers = parseJsonObject(parsed.body);
-  if (headers === null) return null;
-  return {
-    type: "headers",
-    body: toHeaderRecord(headers),
-    id: typeof parsed.id === "string" ? parsed.id : "",
-    status: parsed.status,
-  };
-}
-
-/**
- * Validates an unknown streamed fetch payload into a concrete chunk object,
- * returning null when the payload does not match any known chunk shape.
- * 알려지지 않은 스트리밍 페치 페이로드를 구체적인 청크 객체로 검증하고,
- * 알려진 청크 형태와 일치하지 않으면 null을 반환함.
- */
-function parseStreamedFetchChunk(value: unknown): StreamedFetchChunk | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed || typeof parsed.id !== "string") return null;
-  if (parsed.type === "chunk" && typeof parsed.body === "string") {
-    return { type: "chunk", body: parsed.body, id: parsed.id };
-  }
-  if (parsed.type === "headers") {
-    return parseHeaderChunk({ ...parsed, id: parsed.id });
-  }
-  if (parsed.type === "end") {
-    const chunk: StreamedFetchEndData = { type: "end", id: parsed.id };
-    if (typeof parsed.success === "boolean") chunk.success = parsed.success;
-    if (typeof parsed.error === "string") chunk.error = parsed.error;
-    return chunk;
-  }
-  return null;
-}
+const streamedFetchChunkEnvelopeSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("chunk"),
+    id: z.string(),
+    body: z.string(),
+  }),
+  z.strictObject({
+    type: z.literal("headers"),
+    id: z.string(),
+    status: z.number(),
+    body: z.record(z.string(), z.string()),
+  }),
+  z.strictObject({
+    type: z.literal("end"),
+    id: z.string(),
+    success: z.boolean().optional(),
+    error: z.string().optional(),
+  }),
+]);
 
 if (isTauri) {
   void listen("streamed_fetch", (event) => {
     try {
-      const raw: unknown = JSON.parse(String(event.payload));
-      const chunk = parseStreamedFetchChunk(raw);
-      if (!chunk) return;
+      const parsed = streamedFetchChunkEnvelopeSchema.safeParse(
+        JSON.parse(String(event.payload)),
+      );
+      if (!parsed.success) return;
+      const chunk = parsed.data;
       const queue = nativeFetchData.get(chunk.id);
       if (queue) queue.push(chunk);
       const notify = nativeFetchNotify.get(chunk.id);
@@ -191,9 +153,11 @@ if (isCapacitor) {
     .then(() => {
       streamedFetchListening = true;
     })
-    .catch((error) => {
-      console.error("Failed to initialize Capacitor streamed fetch:", error);
-    });
+    .catch(
+      onBoundaryError((error) => {
+        console.error("Failed to initialize Capacitor streamed fetch:", error);
+      }),
+    );
 }
 
 type FetchNativeArgs = {
@@ -264,7 +228,9 @@ async function applyStreamBodyInterceptors(
   for (const interceptor of bodyIntercepterStore) {
     try {
       const next = await interceptor.callback(current, interceptorId);
-      if (next) current = String(next);
+      if (next) {
+        current = typeof next === "string" ? next : JSON.stringify(next);
+      }
     } catch (e) {
       console.error(e);
     }
@@ -359,7 +325,7 @@ class NativeStreamSession {
   resolved = false;
   error = "";
   aborted = false;
-  abortReason: unknown;
+  abortReason: Error | DOMException | undefined = undefined;
   streamClosed = false;
   dispatched = false;
   streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -394,8 +360,10 @@ class NativeStreamSession {
     if (isCapacitor && this.dispatched && capStreamedFetch) {
       void capStreamedFetch
         .cancelStreamedFetch({ id: this.fetchId })
-        .catch((cause) =>
-          console.error("Native fetch cancellation failed:", cause),
+        .catch(
+          onBoundaryError((cause) =>
+            console.error("Native fetch cancellation failed:", cause),
+          ),
         );
     }
   };
@@ -403,8 +371,9 @@ class NativeStreamSession {
   onAbort = (): void => {
     this.aborted = true;
     this.abortReason =
-      this.ctx.requestSignal?.reason ??
-      new DOMException("Request aborted", "AbortError");
+      this.ctx.requestSignal?.reason !== undefined
+        ? toBoundaryError(this.ctx.requestSignal.reason, "Request aborted")
+        : new DOMException("Request aborted", "AbortError");
     this.resolved = true;
     this.streamClosed = true;
     this.streamController?.error(this.abortReason);
@@ -434,7 +403,11 @@ class NativeStreamSession {
           ? Math.max(1, Math.ceil(ctx.arg.requestTimeoutMs / 1000))
           : undefined,
       }).then((res) => {
-        this.handleTauriResult(res);
+        const err = readTauriStreamedFetchError(res);
+        if (err !== null) {
+          this.error = err;
+          this.resolved = true;
+        }
       });
     } else if (capStreamedFetch) {
       this.dispatched = true;
@@ -454,39 +427,15 @@ class NativeStreamSession {
           }
           this.notify();
         })
-        .catch((cause) => {
-          this.error =
-            (cause instanceof Error ? cause.message : String(cause)) ||
-            "Native fetch failed";
-          this.resolved = true;
-          this.notify();
-        });
+        .catch(
+          onBoundaryError((cause) => {
+            this.error = cause.message || "Native fetch failed";
+            this.resolved = true;
+            this.notify();
+          }),
+        );
     }
   };
-
-  /**
-   * Parses the Tauri `streamed_fetch` invoke result and marks the session
-   * resolved when the native side reports failure.
-   * Tauri `streamed_fetch` invoke 결과를 파싱하고, 네이티브 측에서 실패를
-   * 보고하면 세션을 해석됨 상태로 표시함.
-   */
-  private handleTauriResult(res: unknown): void {
-    try {
-      const parsed = parseJsonObject(res);
-      if (parsed && parsed.success !== true) {
-        this.error = typeof parsed.body === "string" ? parsed.body : "";
-        this.resolved = true;
-      }
-    } catch (e) {
-      // Error properties (message/name/stack) are non-enumerable, so
-      // JSON.stringify(e) returns "{}" and discards the real cause.
-      this.error =
-        e instanceof Error
-          ? e.message || e.name || "streamed_fetch parse failed"
-          : String(e);
-      this.resolved = true;
-    }
-  }
 
   /**
    * Handles a single non-end chunk by enqueueing bytes or storing response
@@ -532,7 +481,9 @@ class NativeStreamSession {
    * 일관되게 관측할 수 있게 함.
    */
   throwIfFailed(): void {
-    if (this.aborted) throw this.abortReason;
+    if (this.aborted) {
+      throw this.abortReason ?? new DOMException("Request aborted", "AbortError");
+    }
     if (this.error) throw new Error(this.error);
   }
 
@@ -621,14 +572,16 @@ class NativeStreamSession {
       start: (controller) => {
         this.streamController = controller;
         void this.pump(controller)
-          .catch((cause) => {
-            if (!this.streamClosed) {
-              this.streamClosed = true;
-              controller.error(cause);
-            }
-            this.error = cause instanceof Error ? cause.message : String(cause);
-            this.resolved = true;
-          })
+          .catch(
+            onBoundaryError((cause) => {
+              if (!this.streamClosed) {
+                this.streamClosed = true;
+                controller.error(cause);
+              }
+              this.error = cause.message;
+              this.resolved = true;
+            }),
+          )
           .finally(() => {
             // Completed request queues previously stayed in this process-wide
             // object forever, leaking one array per native fetch.
@@ -692,10 +645,14 @@ class NativeStreamSession {
  */
 async function waitForNativeListening(session: NativeStreamSession): Promise<void> {
   while (!streamedFetchListening) {
-    if (session.aborted) throw session.abortReason;
+    if (session.aborted) {
+      throw session.abortReason ?? new DOMException("Request aborted", "AbortError");
+    }
     await sleep(100);
   }
-  if (session.aborted) throw session.abortReason;
+  if (session.aborted) {
+    throw session.abortReason ?? new DOMException("Request aborted", "AbortError");
+  }
 }
 
 /**

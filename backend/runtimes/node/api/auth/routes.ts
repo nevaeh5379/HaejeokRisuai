@@ -5,6 +5,7 @@ import {
   cryptoRequestSchema,
   loginRequestSchema,
   setPasswordRequestSchema,
+  type LoginPublicKey,
 } from "./schema.ts";
 
 /**
@@ -19,7 +20,7 @@ export interface AuthRouteDependencies {
   /** Stores and persists the first password. 최초 비밀번호를 저장하고 영속화한다. */
   commitPassword: (value: string) => void;
   /** Remembers a client public key hash and persists the list. 클라이언트 공개키 해시를 기억하고 목록을 영속화한다. */
-  rememberPublicKey: (publicKey: unknown) => Promise<void>;
+  rememberPublicKey: (publicKey: LoginPublicKey) => Promise<void>;
 }
 
 /**

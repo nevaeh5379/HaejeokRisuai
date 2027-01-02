@@ -1,7 +1,9 @@
 import { safeStructuredClone } from "../../util/polyfill";
 import type { CharacterCardV3, LorebookEntry } from "@risuai/ccardlib";
-import type { JsonValue } from "@risuai/protocol/json.ts";
-import type { charBookExtensions } from "@risuai/protocol/domain/database.ts";
+import type {
+  charBookExtensions,
+  charExtensions,
+} from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { charBookEntry, CharacterCardV2Risu } from "./types";
 
@@ -17,9 +19,10 @@ export type CharacterCardV2RisuWithExtensions = Omit<
     extensions: Omit<
       CharacterCardV2Risu["data"]["extensions"],
       "risuai"
-    > & {
-      risuai: RisuaiV2Extensions;
-    };
+    > &
+      charExtensions & {
+        risuai: RisuaiV2Extensions;
+      };
   };
 };
 
@@ -52,11 +55,7 @@ type BaseLoreFields = {
 function buildLorebookBase(
   lore: character["globalLore"][number],
 ): BaseLoreFields {
-  const ext: {
-    risu_case_sensitive?: boolean;
-    risu_activationPercent?: number;
-    risu_loreCache?: { key: string; data: string[] };
-  } = safeStructuredClone(lore.extentions ?? {});
+  const ext: charBookExtensions = safeStructuredClone(lore.extentions ?? {});
   const caseSensitive = ext.risu_case_sensitive ?? false;
   ext.risu_activationPercent = lore.activationPercent;
   ext.risu_loreCache = lore.loreCache;
@@ -151,12 +150,6 @@ export function createBaseV2(char: character) {
   }
   syncLoreExtFullWordMatching(char);
 
-  const extraExtensions: { [key: string]: JsonValue | undefined } = {};
-  for (const key in char.extentions) {
-    if (key === "risuai" || key === "depth_prompt") continue;
-    extraExtensions[key] = char.extentions[key];
-  }
-
   const card: CharacterCardV2RisuWithExtensions = {
     spec: "chara_card_v2",
     spec_version: "2.0",
@@ -175,9 +168,9 @@ export function createBaseV2(char: character) {
       tags: char.tags,
       ...buildCardMeta(char),
       extensions: {
+        ...(char.extentions ?? {}),
         risuai: buildRisuaiV2Extensions(char),
         depth_prompt: char.depth_prompt,
-        ...extraExtensions,
       },
     },
   };
@@ -334,16 +327,10 @@ export function buildBaseV3(char: character): BaseV3Build {
 
   const risuai = buildRisuaiV3Extensions(char);
   const extensions: CharacterCardV3["data"]["extensions"] = {
+    ...(char.extentions ?? {}),
     risuai,
     depth_prompt: char.depth_prompt,
   };
-
-  if (char.extentions) {
-    for (const key in char.extentions) {
-      if (key === "risuai" || key === "depth_prompt") continue;
-      extensions[key] = char.extentions[key];
-    }
-  }
 
   const card: CharacterCardV3 = {
     spec: "chara_card_v3",

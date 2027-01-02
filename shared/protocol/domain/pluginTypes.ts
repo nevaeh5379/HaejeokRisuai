@@ -19,8 +19,9 @@ export interface PluginScript {
   script: string;
 }
 
-/** Arbitrary JSON-compatible data persisted on behalf of a plugin. */
-export type PluginStorageValue = unknown;
+export interface PluginRecordWithScript {
+  metadata: PluginMetadata;
+  script: string;
+}
 
-/** Plugin-owned values indexed by their storage key. */
-export type PluginStorageRecord = Record<string, PluginStorageValue>;
+

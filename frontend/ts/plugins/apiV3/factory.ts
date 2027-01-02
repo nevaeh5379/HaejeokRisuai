@@ -2,30 +2,42 @@ import { DatabaseSnapshotTransfer } from "./databaseSnapshot.svelte";
 import { GUEST_BRIDGE_SCRIPT } from "./guestBridge";
 import {
   collectTransferables,
+  postInvokeCallbackMessage,
+  postRpcCallResponse,
   replaceStreamsWithPorts,
   reconstructStreamsFromPorts,
-} from "./streamBridge";
+} from "../boundaries/streamBridge";
 import {
+  callbackRefSchema,
   createRandomId,
   describeError,
-  invokeMethod,
-  isRemoteRequired,
-  parseAbortSignalRef,
-  parseCallbackRef,
-  parseExecResult,
-  parseRemoteRef,
-  parseRpcMessage,
-  plainObjectEntries,
+  remoteRefSchema,
   type AbortSignalMessage,
-  type ApiArgument,
+  type AbortSignalRef,
   type CallbackFunction,
   type CallbackReturnMessage,
+  type CallbackStreamsWrapper,
   type CallMessage,
-  type DynamicValue,
-  type InvokeCallbackMessage,
+  type DeserializedRpcValue,
+  type OpaqueRpcValue,
   type PendingCallback,
-  type ResponseMessage,
+  type RemoteRef,
+  type RpcCallbackArg,
 } from "./rpcTypes";
+import {
+  hydrateAbortRefsInRpcArg,
+  parseExecResultMessage,
+  parseIncomingRpcMessage,
+  prepareCallbackArgForWire,
+  registerCallbackWrapper,
+  safeParseRpcArg,
+  type HostCallOutcome,
+  type RemoteInstance,
+  type ResolvedHostCall,
+} from "../boundaries/rpc";
+import { invokeRemoteInstanceMethod } from "./remoteDispatch";
+import { invokeRootMethod } from "./rootDispatch";
+import type { PluginV3Api } from "./v3.svelte";
 
 /**
  * Builds the HTML document loaded into a plugin iframe.
@@ -70,11 +82,11 @@ function buildIframeHtml(
 
 export class SandboxHost {
   private iframe!: HTMLIFrameElement;
-  private apiFactory: object;
+  private apiFactory: PluginV3Api;
   private nonce = crypto.randomUUID();
   private csp = `connect-src 'none'; script-src 'nonce-${this.nonce}' 'wasm-unsafe-eval'; frame-src 'none'; object-src 'none'; style-src * 'unsafe-inline'; default-src 'none'; img-src * data: blob:; font-src * data: blob:; media-src * data: blob:; base-uri 'none';`;
 
-  private instanceRegistry = new Map<string, object>();
+  private instanceRegistry = new Map<string, RemoteInstance>();
   private abortControllers = new Map<string, AbortController>();
   private messageHandlerRef: ((event: MessageEvent) => void) | null = null;
   private callbackWrapperCache = new Map<string, CallbackFunction>();
@@ -86,20 +98,20 @@ export class SandboxHost {
   // active stream would wait forever once the iframe is gone.
   private activeStreamCleanups = new Set<() => void>();
 
-  constructor(apiFactory: object) {
+  constructor(apiFactory: PluginV3Api) {
     this.apiFactory = apiFactory;
   }
 
-  public executeInIframe(code: string): Promise<unknown> {
+  public executeInIframe(code: string): Promise<OpaqueRpcValue | undefined> {
     return new Promise((resolve, reject) => {
       const reqId = createRandomId("exec_");
       const handler = (event: MessageEvent) => {
         if (event.source !== this.iframe.contentWindow) return;
-        const data = parseExecResult(event.data);
-        if (!data || data.reqId !== reqId) return;
+        const parsed = parseExecResultMessage(event.data);
+        if (!parsed || parsed.reqId !== reqId) return;
         window.removeEventListener("message", handler);
-        if (data.error) reject(new Error(data.error));
-        else resolve(data.result);
+        if (parsed.error) reject(new Error(parsed.error));
+        else resolve(parsed.result);
       };
       window.addEventListener("message", handler);
       this.iframe.contentWindow?.postMessage(
@@ -113,18 +125,16 @@ export class SandboxHost {
     });
   }
 
-  private serialize(val: unknown): unknown {
-    if (
-      val &&
-      typeof val === "object" &&
-      !Array.isArray(val) &&
-      isRemoteRequired(val)
-    ) {
+  private serializeOutcome(
+    outcome: ResolvedHostCall,
+  ): RemoteRef | CallbackStreamsWrapper | OpaqueRpcValue | undefined {
+    if (outcome.kind === "remote") {
       const id = createRandomId("ref_");
-      this.instanceRegistry.set(id, val);
+      this.instanceRegistry.set(id, outcome.instance);
       return { __type: "REMOTE_REF" as const, id };
     }
-    if (val instanceof Response) {
+    if (outcome.kind === "response") {
+      const val = outcome.response;
       return {
         __type: "CALLBACK_STREAMS" as const,
         __specialType: "Response" as const,
@@ -136,26 +146,28 @@ export class SandboxHost {
         },
       };
     }
-    if (val instanceof WritableStream || val instanceof TransformStream) {
+    if (outcome.kind === "stream") {
       return {
         __type: "CALLBACK_STREAMS" as const,
         __specialType: "none" as const,
-        value: val,
+        value: outcome.stream,
       };
     }
-    return val;
+    if (outcome.kind === "payload") {
+      return outcome.payload;
+    }
+    return undefined;
   }
 
-  private sanitizeCallbackArg(arg: ApiArgument): ApiArgument {
-    if (!(arg instanceof AbortSignal)) return arg;
+  private registerAbortSignalForGuest(signal: AbortSignal): AbortSignalRef {
     const abortId = createRandomId("abort_");
-    const ref = {
-      __type: "ABORT_SIGNAL_REF" as const,
+    const ref: AbortSignalRef = {
+      __type: "ABORT_SIGNAL_REF",
       abortId,
-      aborted: arg.aborted,
+      aborted: signal.aborted,
     };
-    if (!arg.aborted) {
-      arg.addEventListener(
+    if (!signal.aborted) {
+      signal.addEventListener(
         "abort",
         () => {
           try {
@@ -173,86 +185,72 @@ export class SandboxHost {
     return ref;
   }
 
+  private registerRemoteInstanceForGuest(instance: RemoteInstance): RemoteRef {
+    const id = createRandomId("ref_");
+    this.instanceRegistry.set(id, instance);
+    return { __type: "REMOTE_REF", id };
+  }
+
+  private sanitizeCallbackArg(arg: RpcCallbackArg): OpaqueRpcValue {
+    return prepareCallbackArgForWire(
+      arg,
+      (signal) => this.registerAbortSignalForGuest(signal),
+      (instance) => this.registerRemoteInstanceForGuest(instance),
+    );
+  }
+
   private resolveCallbackRef(refId: string): CallbackFunction {
     const cached = this.callbackWrapperCache.get(refId);
-    if (cached) return cached;
-    const wrapper: CallbackFunction = (...innerArgs) => {
+    if (typeof cached === "function") return cached;
+    const wrapper: CallbackFunction = registerCallbackWrapper((...innerArgs) => {
       return new Promise((resolve, reject) => {
         const reqId = createRandomId("cb_req_");
         this.pendingCallbacks.set(reqId, { resolve, reject });
         const sanitizedArgs = innerArgs.map((innerArg) =>
           this.sanitizeCallbackArg(innerArg),
         );
-        const message: InvokeCallbackMessage = {
-          type: "INVOKE_CALLBACK",
+        postInvokeCallbackMessage(this.iframe.contentWindow, {
           id: refId,
           reqId,
           args: sanitizedArgs,
-        };
-        const transferables = collectTransferables(message);
-        this.iframe.contentWindow?.postMessage(message, "*", transferables); // NOSONAR — sandboxed srcdoc iframe has opaque null origin; "*" is the only valid targetOrigin
+        });
       });
-    };
+    });
     this.callbackWrapperCache.set(refId, wrapper);
     return wrapper;
   }
 
-  private abortRefReplacement(
-    value: DynamicValue,
+  private createAbortSignalForRef(
+    ref: AbortSignalRef,
     usedAbortIds: string[] | undefined,
-  ): { handled: boolean; value: DynamicValue } {
-    const abortRef = parseAbortSignalRef(value);
-    if (!abortRef) return { handled: false, value };
+  ): AbortSignal {
     const controller = new AbortController();
-    if (abortRef.aborted) controller.abort();
-    else this.abortControllers.set(abortRef.abortId, controller);
-    usedAbortIds?.push(abortRef.abortId);
-    return { handled: true, value: controller.signal };
-  }
-
-  private convertAbortRefsInPlainObject(
-    arg: unknown,
-    usedAbortIds: string[] | undefined,
-  ): unknown {
-    const entries = plainObjectEntries(arg);
-    if (!entries) return arg;
-    let out: { [key: string]: DynamicValue } | null = null;
-    for (let index = 0; index < entries.length; index++) {
-      const [key, value] = entries[index];
-      const replacement = this.abortRefReplacement(value, usedAbortIds);
-      if (!replacement.handled) {
-        if (out) out[key] = value;
-        continue;
-      }
-      if (!out) {
-        out = {};
-        for (let prior = 0; prior < index; prior++) {
-          out[entries[prior][0]] = entries[prior][1];
-        }
-      }
-      out[key] = replacement.value;
-    }
-    return out ?? arg;
+    if (ref.aborted) controller.abort();
+    else this.abortControllers.set(ref.abortId, controller);
+    usedAbortIds?.push(ref.abortId);
+    return controller.signal;
   }
 
   private deserializeSingleArg(
-    arg: ApiArgument,
+    arg: OpaqueRpcValue,
     usedAbortIds: string[] | undefined,
-  ): ApiArgument {
-    const callbackRef = parseCallbackRef(arg);
-    if (callbackRef) return this.resolveCallbackRef(callbackRef.id);
-    const remoteRef = parseRemoteRef(arg);
-    if (remoteRef) {
-      const instance = this.instanceRegistry.get(remoteRef.id);
+  ): DeserializedRpcValue {
+    const callbackRef = safeParseRpcArg(arg, callbackRefSchema);
+    if (callbackRef.success) return this.resolveCallbackRef(callbackRef.data.id);
+    const remoteRef = safeParseRpcArg(arg, remoteRefSchema);
+    if (remoteRef.success) {
+      const instance = this.instanceRegistry.get(remoteRef.data.id);
       if (instance) return instance;
     }
-    return this.convertAbortRefsInPlainObject(arg, usedAbortIds);
+    return hydrateAbortRefsInRpcArg(arg, (ref) =>
+      this.createAbortSignalForRef(ref, usedAbortIds),
+    );
   }
 
   private deserializeArgs(
-    args: ApiArgument[],
+    args: readonly OpaqueRpcValue[],
     usedAbortIds?: string[],
-  ): ApiArgument[] {
+  ): DeserializedRpcValue[] {
     return args.map((arg) => this.deserializeSingleArg(arg, usedAbortIds));
   }
 
@@ -308,7 +306,11 @@ export class SandboxHost {
           ),
         );
       } catch (error) {
-        req.reject(error);
+        req.reject(
+          error instanceof Error
+            ? error
+            : new Error(describeError(error, "Callback error")),
+        );
       }
     }
     this.pendingCallbacks.delete(data.reqId);
@@ -325,20 +327,21 @@ export class SandboxHost {
   private invokeApiMethod(
     data: CallMessage,
     usedAbortIds: string[],
-  ): unknown {
-    const args = this.deserializeArgs(data.args, usedAbortIds);
+  ): () => Promise<ResolvedHostCall> {
+    const args = this.deserializeArgs(data.args ?? [], usedAbortIds);
+    let call: HostCallOutcome;
     if (data.type === "CALL_ROOT") {
-      const call = invokeMethod(this.apiFactory, data.method, args);
+      call = invokeRootMethod(this.apiFactory, data.method, args);
       if (!call.found) throw new Error(`API method ${data.method} not found`);
-      return call.value;
+      return call.resolve;
     }
     const instance = this.instanceRegistry.get(data.id);
     if (!instance) throw new Error("Instance not found or released");
-    const call = invokeMethod(instance, data.method, args);
+    call = invokeRemoteInstanceMethod(instance, data.method, args);
     if (!call.found) {
       throw new Error(`Method ${data.method} missing on instance`);
     }
-    return call.value;
+    return call.resolve;
   }
 
   private async sendDatabaseSnapshot(
@@ -401,12 +404,12 @@ export class SandboxHost {
 
   private postCallResponse(
     data: CallMessage,
-    response: ResponseMessage,
+    response: Parameters<typeof postRpcCallResponse>[1],
     transferables: Transferable[],
     streamCleanups: (() => void)[],
   ): void {
     try {
-      this.iframe.contentWindow?.postMessage(response, "*", transferables);
+      postRpcCallResponse(this.iframe.contentWindow, response, transferables);
     } catch (error) {
       this.rollbackStreamCleanups(streamCleanups);
       try {
@@ -431,24 +434,28 @@ export class SandboxHost {
   }
 
   private async handleCall(data: CallMessage): Promise<void> {
-    const response: ResponseMessage = { type: "RESPONSE", reqId: data.reqId };
+    const response: Parameters<typeof postRpcCallResponse>[1] = {
+      type: "RESPONSE",
+      reqId: data.reqId,
+    };
     const usedAbortIds: string[] = [];
     let transferables: Transferable[] = [];
     let streamCleanups: (() => void)[] = [];
     try {
-      const result = await this.invokeApiMethod(data, usedAbortIds);
-      if (result instanceof DatabaseSnapshotTransfer) {
-        await this.sendDatabaseSnapshot(result, data, streamCleanups);
+      const resolve = this.invokeApiMethod(data, usedAbortIds);
+      const outcome = await resolve();
+      if (outcome.kind === "snapshot") {
+        await this.sendDatabaseSnapshot(outcome.transfer, data, streamCleanups);
         response.databaseSnapshot = true;
       } else {
-        response.result = this.serialize(result);
+        const serialized = this.serializeOutcome(outcome);
         const stream = replaceStreamsWithPorts(
-          response.result,
+          serialized,
           this.activeStreamCleanups,
         );
         response.result = stream.result;
         streamCleanups = stream.cleanups;
-        transferables = collectTransferables(response, stream.ports);
+        transferables = collectTransferables(response.result, stream.ports);
       }
     } catch (error) {
       this.rollbackStreamCleanups(streamCleanups);
@@ -462,7 +469,7 @@ export class SandboxHost {
 
   private async dispatchMessage(event: MessageEvent): Promise<void> {
     if (event.source !== this.iframe.contentWindow) return;
-    const data = parseRpcMessage(event.data);
+    const data = parseIncomingRpcMessage(event.data);
     if (!data) return;
     if (data.type === "CALLBACK_RETURN") {
       this.handleCallbackReturn(data, event.ports);

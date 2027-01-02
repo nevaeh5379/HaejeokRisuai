@@ -25,6 +25,7 @@
     import { logExporterStore } from 'src/ts/logexporter/store.svelte'
     import { collectLogData } from 'src/ts/logexporter/chatData.svelte'
     import { loadCharSettings, saveCharSettings, mergeWithDefaults } from 'src/ts/logexporter/settings.svelte'
+    import { describeBoundaryError } from 'src/ts/boundaries/error'
     import { resolveEffectiveColor } from 'src/ts/logexporter/constants'
     import { saveAsImage } from 'src/ts/logexporter/imageService'
     import { generateExport } from 'src/ts/logexporter/htmlGenerator'
@@ -118,7 +119,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
             settings = mergeWithDefaults(saved)
             fitToViewport()
         } catch (e) {
-            const message = describeError(e)
+            const message = describeBoundaryError(e, String(e))
             if (message !== 'cancelled') {
                 loadError = message
             }
@@ -244,7 +245,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
     // (htmlScaleFactor), so the visual height is the layout height multiplied
     // by that factor; the wrapper must reserve that extra space.
     function getTotalScale(): number {
-        return previewScale * (settings.htmlScaleMode === 'full' ? (Number(settings.htmlScaleFactor) || 1) : 1)
+        return previewScale * (settings.htmlScaleMode === 'full' ? (settings.htmlScaleFactor || 1) : 1)
     }
     function measureDocument() {
         if (!documentEl) return
@@ -295,10 +296,6 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         return `Risu_Log_${sanitizeFilename(charInfo.name)}_${sanitizeFilename(charInfo.chatName)}.${ext}`
     }
 
-    function describeError(e: unknown): string {
-        return e instanceof Error ? e.message : String(e)
-    }
-
     async function handleSaveImage() {
         try {
             await saveAsImage(viewData, settings, palette, settings.imageFormat, {
@@ -309,7 +306,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         } catch (e) {
             console.error('[logexporter] Image save failed:', e)
             endProgress()
-            await alertError(`이미지 저장에 실패했습니다: ${describeError(e)}`)
+            await alertError(`이미지 저장에 실패했습니다: ${describeBoundaryError(e, String(e))}`)
         }
     }
 
@@ -336,7 +333,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         } catch (e) {
             console.error('[logexporter] HTML export failed:', e)
             endProgress()
-            await alertError(`HTML 내보내기에 실패했습니다: ${describeError(e)}`)
+            await alertError(`HTML 내보내기에 실패했습니다: ${describeBoundaryError(e, String(e))}`)
         }
     }
 
@@ -354,7 +351,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         } catch (e) {
             console.error('[logexporter] Text/Markdown export failed:', e)
             endProgress()
-            await alertError(`내보내기에 실패했습니다: ${describeError(e)}`)
+            await alertError(`내보내기에 실패했습니다: ${describeBoundaryError(e, String(e))}`)
         }
     }
 

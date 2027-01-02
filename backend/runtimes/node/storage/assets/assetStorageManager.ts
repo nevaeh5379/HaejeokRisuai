@@ -1,8 +1,6 @@
 import fs from "node:fs";
 import * as path from "path";
 import { z } from "zod";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonObject } from "../../../../../shared/protocol/json.ts";
 import { errorMessage } from "./assetErrorInfo.ts";
 import { keyToHex } from "./assetKeyPaths.ts";
 import { LocalFsStorage } from "./assetLocalFsStorage.ts";
@@ -22,56 +20,68 @@ import type {
   StreamWriteOptions,
 } from "./assetStorageTypes.ts";
 
+/** Stored S3 config file schema. 저장된 S3 설정 파일 스키마. */
+const storedS3ConfigSchema = z.strictObject({
+  enabled: z.boolean(),
+  endpoint: z.string(),
+  bucket: z.string(),
+  accessKeyId: z.string(),
+  secretAccessKey: z.string(),
+  region: z.string(),
+  forcePathStyle: z.boolean(),
+  autoCreateBucket: z.boolean(),
+});
+
 /** Stored S3 config file shape. 저장된 S3 설정 파일 형태. */
-interface StoredS3Config {
-  enabled: boolean;
-  endpoint: string;
-  bucket: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  region: string;
-  forcePathStyle: boolean;
-  autoCreateBucket: boolean;
-}
+type StoredS3Config = z.infer<typeof storedS3ConfigSchema>;
+
+/** Partial stored S3 config file schema. 부분 저장 S3 설정 파일 스키마. */
+const storedS3ConfigFileSchema = storedS3ConfigSchema.partial();
+
+/** Partial stored S3 config file shape. 부분 저장 S3 설정 파일 형태. */
+type StoredS3ConfigFile = z.infer<typeof storedS3ConfigFileSchema>;
 
 /** Stored S3 config with its environment-management flag. 환경 관리 플래그가 포함된 저장된 S3 설정. */
-export interface ManagedS3Config extends StoredS3Config {
+export type ManagedS3Config = StoredS3Config & {
   managedByEnvironment: boolean;
-}
+};
+
+/** Stored Azure SQL config file schema. 저장된 Azure SQL 설정 파일 스키마. */
+const storedAzureConfigSchema = z.strictObject({
+  enabled: z.boolean(),
+  server: z.string(),
+  database: z.string(),
+  user: z.string(),
+  password: z.string(),
+  port: z.number(),
+  poolMax: z.number(),
+});
 
 /** Stored Azure SQL config file shape. 저장된 Azure SQL 설정 파일 형태. */
-interface StoredAzureConfig {
-  enabled: boolean;
-  server: string;
-  database: string;
-  user: string;
-  password: string;
-  port: number;
-  poolMax: number;
-}
+type StoredAzureConfig = z.infer<typeof storedAzureConfigSchema>;
+
+/** Partial stored Azure SQL config file schema. 부분 저장 Azure SQL 설정 파일 스키마. */
+const storedAzureConfigFileSchema = storedAzureConfigSchema.partial();
+
+/** Partial stored Azure SQL config file shape. 부분 저장 Azure SQL 설정 파일 형태. */
+type StoredAzureConfigFile = z.infer<typeof storedAzureConfigFileSchema>;
 
 /** Stored Azure config with its environment-management flag. 환경 관리 플래그가 포함된 저장된 Azure 설정. */
-export interface ManagedAzureConfig extends StoredAzureConfig {
+export type ManagedAzureConfig = StoredAzureConfig & {
   managedByEnvironment: boolean;
-}
+};
 
-/** Config payload accepted by the savers. 저장기가 수신하는 설정 페이로드. */
-interface StoredConfigInput {
-  enabled?: unknown;
-  endpoint?: unknown;
-  bucket?: unknown;
-  accessKeyId?: unknown;
-  secretAccessKey?: unknown;
-  region?: unknown;
-  forcePathStyle?: unknown;
-  autoCreateBucket?: unknown;
-  server?: unknown;
-  database?: unknown;
-  user?: unknown;
-  password?: unknown;
-  port?: unknown;
-  poolMax?: unknown;
-}
+/** Stored S3 config update input. 저장할 S3 설정 입력. */
+type StoredS3ConfigInput = Partial<StoredS3Config>;
+
+/** Stored Azure SQL config update input. 저장할 Azure SQL 설정 입력. */
+type StoredAzureConfigInput = Omit<
+  Partial<StoredAzureConfig>,
+  "port" | "poolMax"
+> & {
+  port?: number | string;
+  poolMax?: number | string;
+};
 
 /** Public config view returned to clients. 클라이언트에 반환되는 공개 설정 뷰. */
 export interface PublicAssetConfig {
@@ -113,52 +123,9 @@ function firstEnvValue(...keys: string[]): string {
   return "";
 }
 
-/** Reads a config value as text, defaulting to the empty string. 설정 값을 텍스트로 읽으며 기본값은 빈 문자열이다. */
-function textOrEmpty(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 /** Trims an optional text field, keeping the fallback otherwise. 선택적 텍스트 필드를 자르고 그 외에는 폴백을 유지한다. */
-function trimOrKeep(value: unknown, fallback: string): string {
-  return typeof value === "string" && value !== "" ? value.trim() : fallback;
-}
-
-/** Raw stored S3 config file schema. 저장된 원시 S3 설정 파일 스키마. */
-const storedS3ConfigRawSchema = z.object({
-  enabled: z.unknown().optional(),
-  endpoint: z.unknown().optional(),
-  bucket: z.unknown().optional(),
-  accessKeyId: z.unknown().optional(),
-  secretAccessKey: z.unknown().optional(),
-  region: z.unknown().optional(),
-  forcePathStyle: z.unknown().optional(),
-  autoCreateBucket: z.unknown().optional(),
-});
-
-/** Raw stored Azure SQL config file schema. 저장된 원시 Azure SQL 설정 파일 스키마. */
-const storedAzureConfigRawSchema = z.object({
-  enabled: z.unknown().optional(),
-  server: z.unknown().optional(),
-  database: z.unknown().optional(),
-  user: z.unknown().optional(),
-  password: z.unknown().optional(),
-  port: z.unknown().optional(),
-  poolMax: z.unknown().optional(),
-});
-
-/** Reads a string field value with a fallback. 폴백과 함께 문자열 필드 값을 읽는다. */
-function stringOrDefault(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-/** Reads a boolean field value with a fallback. 폴백과 함께 불리언 필드 값을 읽는다. */
-function booleanOrDefault(value: unknown, fallback: boolean): boolean {
-  return typeof value === "boolean" ? value : fallback;
-}
-
-/** Reads a finite numeric field value with a fallback. 폴백과 함께 유한한 수치 필드 값을 읽는다. */
-function numberOrDefault(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+function trimOrKeep(value: string | undefined, fallback: string): string {
+  return value !== undefined && value !== "" ? value.trim() : fallback;
 }
 
 /** Builds the default stored S3 config. 기본 저장 S3 설정을 생성한다. */
@@ -191,46 +158,35 @@ function defaultStoredAzureConfig(): StoredAzureConfig {
 /** Merges parsed S3 config fields over defaults. 파싱된 S3 설정 필드를 기본값 위에 병합한다. */
 function mergeStoredS3Config(
   defaults: StoredS3Config,
-  parsed: JsonObject | null,
+  parsed: StoredS3ConfigFile | null,
 ): StoredS3Config {
-  const raw = storedS3ConfigRawSchema.safeParse(parsed);
-  if (!raw.success) return defaults;
+  if (parsed === null) return defaults;
   return {
-    enabled: booleanOrDefault(raw.data.enabled, defaults.enabled),
-    endpoint: stringOrDefault(raw.data.endpoint, defaults.endpoint),
-    bucket: stringOrDefault(raw.data.bucket, defaults.bucket),
-    accessKeyId: stringOrDefault(raw.data.accessKeyId, defaults.accessKeyId),
-    secretAccessKey: stringOrDefault(
-      raw.data.secretAccessKey,
-      defaults.secretAccessKey,
-    ),
-    region: stringOrDefault(raw.data.region, defaults.region),
-    forcePathStyle: booleanOrDefault(
-      raw.data.forcePathStyle,
-      defaults.forcePathStyle,
-    ),
-    autoCreateBucket: booleanOrDefault(
-      raw.data.autoCreateBucket,
-      defaults.autoCreateBucket,
-    ),
+    enabled: parsed.enabled ?? defaults.enabled,
+    endpoint: parsed.endpoint ?? defaults.endpoint,
+    bucket: parsed.bucket ?? defaults.bucket,
+    accessKeyId: parsed.accessKeyId ?? defaults.accessKeyId,
+    secretAccessKey: parsed.secretAccessKey ?? defaults.secretAccessKey,
+    region: parsed.region ?? defaults.region,
+    forcePathStyle: parsed.forcePathStyle ?? defaults.forcePathStyle,
+    autoCreateBucket: parsed.autoCreateBucket ?? defaults.autoCreateBucket,
   };
 }
 
 /** Merges parsed Azure config fields over defaults. 파싱된 Azure 설정 필드를 기본값 위에 병합한다. */
 function mergeStoredAzureConfig(
   defaults: StoredAzureConfig,
-  parsed: JsonObject | null,
+  parsed: StoredAzureConfigFile | null,
 ): StoredAzureConfig {
-  const raw = storedAzureConfigRawSchema.safeParse(parsed);
-  if (!raw.success) return defaults;
+  if (parsed === null) return defaults;
   return {
-    enabled: booleanOrDefault(raw.data.enabled, defaults.enabled),
-    server: stringOrDefault(raw.data.server, defaults.server),
-    database: stringOrDefault(raw.data.database, defaults.database),
-    user: stringOrDefault(raw.data.user, defaults.user),
-    password: stringOrDefault(raw.data.password, defaults.password),
-    port: numberOrDefault(raw.data.port, defaults.port),
-    poolMax: numberOrDefault(raw.data.poolMax, defaults.poolMax),
+    enabled: parsed.enabled ?? defaults.enabled,
+    server: parsed.server ?? defaults.server,
+    database: parsed.database ?? defaults.database,
+    user: parsed.user ?? defaults.user,
+    password: parsed.password ?? defaults.password,
+    port: parsed.port ?? defaults.port,
+    poolMax: parsed.poolMax ?? defaults.poolMax,
   };
 }
 
@@ -281,10 +237,7 @@ export class AssetStorageManager {
     this.s3ConfigFile = path.join(savePath, "__s3_config.json");
     this.azureConfigFile = path.join(savePath, "__azure_asset_config.json");
     this.s3ManagedByEnvironment = Boolean(
-      process.env.RISU_S3_ENDPOINT ||
-      process.env.S3_ENDPOINT ||
-      process.env.RISU_S3_BUCKET ||
-      process.env.S3_BUCKET,
+      process.env.HAEJEOK_S3_ENDPOINT || process.env.HAEJEOK_S3_BUCKET,
     );
     this.azureManagedByEnvironment = Boolean(
       process.env.AZURE_ASSET_HOST || process.env.AZURE_ASSET_DATABASE,
@@ -304,13 +257,19 @@ export class AssetStorageManager {
     this.config = this._selectActiveConfig();
   }
 
-  /** Reads and parses a JSON config file with a logging prefix. 로그 접두사와 함께 JSON 설정 파일을 읽고 파싱한다. */
-  readJsonConfigFile(filePath: string, logPrefix: string): JsonObject | null {
+  /**
+   * Reads and parses a JSON config file with a logging prefix and schema.
+   * 로그 접두사와 스키마로 JSON 설정 파일을 읽고 파싱한다.
+   */
+  readJsonConfigFile<T>(
+    filePath: string,
+    logPrefix: string,
+    schema: z.ZodType<T>,
+  ): T | null {
     try {
       const text = fs.readFileSync(filePath, "utf8");
-      const parsed: unknown = JSON.parse(text);
-      return parseJsonObject(parsed);
-    } catch (err: unknown) {
+      return schema.parse(JSON.parse(text));
+    } catch (err) {
       console.warn(
         `${logPrefix} Could not parse ${filePath}: ${errorMessage(err)}`,
       );
@@ -320,15 +279,15 @@ export class AssetStorageManager {
 
   /** Applies the bootstrap environment config when no file exists. 파일이 없을 때 부트스트랩 환경 설정을 적용한다. */
   bootstrapS3Config(defaults: StoredS3Config): StoredS3Config {
-    const endpoint = process.env.RISU_S3_BOOTSTRAP_ENDPOINT;
+    const endpoint = process.env.HAEJEOK_S3_BOOTSTRAP_ENDPOINT;
     if (this.s3ManagedByEnvironment || !endpoint) return defaults;
     const stored: StoredS3Config = {
       enabled: true,
       endpoint,
-      bucket: process.env.RISU_S3_BOOTSTRAP_BUCKET || "risuai-assets",
-      accessKeyId: process.env.RISU_S3_BOOTSTRAP_KEY || "rustfsadmin",
+      bucket: process.env.HAEJEOK_S3_BOOTSTRAP_BUCKET || "risuai-assets",
+      accessKeyId: process.env.HAEJEOK_S3_BOOTSTRAP_KEY || "rustfsadmin",
       secretAccessKey:
-        process.env.RISU_S3_BOOTSTRAP_SECRET || "rustfsadmin",
+        process.env.HAEJEOK_S3_BOOTSTRAP_SECRET || "rustfsadmin",
       region: "us-east-1",
       forcePathStyle: true,
       autoCreateBucket: true,
@@ -345,39 +304,40 @@ export class AssetStorageManager {
     }
     return mergeStoredS3Config(
       defaults,
-      this.readJsonConfigFile(this.s3ConfigFile, "[S3 Storage]"),
+      this.readJsonConfigFile(
+        this.s3ConfigFile,
+        "[S3 Storage]",
+        storedS3ConfigFileSchema,
+      ),
     );
   }
 
   /** Builds the environment-managed S3 config. 환경 관리 S3 설정을 생성한다. */
   buildEnvManagedS3Config(): ManagedS3Config {
-    const envEndpoint = firstEnvValue("RISU_S3_ENDPOINT", "S3_ENDPOINT");
+    const envEndpoint = process.env.HAEJEOK_S3_ENDPOINT || "";
     const envEnabled =
-      process.env.RISU_STORAGE_TYPE === "s3" ||
-      process.env.RISU_S3_ENABLED === "true" ||
+      process.env.HAEJEOK_STORAGE_TYPE === "s3" ||
+      process.env.HAEJEOK_S3_ENABLED === "true" ||
       Boolean(envEndpoint);
     return {
       enabled: envEnabled,
       endpoint: envEndpoint,
-      bucket:
-        process.env.RISU_S3_BUCKET || process.env.S3_BUCKET || "risuai-assets",
+      bucket: process.env.HAEJEOK_S3_BUCKET || "risuai-assets",
       accessKeyId: firstEnvValue(
-        "RISU_S3_ACCESS_KEY_ID",
+        "HAEJEOK_S3_ACCESS_KEY_ID",
         "AWS_ACCESS_KEY_ID",
-        "S3_ACCESS_KEY_ID",
         "RUSTFS_ACCESS_KEY",
       ),
       secretAccessKey: firstEnvValue(
-        "RISU_S3_SECRET_ACCESS_KEY",
+        "HAEJEOK_S3_SECRET_ACCESS_KEY",
         "AWS_SECRET_ACCESS_KEY",
-        "S3_SECRET_ACCESS_KEY",
         "RUSTFS_SECRET_KEY",
       ),
       region:
-        firstEnvValue("RISU_S3_REGION", "AWS_REGION", "S3_REGION") ||
+        firstEnvValue("HAEJEOK_S3_REGION", "AWS_REGION") ||
         "us-east-1",
-      forcePathStyle: process.env.RISU_S3_FORCE_PATH_STYLE !== "false",
-      autoCreateBucket: process.env.RISU_S3_AUTO_CREATE_BUCKET !== "false",
+      forcePathStyle: process.env.HAEJEOK_S3_FORCE_PATH_STYLE !== "false",
+      autoCreateBucket: process.env.HAEJEOK_S3_AUTO_CREATE_BUCKET !== "false",
       managedByEnvironment: true,
     };
   }
@@ -395,7 +355,11 @@ export class AssetStorageManager {
     if (!fs.existsSync(this.azureConfigFile)) return defaults;
     return mergeStoredAzureConfig(
       defaults,
-      this.readJsonConfigFile(this.azureConfigFile, "[AzureSql Storage]"),
+      this.readJsonConfigFile(
+        this.azureConfigFile,
+        "[AzureSql Storage]",
+        storedAzureConfigFileSchema,
+      ),
     );
   }
 
@@ -403,7 +367,7 @@ export class AssetStorageManager {
   buildEnvManagedAzureConfig(): ManagedAzureConfig {
     const envServer = process.env.AZURE_ASSET_HOST || "";
     const envEnabled =
-      process.env.RISU_STORAGE_TYPE === "azuresql" ||
+      process.env.HAEJEOK_STORAGE_TYPE === "azuresql" ||
       process.env.AZURE_ASSET_ENABLED === "true" ||
       Boolean(envServer);
     return {
@@ -485,7 +449,7 @@ export class AssetStorageManager {
   }
 
   /** Persists an S3 config unless managed by environment. 환경 관리가 아닐 때 S3 설정을 저장한다. */
-  saveS3Config(config: StoredConfigInput): void {
+  saveS3Config(config: StoredS3ConfigInput): void {
     if (this.s3ManagedByEnvironment) {
       throw new Error(
         "S3 configuration is managed by server environment variables and cannot be modified via API.",
@@ -494,11 +458,11 @@ export class AssetStorageManager {
 
     const dataToSave = {
       enabled: Boolean(config.enabled),
-      endpoint: textOrEmpty(config.endpoint),
-      bucket: textOrEmpty(config.bucket) || "risuai-assets",
-      accessKeyId: textOrEmpty(config.accessKeyId),
-      secretAccessKey: textOrEmpty(config.secretAccessKey),
-      region: textOrEmpty(config.region) || "us-east-1",
+      endpoint: config.endpoint ?? "",
+      bucket: config.bucket || "risuai-assets",
+      accessKeyId: config.accessKeyId ?? "",
+      secretAccessKey: config.secretAccessKey ?? "",
+      region: config.region || "us-east-1",
       forcePathStyle: config.forcePathStyle !== false,
       autoCreateBucket: config.autoCreateBucket !== false,
     };
@@ -509,7 +473,7 @@ export class AssetStorageManager {
   }
 
   /** Persists an Azure SQL config unless managed by environment. 환경 관리가 아닐 때 Azure SQL 설정을 저장한다. */
-  saveAzureConfig(config: StoredConfigInput): void {
+  saveAzureConfig(config: StoredAzureConfigInput): void {
     if (this.azureManagedByEnvironment) {
       throw new Error(
         "Azure SQL asset storage configuration is managed by server environment variables and cannot be modified via API.",
@@ -518,10 +482,10 @@ export class AssetStorageManager {
 
     const dataToSave = {
       enabled: Boolean(config.enabled),
-      server: textOrEmpty(config.server),
-      database: textOrEmpty(config.database),
-      user: textOrEmpty(config.user),
-      password: textOrEmpty(config.password),
+      server: config.server ?? "",
+      database: config.database ?? "",
+      user: config.user ?? "",
+      password: config.password ?? "",
       port: parseIntegerSetting(config.port, 1433),
       poolMax: parseIntegerSetting(config.poolMax, 10),
     };
@@ -549,7 +513,7 @@ export class AssetStorageManager {
         console.log(
           `[Storage] Initialized S3 storage (${this.config.endpoint || "AWS Standard"} -> ${this.config.bucket})`,
         );
-      } catch (err: unknown) {
+      } catch (err) {
         console.error(
           `[Storage] S3 initialization failed, falling back to Local FS: ${errorMessage(err)}`,
         );
@@ -566,7 +530,7 @@ export class AssetStorageManager {
         console.log(
           `[Storage] Initialized Azure SQL asset storage (${this.config.server}/${this.config.database})`,
         );
-      } catch (err: unknown) {
+      } catch (err) {
         console.error(
           `[Storage] Azure SQL initialization failed, falling back to Local FS: ${errorMessage(err)}`,
         );
@@ -630,7 +594,7 @@ export class AssetStorageManager {
       ...this.azureConfig,
       enabled:
         newConfig.enabled !== undefined
-          ? Boolean(newConfig.enabled)
+          ? newConfig.enabled
           : this.azureConfig.enabled,
       server: trimOrKeep(newConfig.azureServer, this.azureConfig.server),
       database: trimOrKeep(newConfig.azureDatabase, this.azureConfig.database),
@@ -731,8 +695,8 @@ export class AssetStorageManager {
       endpoint: this.s3Config.endpoint || "",
       bucket: this.s3Config.bucket || "risuai-assets",
       region: this.s3Config.region || "us-east-1",
-      forcePathStyle: this.s3Config.forcePathStyle !== false,
-      autoCreateBucket: this.s3Config.autoCreateBucket !== false,
+      forcePathStyle: this.s3Config.forcePathStyle,
+      autoCreateBucket: this.s3Config.autoCreateBucket,
       accessKeyId: this.s3Config.accessKeyId || "",
       hasSecretAccessKey: Boolean(this.s3Config.secretAccessKey),
       accessKeyDisplay: this.s3Config.accessKeyId

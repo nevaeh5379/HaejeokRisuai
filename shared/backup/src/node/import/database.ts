@@ -1,6 +1,19 @@
-import { restoreUpstreamPluginStorage } from "../../format/upstreamPluginStorage.ts";
+import {
+  readColdPluginFieldFile,
+  readStreamFragmentFile,
+  readStreamManifestFile,
+  writeEncodedRecordLine,
+  type BackupRecordEncoder,
+} from "../../boundaries/nodeBackup.ts";
+import {
+  parseLegacyDatabaseView,
+  type LegacyDatabaseView,
+} from "../../format/plainObject.ts";
+import {
+  hasUpstreamColdPluginPointers,
+  restoreUpstreamPluginStorage,
+} from "../../format/upstreamPluginStorage.ts";
 import { getColdStorageBackupKey } from "../../format/coldStorage.ts";
-import { once } from "node:events";
 import { createWriteStream, promises as fs } from "node:fs";
 import { LOCAL_BACKUP_DATABASE_RECORD_TYPES } from "../databaseStreamStore.ts";
 
@@ -14,13 +27,11 @@ import {
 } from "../legacy/stream.ts";
 import {
   iterateLegacyBackupSqlRecords,
-  type LegacyBackupSqlRecord,
 } from "../../format/legacyRecords.ts";
 import { LEGACY_DATABASE_ENTRY_NAME } from "../../container/entryPolicy.ts";
-import { Fragment, Manifest } from "../../stream/databaseBackup.ts";
+import type { Fragment, Manifest } from "../../stream/databaseBackup.ts";
 import type { BackupImportPlan } from "./plan.ts";
 import type { StagedBackupEntry } from "./stagingStore.ts";
-import type { JsonObject } from "../../../../protocol/json.ts";
 
 export interface PreparedLocalBackupDatabase {
   sourceRevision: number;
@@ -35,65 +46,9 @@ export interface LocalBackupDatabasePreparationProgress {
 }
 
 export interface LocalBackupDatabasePreparationOptions {
-  encodeRecord: (record: LegacyBackupSqlRecord) => unknown;
+  encodeRecord: BackupRecordEncoder;
   idFactory: () => string;
   onProgress?: (progress: LocalBackupDatabasePreparationProgress) => void;
-}
-
-function isJsonObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Decoded legacy database shape; only the cold-storage slot needs a record view. */
-interface LegacyDatabaseWithColdStorage {
-  pluginCustomStorage?: JsonObject;
-}
-
-function parseLegacyDatabase(
-  value: unknown,
-): LegacyDatabaseWithColdStorage | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
-
-function requireObject(value: unknown, label: string): void {
-  if (!isJsonObject(value)) {
-    throw new Error(`${label} must be an object`);
-  }
-}
-
-function decodeManifest(data: unknown): Manifest {
-  requireObject(data, "Portable database stream manifest");
-  const parsed: Manifest | null = Manifest.read(data);
-  if (!parsed || Array.isArray(parsed.counts)) {
-    throw new Error("Portable database stream manifest is invalid");
-  }
-
-  return parsed;
-}
-
-function decodeFragment(
-  data: unknown,
-  expectedIndex: number,
-  name: string,
-): Fragment {
-  requireObject(data, `Portable database fragment ${name}`);
-  const parsed: Fragment | null = Fragment.read(data, {
-    expectedIndex,
-  });
-  if (!parsed) throw new Error(`Invalid portable database fragment: ${name}`);
-
-  return parsed;
-}
-
-async function writeRecordLine(
-  output: ReturnType<typeof createWriteStream>,
-  encoded: unknown,
-): Promise<void> {
-  const line = `${JSON.stringify(encoded)}\n`;
-  if (!output.write(line, "utf8")) await once(output, "drain");
 }
 
 interface NdjsonOutputStream {
@@ -157,7 +112,7 @@ async function tryStreamLegacyDatabase(
       recordCount: streamed.recordCount,
       filePath: streamed.outputPath,
     };
-  } catch (error: unknown) {
+  } catch (error) {
     await fs.rm(outputPath, { force: true }).catch(() => {});
     if (error instanceof LegacyBackupStreamingUnsupportedError) return null;
     throw error;
@@ -166,10 +121,10 @@ async function tryStreamLegacyDatabase(
 
 async function restoreColdPluginStorage(
   plan: BackupImportPlan,
-  database: LegacyDatabaseWithColdStorage,
+  database: LegacyDatabaseView,
 ): Promise<void> {
   const pluginStorage = database.pluginCustomStorage;
-  if (!pluginStorage || !(pluginStorage._coldpluginIndex || pluginStorage._coldplugin)) {
+  if (!hasUpstreamColdPluginPointers(pluginStorage)) {
     return;
   }
 
@@ -179,30 +134,35 @@ async function restoreColdPluginStorage(
       entry.filePath,
     ]),
   );
-  database.pluginCustomStorage = await restoreUpstreamPluginStorage(
+  const restored = await restoreUpstreamPluginStorage(
     pluginStorage,
     async (key) => {
       const path = paths.get(key);
       if (!path) return undefined;
-      const value: unknown = JSON.parse(await fs.readFile(path, "utf8"));
-      return value;
+      return await readColdPluginFieldFile(path);
     },
   );
+  database.database = { ...database.database, pluginCustomStorage: restored };
+  database.pluginCustomStorage = restored;
 }
 
 async function writeLegacyRecords(
-  database: LegacyDatabaseWithColdStorage,
+  database: LegacyDatabaseView,
   outputPath: string,
   options: LocalBackupDatabasePreparationOptions,
 ): Promise<number> {
   const stream = createNdjsonOutputStream(outputPath);
   let recordCount = 0;
   try {
-    for (const record of iterateLegacyBackupSqlRecords(database, {
+    for (const record of iterateLegacyBackupSqlRecords(database.database, {
       sourceRevision: 0,
       idFactory: options.idFactory,
     })) {
-      await writeRecordLine(stream.output, options.encodeRecord(record));
+      await writeEncodedRecordLine(
+        stream.output,
+        options.encodeRecord,
+        record,
+      );
       recordCount++;
       if (recordCount % 64 === 0) {
         options.onProgress?.({
@@ -214,7 +174,7 @@ async function writeLegacyRecords(
     }
     stream.output.end();
     await stream.outputDone;
-  } catch (error: unknown) {
+  } catch (error) {
     await discardNdjsonOutput(stream, outputPath);
     throw error;
   }
@@ -242,12 +202,12 @@ async function prepareLegacyDatabase(
     detail: "Decoding legacy compatibility format",
   });
 
-  const database = parseLegacyDatabase(
+  const database = parseLegacyDatabaseView(
     decodeLegacyBackupDatabase(
       new Uint8Array(await fs.readFile(databaseEntry.filePath)),
     ),
   );
-  if (database === null) {
+  if (!database) {
     throw new Error("Legacy backup database payload is invalid");
   }
 
@@ -276,30 +236,21 @@ interface StreamPreparationContext {
   totalRecords: number;
 }
 
-function requireSupportedFragmentRecord(record: unknown, name: string): void {
-  if (
-    !record ||
-    typeof record !== "object" ||
-    !("type" in record) ||
-    typeof record.type !== "string" ||
-    !LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(record.type)
-  ) {
-    throw new Error(
-      `Portable database fragment ${name} contains an unsupported record`,
-    );
-  }
-}
-
 async function writeFragmentRecords(
   context: StreamPreparationContext,
   fragment: Fragment,
   entryName: string,
 ): Promise<void> {
   for (const record of fragment.records) {
-    requireSupportedFragmentRecord(record, entryName);
-    await writeRecordLine(
+    if (!LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(record.type)) {
+      throw new Error(
+        `Portable database fragment ${entryName} contains an unsupported record`,
+      );
+    }
+    await writeEncodedRecordLine(
       context.stream.output,
-      context.options.encodeRecord(record),
+      context.options.encodeRecord,
+      record,
     );
     context.state.counts[record.type] =
       (context.state.counts[record.type] ?? 0) + 1;
@@ -322,7 +273,7 @@ function requireManifestCountsMatch(
   for (const [type, count] of Object.entries(manifest.counts)) {
     if (
       !LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(type) &&
-      Number(count) !== 0
+      count !== 0
     ) {
       throw new Error(
         `Portable database stream contains unsupported record type '${type}'`,
@@ -336,13 +287,10 @@ async function writeStreamFragment(
   fragmentPosition: number,
 ): Promise<void> {
   const entry = context.plan.streamFragments[fragmentPosition];
-  const fragment = decodeFragment(
-    decodeLegacyBackupDatabase(
-      new Uint8Array(await fs.readFile(entry.filePath)),
-    ),
-    fragmentPosition + 1,
-    entry.name,
-  );
+  const fragment = await readStreamFragmentFile(entry.filePath, {
+    expectedIndex: fragmentPosition + 1,
+    name: entry.name,
+  });
 
   await writeFragmentRecords(context, fragment, entry.name);
 
@@ -361,11 +309,7 @@ async function prepareStreamDatabase(
     throw new Error("Portable database stream manifest is missing");
   }
 
-  const manifest = decodeManifest(
-    decodeLegacyBackupDatabase(
-      new Uint8Array(await fs.readFile(plan.streamManifest.filePath)),
-    ),
-  );
+  const manifest = await readStreamManifestFile(plan.streamManifest.filePath);
   if (manifest.totalFragments !== plan.streamFragments.length) {
     throw new Error(
       `Portable database stream fragment count mismatch; expected ${manifest.totalFragments}, got ${plan.streamFragments.length}`,
@@ -408,7 +352,7 @@ async function prepareStreamDatabase(
 
     stream.output.end();
     await stream.outputDone;
-  } catch (error: unknown) {
+  } catch (error) {
     await discardNdjsonOutput(stream, outputPath);
     throw error;
   }

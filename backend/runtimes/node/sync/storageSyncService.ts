@@ -1,20 +1,22 @@
 import * as path from "node:path";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import {
   STORAGE_SYNC_CHUNK_SIZE_BYTES,
   STORAGE_SYNC_SESSION_TTL_MS,
   StorageSyncSessionManager,
+  type StorageSyncFinalizeSummary,
   type StorageSyncSession,
   type StorageSyncSessionInput,
 } from "./storageSync.ts";
 import {
   StorageSyncStagingStore,
+  type ManifestAssetInput,
   type SerializedAssetPlan,
   type StagedAsset,
 } from "./storageSyncStaging.ts";
 import {
   StorageSyncSqlStagingStore,
   type SerializedSqlPlan,
+  type SqlStreamPlanInput,
 } from "./storageSyncSqlStaging.ts";
 import type { StorageSyncSqlValidationResult } from "./storageSyncSqlRecords.ts";
 import { StorageSyncSessionPersistence } from "./storageSyncPersistence.ts";
@@ -23,7 +25,10 @@ import {
   preflightStorageSyncFinalize,
   type FinalizePreflightResult,
 } from "./storageSyncFinalize.ts";
-import { StorageSyncRecoveryStore } from "./storageSyncRecovery.ts";
+import {
+  StorageSyncRecoveryStore,
+  type RecoveryAssetStorage,
+} from "./storageSyncRecovery.ts";
 import type { StorageRuntime } from "../storage/storageRuntime.ts";
 import type { AssetStorageManager } from "../storage/assetStorage.ts";
 import type {
@@ -46,7 +51,7 @@ export interface StorageSyncService {
   cancelSession(sessionId: string): void;
   planAssets(
     session: StorageSyncSession,
-    assets: unknown,
+    assets: readonly ManifestAssetInput[],
   ): Promise<SerializedAssetPlan>;
   getAssetPlan(session: StorageSyncSession): SerializedAssetPlan;
   writeAssetChunk(
@@ -57,7 +62,7 @@ export interface StorageSyncService {
   ): Promise<StagedAsset>;
   planSql(
     session: StorageSyncSession,
-    body: unknown,
+    body: SqlStreamPlanInput,
   ): Promise<SerializedSqlPlan>;
   getSqlPlan(session: StorageSyncSession): SerializedSqlPlan;
   writeSqlChunk(
@@ -88,8 +93,10 @@ interface StorageServiceContext {
   databaseMutations: ReturnType<typeof createBulkRestoreMutations>;
 }
 
-function toFinalizedJson(result: StorageSyncFinalizeResponse): JsonObject {
-  const json: JsonObject = { revision: result.revision };
+function toFinalizedJson(
+  result: StorageSyncFinalizeResponse,
+): StorageSyncFinalizeSummary {
+  const json: StorageSyncFinalizeSummary = { revision: result.revision };
   if (result.revisionId !== undefined) json.revisionId = result.revisionId;
   if (result.cleanupWarning !== undefined) {
     json.cleanupWarning = result.cleanupWarning;
@@ -97,12 +104,10 @@ function toFinalizedJson(result: StorageSyncFinalizeResponse): JsonObject {
   return json;
 }
 
-function assetStorageObject(manager: AssetStorageManager): object {
-  const storage: unknown = manager.getStorage();
-  if (!storage || typeof storage !== "object") {
-    throw new Error("Asset storage is unavailable");
-  }
-  return storage;
+function assetStorageObject(
+  manager: AssetStorageManager,
+): RecoveryAssetStorage {
+  return manager.getStorage();
 }
 
 async function getSession(

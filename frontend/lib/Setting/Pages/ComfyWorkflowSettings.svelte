@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useRootSettingsSave } from "src/ts/setting/settingsSave";
   import * as m from "src/paraglide/messages";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -12,6 +13,8 @@
     fetchComfyWorkflowObjectInfo,
   } from "src/ts/process/image/comfyWorkflowRequest";
   import { selectSingleFile } from "src/ts/util/util";
+  import { assertJsonObject } from "src/ts/boundaries/ui";
+  import { parseViewerJsonObject } from "src/ts/boundaries/jsonFormat";
   import { alertConfirm, alertNormal } from "src/ts/gui/alert";
   import {
     createComfyUrlBuilder,
@@ -50,6 +53,7 @@
 
   let config = $state<ComfyConfig>(structuredClone($state.snapshot(defaultComfyConfig)));
   let configInitialized = $state(false);
+  const configSave = useRootSettingsSave();
   let lastSavedSnapshot = "";
 
   $effect(() => {
@@ -66,10 +70,7 @@
     const serialized = JSON.stringify(snapshot);
     if (serialized === lastSavedSnapshot) return;
     lastSavedSnapshot = serialized;
-    void (async () => {
-      const sql = await getSqlStorage();
-      await sql.setting.set("comfyConfig", snapshot);
-    })();
+    configSave.set("comfyConfig", snapshot);
   });
 
   const workflows = $derived(config.workflows ?? []);
@@ -115,7 +116,7 @@
       m.comfyWorkflows_requestTimeout(),
     );
   }
-  async function prepare(value: unknown, url: string) {
+  async function prepare(value: object, url: string) {
     phase = m.comfyWorkflows_converting();
     const { readApiWorkflow, convertComfyWorkflow } =
       await withComfyWorkflowTimeout(
@@ -153,7 +154,10 @@
     if (!file) return;
     phase = m.comfyWorkflows_loadingWorkflow();
     const workflow = await prepare(
-      JSON.parse(new TextDecoder().decode(file.data)),
+      parseViewerJsonObject(
+        new TextDecoder().decode(file.data),
+        m.comfyWorkflows_invalidJson(),
+      ),
       comfyUiUrl,
     );
     add(file.name.replace(/\.json$/i, ""), workflow);
@@ -178,7 +182,7 @@
       `/userdata/${encodeURIComponent(`workflows/${file}`)}`,
       url,
     );
-    const workflow = await prepare(value, url);
+    const workflow = await prepare(assertJsonObject(value), url);
     add(file.replace(/\.json$/i, ""), workflow);
   }
   async function convertSelected() {
@@ -186,7 +190,7 @@
     if (!item) return;
     const original = item.workflow;
     const workflow = await prepare(
-      JSON.parse(original),
+      parseViewerJsonObject(original, m.comfyWorkflows_invalidJson()),
       comfyUiUrl,
     );
     if (

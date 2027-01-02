@@ -16,7 +16,6 @@
     "./remoteColdStorageClient": "./src/remoteColdStorageClient.ts",
     "./remoteStorageSyncClient": "./src/remoteStorageSyncClient.ts",
     "./remoteSyncAssetReader": "./src/remoteSyncAssetReader.ts",
-    "./remoteSqlCommitClient": "./src/remoteSqlCommitClient.ts",
     "./remoteSqlReadClient": "./src/remoteSqlReadClient.ts",
     "./remoteSqlDocumentClient": "./src/remoteSqlDocumentClient.ts",
     "./keypairStore": "./src/keypairStore.ts",

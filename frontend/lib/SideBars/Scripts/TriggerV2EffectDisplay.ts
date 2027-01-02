@@ -1,13 +1,16 @@
 import type { triggerEffect, triggerscript } from "@risuai/protocol/domain/triggers.ts";
 import * as m from "src/paraglide/messages";
-import { z } from "zod";
 import { getEffectIndent } from "./TriggerV2EffectHelpers.ts";
 import {
     getTriggerDescription,
     isTriggerTypeSupported,
 } from "./TriggerV2Metadata.ts";
 
-const effectFieldsSchema = z.record(z.string(), z.unknown());
+/**
+ * Primitive field value exposed on trigger effect objects for display templates.
+ * 표시 템플릿용으로 트리거 이펙트 객체에 노출되는 원시 필드 값.
+ */
+type TriggerEffectFieldValue = string | number | boolean | undefined;
 
 /**
  * Reads a dynamic field from a trigger effect object.
@@ -17,29 +20,35 @@ const effectFieldsSchema = z.record(z.string(), z.unknown());
  * @param key - Field name to read. 읽을 필드 이름.
  * @returns The field value, or undefined when unavailable. 필드 값, 없으면 undefined.
  */
-export function getEffectField(effect: triggerEffect, key: string): unknown {
-    const parsed = effectFieldsSchema.safeParse(effect);
-    if (!parsed.success) return undefined;
-    return parsed.data[key];
+export function getEffectField(
+    effect: triggerEffect,
+    key: string,
+): TriggerEffectFieldValue {
+    const entry = Object.entries(effect).find(([entryKey]) => entryKey === key);
+    if (!entry) return undefined;
+    const value: TriggerEffectFieldValue =
+        typeof entry[1] === "string" ||
+        typeof entry[1] === "number" ||
+        typeof entry[1] === "boolean"
+            ? entry[1]
+            : undefined;
+    return value;
 }
 
-function formatRawValue(value: unknown): string {
+function formatRawValue(value: TriggerEffectFieldValue): string {
     if (typeof value === "string") return value;
     if (value === undefined) return "undefined";
-    if (value === null) return "null";
     return String(value);
 }
 
-function formatNonStringFieldValue(value: unknown): string {
+function formatNonStringFieldValue(value: number | boolean): string {
     if (typeof value === "number") return value === 0 ? "null" : String(value);
-    if (typeof value === "boolean") return value ? "true" : "false";
-    if (typeof value === "bigint") return value === 0n ? "null" : value.toString();
-    return String(value);
+    return value ? "true" : "false";
 }
 
-function formatFieldValue(value: unknown): string {
+function formatFieldValue(value: TriggerEffectFieldValue): string {
     if (typeof value === "string") return value || "null";
-    if (value === null || value === undefined) return "null";
+    if (value === undefined) return "null";
     return formatNonStringFieldValue(value);
 }
 
@@ -59,11 +68,9 @@ function getFieldToneClass(effect: triggerEffect, fieldName: string): string {
     return getSpecialFieldTone(effect.type, fieldName) ?? "text-blue-500";
 }
 
-function getCommentText(value: unknown): string {
+function getCommentText(value: TriggerEffectFieldValue): string {
     if (typeof value === "string") return value;
-    if (value && (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint")) {
-        return String(value);
-    }
+    if (value) return String(value);
     return "";
 }
 

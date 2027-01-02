@@ -3,15 +3,18 @@ import type {
   ChatSuccessResponse,
 } from "@risuai/chat-core/types.ts";
 import { resolveProviderRoute } from "@risuai/chat-core/providerRouting.ts";
-import type { NodeProviderTransportResult } from "../../../../shared/protocol/providerExecution.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
+import type {
+  NodeProviderExecutionPayload,
+  NodeProviderTransportPayload,
+  NodeProviderTransportResult,
+} from "../../../../shared/protocol/providerExecution.ts";
 import { forageStorage } from "../../core/globalApi.svelte";
 import { isNodeServer } from "../../core/platform";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 
 export async function tryExecuteNodeProvider(
   format: number,
-  payload: JsonObject,
+  payload: NodeProviderExecutionPayload,
   abortSignal?: AbortSignal | null,
 ): Promise<ChatSuccessResponse | ChatFailureResponse | null> {
   if (!isNodeServer || !(forageStorage.realStorage instanceof NodeStorage)) {
@@ -53,7 +56,7 @@ export type NodeProviderTransportResponse = Extract<
 
 export async function tryExecuteNodeProviderTransport(
   format: number,
-  payload: JsonObject,
+  payload: NodeProviderTransportPayload,
   abortSignal?: AbortSignal | null,
 ): Promise<NodeProviderTransportResponse | null> {
   if (!isNodeServer || !(forageStorage.realStorage instanceof NodeStorage)) {

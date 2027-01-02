@@ -3,15 +3,22 @@ name: Publish
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        type: choice
+        default: build
+        options: [build, stable]
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish-${{ github.ref }}-${{ inputs.channel || 'build' }}
   cancel-in-progress: false
 
 jobs:
   prepare-release:
     name: Prepare Release
+    if: inputs.channel != 'stable' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,6 +43,9 @@ jobs:
         run: |
           BUILD_NUMBER=$(git rev-list --count HEAD)
           BUILD_TAG="b${BUILD_NUMBER}"
+          if [[ "${{ inputs.channel }}" == stable ]]; then
+            BUILD_TAG=$(node tooling/release/stableTag.ts)
+          fi
 
           echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "build_tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"
@@ -59,7 +69,7 @@ jobs:
               echo "Tag ${BUILD_TAG} already points to ${REMOTE_SHA}, expected ${GITHUB_SHA}" >&2
               exit 1
             fi
-          else
+          elif [[ "$BUILD_TAG" == b* ]]; then
             git tag "$BUILD_TAG" "$GITHUB_SHA"
             git push origin "refs/tags/${BUILD_TAG}"
           fi
@@ -78,12 +88,23 @@ jobs:
               | .[0].id // empty')
 
           echo "Existing release id: ${RELEASE_ID:-none}"
+          if [[ "$BUILD_TAG" == v* && -n "$RELEASE_ID" ]]; then
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > existing-release.json
+            if ! jq -e '.draft == true' existing-release.json >/dev/null; then
+              echo "::error::Stable release $BUILD_TAG is already published."
+              exit 1
+            fi
+            if ! jq -e --arg target "$GITHUB_SHA" '.target_commitish == $target' existing-release.json >/dev/null; then
+              echo "::error::Draft $RELEASE_ID for $BUILD_TAG belongs to another commit. Retry the original run or remove the stale draft before publishing."
+              exit 1
+            fi
+          fi
 
           jq -n \
             --arg tag "$BUILD_TAG" \
             --arg target "$GITHUB_SHA" \
             --rawfile body release-notes.md \
-            '{tag_name: $tag, target_commitish: $target, name: $tag, body: $body, draft: true, prerelease: false}' \
+            '{tag_name: $tag, target_commitish: $target, name: $tag, body: $body, draft: true, prerelease: ($tag | startswith("b"))}' \
             > release-payload.json
 
           if [ -n "$RELEASE_ID" ]; then
@@ -129,8 +150,9 @@ jobs:
       - name: Build shared frontend bundle
         env:
           HAEJEOK_BUILD_NUMBER: ${{ needs.prepare-release.outputs.build_number }}
-          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
-          VITE_RISU_LITE: "FALSE"
+          HAEJEOK_VITE_STABLE_TAG: ${{ inputs.channel == 'stable' && needs.prepare-release.outputs.build_tag || '' }}
+          HAEJEOK_VITE_LEGAL_CONFIGURED: ${{ vars.HAEJEOK_VITE_LEGAL_CONFIGURED }}
+          HAEJEOK_VITE_LITE: "FALSE"
         run: pnpm run check:runtime-dependencies && node tooling/vite-build.mjs
 
       - name: Upload frontend dist artifact
@@ -192,6 +214,7 @@ jobs:
             librsvg2-dev \
             libssl-dev \
             libxdo-dev \
+            gettext-base \
             libunwind-dev \
             libfuse2 \
             xdg-utils \
@@ -294,6 +317,7 @@ jobs:
           tagName: ${{ needs.prepare-release.outputs.build_tag }}
           releaseCommitish: ${{ github.sha }}
           releaseDraft: true
+          prerelease: ${{ inputs.channel != 'stable' }}
           args: ${{ matrix.settings.args }}
           tauriScript: tauri
 
@@ -332,9 +356,11 @@ jobs:
         shell: bash
         env:
           NFPM_ARCH: ${{ matrix.settings.package_arch }}
-          NFPM_VERSION: 0.0.${{ needs.prepare-release.outputs.build_number }}
+          BUILD_NUMBER: ${{ needs.prepare-release.outputs.build_number }}
+          STABLE_TAG: ${{ inputs.channel == 'stable' && needs.prepare-release.outputs.build_tag || '' }}
           NPM_CONFIG_LOGLEVEL: error
         run: |
+          source packaging/channel.sh
           DEB_DIR="src-tauri/target/${{ matrix.settings.target }}/release/bundle/deb"
           DEB_PATH=$(find "$DEB_DIR" -maxdepth 1 -type f -name '*.deb' -print -quit)
           if [ -z "$DEB_PATH" ]; then
@@ -345,10 +371,12 @@ jobs:
           rm -rf .linux-package-root dist-linux-packages
           mkdir -p .linux-package-root dist-linux-packages
           dpkg-deb --extract "$DEB_PATH" .linux-package-root
+          touch .linux-package-root/package-managed
 
+          envsubst < tooling/nfpm.archlinux.yaml > "$RUNNER_TEMP/nfpm.yaml"
           npx --yes @goreleaser/nfpm@2.47.0 package \
             --packager archlinux \
-            --config tooling/nfpm.archlinux.yaml \
+            --config "$RUNNER_TEMP/nfpm.yaml" \
             --target dist-linux-packages/
 
       - name: Upload Arch Linux package
@@ -532,7 +560,7 @@ jobs:
   publish-release:
     name: Publish Release
     needs: [prepare-release, publish-tauri, publish-android, publish-termux]
-    if: ${{ !cancelled() && needs.prepare-release.result == 'success' }}
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && (inputs.channel != 'stable' || (needs.publish-tauri.result == 'success' && needs.publish-android.result == 'success' && needs.publish-termux.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -550,6 +578,12 @@ jobs:
         shell: bash
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > release.json
+          if [[ "$BUILD_TAG" == v* ]]; then
+            jq -e --arg target "$GITHUB_SHA" --arg tag "$BUILD_TAG" '
+              .draft == true and .target_commitish == $target and .tag_name == $tag
+              and ([.assets[].name] | contains(["latest.json", "android-update.json"]))
+            ' release.json >/dev/null
+          fi
           ASSET_COUNT=$(jq '.assets | length' release.json)
           if [ "$ASSET_COUNT" -eq 0 ]; then
             echo "No release assets were uploaded by any platform job; keeping release as draft." >&2
@@ -575,7 +609,7 @@ jobs:
           jq -n \
             --arg tag "$BUILD_TAG" \
             --arg target "$GITHUB_SHA" \
-            '{tag_name: $tag, target_commitish: $target, draft: false, make_latest: "true"}' \
+            '{tag_name: $tag, target_commitish: $target, draft: false, prerelease: ($tag | startswith("b")), make_latest: (if ($tag | startswith("v")) then "true" else "false" end)}' \
             > release-publish-payload.json
 
           gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
@@ -594,6 +628,15 @@ jobs:
             exit 1
           fi
 
+  publish-stable-docker:
+    name: Stable Docker image
+    needs: [prepare-release, publish-release]
+    if: inputs.channel == 'stable'
+    uses: ./.github/workflows/docker-build.yml
+    with:
+      stable_tag: ${{ needs.prepare-release.outputs.build_tag }}
+    secrets: inherit
+
   publish-ppa:
     name: Ubuntu PPA
     needs: [prepare-release, publish-release]
@@ -601,18 +644,21 @@ jobs:
     uses: ./.github/workflows/ppa-publish.yml
     with:
       build_number: ${{ needs.prepare-release.outputs.build_number }}
+      stable_tag: ${{ inputs.channel == 'stable' && needs.prepare-release.outputs.build_tag || '' }}
       series: all
       ppa_revision: "1"
     secrets: inherit
 
   publish-arch:
     name: Arch Linux
-    needs: [prepare-release, build-frontend]
+    needs: [prepare-release, build-frontend, publish-release]
+    if: ${{ !cancelled() && needs.build-frontend.result == 'success' && (inputs.channel != 'stable' || needs.publish-release.result == 'success') }}
     permissions:
       contents: read
     uses: ./.github/workflows/arch-publish.yml
     with:
       build_number: ${{ needs.prepare-release.outputs.build_number }}
+      stable_tag: ${{ inputs.channel == 'stable' && needs.prepare-release.outputs.build_tag || '' }}
       arch: all
       pkgrel: "1"
       frontend_artifact: frontend-dist

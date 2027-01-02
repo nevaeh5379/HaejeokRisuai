@@ -70,8 +70,22 @@ const ALL_CHARACTER_READ_KEYS: [
 
 const audioBytesSchema = z.instanceof(Uint8Array);
 
-const voicevoxQuerySchema = z.object({
-  accent_phrases: z.array(z.json()),
+const voicevoxMoraSchema = z.strictObject({
+  text: z.string(),
+  consonant: z.string().nullable().optional(),
+  consonant_length: z.number().nullable().optional(),
+  vowel: z.string(),
+  vowel_length: z.number(),
+  pitch: z.number(),
+});
+const voicevoxAccentPhraseSchema = z.strictObject({
+  accent: z.number(),
+  moras: z.array(voicevoxMoraSchema),
+  pause_mora: voicevoxMoraSchema.nullable().optional(),
+  is_interrogative: z.boolean().optional(),
+});
+const voicevoxQuerySchema = z.strictObject({
+  accent_phrases: z.array(voicevoxAccentPhraseSchema),
   prePhonemeLength: z.number(),
   postPhonemeLength: z.number(),
   outputSamplingRate: z.number(),
@@ -80,19 +94,19 @@ const voicevoxQuerySchema = z.object({
 });
 type VoicevoxQuery = z.infer<typeof voicevoxQuerySchema>;
 
-const huggingfaceRetrySchema = z.object({ estimated_time: z.number() });
-const gptSoVitsPathSchema = z.object({ message: z.string() });
-const openAiFailureSchema = z.object({
-  error: z.object({ message: z.string() }).partial(),
+const huggingfaceRetrySchema = z.strictObject({ estimated_time: z.number() });
+const gptSoVitsPathSchema = z.strictObject({ message: z.string() });
+const openAiFailureSchema = z.strictObject({
+  error: z.strictObject({ message: z.string() }).partial(),
 });
-const elevenVoicesSchema = z.object({
-  voices: z.array(z.object({ voice_id: z.string(), name: z.string() })),
+const elevenVoicesSchema = z.strictObject({
+  voices: z.array(z.strictObject({ voice_id: z.string(), name: z.string() })),
 });
 const voicevoxSpeakersSchema = z.array(
-  z.object({
+  z.strictObject({
     name: z.string(),
     styles: z.array(
-      z.object({ name: z.string(), id: z.union([z.number(), z.string()]) }),
+      z.strictObject({ name: z.string(), id: z.union([z.number(), z.string()]) }),
     ),
   }),
 );
@@ -131,9 +145,9 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
  * @param data - Payload to describe. 설명할 페이로드.
  * @returns Decoded text. 디코드된 텍스트.
  */
-function decodeResponseText(data: unknown): string {
+function decodeResponseText(data: GlobalFetchResult["data"]): string {
   if (data instanceof Uint8Array) return new TextDecoder().decode(data);
-  return `${data}`;
+  return typeof data === "string" ? data : JSON.stringify(data);
 }
 
 /**
@@ -316,7 +330,7 @@ async function loadTtsSettings(): Promise<TtsSettings> {
   ]);
   return {
     elevenLabKey: settingValues.elevenLabKey ?? "",
-    voicevoxUrl: settingValues.voicevoxUrl ?? "",
+    voicevoxUrl: (settingValues.voicevoxUrl ?? "").trim(),
     openAIKey: settingValues.openAIKey ?? "",
     NAIApiKey: settingValues.NAIApiKey ?? "",
     huggingfaceKey: settingValues.huggingfaceKey ?? "",
@@ -445,7 +459,7 @@ async function reportOpenAiAudioResult(
       const bytes = audioBytesSchema.parse(response.data);
       await playAudio(toArrayBuffer(bytes), "audio/mpeg", ctx);
     } catch (error) {
-      await alertError(m.errors_httpError() + `${error}`);
+      await alertError(m.errors_httpError() + String(error));
     }
     return;
   }
@@ -824,6 +838,8 @@ async function dispatchTtsMode(
     case "fishspeech":
       await speakWithFishSpeech(text, character, settings);
       return;
+    default:
+      return;
   }
 }
 
@@ -844,7 +860,7 @@ export async function sayTTS(
     if (beforeResult.skip) return;
     await dispatchTtsMode(beforeResult.ctx.text, character, settings);
   } catch (error) {
-    await alertError(`TTS Error: ${error}`);
+    await alertError(`TTS Error: ${String(error)}`);
   }
 }
 
@@ -862,24 +878,73 @@ export function getWebSpeechTTSVoices() {
   });
 }
 
+/**
+ * Fetches a TTS voice list response body as text, returning `null` on network,
+ * transport, or non-OK HTTP failures while keeping JSON/schema parsing outside
+ * so malformed payloads still fail fast.
+ * TTS 음성 목록 응답 본문을 텍스트로 가져오며, 네트워크·전송·비정상 HTTP 실패 시
+ * `null`을 반환하고 JSON/스키마 파싱은 외부에 두어 잘못된 페이로드는 즉시 실패하게 함.
+ *
+ * @param url - Endpoint URL to fetch. 요청할 엔드포인트 URL.
+ * @param init - Optional fetch request options. 선택적 fetch 요청 옵션.
+ * @param warningLabel - Warning message prefix logged on transport failure. 전송 실패 시 기록할 경고 메시지 접두사.
+ * @returns Response body text, or `null` when the request or body stream failed. 응답 본문 텍스트, 요청 또는 본문 스트림 실패 시 `null`.
+ */
+async function fetchVoiceListText(
+  url: string,
+  init: RequestInit | undefined,
+  warningLabel: string,
+): Promise<string | null> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    console.warn(warningLabel, error);
+    return null;
+  }
+  if (!response.ok) {
+    console.warn(warningLabel, response.status);
+    return null;
+  }
+  try {
+    return await response.text();
+  } catch (error) {
+    console.warn(warningLabel, error);
+    return null;
+  }
+}
+
 export async function getElevenTTSVoices() {
   const sql = await getSqlStorage();
   const settingValues = await sql.setting.getMany(["elevenLabKey"]);
   const elevenLabKey = settingValues.elevenLabKey ?? "";
 
-  const response = await fetch("https://api.elevenlabs.io/v1/voices", {
-    headers: elevenLabKey ? { "xi-api-key": elevenLabKey } : undefined,
-  });
-  const parsed = elevenVoicesSchema.parse(await response.json());
+  const bodyText = await fetchVoiceListText(
+    "https://api.elevenlabs.io/v1/voices",
+    { headers: elevenLabKey ? { "xi-api-key": elevenLabKey } : undefined },
+    "Failed to load ElevenLabs TTS voices:",
+  );
+  if (bodyText === null) return [];
+  const parsed = elevenVoicesSchema.parse(JSON.parse(bodyText));
   return parsed.voices;
 }
 
 export async function getVOICEVOXVoices() {
+  const defaultSpeakers: Array<{ name: string; list: string | null }> = [
+    { name: "None", list: null },
+  ];
   const sql = await getSqlStorage();
   const settingValues = await sql.setting.getMany(["voicevoxUrl"]);
-  const voicevoxUrl = settingValues.voicevoxUrl ?? "";
-  const response = await fetch(`${voicevoxUrl}/speakers`);
-  const speakerList = voicevoxSpeakersSchema.parse(await response.json());
+  const voicevoxUrl = (settingValues.voicevoxUrl ?? "").trim();
+  if (!voicevoxUrl) return defaultSpeakers;
+
+  const bodyText = await fetchVoiceListText(
+    `${voicevoxUrl}/speakers`,
+    undefined,
+    "Failed to load VOICEVOX speakers:",
+  );
+  if (bodyText === null) return defaultSpeakers;
+  const speakerList = voicevoxSpeakersSchema.parse(JSON.parse(bodyText));
   const speakersInfo: Array<{ name: string; list: string | null }> =
     speakerList.map((speaker) => {
       const styles = speaker.styles.map((style) => {

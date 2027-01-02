@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseJsonOrFormatFallback } from "src/ts/boundaries/ui";
 import type {
   ProviderModelOverride,
 } from "@risuai/protocol/domain/database.ts";
@@ -8,7 +9,6 @@ import {
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type {
-  PresetFields,
   PresetUpdate,
 } from "@risuai/protocol/domain/preset.ts";
 import {
@@ -105,31 +105,19 @@ export type NormalizedProviderOverride = {
   nanogptUseSubscriptionEndpoint?: boolean;
 };
 
-/** Preset settings whose provider overrides are normalized for template bindings. 템플릿 바인딩을 위해 프로바이더 재정의가 정규화된 프리셋 설정. */
+/** Preset settings whose provider overrides and identity fields are normalized for template bindings. 템플릿 바인딩을 위해 프로바이더 재정의와 식별 필드가 정규화된 프리셋 설정. */
 export type BotPresetSettings = Omit<PresetSettings, "providerModelOverrides"> & {
-  providerModelOverrides: Record<OverrideRole, NormalizedProviderOverride>;
-};
-
-/** Preset snapshot including the identity fields persisted separately. 별도로 저장되는 식별 필드를 포함한 프리셋 스냅샷. */
-export type PresetSnapshot = BotPresetSettings & {
+  id: string;
   name: string;
   image: string;
+  providerModelOverrides: Record<OverrideRole, NormalizedProviderOverride>;
 };
 
 /** NanoGPT input mode for a provider role. 프로바이더 역할에 대한 NanoGPT 입력 모드. */
 export type NanoGPTInputMode = "list" | "manual";
 
-/** Preset fields read when loading the active preset. 활성 프리셋을 로드할 때 읽는 프리셋 필드들. */
-export const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
-
 /** Every key that may appear in a preset update patch. 프리셋 업데이트 패치에 나타날 수 있는 모든 키. */
-export const ALL_PRESET_UPDATE_KEYS: ReadonlyArray<keyof PresetUpdate> = [
+export const ALL_PRESET_UPDATE_KEYS: ReadonlyArray<keyof BotPresetSettings> = [
   ...PRESET_SETTING_KEYS,
   "name",
   "image",
@@ -192,17 +180,22 @@ export function normalizeProviderOverride(
 }
 
 /**
- * Normalizes loaded preset settings for safe two-way template bindings.
- * 안전한 양방향 템플릿 바인딩을 위해 로드된 프리셋 설정을 정규화함.
+ * Normalizes loaded preset settings and identity fields for safe two-way template bindings.
+ * 안전한 양방향 템플릿 바인딩을 위해 로드된 프리셋 설정과 식별 필드를 정규화함.
  *
  * @param settings - Raw preset settings loaded from SQL storage. SQL 저장소에서 로드한 원시 프리셋 설정.
- * @returns Preset settings with normalized provider overrides. 프로바이더 재정의가 정규화된 프리셋 설정.
+ * @param meta - Optional identity fields (`id`, `name`, `image`) for the preset. 프리셋의 선택적 식별 필드(`id`, `name`, `image`).
+ * @returns Preset settings with normalized identity fields and provider overrides. 식별 필드와 프로바이더 재정의가 정규화된 프리셋 설정.
  */
 export function normalizePresetSettings(
   settings: PresetSettings,
+  meta?: { id?: string; name?: string; image?: string },
 ): BotPresetSettings {
   return {
     ...settings,
+    id: meta?.id ?? "",
+    name: meta?.name ?? "",
+    image: meta?.image ?? "",
     providerModelOverrides: {
       memory: normalizeProviderOverride(settings.providerModelOverrides.memory),
       emotion: normalizeProviderOverride(settings.providerModelOverrides.emotion),
@@ -565,10 +558,8 @@ const biasImportSchema = z.array(z.tuple([z.string(), z.number()]));
  * @returns Parsed bias pairs, or `null` when invalid. 파싱된 편향 쌍, 유효하지 않으면 `null`.
  */
 export function parseBiasImport(text: string): [string, number][] | null {
-  const parsed: unknown = JSON.parse(text);
-  const result = biasImportSchema.safeParse(parsed);
-  if (!result.success) return null;
-  return result.data;
+  const result = parseJsonOrFormatFallback(text, biasImportSchema);
+  return result.matched ? result.data : null;
 }
 
 /**
@@ -580,18 +571,34 @@ export function parseBiasImport(text: string): [string, number][] | null {
  * @param keys - Keys to compare. 비교할 키들.
  * @returns Changed keys in the order given. 주어진 순서대로 변경된 키들.
  */
-export function findChangedKeys<T extends object>(
+export function findChangedKeys<T extends object, K extends keyof T>(
   previous: T,
   current: T,
-  keys: readonly (keyof T)[],
-): Array<keyof T> {
-  const changed: Array<keyof T> = [];
+  keys: readonly K[],
+): K[] {
+  const changed: K[] = [];
   for (const key of keys) {
     if (JSON.stringify(previous[key]) !== JSON.stringify(current[key])) {
       changed.push(key);
     }
   }
   return changed;
+}
+
+/**
+ * Assigns one changed preset field into an update patch.
+ * 변경된 프리셋 필드 하나를 업데이트 패치에 기록함.
+ *
+ * @param patch - Partial preset update being assembled. 조립 중인 부분 프리셋 업데이트.
+ * @param key - Field key to assign. 기록할 필드 키.
+ * @param value - Current field value. 현재 필드 값.
+ */
+function assignPresetUpdateField<K extends keyof BotPresetSettings>(
+  patch: PresetUpdate,
+  key: K,
+  value: BotPresetSettings[K],
+): void {
+  patch[key] = value;
 }
 
 /**
@@ -603,12 +610,12 @@ export function findChangedKeys<T extends object>(
  * @returns Patch with only the changed keys. 변경된 키만 있는 패치.
  */
 export function buildPresetUpdatePatch(
-  current: PresetSnapshot,
-  changedKeys: readonly (keyof PresetUpdate)[],
+  current: BotPresetSettings,
+  changedKeys: readonly (keyof BotPresetSettings)[],
 ): PresetUpdate {
-  const patch: PresetUpdate = { ...current };
-  for (const key of ALL_PRESET_UPDATE_KEYS) {
-    if (!changedKeys.includes(key)) delete patch[key];
+  const patch: PresetUpdate = {};
+  for (const key of changedKeys) {
+    assignPresetUpdateField(patch, key, current[key]);
   }
   return patch;
 }

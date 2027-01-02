@@ -1,10 +1,12 @@
 import { z } from "zod";
-import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
+import { toBoundaryError } from "../../../shared/protocol/boundaries/error.ts";
+import type { SqlBindValue } from "../../common/sqlDialect.ts";
 import {
   splitSqlStatements,
   SqliteWriteQueue,
   type ISqliteExecutor,
   type SqliteBatchStatement,
+  type SqliteRow,
   type SqliteRunResult,
 } from "./executor.ts";
 
@@ -28,11 +30,11 @@ const sqliteCellValueSchema = z.union([
  * 단일 NDJSON 레코드를 검증하는 Zod 스키마.
  */
 const sqliteQueryStreamRecordSchema = z.discriminatedUnion("type", [
-  z.object({
+  z.strictObject({
     type: z.literal("end"),
     queryIndex: z.number(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("row"),
     queryIndex: z.number(),
     row: z.record(z.string(), sqliteCellValueSchema),
@@ -125,15 +127,11 @@ function batchChanges(result: {
   statements: number;
   changes?: number;
 }): number {
-  return Number(result.changes ?? result.statements);
-}
-
-function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
+  return result.changes ?? result.statements;
 }
 
 class QueryStreamReader {
-  private readonly rows: JsonObject[] = [];
+  private readonly rows: SqliteRow[] = [];
   private readonly decoder = new TextDecoder("utf-8", { fatal: true });
   private fragments: string[] = [];
   private ended = false;
@@ -145,16 +143,19 @@ class QueryStreamReader {
   ) {}
 
   private recordFromLine(line: string): void {
-    const raw: unknown = JSON.parse(line);
-    const parsed = sqliteQueryStreamRecordSchema.safeParse(raw);
-    if (!parsed.success || parsed.data.queryIndex !== 0) {
+    try {
+      const record = sqliteQueryStreamRecordSchema.parse(JSON.parse(line));
+      if (record.queryIndex !== 0) {
+        throw new Error("Invalid SQLite query stream record");
+      }
+      if (record.type === "end") {
+        this.ended = true;
+        return;
+      }
+      this.rows.push(record.row);
+    } catch {
       throw new Error("Invalid SQLite query stream record");
     }
-    if (parsed.data.type === "end") {
-      this.ended = true;
-      return;
-    }
-    this.rows.push(parsed.data.row);
   }
 
   private consume(text: string): void {
@@ -204,7 +205,7 @@ class QueryStreamReader {
     }
   }
 
-  async run(): Promise<JsonObject[]> {
+  async run(): Promise<SqliteRow[]> {
     let closeError: Error | null = null;
     try {
       await this.readChunks();
@@ -212,7 +213,7 @@ class QueryStreamReader {
       try {
         await this.nativeSqlite.queryStreamClose({ id: this.id });
       } catch (error) {
-        if (this.succeeded) closeError = toError(error);
+        if (this.succeeded) closeError = toBoundaryError(error);
       }
     }
     if (closeError) throw closeError;
@@ -329,7 +330,7 @@ async function streamStatementsIntoTransaction(
     return await nativeSqlite.restoreFinish({ id });
   } catch (error) {
     await nativeSqlite.restoreAbort({ id }).catch(() => undefined);
-    throw toError(error);
+    throw toBoundaryError(error);
   }
 }
 
@@ -453,7 +454,7 @@ function createTransactionExecutor(
   runQuery: (
     sql: string,
     params: readonly SqlBindValue[] | undefined,
-  ) => Promise<JsonObject[]>,
+  ) => Promise<SqliteRow[]>,
   runSingleWrite: (
     sql: string,
     params: readonly SqlBindValue[] | undefined,
@@ -489,7 +490,7 @@ function createRunQuery(
     sql: string,
     params?: readonly SqlBindValue[],
     transactionId?: string,
-  ): Promise<JsonObject[]> => {
+  ): Promise<SqliteRow[]> => {
     const { id } = await nativeSqlite.queryStreamOpen({
       queries: [{ sql, bind: normalizeBindParams(params) }],
       ...(transactionId ? { transactionId } : {}),
@@ -531,7 +532,7 @@ function createRunSingleWrite(nativeSqlite: NativeSqlitePlugin) {
       await nativeSqlite
         .rollbackTransaction({ id: transaction.id })
         .catch(() => undefined);
-      throw toError(error);
+      throw toBoundaryError(error);
     }
   };
 }
@@ -553,7 +554,7 @@ function createRunBatch(nativeSqlite: NativeSqlitePlugin) {
       await nativeSqlite
         .rollbackTransaction({ id: transaction.id })
         .catch(() => undefined);
-      throw toError(error);
+      throw toBoundaryError(error);
     }
   };
 }
@@ -599,7 +600,7 @@ export function createCapacitorSqliteExecutorFromPlugin(
           await nativeSqlite
             .rollbackTransaction({ id: transaction.id })
             .catch(() => undefined);
-          throw toError(error);
+          throw toBoundaryError(error);
         }
       }),
     close: () => queue.run(() => nativeSqlite.close()),

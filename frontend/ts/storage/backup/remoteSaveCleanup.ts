@@ -14,7 +14,7 @@ export function getRemoteSaveCleanupAction(arg: {
   fileName: string;
   activeCharacterIds: Set<string>;
   hasMeta: boolean;
-  metaLastUsed?: unknown;
+  metaLastUsed?: number;
   now?: number;
 }): RemoteSaveCleanupAction {
   const payloadName = getRemoteSavePayloadName(arg.fileName);
@@ -25,7 +25,7 @@ export function getRemoteSaveCleanupAction(arg: {
   if (!arg.hasMeta) return "create-meta";
 
   if (
-    typeof arg.metaLastUsed === "number" &&
+    arg.metaLastUsed !== undefined &&
     Number.isFinite(arg.metaLastUsed) &&
     (arg.now ?? Date.now()) - arg.metaLastUsed > remoteSaveCleanupGraceMs
   ) {

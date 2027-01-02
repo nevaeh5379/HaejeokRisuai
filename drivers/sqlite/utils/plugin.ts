@@ -5,8 +5,8 @@ import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { PluginLoadOptions } from "../../../shared/protocol/domain/pluginStorage.ts";
 import type {
   PluginMetadata,
+  PluginRecordWithScript,
   PluginScript,
-  PluginStorageValue,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import {
   appendAll,
@@ -17,21 +17,20 @@ import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   decodeJsonValue,
   decodeScript,
-  encodeJsonValue,
   encodeScript,
-} from "../codecs/jsonCodec.ts";
+} from "../../postgres/jsonCodec.ts";
 import {
   splitSetting,
   type SettingValueRowLike,
 } from "../codecs/settingsCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
+import { createPluginArgumentPatcher } from "../../common/pluginArguments.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
 
-function assertId(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
+function assertId(value: string, label: string): string {
+  if (value.trim().length === 0) {
     throw new PostgresPayloadError(`${label} must be a non-empty string`);
   }
   return value;
@@ -41,8 +40,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options.offset));
-  const limit = Math.floor(Number(options.limit));
+  const offset = Math.floor(options.offset);
+  const limit = Math.floor(options.limit);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -268,10 +267,45 @@ export async function loadAllPlugins(
   );
 }
 
+/**
+ * Loads all plugin metadata records together with their scripts inside a single
+ * transaction so metadata and script pairs always come from one consistent snapshot.
+ * 단일 트랜잭션 안에서 모든 플러그인 메타데이터와 스크립트를 함께 로드하여
+ * 메타데이터와 스크립트 쌍이 항상 동일한 일관 스냅샷에서 나오도록 보장한다.
+ *
+ * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
+ * @param options - Optional filter options (`enabledOnly`). 선택적 필터 옵션(`enabledOnly`).
+ * @returns Ordered plugin metadata and script pairs. 정렬된 플러그인 메타데이터·스크립트 쌍 목록.
+ */
+export async function loadAllPluginsWithScripts(
+  db: Kysely<PostgresDatabase>,
+  options?: PluginLoadOptions,
+): Promise<PluginRecordWithScript[]> {
+  return db.transaction().execute(async (trx) => {
+    const plugins = await loadAllPlugins(trx, options);
+    if (plugins.length === 0) return [];
+    const scriptByPluginId = new Map<string, string>();
+    for (const chunk of chunkIds(plugins.map((p) => p.id), "sqlite")) {
+      const rows = await trx
+        .selectFrom("system.plugin_scripts")
+        .select(["plugin_id", "script"])
+        .where("plugin_id", "in", chunk)
+        .execute();
+      for (const row of rows) {
+        scriptByPluginId.set(row.plugin_id, decodeScript(row.script));
+      }
+    }
+    return plugins.map((metadata) => ({
+      metadata,
+      script: scriptByPluginId.get(metadata.id) ?? "",
+    }));
+  });
+}
+
 async function replacePluginValueRows(
   trx: Transaction<PostgresDatabase>,
   pluginId: string,
-  extensionData: JsonObject,
+  extensionData: object,
 ): Promise<void> {
   await trx
     .deleteFrom("system.plugin_values")
@@ -382,11 +416,11 @@ export async function upsertPluginsInTrx(
     .execute();
   const state: PluginPositionState = {
     positions: new Map(
-      existingRows.map((r) => [r.plugin_id, Number(r.position)]),
+      existingRows.map((r) => [r.plugin_id, r.position]),
     ),
-    occupied: new Set(existingRows.map((r) => Number(r.position))),
+    occupied: new Set(existingRows.map((r) => r.position)),
     maxPosition: existingRows.reduce(
-      (max, r) => Math.max(max, Number(r.position)),
+      (max, r) => Math.max(max, r.position),
       -1,
     ),
   };
@@ -476,7 +510,7 @@ export async function reorderPluginsInTrx(
   }
 
   const maxPosition = existing.reduce(
-    (max, r) => Math.max(max, Number(r.position)),
+    (max, r) => Math.max(max, r.position),
     -1,
   );
   const offset = maxPosition + orderedIds.length + 1;
@@ -550,7 +584,7 @@ export async function setPluginEnabled(
 
     await trx
       .updateTable("system.plugin_records")
-      .set({ enabled: Boolean(enabled), updated_at: sqliteNow() })
+      .set({ enabled, updated_at: sqliteNow() })
       .where("plugin_id", "=", pluginId)
       .execute();
   });
@@ -627,55 +661,16 @@ export async function listPluginCustomStorageKeys(
 export async function getPluginCustomStorageValue(
   db: DbOrTrx,
   key: string,
-): Promise<PluginStorageValue> {
+): Promise<string | undefined> {
   const row = await db
     .selectFrom("system.plugin_custom_storage")
     .select("value")
     .where("key", "=", key)
     .executeTakeFirst();
   if (!row) return undefined;
-  return decodeJsonValue(row.value);
-}
-
-/**
- * Upserts (or deletes when `undefined`) a key-value entry in `system.plugin_custom_storage`.
- *
- * @param db - Kysely database instance.
- * @param key - Storage key.
- * @param value - Value to store, or `undefined` to remove the key.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function setPluginCustomStorageValue(
-  db: Kysely<PostgresDatabase>,
-  key: string,
-  value: PluginStorageValue,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  await db.transaction().execute(async (trx) => {
-    await lockStorageRevision(trx);
-    const rev = await beginRevision(trx, "pluginCustomStorage:set");
-    onRevision?.(rev);
-
-    if (value === undefined) {
-      await trx
-        .deleteFrom("system.plugin_custom_storage")
-        .where("key", "=", key)
-        .execute();
-      return;
-    }
-
-    const encoded = JSON.stringify(encodeJsonValue(value));
-    await trx
-      .insertInto("system.plugin_custom_storage")
-      .values({ key, value: encoded, updated_at: sqliteNow() })
-      .onConflict((oc) =>
-        oc.column("key").doUpdateSet({
-          value: encoded,
-          updated_at: sqliteNow(),
-        }),
-      )
-      .execute();
-  });
+  const decoded = decodeJsonValue(row.value);
+  if (decoded === undefined) return undefined;
+  return typeof decoded === "string" ? decoded : JSON.stringify(decoded);
 }
 
 /**
@@ -720,3 +715,7 @@ export async function clearPluginCustomStorage(
     await trx.deleteFrom("system.plugin_custom_storage").execute();
   });
 }
+
+export const patchPluginArguments = createPluginArgumentPatcher<PostgresDatabase>({
+  lockStorageRevision, beginRevision, loadPlugin, pluginExtensionData, replacePluginValueRows,
+});

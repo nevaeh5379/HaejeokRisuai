@@ -4,35 +4,10 @@ export const webLocalNetworkBlockedMessage =
 export const defaultProxyJobHeartbeatSec = 15;
 export const nodeProxy2Url = "/proxy2";
 
-/**
- * Arguments for the global fetch function.
- * 전역 페치 함수 인자.
- */
-export interface GlobalFetchArgs {
-  plainFetchForce?: boolean;
-  plainFetchDeforce?: boolean;
-  body?: unknown;
-  headers?: { [key: string]: string };
-  rawResponse?: boolean;
-  method?: "POST" | "GET";
-  abortSignal?: AbortSignal;
-  useRisuToken?: boolean;
-  chatId?: string;
-  interceptor?: string;
-  requestTimeoutMs?: number;
-  networkRoute?: "auto" | "local_network";
-}
-
-/**
- * Result of the global fetch function.
- * 전역 페치 함수 결과.
- */
-export interface GlobalFetchResult {
-  ok: boolean;
-  data: unknown;
-  headers: { [key: string]: string };
-  status: number;
-}
+export type {
+  GlobalFetchArgs,
+  GlobalFetchResult,
+} from "../../../boundaries/network";
 
 /**
  * Builds an AbortSignal that aborts when either the original signal aborts or the timeout elapses.

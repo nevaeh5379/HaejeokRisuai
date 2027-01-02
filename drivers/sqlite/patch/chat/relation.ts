@@ -1,8 +1,9 @@
 import type { Insertable } from "kysely";
 import type { ChatUpdate } from "../../../../shared/protocol/domain/chat.ts";
-import type { ChatTables } from "../../../../shared/protocol/tables/chat.ts";
+import type { SqliteDatabase } from "../../kysely/type.ts";
 import { splitLore } from "../../codecs/relationalCodec.ts";
-import { encodeJsonValue } from "../../codecs/jsonCodec.ts";
+import { mapScriptStateEntry } from "../../boundaries/sqlCells.ts";
+import { encodeJsonValue } from "../../../postgres/jsonCodec.ts";
 import { typedKeys } from "../../utils/keys.ts";
 
 //TODO 중복 선언?
@@ -18,7 +19,7 @@ export const CHAT_RELATIONS = {
 
 export type Key = keyof typeof CHAT_RELATIONS;
 export type Rows = {
-  [K in Key]?: Insertable<ChatTables[(typeof CHAT_RELATIONS)[K]["table"]]>[];
+  [K in Key]?: Insertable<SqliteDatabase[(typeof CHAT_RELATIONS)[K]["table"]]>[];
 };
 type RelationMappers = {
   [K in Key]: (
@@ -52,34 +53,15 @@ const relationMappers: RelationMappers = {
       name: bookmark.name ?? null,
     })),
   scriptstate: (id, values) => {
-    const rows: Insertable<ChatTables["chat.script_state"]>[] = [];
+    const rows: Insertable<SqliteDatabase["chat.script_state"]>[] = [];
     for (const [key, value] of Object.entries(values)) {
-      const entryValue: unknown = value;
-      if (entryValue === undefined) continue;
-      const row: Insertable<ChatTables["chat.script_state"]> = {
+      const entry = mapScriptStateEntry(value, key);
+      if (entry === null) continue;
+      rows.push({
         chat_id: id,
         key,
-        value_type: "text",
-        text_value: null,
-        number_value: null,
-        boolean_value: null,
-      };
-
-      if (value === null) {
-        row.value_type = "null";
-      } else if (typeof value === "string") {
-        row.value_type = "text";
-        row.text_value = value;
-      } else if (typeof value === "number" && Number.isFinite(value)) {
-        row.value_type = "number";
-        row.number_value = value;
-      } else if (typeof value === "boolean") {
-        row.value_type = "boolean";
-        row.boolean_value = value;
-      } else {
-        throw new Error(`Unsupported scriptstate value for key "${key}": ${typeof value}`);
-      }
-      rows.push(row);
+        ...entry,
+      });
     }
     return rows;
   },

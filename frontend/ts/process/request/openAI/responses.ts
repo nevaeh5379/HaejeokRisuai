@@ -1,7 +1,7 @@
+import { stringifyBoundaryResponse } from "../../boundaries/request";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
 import { LLMFormat } from "src/ts/model/modellist";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { DEFAULT_OPENAI_RESPONSES_URL } from "@risuai/chat-core/openAIProvider.ts";
 import {
   addFetchLog,
@@ -60,10 +60,15 @@ type ResponsesHttpOptions = {
   networkOptions: LocalNetworkRequestOptions;
 };
 
+type ResponsesNodeTransportPayload = {
+  api?: "responses";
+  subscription?: boolean;
+};
+
 function resolveResponsesNodeTransport(
   requestURL: string,
   format: LLMFormat,
-): { format: LLMFormat; payload: JsonObject } | null {
+): { format: LLMFormat; payload: ResponsesNodeTransportPayload } | null {
   if (
     requestURL === DEFAULT_OPENAI_RESPONSES_URL &&
     format === LLMFormat.OpenAIResponseAPI
@@ -113,7 +118,7 @@ function incompleteReason(data: {
 }
 
 async function handleResponsesFunctionCalls(
-  data: ReturnType<typeof parseResponsesData>["parsed"],
+  data: NonNullable<ReturnType<typeof parseResponsesData>["parsed"]>,
   calls: ResponseFunctionCallItem[],
   options: ResponsesHttpOptions,
   requestRetrys: number,
@@ -138,15 +143,18 @@ async function handleResponsesFunctionCalls(
   return resRec;
 }
 
-async function interpretResponsesHttpData(
-  rawData: unknown,
+async function formatParsedResponsesData(
+  data: NonNullable<ReturnType<typeof parseResponsesData>["parsed"]>,
+  rawText: string,
   options: ResponsesHttpOptions,
   requestRetrys: number,
 ): Promise<requestDataResponse> {
-  const { parsed: data } = parseResponsesData(rawData);
   const { arg } = options;
   if (data.status === "failed" || data.error) {
-    return { type: "fail", result: JSON.stringify(data.error ?? rawData) };
+    return {
+      type: "fail",
+      result: data.error ? JSON.stringify(data.error) : rawText,
+    };
   }
   if (data.status === "incomplete") {
     const result = await extractResponsesText(data, arg);
@@ -168,10 +176,27 @@ async function interpretResponsesHttpData(
   if (!result) {
     return {
       type: "fail",
-      result: incompleteReason(data) || JSON.stringify(rawData),
+      result: incompleteReason(data) || rawText,
     };
   }
   return { type: "success", result };
+}
+
+async function interpretResponsesHttpData(
+  parsed: ReturnType<typeof parseResponsesData>,
+  rawText: string,
+  options: ResponsesHttpOptions,
+  requestRetrys: number,
+): Promise<requestDataResponse> {
+  if (!parsed.valid) {
+    return { type: "fail", result: rawText };
+  }
+  return await formatParsedResponsesData(
+    parsed.parsed,
+    rawText,
+    options,
+    requestRetrys,
+  );
 }
 
 async function requestHTTPResponsesAPI(
@@ -211,7 +236,8 @@ async function requestHTTPResponsesAPI(
     };
   }
   return await interpretResponsesHttpData(
-    response.data,
+    parseResponsesData(response.data),
+    stringifyBoundaryResponse(response.data),
     options,
     requestRetrys,
   );

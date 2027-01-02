@@ -5,6 +5,8 @@
  * Settings are defined as data and rendered automatically by SettingRenderer.
  */
 
+import type { ZeroArgMessageKey } from "src/lang/dynamic";
+import type { SettingControlValue } from "../boundaries/settings";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 
@@ -60,7 +62,7 @@ export interface SelectOption {
   value: string;
   label?: string;
   /** i18n key for translation — takes precedence over label */
-  labelKey?: string;
+  labelKey?: ZeroArgMessageKey;
   /** Optional condition — when provided, the option is only shown if this returns true */
   condition?: (ctx: SettingContext) => boolean;
 }
@@ -72,7 +74,7 @@ export interface SegmentOption {
   value: string | number;
   label?: string;
   /** i18n key for translation — takes precedence over label */
-  labelKey?: string;
+  labelKey?: ZeroArgMessageKey;
   /** Optional condition — when provided, the option is only shown if this returns true */
   condition?: (ctx: SettingContext) => boolean;
 }
@@ -125,7 +127,7 @@ export interface SettingItem {
   type: SettingType;
 
   /** Language key for label (language.xxx) */
-  labelKey?: string;
+  labelKey?: ZeroArgMessageKey;
 
   /** Fallback label if language key doesn't exist */
   fallbackLabel?: string;
@@ -187,19 +189,19 @@ export interface SettingItem {
    * Receives each domain separately so callbacks cannot mistake a partial
    * store for the complete database.
    */
-  getValue?: (ctx: SettingContext) => unknown;
+  getValue?: (ctx: SettingContext) => SettingControlValue;
 
   /**
    * Optional setter function for the setting's value.
-   * Values flow through the data-driven UI untyped; consumers narrow at runtime.
-   * 값은 데이터 기반 UI를 통해 타입 없이 흐르며, 소비 측에서 런타임에 좁힘.
+   * Receives a typed root setting value matching `SettingFields[SettingKey]`.
+   * `SettingFields[SettingKey]`와 일치하는 타입의 루트 설정 값을 받음.
    */
-  setValue?: (ctx: SettingContext, val: unknown) => void;
+  setValue?: (ctx: SettingContext, val: SettingsState[SettingKey]) => void;
 
   /**
    * Optional callback fired when the value changes (useful for side-effects like CSS updates)
    */
-  onChange?: (val: unknown, ctx: SettingContext) => void;
+  onChange?: (val: SettingsState[SettingKey], ctx: SettingContext) => void;
 }
 
 /**

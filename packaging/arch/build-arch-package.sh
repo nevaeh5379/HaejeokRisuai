@@ -9,13 +9,8 @@ REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 
 BUILD_NUMBER="${1:-$(git -C "$REPO_ROOT" rev-list --count HEAD)}"
 PKGREL="${2:-1}"
-SHORT_SHA="$(git -C "$REPO_ROOT" rev-parse --short=7 HEAD)"
-ARCH_PKGVER="r${BUILD_NUMBER}.g${SHORT_SHA}"
-
-if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
-  echo "Invalid build number: $BUILD_NUMBER" >&2
-  exit 2
-fi
+cd "$REPO_ROOT"
+source packaging/channel.sh
 
 if [[ ! "$PKGREL" =~ ^[1-9][0-9]*$ ]]; then
   echo "Invalid pkgrel: $PKGREL" >&2
@@ -63,7 +58,7 @@ if [ -n "${HAEJEOK_PREBUILT_DIST_DIR:-}" ]; then
   )
 fi
 
-echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} using ${CONTAINER_IMAGE}"
+echo "Building $PACKAGE_NAME ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} using ${CONTAINER_IMAGE}"
 
 "$CONTAINER_CMD" run --rm \
   -v "$REPO_ROOT:/workspace:ro" \
@@ -72,9 +67,10 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
   -v "$CACHE_DIR/pnpm:/cache/pnpm" \
   "${PREBUILT_DIST_ARGS[@]}" \
   -e HAEJEOK_BUILD_NUMBER="$BUILD_NUMBER" \
+  -e HAEJEOK_VITE_STABLE_TAG="${STABLE_TAG:-}" \
   -e ARCH_PKGVER="$ARCH_PKGVER" \
   -e ARCH_PKGREL="$PKGREL" \
-  -e VITE_RISU_LEGAL_CONFIGURED="${VITE_RISU_LEGAL_CONFIGURED:-}" \
+  -e HAEJEOK_VITE_LEGAL_CONFIGURED="${HAEJEOK_VITE_LEGAL_CONFIGURED:-}" \
   "$CONTAINER_IMAGE" \
   bash -euo pipefail -c '
     if ! grep -qE "^[[:space:]]*DisableSandbox\b" /etc/pacman.conf; then
@@ -127,9 +123,10 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
     su - builder -c "
       set -euo pipefail
       export HAEJEOK_RISUAI_SOURCE_DIR=/workspace
+      export HAEJEOK_VITE_STABLE_TAG=${HAEJEOK_VITE_STABLE_TAG}
       export HAEJEOK_BUILD_NUMBER=${HAEJEOK_BUILD_NUMBER}
       export HAEJEOK_PREBUILT_DIST=${HAEJEOK_PREBUILT_DIST:-}
-      export VITE_RISU_LEGAL_CONFIGURED=${VITE_RISU_LEGAL_CONFIGURED}
+      export HAEJEOK_VITE_LEGAL_CONFIGURED=${HAEJEOK_VITE_LEGAL_CONFIGURED}
       export CARGO_HOME=/cache/cargo
       export PNPM_HOME=/cache/pnpm
       export npm_config_store_dir=/cache/pnpm/store

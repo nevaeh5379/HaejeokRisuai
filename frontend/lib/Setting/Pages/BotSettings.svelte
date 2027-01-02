@@ -1,12 +1,13 @@
 <script lang="ts">
+    import { SETTINGS_DEBOUNCE_MS } from "src/ts/setting/debouncedWrite";
     import { onDestroy, untrack } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import * as m from "src/paraglide/messages";
     import Help from "src/lib/Others/Help.svelte";
     import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-    import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { KeyIcon } from "@lucide/svelte";
@@ -16,7 +17,6 @@
     import BotSettingsProviderPanel from "./BotSettingsProviderPanel.svelte";
     import BotSettingsParametersSection from "./BotSettingsParametersSection.svelte";
     import {
-        ALL_PRESET_READ_KEYS,
         ALL_PRESET_UPDATE_KEYS,
         FEATURE_ROLES,
         botSettingKeys,
@@ -33,23 +33,26 @@
         type BotSettingKey,
         type BotSettings,
         type NanoGPTInputMode,
-        type PresetSnapshot,
         type ProviderRole,
     } from "./BotSettingsHelpers";
 
-    async function updateActivePreset(patch: PresetUpdate) {
+    async function updateActivePreset(patch: PresetUpdate, targetPresetId?: string) {
         if (Object.keys(patch).length === 0) return;
         const sql = await getSqlStorage();
+        if (targetPresetId) {
+            await sql.preset.update(targetPresetId, patch);
+            return;
+        }
         let active = await sql.preset.active.get();
         if (!active) {
             const first = await sql.preset.list({ offset: 0, limit: 1 });
             if (first.length === 0) {
-                active = await sql.preset.create(activePresetMeta.name || "Default");
+                active = await sql.preset.create(activePreset.name || "Default");
             } else {
                 active = sql.preset.ref(first[0].id);
             }
             await sql.preset.active.set(active.id);
-            activePresetMeta = { ...activePresetMeta, id: active.id };
+            activePreset.id = active.id;
         }
         await active.update(patch);
     }
@@ -116,7 +119,7 @@
             pendingSettingKeys.add(key);
         }
         if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
-        settingsSaveTimer = setTimeout(flushSettingsSave, 150);
+        settingsSaveTimer = setTimeout(flushSettingsSave, SETTINGS_DEBOUNCE_MS);
     });
 
     const activePresetQuery = createSqlQuery({
@@ -131,87 +134,89 @@
             }
             if (!targetId) {
                 return {
-                    id: null,
+                    id: "",
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
-    let activePreset = $state<BotPresetSettings>(normalizePresetSettings(createPresetSettings()));
-    let activePresetMeta = $state<{ id: string | null; name: string; image: string }>({
-        id: null,
-        name: "",
-        image: "",
-    });
+    let activePreset = $state<BotPresetSettings>(normalizePresetSettings(presetSchema.parse({})));
     let presetInitialized = $state(false);
-    let lastPresetSnapshot: PresetSnapshot | null = null;
+    let lastPresetSnapshot: BotPresetSettings | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
-    const pendingPresetKeys = new SvelteSet<keyof PresetUpdate>();
+    let pendingPresetTargetId = "";
+    const pendingPresetKeys = new SvelteSet<keyof BotPresetSettings>();
 
     $effect(() => {
-        if (presetInitialized) return;
         const data = activePresetQuery.data;
         if (!data) return;
-        const normalized = normalizePresetSettings(data.settings);
-        activePreset = normalized;
-        activePresetMeta = { id: data.id, name: data.name, image: data.image };
-        lastPresetSnapshot = {
-            ...$state.snapshot(normalized),
-            name: data.name,
-            image: data.image,
-        };
-        presetInitialized = true;
+        untrack(() => {
+            if (presetInitialized && data.id === activePreset.id) return;
+            if (presetInitialized) {
+                flushPresetSave(true);
+            }
+            const normalized = normalizePresetSettings(data.settings, {
+                id: data.id,
+                name: data.name,
+                image: data.image,
+            });
+            activePreset = normalized;
+            lastPresetSnapshot = $state.snapshot(normalized);
+            presetInitialized = true;
+        });
     });
 
     /**
      * Immediately persists all pending active preset changes and clears any scheduled debounce timer.
      * 대기 중인 모든 활성 프리셋 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리함.
+     *
+     * @param discardIfUnbound - When `true`, discards pending writes if no preset ID was bound during editing (prevents overwriting a newly active preset on switch). `true`이면 편집 중 바인딩된 프리셋 ID가 없을 때 대기 중인 쓰기를 폐기함(전환 시 새 활성 프리셋 덮어쓰기 방지).
      */
-    function flushPresetSave() {
+    function flushPresetSave(discardIfUnbound = false) {
         if (presetSaveTimer) {
             clearTimeout(presetSaveTimer);
             presetSaveTimer = null;
         }
+        const targetPresetId = pendingPresetTargetId;
+        pendingPresetTargetId = "";
         if (pendingPresetKeys.size === 0) return;
         const keys = [...pendingPresetKeys];
         pendingPresetKeys.clear();
-        const current: PresetSnapshot = {
-            ...$state.snapshot(activePreset),
-            name: activePresetMeta.name,
-            image: activePresetMeta.image,
-        };
+        if (!targetPresetId && discardIfUnbound) return;
+        const current = $state.snapshot(activePreset);
         const patch = buildPresetUpdatePatch(current, keys);
         if (Object.keys(patch).length === 0) return;
-        void updateActivePreset(patch);
+        void updateActivePreset(patch, targetPresetId || undefined);
     }
 
     $effect(() => {
         if (!presetInitialized) return;
         const previous = lastPresetSnapshot;
         if (previous === null) return;
-        const snapshot = $state.snapshot(activePreset);
-        const currentPatch: PresetSnapshot = {
-            ...snapshot,
-            name: activePresetMeta.name,
-            image: activePresetMeta.image,
-        };
+        const currentPatch = $state.snapshot(activePreset);
         const changed = findChangedKeys(previous, currentPatch, ALL_PRESET_UPDATE_KEYS);
         if (changed.length === 0) return;
         lastPresetSnapshot = currentPatch;
+        pendingPresetTargetId = currentPatch.id;
         for (const key of changed) {
             pendingPresetKeys.add(key);
         }
         if (presetSaveTimer) clearTimeout(presetSaveTimer);
-        presetSaveTimer = setTimeout(flushPresetSave, 150);
+        presetSaveTimer = setTimeout(() => flushPresetSave(), SETTINGS_DEBOUNCE_MS);
     });
 
     onDestroy(() => {
@@ -341,8 +346,9 @@
             if (targetModelTab !== 'provider') providerModelRole = targetModelTab
         }
     })
-    let modelInfo = $derived(getModelInfo(activePreset.aiModel))
-    let subModelInfo = $derived(getModelInfo(activePreset.subModel))
+    const customModelsQuery = createSettingsQuery(["customModels"])
+    let modelInfo = $derived(getModelInfo(activePreset.aiModel, { customModels: customModelsQuery.data?.customModels }))
+    let subModelInfo = $derived(getModelInfo(activePreset.subModel, { customModels: customModelsQuery.data?.customModels }))
     let configuredModelIds = $derived(collectConfiguredModelIds(
         activePreset.aiModel,
         activePreset.subModel,

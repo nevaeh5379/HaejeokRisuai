@@ -5,16 +5,27 @@ import * as fsp from "fs/promises";
 import * as path from "path";
 import webpush from "web-push";
 import { z } from "zod";
-import type { JsonValue } from "../../../../shared/protocol/json.ts";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../../../shared/protocol/jsonValue.ts";
+import { parsePushError, toLoggableError } from "../boundaries/error.ts";
 
-const pushErrorSchema = z.object({
-  code: z.unknown().optional(),
-  statusCode: z.unknown().optional(),
+const pushSubscriptionSchema = z.strictObject({
+  endpoint: z.string().startsWith("https://"),
+  keys: z.strictObject({
+    p256dh: z.string(),
+    auth: z.string(),
+  }),
 });
+type PushSubscriptionInput = z.infer<typeof pushSubscriptionSchema>;
+
+const persistedSubscriptionsSchema = z.array(
+  pushSubscriptionSchema.extend({
+    chatIds: z.array(z.string()).optional(),
+  }),
+);
+
+const removeSubscriptionSchema = z.strictObject({
+  endpoint: z.string(),
+});
+type RemoveSubscriptionInput = z.infer<typeof removeSubscriptionSchema>;
 
 const SUBSCRIPTIONS_FILE = "push-subscriptions.json";
 // A subscription whose push endpoint keeps failing (expired/unsubscribed)
@@ -35,9 +46,11 @@ type PushSubscriptionRecord = {
 
 type PushSubscriptionResult = { success: true } | { error: string };
 
+type PushLogValue = Error | string | number;
+
 type PushLogger = {
-  info?: (message: string, ...data: (JsonValue | object)[]) => void;
-  warn?: (message: string, ...data: (JsonValue | object)[]) => void;
+  info?: (message: string, ...data: PushLogValue[]) => void;
+  warn?: (message: string, ...data: PushLogValue[]) => void;
 };
 
 type PushManagerOptions = {
@@ -46,11 +59,11 @@ type PushManagerOptions = {
 };
 
 type NotifyChatResponseInput = {
-  title?: unknown;
-  body?: unknown;
-  chatId?: unknown;
-  characterId?: unknown;
-  generationId?: unknown;
+  title?: string | null;
+  body?: string | null;
+  chatId?: string | null;
+  characterId?: string | null;
+  generationId?: string | null;
 };
 
 type ChatResponsePayload = {
@@ -74,8 +87,12 @@ type PushManagerState = {
 };
 
 type PushNotificationManager = {
-  updateSubscription(subscription: unknown): PushSubscriptionResult;
-  removeSubscription(subscription: unknown): PushSubscriptionResult;
+  updateSubscription(
+    subscription: PushSubscriptionInput,
+  ): PushSubscriptionResult;
+  removeSubscription(
+    subscription: RemoveSubscriptionInput,
+  ): PushSubscriptionResult;
   notifyChatResponse(input: NotifyChatResponseInput): Promise<{ sent: number }>;
   ensureVapidKeys(): Promise<VapidKeyPair>;
   readonly vapidPublicKey: string | null;
@@ -83,68 +100,30 @@ type PushNotificationManager = {
   close(): Promise<void>;
 };
 
-function normalizeTitle(value: unknown): string {
-  const trimmed = typeof value === "string" ? value.trim() : "";
+/**
+ * Normalizes a push notification title string with `"RisuAI"` fallback.
+ * 푸시 알림 제목 문자열을 정규화하며 비어 있으면 `"RisuAI"`를 반환한다.
+ */
+function normalizeTitle(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
   return trimmed || "RisuAI";
 }
 
-function normalizeBody(value: unknown, fallback?: string): string {
-  const trimmed = typeof value === "string" ? value.trim() : "";
+/**
+ * Normalizes and truncates a push notification body string.
+ * 푸시 알림 본문 문자열을 정규화하고 길이를 제한한다.
+ */
+function normalizeBody(
+  value: string | null | undefined,
+  fallback?: string,
+): string {
+  const trimmed = value?.trim() ?? "";
   if (!trimmed) return fallback || "Response ready";
   return trimmed.length > 320 ? `${trimmed.slice(0, 319)}…` : trimmed;
 }
 
 function generateVapidKeys(): VapidKeyPair {
   return webpush.generateVAPIDKeys();
-}
-
-/**
- * Extracts known error properties from an unknown thrown error object.
- * 알 수 없는 예외 객체에서 알려진 오류 속성을 추출한다.
- *
- * @param error - Unknown error value. 알 수 없는 예외 값.
- * @returns Parsed error fields, or null when not an object. 파싱된 오류 필드, 객체가 아니면 null.
- */
-function parsePushError(error: unknown) {
-  const parsed = pushErrorSchema.safeParse(error);
-  return parsed.success ? parsed.data : null;
-}
-
-function toLoggable(value: unknown): JsonValue | object {
-  if (value instanceof Error) return value;
-  const parsed = parseJsonValue(value);
-  return parsed === null ? String(value) : parsed;
-}
-
-function normalizeSubscription(
-  value: unknown,
-): PushSubscriptionRecord | null {
-  const payload = parseJsonObject(value);
-  if (!payload) return null;
-  const endpoint = payload.endpoint;
-  if (typeof endpoint !== "string" || !endpoint.startsWith("https://")) {
-    return null;
-  }
-  const keys = parseJsonObject(payload.keys);
-  if (!keys) return null;
-  const p256dh = keys.p256dh;
-  const auth = keys.auth;
-  if (typeof p256dh !== "string" || typeof auth !== "string") return null;
-  return {
-    endpoint,
-    keys: { p256dh, auth },
-    failures: 0,
-    chatIds: new Set(),
-  };
-}
-
-function readChatIds(value: unknown): string[] {
-  const payload = parseJsonObject(value);
-  const chatIds = payload ? payload.chatIds : undefined;
-  if (!Array.isArray(chatIds)) return [];
-  return chatIds.flatMap((chatId) =>
-    typeof chatId === "string" ? [chatId] : [],
-  );
 }
 
 function loadVapidKeys(state: PushManagerState): VapidKeyPair | null {
@@ -207,55 +186,69 @@ function applySubscription(
 
 function updateSubscription(
   state: PushManagerState,
-  subscription: unknown,
+  subscription: PushSubscriptionInput,
 ): PushSubscriptionResult {
-  const record = normalizeSubscription(subscription);
-  if (!record) return { error: "Invalid subscription payload" };
-  applySubscription(state, record);
+  applySubscription(state, {
+    endpoint: subscription.endpoint,
+    keys: subscription.keys,
+    failures: 0,
+    chatIds: new Set(),
+  });
   return { success: true };
 }
 
 function removeSubscription(
   state: PushManagerState,
-  subscription: unknown,
+  subscription: RemoveSubscriptionInput,
 ): PushSubscriptionResult {
-  const payload = parseJsonObject(subscription);
-  const endpoint = payload ? payload.endpoint : undefined;
-  if (typeof endpoint !== "string") {
-    return { error: "Invalid subscription payload" };
-  }
-
-  state.subscriptions.delete(endpoint);
+  state.subscriptions.delete(subscription.endpoint);
   return { success: true };
 }
 
-function loadPersistedSubscriptions(state: PushManagerState): void {
-  let snapshot: JsonValue | null;
+/**
+ * Reads and parses the persisted push subscriptions JSON file.
+ * 저장된 푸시 구독 JSON 파일을 읽고 파싱한다.
+ */
+function readPersistedSubscriptions(
+  state: PushManagerState,
+): z.infer<typeof persistedSubscriptionsSchema> | null {
   try {
-    snapshot = parseJsonValue(
-      JSON.parse(fs.readFileSync(state.filePath, "utf8")),
-    );
+    const rawText = fs.readFileSync(state.filePath, "utf8");
+    const parsed = persistedSubscriptionsSchema.safeParse(JSON.parse(rawText));
+    if (!parsed.success) {
+      state.logger.warn?.("[push] ignored invalid subscription snapshot");
+      return null;
+    }
+    return parsed.data;
   } catch (error) {
     if (parsePushError(error)?.code !== "ENOENT") {
       state.logger.warn?.(
         "[push] failed to load subscriptions",
-        toLoggable(error),
+        toLoggableError(error),
       );
     }
+    return null;
+  }
+}
 
-    return;
-  }
-  if (!Array.isArray(snapshot)) {
-    state.logger.warn?.("[push] ignored invalid subscription snapshot");
-    return;
-  }
-  for (const persisted of snapshot) {
-    const record = normalizeSubscription(persisted);
-    if (!record) continue;
+/**
+ * Loads persisted push subscriptions from disk into the manager state.
+ * 디스크에서 저장된 푸시 구독을 불러와 매니저 상태에 반영한다.
+ */
+function loadPersistedSubscriptions(state: PushManagerState): void {
+  const entries = readPersistedSubscriptions(state);
+  if (!entries) return;
+  for (const persisted of entries) {
+    const record: PushSubscriptionRecord = {
+      endpoint: persisted.endpoint,
+      keys: persisted.keys,
+      failures: 0,
+      chatIds: new Set(persisted.chatIds),
+    };
     applySubscription(state, record);
     const subscription = state.subscriptions.get(record.endpoint);
     if (subscription) {
-      subscription.chatIds = new Set(readChatIds(persisted));
+      subscription.chatIds = record.chatIds;
     }
   }
 }
@@ -283,9 +276,7 @@ async function sendNotification(
     subscription.failures = 0;
     return true;
   } catch (error) {
-    const rawStatusCode = parsePushError(error)?.statusCode;
-    const statusCode =
-      typeof rawStatusCode === "number" ? rawStatusCode : undefined;
+    const statusCode = parsePushError(error)?.statusCode;
     if (statusCode === 404 || statusCode === 410) {
       state.subscriptions.delete(subscription.endpoint);
     } else {
@@ -296,7 +287,7 @@ async function sendNotification(
     }
     state.logger.warn?.(
       "[push] send failed",
-      statusCode ?? toLoggable(error),
+      statusCode ?? toLoggableError(error),
     );
     return false;
   }
@@ -313,11 +304,9 @@ function buildChatResponsePayload(
     type: "chat-response",
     title: normalizeTitle(input.title),
     body: normalizeBody(input.body),
-    chatId: typeof input.chatId === "string" ? input.chatId : null,
-    characterId:
-      typeof input.characterId === "string" ? input.characterId : null,
-    generationId:
-      typeof input.generationId === "string" ? input.generationId : null,
+    chatId: input.chatId ?? null,
+    characterId: input.characterId ?? null,
+    generationId: input.generationId ?? null,
     sentAt: Date.now(),
   };
 }
@@ -393,6 +382,10 @@ function createPushNotificationManager(
 export {
   createPushNotificationManager,
   generateVapidKeys,
+  pushSubscriptionSchema,
+  removeSubscriptionSchema,
   type PushNotificationManager,
+  type PushSubscriptionInput,
   type PushSubscriptionResult,
+  type RemoveSubscriptionInput,
 };

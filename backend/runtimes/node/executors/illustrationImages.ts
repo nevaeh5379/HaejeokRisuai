@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
 import sharp from "sharp";
 import { unzip } from "fflate";
-import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
+import { parseImageGenerationResponseData } from "../boundaries/illustration.ts";
 import type { ImageGenerationRuntime } from "../../../../shared/protocol/src/imageGeneration.ts";
 
 /**
@@ -22,13 +22,13 @@ type Assets = {
    *
    * 한국어: 인코딩된 인레이 바이트를 영구 저장하는 함수.
    */
-  write(key: string, data: Uint8Array): Promise<unknown>;
+  write(key: string, data: Uint8Array): Promise<void | { success: boolean }>;
   /**
    * Deletes assets by encoded keys.
    *
    * 한국어: 인코딩한 키 목록으로 자산을 삭제하는 함수.
    */
-  remove(keys: string[]): Promise<unknown>;
+  remove(keys: string[]): Promise<void | { success: boolean }>;
 };
 
 /** Options accepted by the shared JSON provider transport. 공통 JSON 제공자 전송이 받는 옵션. */
@@ -81,14 +81,19 @@ async function fetchJsonResponse(
     await response.body?.cancel();
     return { ok: false, status: response.status, data: null };
   }
-  const parsed: unknown = await response.json();
+  if (options.rawResponse) {
+    return {
+      ok: response.ok,
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      data: new Uint8Array(await response.arrayBuffer()),
+    };
+  }
   return {
     ok: response.ok,
     status: response.status,
     headers: Object.fromEntries(response.headers),
-    data: options.rawResponse
-      ? new Uint8Array(await response.arrayBuffer())
-      : (parseJsonValue(parsed) ?? null),
+    data: parseImageGenerationResponseData(await response.json()),
   };
 }
 

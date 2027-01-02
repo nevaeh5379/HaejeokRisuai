@@ -1,13 +1,10 @@
 import type { Kysely } from "kysely";
-import { z } from "zod";
-import type { loreBook } from "../../../shared/protocol/domain/database.ts";
 import type {
   LorebookFields,
   LorebookUpdate,
 } from "../../../shared/protocol/domain/lorebook.ts";
-import { loreBookSchema } from "../../common/domainSchemas.ts";
+import { normalizeGlobalLorebooks } from "../../common/settingNormalization.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { asUnknownArray } from "../../common/relationalRows.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
@@ -19,33 +16,6 @@ import {
 } from "./settingCore.ts";
 
 const LOREBOOK_SETTING_KEY = "loreBook";
-
-const rawGlobalLorebookSchema = z.looseObject({
-  name: z.unknown().optional(),
-  data: z.unknown().optional(),
-});
-
-/** One stored global lorebook header and its entries. */
-interface StoredGlobalLorebook {
-  name: string;
-  data: loreBook[];
-}
-
-function normalizeGlobalLorebooks(raw: unknown): StoredGlobalLorebook[] {
-  const list = asUnknownArray(raw);
-  if (list === null) return [];
-  const books: StoredGlobalLorebook[] = [];
-  for (const entry of list) {
-    const parsed = rawGlobalLorebookSchema.safeParse(entry);
-    if (!parsed.success) continue;
-    const data = asUnknownArray(parsed.data.data);
-    books.push({
-      name: typeof parsed.data.name === "string" ? parsed.data.name : "",
-      data: data === null ? [] : loreBookSchema.array().parse(data),
-    });
-  }
-  return books;
-}
 
 /**
  * Counts global lorebooks.
@@ -84,7 +54,7 @@ export async function listLorebooks(
 
   if (rows.length > 0) {
     return rows.map((r) => ({
-      position: Number(r.position),
+      position: r.position,
       name: r.name ?? "",
     }));
   }

@@ -1,66 +1,10 @@
-import { z } from "zod";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
+import {
+    externalLorebookFileSchema,
+    type RawCcLorebookEntry,
+    risuLorebookFileSchema,
+} from "@risuai/protocol/domain/lorebookImportSchemas.ts";
 import { convertExternalLorebook, type CCLorebook } from "src/ts/process/lorebook/lorebook.svelte";
-
-const loreBookSchema = z.looseObject({
-    key: z.string().default(""),
-    secondkey: z.string().default(""),
-    insertorder: z.number().default(0),
-    comment: z.string().default(""),
-    content: z.string().default(""),
-    mode: z
-        .enum(["multiple", "constant", "normal", "child", "folder"])
-        .default("normal"),
-    alwaysActive: z.boolean().default(false),
-    selective: z.boolean().default(false),
-    extentions: z
-        .looseObject({ risu_case_sensitive: z.boolean() })
-        .optional(),
-    activationPercent: z.number().optional(),
-    loreCache: z
-        .looseObject({ key: z.string(), data: z.array(z.string()) })
-        .optional(),
-    useRegex: z.boolean().optional(),
-    bookVersion: z.number().optional(),
-    id: z.string().optional(),
-    folder: z.string().optional(),
-});
-
-const risuLorebookFileSchema = z.looseObject({
-    type: z.literal("risu"),
-    data: z.array(loreBookSchema),
-});
-
-const ccContextConfigSchema = z.object({
-    budgetPriority: z.number().optional(),
-    prefix: z.string().optional(),
-    suffix: z.string().optional(),
-});
-
-const ccLorebookEntrySchema = z.object({
-    key: z.array(z.string()).optional(),
-    comment: z.string().optional(),
-    content: z.string().optional(),
-    order: z.number().optional(),
-    constant: z.boolean().optional(),
-    name: z.string().optional(),
-    keywords: z.array(z.string()).optional(),
-    priority: z.number().optional(),
-    entry: z.string().optional(),
-    secondary_keys: z.array(z.string()).optional(),
-    selective: z.boolean().optional(),
-    forceActivation: z.boolean().optional(),
-    keys: z.array(z.string()).optional(),
-    displayName: z.string().optional(),
-    text: z.string().optional(),
-    contextConfig: ccContextConfigSchema.optional(),
-});
-
-const externalLorebookFileSchema = z.looseObject({
-    entries: z.record(z.string(), ccLorebookEntrySchema),
-});
-
-type RawCcLorebookEntry = z.infer<typeof ccLorebookEntrySchema>;
 
 /**
  * Picks the first truthy string among candidate values.
@@ -195,16 +139,21 @@ function toCCLorebook(raw: RawCcLorebookEntry): CCLorebook {
  * @returns Parsed lorebook entries; empty when the file matches no known shape. 파싱된 로어북 항목, 일치하는 형식이 없을 시 빈 배열.
  * @throws Propagates JSON syntax errors. JSON 구문 오류 전파.
  */
+import { parseImportedLorebookJson } from "src/ts/boundaries/ui";
+
 export function parseImportedLorebooks(text: string): loreBook[] {
-    const parsed: unknown = JSON.parse(text);
-    const risu = risuLorebookFileSchema.safeParse(parsed);
-    if (risu.success) return [...risu.data.data];
-    const external = externalLorebookFileSchema.safeParse(parsed);
-    if (!external.success) return [];
-    const converted = convertExternalLorebook(
-        Object.fromEntries(
-            Object.entries(external.data.entries).map(([key, entry]) => [key, toCCLorebook(entry)]),
-        ),
+    return parseImportedLorebookJson(
+        text,
+        risuLorebookFileSchema,
+        externalLorebookFileSchema,
+        (external) =>
+            convertExternalLorebook(
+                Object.fromEntries(
+                    Object.entries(external.entries).map(([key, entry]) => [
+                        key,
+                        toCCLorebook(entry),
+                    ]),
+                ),
+            ),
     );
-    return converted;
 }

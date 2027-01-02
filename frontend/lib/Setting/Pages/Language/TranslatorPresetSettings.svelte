@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
+    import { useSettingsSave } from "src/ts/setting/debouncedWrite";
     import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
     import Help from "src/lib/Others/Help.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -71,16 +73,22 @@
         query: async () => {
             const sql = await getSqlStorage();
             const targetId = await resolveActivePresetId(sql);
-            if (targetId === null) return 300;
+            if (targetId === null) return null;
             const fields = await sql.preset.read(targetId, "maxResponse");
-            return fields.maxResponse;
+            return { targetId, value: fields.maxResponse };
         },
     });
 
     let translatorPresets = $state<TranslatorPreset[]>([]);
     let translatorPresetId = $state(0);
     let hydrated = $state(false);
-    let pendingWrites = 0;
+    const translatorSave = useSettingsSave();
+    const responseSave = useSettingsSave();
+    let responseDraft = $state<{ targetId: string; value: number }>();
+
+    $effect(() => {
+        if (maxResponseQuery.data && !responseSave.pending) responseDraft = undefined;
+    });
 
     /**
      * Normalizes, updates local UI state, and persists the translator preset state.
@@ -88,10 +96,12 @@
      *
      * @param nextPresets - Presets to save. 저장할 프리셋 목록.
      * @param nextPresetId - Selected preset index. 선택할 프리셋 인덱스.
+     * @param debounce - Delay repeated prompt edits. 연속 프롬프트 편집의 저장을 지연할지 여부.
      */
     async function persistTranslatorState(
         nextPresets: TranslatorPreset[],
         nextPresetId: number,
+        debounce = false,
     ): Promise<void> {
         const normalized = normalizeTranslatorPresetState({
             translatorPresets: nextPresets.map((preset) => ({ ...preset })),
@@ -103,8 +113,7 @@
         const normalizedId = normalized.translatorPresetId;
         translatorPresets = normalizedPresets.map((preset) => ({ ...preset }));
         translatorPresetId = normalizedId;
-        pendingWrites += 1;
-        try {
+        translatorSave.schedule(async () => {
             const sql = await getSqlStorage();
             await Promise.all([
                 sql.setting.set("translatorPresets", normalizedPresets),
@@ -112,9 +121,8 @@
                 sql.setting.set("translatorPrompt", normalized.translatorPrompt),
                 sql.setting.set("translatorMaxResponse", normalized.translatorMaxResponse),
             ]);
-        } finally {
-            pendingWrites -= 1;
-        }
+        });
+        if (!debounce) await translatorSave.flush();
     }
 
     /**
@@ -129,7 +137,7 @@
         const presets = translatorPresets.map((preset) => ({ ...preset }));
         const preset = presets[index];
         preset.prompt = value;
-        await persistTranslatorState(presets, translatorPresetId);
+        await persistTranslatorState(presets, translatorPresetId, true);
     }
 
     /**
@@ -138,11 +146,14 @@
      *
      * @param value - New max response value. 새 최대 응답 값.
      */
-    async function updateMaxResponse(value: number): Promise<void> {
-        const sql = await getSqlStorage();
-        const targetId = await resolveActivePresetId(sql);
-        if (targetId === null) return;
-        await sql.preset.update(targetId, { maxResponse: value });
+    function updateMaxResponse(value: number): void {
+        const targetId = maxResponseQuery.data?.targetId;
+        if (!targetId) return;
+        responseDraft = { targetId, value };
+        responseSave.schedule(async () => {
+            const sql = await getSqlStorage();
+            await sql.preset.update(targetId, { maxResponse: value });
+        }, targetId);
     }
 
     $effect(() => {
@@ -167,7 +178,7 @@
             hydrated = true;
             return;
         }
-        if (pendingWrites > 0) return;
+        if (translatorSave.pending) return;
         const localJson = untrack(() =>
             JSON.stringify([translatorPresets, translatorPresetId]),
         );
@@ -272,7 +283,7 @@
                 );
                 alertNormal(m.successExport());
             } catch (error) {
-                await alertError(`${error}`);
+                await alertError(describeBoundaryError(error));
             }
         }}
     >
@@ -295,7 +306,7 @@
 
                 alertNormal(m.successImport());
             } catch (error) {
-                await alertError(`${error}`);
+                await alertError(describeBoundaryError(error));
             }
         }}
     >
@@ -309,7 +320,7 @@
         min={0}
         max={2048}
         marginBottom={true}
-        bind:value={() => maxResponseQuery.data ?? 300, (value: number) => {
+        bind:value={() => (responseDraft && responseDraft.targetId === maxResponseQuery.data?.targetId ? responseDraft.value : maxResponseQuery.data?.value ?? 300), (value: number) => {
             void updateMaxResponse(value);
         }}
     />

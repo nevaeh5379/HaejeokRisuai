@@ -1,4 +1,3 @@
-import { z } from "zod";
 import * as m from "src/paraglide/messages";
 import { alertModuleSelect, alertNormal } from "../../gui/alert";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -19,14 +18,16 @@ import { displayController } from "../../chatRender";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { InFlightGroup } from "../../storage/sql/inFlight";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
+import {
+  onStorageChanged,
+  type StorageDomain,
+} from "../../storage/sql/storageEvents.svelte";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { safeStructuredClone } from "../../util/polyfill";
 import type {
   RisuModule,
   ResolvedModuleSandbox,
 } from "../../../../shared/protocol/domain/modules.ts";
-import { parseTriggerScriptValue, readJsonStringArray } from "./moduleParsing";
 import {
   listModuleCatalog,
   loadModuleById,
@@ -70,8 +71,26 @@ const MODULE_INVALIDATION_DOMAINS = [
   "setting",
 ] as const;
 
+const MODULE_DOMAIN_FIELD_DEPS: Partial<
+  Record<StorageDomain, ReadonlySet<string>>
+> = {
+  character: new Set(["modules"]),
+  chat: new Set(["modules", "bindedPersona"]),
+  preset: new Set(["moduleIntergration"]),
+  setting: new Set([
+    "enabledModules",
+    "moduleSandboxGroups",
+    "activeBotPresetId",
+    "activePersonaId",
+    "selectedPersona",
+    "personas",
+  ]),
+};
+
 for (const domain of MODULE_INVALIDATION_DOMAINS) {
-  onStorageChanged(domain, () => {
+  const fieldDeps = MODULE_DOMAIN_FIELD_DEPS[domain];
+  onStorageChanged(domain, (changedKey) => {
+    if (changedKey && fieldDeps && !fieldDeps.has(changedKey)) return;
     activeModulesInFlight.clear();
     cachedActiveModules = null;
   });
@@ -148,24 +167,17 @@ function deduplicateModuleById(modules: RisuModule[]) {
   return newModules;
 }
 
-const moduleChatFieldsSchema = z.object({
-  modules: z.unknown().optional(),
-  bindedPersona: z.string().optional().catch(undefined),
-});
-
 function resolveCurrentChat(
   character: ModuleCharacter | undefined,
   chat: ModuleChat | undefined,
 ): ModuleChat | undefined {
   if (chat) return chat;
   if (!character || !("chats" in character)) return undefined;
-  const rawChat: unknown = character.chats.at(character.chatPage);
-  if (!rawChat) return undefined;
-  const parsed = moduleChatFieldsSchema.safeParse(rawChat);
-  if (!parsed.success) return { modules: undefined, bindedPersona: undefined };
+  const activeChat = character.chats.at(character.chatPage);
+  if (!activeChat || !("message" in activeChat)) return undefined;
   return {
-    modules: readJsonStringArray(parsed.data.modules),
-    bindedPersona: parsed.data.bindedPersona,
+    modules: activeChat.modules,
+    bindedPersona: activeChat.bindedPersona,
   };
 }
 
@@ -424,10 +436,6 @@ export async function getModuleAssets(
   return collectModuleAssets(modules);
 }
 
-function normalizeModuleTrigger(value: unknown): triggerscript | null {
-  return parseTriggerScriptValue(value);
-}
-
 async function resolveSandboxes(
   modules: RisuModule[],
   overrideIds: string[] | undefined,
@@ -491,11 +499,12 @@ function buildSharedTriggers(
   context: SharedTriggerContext,
 ): triggerscript[] {
   if (!module.trigger) return [];
-  return module.trigger.flatMap((value) => {
-    const trigger = normalizeModuleTrigger(value);
-    if (!trigger) return [];
-    trigger.sourceModuleId = module.id;
-    trigger.lowLevelAccess = module.lowLevelAccess;
+  return module.trigger.map((value) => {
+    const trigger: triggerscript = {
+      ...value,
+      sourceModuleId: module.id,
+      lowLevelAccess: module.lowLevelAccess,
+    };
     if (context.enableModuleSubModel && module.subModel) {
       trigger.subModel = module.subModel;
     }
@@ -505,7 +514,7 @@ function buildSharedTriggers(
     if (context.bundled) {
       trigger.sandboxModuleIds = [module.id, ...context.sharedLoreIds];
     }
-    return [trigger];
+    return trigger;
   });
 }
 
@@ -566,22 +575,16 @@ function buildSandboxMemberTriggers(
   sandboxModuleIds: string[],
 ): triggerscript[] {
   if (!member.module.trigger) return [];
-  return member.module.trigger.flatMap((value) => {
-    const trigger = normalizeModuleTrigger(value);
-    if (!trigger) return [];
-    return [
-      {
-        ...trigger,
-        sourceModuleId: member.module.id,
-        lowLevelAccess: member.module.lowLevelAccess,
-        subModel: group.subModel,
-        sandboxGroupId: group.id,
-        sandboxGroupName: group.name,
-        sandboxInstanceId: member.instanceId,
-        sandboxModuleIds,
-      },
-    ];
-  });
+  return member.module.trigger.map((trigger) => ({
+    ...trigger,
+    sourceModuleId: member.module.id,
+    lowLevelAccess: member.module.lowLevelAccess,
+    subModel: group.subModel,
+    sandboxGroupId: group.id,
+    sandboxGroupName: group.name,
+    sandboxInstanceId: member.instanceId,
+    sandboxModuleIds,
+  }));
 }
 
 function collectSandboxTriggers(
@@ -725,26 +728,38 @@ export async function getModuleMcps(
   return urls;
 }
 
-function appendModuleToCharacter(
+/**
+ * Builds updated character arrays with entries appended from `module` without
+ * mutating the arrays read from storage cache.
+ * 저장소 캐시에서 읽은 배열을 직접 변이하지 않고 `module`의 항목을 추가한
+ * 새 캐릭터 배열 패치를 생성함.
+ *
+ * @param currentChar - Current character lore and script arrays. 현재 캐릭터의 로어 및 스크립트 배열.
+ * @param module - Cloned module definition to append. 추가할 복제된 모듈 정의.
+ * @returns New non-mutating arrays ready for `sql.character.update`. `sql.character.update`에 전달할 새 배열 패치.
+ */
+function buildModuleCharacterPatch(
   currentChar: {
     globalLore: loreBook[];
     customscript: customscript[];
     triggerscript: triggerscript[];
   },
   module: RisuModule,
-): void {
-  if (module.lorebook) {
-    for (const lore of module.lorebook) currentChar.globalLore.push(lore);
-  }
-  if (module.regex) {
-    for (const regex of module.regex) currentChar.customscript.push(regex);
-  }
-  if (module.trigger) {
-    for (const value of module.trigger) {
-      const trigger = normalizeModuleTrigger(value);
-      if (trigger) currentChar.triggerscript.push(trigger);
-    }
-  }
+): {
+  globalLore: loreBook[];
+  customscript: customscript[];
+  triggerscript: triggerscript[];
+} {
+  const globalLore = module.lorebook
+    ? [...currentChar.globalLore, ...module.lorebook]
+    : [...currentChar.globalLore];
+  const customscript = module.regex
+    ? [...currentChar.customscript, ...module.regex]
+    : [...currentChar.customscript];
+  const triggerscript = module.trigger
+    ? [...currentChar.triggerscript, ...module.trigger]
+    : [...currentChar.triggerscript];
+  return { globalLore, customscript, triggerscript };
 }
 
 export async function applyModule() {
@@ -765,13 +780,8 @@ export async function applyModule() {
     "triggerscript",
   );
 
-  appendModuleToCharacter(currentChar, module);
-
-  await sql.character.update(chaId, {
-    globalLore: currentChar.globalLore,
-    customscript: currentChar.customscript,
-    triggerscript: currentChar.triggerscript,
-  });
+  const patch = buildModuleCharacterPatch(currentChar, module);
+  await sql.character.update(chaId, patch);
 
   alertNormal(m.successApplyModule());
 }

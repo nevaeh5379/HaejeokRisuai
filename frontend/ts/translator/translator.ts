@@ -34,6 +34,10 @@ import {
   type TranslationCharacter,
 } from "./translatorShared";
 import { applyEdittransRegex as applyEdittransScripts } from "./translatorEdittrans";
+import {
+  fetchGoogleTranslatePayload,
+  formatGoogleTranslatePayload,
+} from "./translatorGooglePayload";
 import { translateLLM } from "./translatorLlm";
 
 export {
@@ -201,12 +205,33 @@ function buildTranslationChunks(text: string): [string, boolean][] {
 }
 
 /**
- * Translates text through the configured engine and caches the result when
- * no translator note is attached.
- * 설정된 엔진으로 텍스트를 번역하며 번역기 노트가 없으면 결과를
- * 캐시함.
+ * Persists a completed translation in the cache (and reverse cache when the
+ * source language is explicit).
+ * 완료된 번역을 캐시에 저장하며, 원본 언어가 명시된 경우 역방향 캐시도 함께 저장함.
  *
- * @param text - Source text. / 원본 텍스트.
+ * @param entry - Translation cache entry fields. / 번역 캐시 항목 필드.
+ */
+function storeTranslationCache(entry: {
+  engine: string;
+  from: string;
+  to: string;
+  source: string;
+  translated: string;
+}): void {
+  const { engine, from, to, source, translated } = entry;
+  cacheTranslation(JSON.stringify([engine, from, to, source]), translated);
+  if (from !== "auto") {
+    cacheTranslation(JSON.stringify([engine, to, from, translated]), source);
+  }
+}
+
+/**
+ * Translates text through the configured engine, splitting into cacheable
+ * chunks and skipping caching when a transient transport failure occurs.
+ * 설정된 엔진으로 텍스트를 번역하며 청크 단위로 처리하고 일시적 전송 실패가
+ * 발생한 경우 캐시 저장을 건너뜀.
+ *
+ * @param text - Text to translate. / 번역할 텍스트.
  * @param from - Source language code. / 원본 언어 코드.
  * @param to - Target language code. / 대상 언어 코드.
  * @param exarg - Extra options such as the translator note. / 번역기 노트 등 추가 옵션.
@@ -231,34 +256,33 @@ export async function runTranslator(
   const chunks = buildTranslationChunks(text);
 
   const fullResult: string[] = [];
+  let allChunksCacheable = true;
 
   for (const chunk of chunks) {
-    if (!chunk[1]) {
-      fullResult.push(chunk[0]);
-      continue;
-    }
     const trimed = chunk[0].trim();
-    if (trimed.length === 0) {
+    if (!chunk[1] || trimed.length === 0) {
       fullResult.push(chunk[0]);
       continue;
     }
-    const result = await translateMain(trimed, arg);
-
+    const chunkOutcome = await translateMain(trimed, arg);
+    const result = chunkOutcome.text;
     if (result.startsWith("ERR::")) {
       void alertError(result);
       return text;
     }
-
+    if (!chunkOutcome.cacheable) {
+      allChunksCacheable = false;
+      fullResult.push(chunk[0]);
+      continue;
+    }
     fullResult.push(result.trim());
   }
 
-  const result = fullResult.join("\n").trim();
+  if (!allChunksCacheable) return fullResult.join("\n");
 
+  const result = fullResult.join("\n").trim();
   if (!arg.translatorNote) {
-    cacheTranslation(JSON.stringify([engine, from, to, text]), result);
-    if (from !== "auto") {
-      cacheTranslation(JSON.stringify([engine, to, from, result]), text);
-    }
+    storeTranslationCache({ engine, from, to, source: text, translated: result });
   }
 
   return result;
@@ -266,13 +290,13 @@ export async function runTranslator(
 
 /** Zod schema of a successful DeepL API response.
  * 성공한 DeepL API 응답의 Zod 스키마. */
-const deeplResponseSchema = z.object({
-  translations: z.array(z.object({ text: z.string() })),
+const deeplResponseSchema = z.strictObject({
+  translations: z.array(z.strictObject({ text: z.string() })),
 });
 
 /** Zod schema of a successful DeepLX API response.
  * 성공한 DeepLX API 응답의 Zod 스키마. */
-const deeplXResponseSchema = z.object({ data: z.string() });
+const deeplXResponseSchema = z.strictObject({ data: z.string() });
 
 /**
  * Translates text through the DeepL REST API.
@@ -421,6 +445,17 @@ async function translateGoogleExperimental(
 }
 
 /**
+ * Result of translating one chunk, indicating whether transient transport
+ * failures occurred so callers avoid caching untranslated fallback text.
+ * 단일 청크 번역 결과로, 일시적 전송 실패 발생 여부를 함께 전달하여
+ * 호출자가 번역되지 않은 폴백 원문을 캐시하지 않도록 함.
+ */
+interface TranslateChunkOutcome {
+  text: string;
+  cacheable: boolean;
+}
+
+/**
  * Translates text through the plain Google Translate guest endpoint.
  * 일반 Google Translate 게스트 엔드포인트로 텍스트를 번역함.
  *
@@ -431,35 +466,14 @@ async function translateGoogleExperimental(
 async function translateGoogleFallback(
   text: string,
   arg: TranslatorRunArg,
-): Promise<string> {
+): Promise<TranslateChunkOutcome> {
   const url =
     `https://${arg.host}/translate_a/single?client=gtx&dt=t&sl=${arg.from}&tl=${arg.to}&q=` +
     encodeURIComponent(text);
 
-  const f = await fetch(url, {
-    method: "GET",
-  });
-
-  const res: unknown = await f.json();
-
-  if (typeof res === "string") return res;
-
-  if (!Array.isArray(res)) return text;
-
-  const first: unknown = res[0];
-  if (!first || !Array.isArray(first) || first.length === 0) return text;
-
-  const segments: string[] = [];
-  for (const entry of first) {
-    const value: unknown = Array.isArray(entry) ? entry[0] : undefined;
-    if (typeof value === "string" && value.length > 0) segments.push(value);
-  }
-
-  const result = segments
-    .join("")
-    .replace(/\* ([^*]+)\*/g, "*$1*")
-    .replace(/\*([^*]+) \*/g, "*$1*");
-  return result;
+  const res = await fetchGoogleTranslatePayload(url);
+  if (res === null) return { text, cacheable: false };
+  return { text: formatGoogleTranslatePayload(res), cacheable: true };
 }
 
 /**
@@ -471,16 +485,16 @@ async function translateGoogleFallback(
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
  * @param useExperimental - Whether the experimental endpoint is enabled. / 실험적 엔드포인트 활성화 여부.
- * @returns The translated text. / 번역된 텍스트.
+ * @returns The translated text and cacheability flag. / 번역된 텍스트와 캐시 가능 여부.
  */
 async function translateGoogle(
   text: string,
   arg: TranslatorRunArg,
   useExperimental: boolean,
-): Promise<string> {
+): Promise<TranslateChunkOutcome> {
   if (useExperimental) {
     const result = await translateGoogleExperimental(text, arg);
-    if (result !== null) return result;
+    if (result !== null) return { text: result, cacheable: true };
   }
   return translateGoogleFallback(text, arg);
 }
@@ -493,12 +507,12 @@ async function translateGoogle(
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
- * @returns The translated text or an `ERR::` prefixed error. / 번역된 텍스트 또는 `ERR::` 접두사 오류.
+ * @returns The translated text (or `ERR::` prefixed error) and cacheability flag. / 번역된 텍스트(또는 `ERR::` 접두사 오류)와 캐시 가능 여부.
  */
 async function translateMain(
   text: string,
   arg: TranslatorRunArg,
-): Promise<string> {
+): Promise<TranslateChunkOutcome> {
   const sql = await getSqlStorage();
   const db = await sql.setting.getMany([
     "translatorType",
@@ -510,29 +524,45 @@ async function translateMain(
   const translatorType = db.translatorType ?? "google";
   if (translatorType === "llm") {
     const tr = arg.to || "en";
-    return translateLLM(text, {
-      to: tr,
-      from: arg.from,
-      translatorNote: arg.translatorNote,
-    });
+    return {
+      text: await translateLLM(text, {
+        to: tr,
+        from: arg.from,
+        translatorNote: arg.translatorNote,
+      }),
+      cacheable: true,
+    };
   }
   if (translatorType === "deepl") {
-    return translateDeepL(text, arg, db.deeplOptions ?? { key: "", freeApi: false });
+    return {
+      text: await translateDeepL(
+        text,
+        arg,
+        db.deeplOptions ?? { key: "", freeApi: false },
+      ),
+      cacheable: true,
+    };
   }
   if (translatorType === "deeplX") {
-    return translateDeepLX(
-      text,
-      arg,
-      db.deeplXOptions ?? {
-        url: "http://localhost:1188",
-        token: "",
-      },
-      db.noWaitForTranslate,
-    );
+    return {
+      text: await translateDeepLX(
+        text,
+        arg,
+        db.deeplXOptions ?? {
+          url: "http://localhost:1188",
+          token: "",
+        },
+        db.noWaitForTranslate,
+      ),
+      cacheable: true,
+    };
   }
   if (translatorType === "bergamot") {
     const bergamotTranslate = await loadBergamotTranslate();
-    return bergamotTranslate(text, arg.from, arg.to, false);
+    return {
+      text: await bergamotTranslate(text, arg.from, arg.to, false),
+      cacheable: true,
+    };
   }
 
   return translateGoogle(text, arg, Boolean(db.useExperimentalGoogleTranslator));

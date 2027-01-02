@@ -21,9 +21,12 @@
     userPersonaSqlCache,
   } from "src/ts/storage/sql/chatScreenQueryCaches";
   import { setChatScreenContext } from "./chatScreenContext.svelte";
-  import { syncActiveParserRoom } from "src/ts/parser/parser.svelte";
+  import {
+    loadActiveParserPreset,
+    loadParserSettings,
+    syncActiveParserRoom,
+  } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import {
     activeGenerationChatIds,
@@ -138,12 +141,14 @@
   let requiresFullHistory = $derived(fullHistoryRequested || readingFromBeginning || !Number.isFinite(loadPages));
   let requestedMessageLimit = $derived(Number.isFinite(loadPages) ? Math.max(1, Math.floor(loadPages)) : 1);
   const messagesQuery = createSqlQuery({
-    domains: ["message", "chat", "branch"],
+    domains: ["message", "branch"],
     query: () => readCachedActiveChatMessagePage(activeSelection.chatId, requiresFullHistory, requestedMessageLimit),
   });
   let messagesReady = $derived(messagesQuery.data?.chatId === activeSelection.chatId);
   let messagePage = $derived(messagesReady && messagesQuery.data ? messagesQuery.data.page : EMPTY_MESSAGE_PAGE);
   const activePresetQuery = createSqlQuery({ domains: ["preset"], query: readActivePreset });
+  const parserPresetQuery = createSqlQuery({ domains: ["preset"], query: loadActiveParserPreset });
+  const parserSettingsQuery = createSqlQuery({ domains: ["setting"], query: loadParserSettings });
   const activePreset = $derived({ subModel: activePresetQuery.data?.subModel ?? "", autoSuggestClean: activePresetQuery.data?.autoSuggestClean ?? true });
   const presetMetaQuery = createSqlQuery({ domains: ["preset"], query: readActivePresetId });
   const userPersonaQuery = createSqlQuery({ domains: ["persona", "chat"], query: readUserPersona, cache: userPersonaSqlCache() });
@@ -156,6 +161,9 @@
       messageOffset: messagePage.offset,
       userName: userPersonaReady ? userPersonaQuery.data?.currentUsername : undefined,
       personaPrompt: userPersonaReady ? userPersonaQuery.data?.personaPrompt : undefined,
+      preset: parserPresetQuery.data,
+      settings: parserSettingsQuery.data,
+      customModels: sharedChatSettings.customModels,
     });
   });
   $effect(() => () => { syncActiveParserRoom(null); });
@@ -408,7 +416,7 @@
       hasOlderMessages,
       loadPages,
       additionalLoadPages: getAdditionalChatLoadPages(appSettings),
-      fixedChatTextarea: Boolean(appSettings.fixedChatTextarea),
+      fixedChatTextarea: appSettings.fixedChatTextarea,
       setLoadPages: (v) => { loadPagesUserExpanded = true; loadPages = v; },
       setShowNewMessageButton: (v) => { showNewMessageButton = v; },
     });
@@ -469,7 +477,8 @@
     messageInputTranslate = "";
     fileInput = result.fileInput;
     if (result.appendedUserMessage) {
-      await saveChatMessage(activeChat.id, result.appendedUserMessage);
+      const sql = await getSqlStorage();
+      await sql.message.create(activeChat.id, result.appendedUserMessage);
     }
     await sleep(10);
     await sendChatMain(continueResponse);
@@ -655,7 +664,7 @@
 </script>
 
 <div
-  class="w-full h-full relative"
+  class="w-full h-full relative cursor-auto"
   style={customStyle}
   role="button"
   tabindex="0"
@@ -708,7 +717,7 @@
       {#if appSettings.chatEdgeFade}
         <div
           class="pointer-events-none absolute left-0 right-0 z-20 rs-chat-edge-fade-top"
-          class:top-0={!showTabBar || appSettings.showChatTabs === false}
+          class:top-0={!showTabBar || !appSettings.showChatTabs}
           class:top-10={showTabBar && appSettings.showChatTabs}
           style={topFadeStyle}
           aria-hidden="true"

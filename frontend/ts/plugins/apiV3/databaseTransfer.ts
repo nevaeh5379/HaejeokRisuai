@@ -1,31 +1,22 @@
-export type SnapshotValue =
-  | [0, string | number | boolean | object | null | undefined]
-  | [1, number];
+export type SnapshotPrimitive = string | number | boolean | null | undefined;
+export type SnapshotNativeValue = object;
+export type SnapshotStoredValue = SnapshotPrimitive | SnapshotNativeValue;
+type SnapshotRecord = { [key: string]: SnapshotStoredValue };
+type SnapshotTarget = SnapshotRecord | SnapshotStoredValue[];
+
+export type SnapshotValue = [0, SnapshotPrimitive] | [1, number];
 export type SnapshotOperation =
   | ["object", number]
   | ["array", number, number]
-  | ["native" | "rootNative", number, object]
+  | ["native" | "rootNative", number, SnapshotNativeValue]
   | ["stream", number, number]
   | ["set", number, string | number, SnapshotValue]
   | ["root", string, SnapshotValue];
 
-// Stored values are the serializable leaf types a snapshot can carry,
-// enumerated explicitly instead of using `unknown` so record/array targets
-// can be indexed without type assertions.
-type SnapshotStoredValue =
-  | string
-  | number
-  | boolean
-  | object
-  | null
-  | undefined;
-type SnapshotRecord = { [key: string]: SnapshotStoredValue };
-type SnapshotTarget = SnapshotRecord | SnapshotStoredValue[];
-
 // Self-contained: this function is embedded in the sandbox's nonce script.
 // Keep all runtime dependencies inside it, including after production minification.
 export function createDatabaseSnapshotReceiver() {
-  const nodes = new Map<number, object>();
+  const nodes = new Map<number, SnapshotNativeValue>();
   const targets = new Map<number, SnapshotTarget>();
   const waiting = new Map<number, { target: SnapshotTarget; key: string | number }[]>();
   let result: SnapshotTarget = {};

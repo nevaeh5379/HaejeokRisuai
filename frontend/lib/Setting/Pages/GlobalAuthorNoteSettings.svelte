@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { onMount } from "svelte";
   import * as m from "src/paraglide/messages";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -9,7 +10,7 @@
     void getSqlStorage()
       .then((storage) => storage.authorNote.scriptWrite.get())
       .then((value) => { enabled = value; ready = true; })
-      .catch((e) => alertError(String(e)));
+      .catch(onBoundaryError((e) => alertError(e.message)));
   });
 </script>
 <label class="my-3 flex items-center gap-2 text-textcolor">

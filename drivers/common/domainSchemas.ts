@@ -1,62 +1,65 @@
+import { triggerscriptSchema } from "../../shared/protocol/domain/triggerSchema.ts";
+import { risuModuleSchema } from "../../shared/protocol/domain/moduleSchema.ts";
 import { z } from "zod";
-import type { JsonValue } from "../../shared/protocol/json.ts";
-import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
+import {
+  customScriptSchema,
+  loreBookSchema,
+  loreCacheSchema,
+} from "../../shared/protocol/domain/moduleSchema.ts";
+import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
+import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
+import type { PluginRecordRow } from "./relationalRows.ts";
+import { decodeJsonValue } from "../postgres/jsonCodec.ts";
+import {
+  hypaV2DataSchema,
+  hypaV3DataSchema,
+  presetDataSchema as botPresetPayloadSchema,
+} from "../../shared/protocol/domain/restoreRecord.ts";
+export {
+  openAIChatSchema, hypaV2DataSchema, hypaV3DataSchema, characterUpdateObjectSchema,
+  groupChatUpdateObjectSchema, chatUpdateObjectSchema, messageSchema, restoreRecordSchema,
+} from "../../shared/protocol/domain/restoreRecord.ts";
+export { botPresetPayloadSchema };
 
-/** Concrete runtime shape of any JSON value stored in a driver column. */
-export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonValueSchema),
-    z.record(z.string(), jsonValueSchema),
-  ]),
-);
+export type { SqlRow as SqlResultRow } from "./sqlDialect.ts";
+export { customScriptSchema, loreBookSchema, loreCacheSchema };
+export type LoreCachePayload = z.infer<typeof loreCacheSchema>;
 
+/** Stored bot preset payload; legacy and extension fields stay intact. */
+export type BotPresetPayload = z.infer<typeof botPresetPayloadSchema>;
 
-/** Cell value returned by a SQL driver row, including binary and timestamps. */
-export const sqlResultCellSchema = z.union([
-  jsonValueSchema,
-  z.date(),
-  z.instanceof(Uint8Array),
+/** Raw `system.bot_presets.data` value, including the legacy JSON text form. */
+export const storedBotPresetDataSchema = z.union([
+  z.string(),
+  botPresetPayloadSchema,
 ]);
+export type StoredBotPresetData = z.infer<typeof storedBotPresetDataSchema>;
 
-/** One raw SQL driver row used by snapshot graph rebuilds. */
-export const sqlResultRowSchema = z.array(z.record(z.string(), sqlResultCellSchema));
+/**
+ * Parses a stored `system.bot_presets.data` JSON string or object into a validated preset payload.
+ * 저장된 `system.bot_presets.data` JSON 문자열 또는 객체를 검증된 프리셋 페이로드로 파싱한다.
+ *
+ * @param raw - Raw column value (JSON string, object, or empty). 원시 컬럼 값(JSON 문자열, 객체 또는 빈 값).
+ * @returns Validated preset payload. 검증된 프리셋 페이로드.
+ */
+export function parseStoredBotPresetData(
+  raw: StoredBotPresetData | null | undefined,
+): BotPresetPayload {
+  if (raw === undefined || raw === null) return {};
+  return botPresetPayloadSchema.parse(
+    decodeJsonValue(typeof raw === "string" ? JSON.parse(raw) : raw),
+  );
+}
 
-/** One stored lorebook entry; unknown extensions survive the parse. */
-export const loreBookSchema = z.looseObject({
-  key: z.string(),
-  secondkey: z.string(),
-  insertorder: z.number(),
-  comment: z.string(),
-  content: z.string(),
-  mode: z.enum(["multiple", "constant", "normal", "child", "folder"]),
-  alwaysActive: z.boolean(),
-  selective: z.boolean(),
-  extentions: z
-    .looseObject({ risu_case_sensitive: z.boolean() })
-    .optional(),
-  activationPercent: z.number().optional(),
-  loreCache: z
-    .looseObject({ key: z.string(), data: z.array(z.string()) })
-    .optional(),
-  useRegex: z.boolean().optional(),
-  bookVersion: z.number().optional(),
-  id: z.string().optional(),
-  folder: z.string().optional(),
-});
+/** Stored memory payload of a chat; the row's `memory_type` selects the variant. */
+export const chatMemoryPayloadSchema = z.union([
+  hypaV2DataSchema,
+  hypaV3DataSchema,
+]);
+export type ChatMemoryPayload = z.infer<typeof chatMemoryPayloadSchema>;
 
-/** Concrete shape of one stored global regex script. */
-export const customScriptSchema = z.looseObject({
-  comment: z.string(),
-  in: z.string(),
-  out: z.string(),
-  type: z.string(),
-  flag: z.string().optional(),
-  ableFlag: z.boolean().optional(),
-});
+export const triggerScriptPayloadSchema = triggerscriptSchema;
+export type TriggerScriptPayload = z.infer<typeof triggerScriptPayloadSchema>;
 
 const personaCoreShape = {
   personaPrompt: z.string(),
@@ -67,147 +70,101 @@ const personaCoreShape = {
 };
 
 /** Stored persona payload; `embeddedModule` and other extras stay intact. */
-export const risuPersonaSchema = z.looseObject({
+export const risuPersonaSchema = z.strictObject({
   ...personaCoreShape,
+  embeddedModule: risuModuleSchema.optional(),
   id: z.string().optional(),
 });
 
 /** Persona payload after the driver normalizes its required identity. */
-export const normalizedPersonaSchema = z.looseObject({
+export const normalizedPersonaSchema = z.strictObject({
   ...personaCoreShape,
+  embeddedModule: risuModuleSchema.optional(),
   id: z.string(),
 });
 
-/** Concrete metadata shape persisted for one plugin record. */
-export const pluginMetadataSchema = z.looseObject({
-  id: z.string(),
-  position: z.number(),
-  name: z.string().catch(""),
-  displayName: z.string().optional(),
+const pluginExtensionShape = {
   arguments: z
     .record(
       z.string(),
       z.union([z.literal("int"), z.literal("string"), z.array(z.string())]),
     )
-    .catch(() => ({})),
+    .nullish()
+    .transform(
+      (value): Record<string, "int" | "string" | string[]> => value ?? {},
+    ),
   realArg: z
     .record(z.string(), z.union([z.number(), z.string()]))
-    .catch(() => ({})),
-  version: z
-    .union([z.literal(1), z.literal(2), z.literal("2.1"), z.literal("3.0")])
-    .optional(),
+    .nullish()
+    .transform((value): Record<string, number | string> => value ?? {}),
   customLink: z
     .array(
-      z.looseObject({
+      z.strictObject({
         link: z.string(),
         hoverText: z.string().optional(),
       }),
     )
-    .catch(() => []),
+    .nullish()
+    .transform(
+      (value): Array<{ link: string; hoverText?: string }> => value ?? [],
+    ),
   argMeta: z
     .record(z.string(), z.record(z.string(), z.string()))
-    .catch(() => ({})),
+    .nullish()
+    .transform(
+      (value): Record<string, Record<string, string>> => value ?? {},
+    ),
+  allowedIPC: z.array(z.string()).optional(),
+};
+
+/** Extension payload stored in `system__plugin_values` for one plugin record. */
+export const pluginExtensionSchema = z.strictObject(pluginExtensionShape);
+export type PluginExtension = z.infer<typeof pluginExtensionSchema>;
+
+/** Stored API version strings are restricted to the plugin metadata union.
+ * 저장된 API 버전 문자열은 플러그인 메타데이터 유니온으로 제한된다. */
+export function pluginApiVersion(
+  raw: string | null,
+): PluginMetadata["version"] {
+  if (raw === "1") return 1;
+  if (raw === "2") return 2;
+  if (raw === "2.1") return "2.1";
+  if (raw === "3.0") return "3.0";
+  return undefined;
+}
+
+/**
+ * Builds one validated `PluginMetadata` record from its SQL row and `system__plugin_values` extension payload.
+ * SQL 레코드 행과 `system__plugin_values` 확장 페이로드로부터 검증된 `PluginMetadata` 레코드 하나를 생성한다.
+ */
+export function buildPluginMetadata(
+  row: PluginRecordRow,
+  extension: SettingFields[keyof SettingFields] | undefined,
+): PluginMetadata {
+  return {
+    ...pluginExtensionSchema.parse(extension),
+    id: row.plugin_id,
+    position: Number(row.position),
+    name: row.name,
+    displayName: row.display_name ?? undefined,
+    version: pluginApiVersion(row.api_version),
+    versionOfPlugin: row.plugin_version ?? undefined,
+    updateURL: row.update_url ?? undefined,
+    enabled: Boolean(row.enabled),
+  };
+}
+
+/** Concrete metadata shape persisted for one plugin record. */
+export const pluginMetadataSchema = z.strictObject({
+  id: z.string(),
+  position: z.number(),
+  name: z.string(),
+  displayName: z.string().optional(),
+  version: z
+    .union([z.literal(1), z.literal(2), z.literal("2.1"), z.literal("3.0")])
+    .optional(),
   versionOfPlugin: z.string().optional(),
   updateURL: z.string().optional(),
   enabled: z.boolean().optional(),
-  allowedIPC: z.array(z.string()).optional(),
+  ...pluginExtensionShape,
 });
-
-/** Message payload stored inside chat or branch records. */
-export const messageSchema = z.looseObject({
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-});
-
-const authorNoteRecordSchema = z.looseObject({
-  id: z.string(),
-  name: z.string(),
-  content: z.string(),
-  contentHash: z.string(),
-  updatedAt: z.number(),
-});
-
-/** Concrete discriminated schema of a staged backup restore record. */
-export const restoreRecordSchema: z.ZodType<RestoreRecord> =
-  z.discriminatedUnion("type", [
-    z.looseObject({
-      type: z.literal("author-note"),
-      data: authorNoteRecordSchema,
-    }),
-    z.looseObject({
-      type: z.literal("author-note-settings"),
-      allowScriptWrite: z.boolean(),
-    }),
-    z.looseObject({
-      type: z.literal("meta"),
-      formatVersion: z.literal(1),
-      revision: z.number(),
-    }),
-    z.looseObject({
-      type: z.literal("setting"),
-      key: z.string(),
-      value: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("plugin-storage"),
-      key: z.string(),
-      value: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("plugin"),
-      position: z.number(),
-      id: z.string(),
-      data: z.unknown(),
-      script: z.string(),
-    }),
-    z.looseObject({
-      type: z.literal("module"),
-      position: z.number(),
-      id: z.string(),
-      data: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("preset"),
-      position: z.number(),
-      id: z.string(),
-      data: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("character"),
-      position: z.number(),
-      id: z.string(),
-      data: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("chat"),
-      characterId: z.string(),
-      position: z.number(),
-      id: z.string(),
-      data: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("branch"),
-      chatId: z.string(),
-      data: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("active-branch"),
-      chatId: z.string(),
-      branchId: z.string(),
-    }),
-    z.looseObject({
-      type: z.literal("message"),
-      chatId: z.string(),
-      id: z.string(),
-      position: z.number(),
-      parentMessageId: z.string().optional(),
-      originBranchId: z.string(),
-      data: z.unknown(),
-    }),
-    z.looseObject({
-      type: z.literal("cold-storage"),
-      key: z.string(),
-      value: z.string(),
-    }),
-  ]);
-

@@ -1,3 +1,5 @@
+import { describeBoundaryError } from "../boundaries/error";
+
 export type AssetTuple = [string, string, string];
 
 export type AssetFolder = {
@@ -51,11 +53,12 @@ function expandSequenceTokens(
  * Builds the invalid-regex fallback preview with an explanatory error.
  * 정규식이 잘못되었을 때 설명 오류를 담은 대체 미리보기를 생성함.
  */
-function invalidRegexPreview(error: unknown): BatchRenamePreview {
+function invalidRegexPreview(
+  error: Error | string | object | null | undefined,
+): BatchRenamePreview {
   return {
     items: [],
-    error:
-      error instanceof Error ? error.message : "Invalid regular expression",
+    error: describeBoundaryError(error, "Invalid regular expression"),
     changedCount: 0,
     conflictCount: 0,
   };
@@ -143,7 +146,9 @@ export function buildBatchRenamePreview(
   try {
     regex = new RegExp(options.pattern, flags);
   } catch (error) {
-    return invalidRegexPreview(error);
+    return invalidRegexPreview(
+      error instanceof Error ? error : "Invalid regular expression",
+    );
   }
 
   const uniqueTargets = Array.from(new Set(targetIndices)).filter(

@@ -1,19 +1,19 @@
 import {
-  parseJsonObject,
-  parseJsonValue,
-} from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonValue } from "../../../../../shared/protocol/json.ts";
+  legacyMemoryDataSchema,
+  type LegacyMemoryRecord,
+} from "../../../../../shared/protocol/domain/hypaMemory.ts";
+import { describeBoundaryError } from "../../boundaries/error.ts";
+import { parseLegacyJsonArray } from "../../boundaries/json.ts";
 import type {
   HypaAction,
+  HypaActionReply,
   HypaCharacter,
   HypaChatMessage,
   HypaConfig,
   HypaExecutionContext,
-  HypaMemoryRecord,
   HypaRunResult,
   HypaStartRequest,
 } from "./types.ts";
-import { toDisplayString } from "./parsing.ts";
 import { rankDocuments } from "./vectorRanking.ts";
 import { summarizeLegacy } from "./summarize.ts";
 import { tokenize, tokenizeTexts } from "./tokenize.ts";
@@ -21,7 +21,7 @@ import { tokenize, tokenizeTexts } from "./tokenize.ts";
 /** Signature of the plain token-count helper used inside the runs. 실행 내부에서 쓰는 평문 토큰 계산 도우미 시그니처. */
 type PlainCountFn = (
   text: string,
-) => AsyncGenerator<HypaAction, number, unknown>;
+) => AsyncGenerator<HypaAction, number, HypaActionReply | undefined>;
 
 /** Accumulator for one chunk-building pass. 청크 구성 한 패스의 누적 상태. */
 interface LegacyChunkAccumulator {
@@ -49,7 +49,7 @@ interface LegacySummarizeState {
   currentTokens: number;
   supaMemory: string;
   hypaChunks: string[];
-  lastId: JsonValue;
+  lastId: string;
 }
 
 /** Parameters for the hypa chunk retrieval step. hypa 청크 검색 단계의 매개변수. */
@@ -66,8 +66,8 @@ interface LegacyRetrievalParams {
 interface StoredLegacyMemory {
   supaMemory: string;
   hypaChunks: string[];
-  lastId: JsonValue;
-  hypaData: HypaMemoryRecord[];
+  lastId: string;
+  hypaData: LegacyMemoryRecord[];
   error: string | null;
 }
 
@@ -88,7 +88,7 @@ function legacyStringlizeChat(
 
 /** Removes punctuation characters used for subset comparison. 부분 문자열 비교에 쓰는 문장 부호를 제거하는 함수. */
 function stripHypaPunctuation(text: string): string {
-  return String(text).replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "");
+  return text.replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, "");
 }
 
 /** Checks that every list item exists in the available set. 목록 항목 전체가 사용 가능 집합에 있는지 확인하는 함수. */
@@ -157,13 +157,13 @@ function resetChunk(chunk: LegacyChunkAccumulator): void {
 async function* summarizeSupaMemory(
   state: LegacySummarizeState,
   plainCount: PlainCountFn,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   let result: string;
   try {
     result = yield* summarizeLegacy(state.supaMemory, state.config);
   } catch (error) {
-    return `SupaMemory: HTTP: ${error}`;
+    return `SupaMemory: HTTP: ${describeBoundaryError(error)}`;
   }
   state.currentTokens -= yield* plainCount(state.supaMemory);
   state.currentTokens += yield* plainCount(`${result}\n\n`);
@@ -177,7 +177,7 @@ async function* handleExhaustedChats(
   plainCount: PlainCountFn,
   beforeToken: number,
   pass: LegacyChunkPassState,
-): AsyncGenerator<HypaAction, "continue" | "break" | "error", unknown> {
+): AsyncGenerator<HypaAction, "continue" | "break" | "error", HypaActionReply | undefined> {
   await Promise.resolve();
   state.currentTokens = beforeToken;
   resetChunk(pass.chunk);
@@ -202,7 +202,7 @@ async function* runChunkPass(
   plainCount: PlainCountFn,
   beforeToken: number,
   pass: LegacyChunkPassState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   for (;;) {
     const cont = state.chats.at(pass.chunk.consumed);
@@ -234,13 +234,13 @@ async function* mergeChunkSummary(
   state: LegacySummarizeState,
   chunkText: string,
   plainCount: PlainCountFn,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   let result: string;
   try {
     result = yield* summarizeLegacy(chunkText, state.config);
   } catch (error) {
-    return `SupaMemory: HTTP: ${error}`;
+    return `SupaMemory: HTTP: ${describeBoundaryError(error)}`;
   }
   const resultTokens = yield* plainCount(`${result}\n\n`);
   const summaryLine = result.replace(/\n+/g, "\n");
@@ -251,7 +251,7 @@ async function* mergeChunkSummary(
     try {
       state.supaMemory = yield* summarizeLegacy(state.supaMemory, state.config);
     } catch (error) {
-      return `SupaMemory: HTTP: ${error}`;
+      return `SupaMemory: HTTP: ${describeBoundaryError(error)}`;
     }
     state.currentTokens -= yield* plainCount(oldSupa);
     state.currentTokens += yield* plainCount(state.supaMemory);
@@ -266,11 +266,11 @@ async function* mergeChunkSummary(
 /** Loops summarization until the chat fits the context window. 채팅이 컨텍스트 창에 맞을 때까지 요약 반복문. */
 async function* summarizeLegacyChats(
   state: LegacySummarizeState,
-): AsyncGenerator<HypaAction, string | null, unknown> {
+): AsyncGenerator<HypaAction, string | null, HypaActionReply | undefined> {
   await Promise.resolve();
   const plainCount: PlainCountFn = async function* (
     text: string,
-  ): AsyncGenerator<HypaAction, number, unknown> {
+  ): AsyncGenerator<HypaAction, number, HypaActionReply | undefined> {
     return (yield* tokenizeTexts([text]))[0];
   };
   while (state.currentTokens > state.maxContextTokens) {
@@ -322,19 +322,20 @@ function loadStoredLegacyMemory(
   // When legacy SupaMemory data is opened with Hypa enabled, the browser
   // implementation deliberately starts a fresh Hypa memory instead of
   // treating the old Supa blob as a Hypa record.
-  let json: JsonValue | null;
-  try {
-    json = parseJsonValue(JSON.parse(storedData.trim()));
-  } catch {
-    return { ...result, error: "hypaMemory: hypaMemory is not valid JSON" };
+  const parsedRecords = parseLegacyJsonArray(
+    storedData.trim(),
+    legacyMemoryDataSchema,
+  );
+  if (!parsedRecords.ok) {
+    if (parsedRecords.reason === "invalid_json") {
+      return { ...result, error: "hypaMemory: hypaMemory is not valid JSON" };
+    }
+    if (parsedRecords.reason === "not_array") {
+      return { ...result, error: "hypaMemory: hypaMemory isn't Array" };
+    }
+    return { ...result, error: "hypaMemory: hypaMemory has invalid records" };
   }
-  if (!Array.isArray(json)) {
-    return { ...result, error: "hypaMemory: hypaMemory isn't Array" };
-  }
-  const records = json.flatMap((item): HypaMemoryRecord[] => {
-    const record = parseJsonObject(item);
-    return record === null ? [{}] : [record];
-  });
+  const records = parsedRecords.data;
   let selected = -1;
   for (const [index, record] of records.entries()) {
     const chatIndex = chats.findIndex((chat) => chat.memo === record.id);
@@ -348,12 +349,10 @@ function loadStoredLegacyMemory(
     return { ...result, error: "hypaMemory: chat ID not found" };
   }
   const selectedRecord = records[selected];
-  result.supaMemory = toDisplayString(selectedRecord.supa);
-  result.hypaChunks = Array.isArray(selectedRecord.hypa)
-    ? selectedRecord.hypa.flatMap((value): string[] =>
-        typeof value === "string" && value.length > 1 ? [value] : [],
-      )
-    : [];
+  result.supaMemory = selectedRecord.supa;
+  result.hypaChunks = selectedRecord.hypa.filter(
+    (value) => value.length > 1,
+  );
   result.hypaData = records;
   return result;
 }
@@ -387,7 +386,7 @@ function dedupeRetrieveChunks(
 /** Retrieves relevant past events for the hypa chunks. hypa 청크에 관한 관련 과거 사건을 검색하는 제너레이터. */
 async function* retrieveHypaResult(
   params: LegacyRetrievalParams,
-): AsyncGenerator<HypaAction, { text: string; tokens: number }, unknown> {
+): AsyncGenerator<HypaAction, { text: string; tokens: number }, HypaActionReply | undefined> {
   const chunks = dedupeRetrieveChunks(
     params.hypaChunks,
     params.config,
@@ -414,7 +413,7 @@ async function* retrieveHypaResult(
     .map(([index]) => chunks[index])
     .slice(0, 3);
   if (selectedTexts.length === 0) return { text: "", tokens: 0 };
-  const hypaResult = `past events: ${selectedTexts}`;
+  const hypaResult = `past events: ${selectedTexts.join(",")}`;
   const [addedTokens = 0] = yield* tokenize([
     { role: "assistant", content: hypaResult, memo: "hypaMemory" },
   ]);
@@ -425,7 +424,7 @@ async function* retrieveHypaResult(
 export async function* runLegacy(
   request: HypaStartRequest,
   context: HypaExecutionContext,
-): AsyncGenerator<HypaAction, HypaRunResult, unknown> {
+): AsyncGenerator<HypaAction, HypaRunResult, HypaActionReply | undefined> {
   await Promise.resolve();
   const chats = request.chats.map((chat) => ({ ...chat }));
   const config = request.config;
@@ -490,7 +489,7 @@ export async function* runLegacy(
 /** Finalizes the legacy run after summarization. 요약 후 레거시 실행을 마무리하는 함수. */
 function finalizeLegacyRun(
   state: LegacySummarizeState,
-  hypaData: HypaMemoryRecord[],
+  hypaData: LegacyMemoryRecord[],
   hypaResult: string,
 ): HypaRunResult {
   state.chats.unshift({

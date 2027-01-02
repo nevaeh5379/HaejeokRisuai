@@ -1,11 +1,5 @@
-import {
-  writeFile,
-  BaseDirectory,
-  readFile,
-  mkdir,
-  remove,
-  readDir,
-} from "@tauri-apps/plugin-fs";
+import { readDir, remove } from "@tauri-apps/plugin-fs";
+import { BaseDirectory } from "@tauri-apps/plugin-fs";
 import { forageStorage } from "../../core/globalApi.svelte";
 import { isTauri } from "src/ts/core/platform";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -20,20 +14,17 @@ import {
 } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-import { commitChatMessages } from "../../storage/sql/messagePersistence";
-import { NodeStorage } from "../../storage/files/nodeStorage";
 import {
-  compress as fflateCompress,
-  decompress as fflateDecompress,
-} from "fflate";
+  commitChatMessages,
+  loadChatMessages,
+} from "../../storage/sql/messagePersistence";
+import { NodeStorage } from "../../storage/files/nodeStorage";
 import { alertClear, alertConfirm, alertWait } from "../../gui/alert";
 import { SvelteSet } from "svelte/reactivity";
 import * as m from "src/paraglide/messages";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import {
   coldStorageBackupDataSchema,
-  coldStorageChatRecordSchema,
-  coldStorageMessageListSchema,
   type ColdStorageBackupData,
 } from "./coldStorageSchemas";
 import {
@@ -43,7 +34,13 @@ import {
   listColdDataKeysFromDb,
   type ColdStorageDatabaseReference,
 } from "./coldstorageData";
+import {
+  getColdStorageItem,
+  restoreColdData,
+  setColdStorageItem,
+} from "../boundaries/coldStorage";
 
+export { getColdStorageItem, setColdStorageItem };
 export {
   coldStorageHeader,
   getColdStorageBackupKey,
@@ -54,7 +51,6 @@ export {
 } from "./coldstorageData";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
-const SHARED_TEXT_DECODER = new TextDecoder();
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -93,182 +89,6 @@ const GROUP_READ_KEYS: [keyof GroupChatFields, ...(keyof GroupChatFields)[]] =
 function getActiveNodeStorage(): NodeStorage | null {
   const storage = forageStorage.realStorage;
   return storage instanceof NodeStorage ? storage : null;
-}
-
-async function decompress(data: Uint8Array) {
-  return new Promise<Uint8Array>((resolve, reject) => {
-    fflateDecompress(data, (err, decompressed) => {
-      if (err) return reject(err);
-
-      resolve(decompressed);
-    });
-  });
-}
-
-async function decodeColdStorageValue(data: Uint8Array): Promise<unknown> {
-  const text = SHARED_TEXT_DECODER.decode(await decompress(data));
-  return JSON.parse(text);
-}
-
-async function readNodeColdStorageItem(
-  nodeStorage: NodeStorage,
-  key: string,
-): Promise<unknown | null> {
-  if (nodeStorage.sql.isEnabled()) {
-    return await nodeStorage.sql.coldStorage.get(key);
-  }
-
-  const f = await nodeStorage.getItem("coldstorage/" + key);
-  if (!f) return null;
-
-  return await decodeColdStorageValue(new Uint8Array(f));
-}
-
-async function readTauriColdStorageItem(key: string): Promise<unknown | null> {
-  const f = await readFile("./coldstorage/" + key + ".json", {
-    baseDir: BaseDirectory.AppData,
-  });
-  return await decodeColdStorageValue(new Uint8Array(f));
-}
-
-async function readOpfsColdStorageItem(key: string): Promise<unknown | null> {
-  const opfs = await navigator.storage.getDirectory();
-  const file = await opfs.getFileHandle("coldstorage_" + key + ".json");
-  const d = await file.getFile();
-  const buf = await d.arrayBuffer();
-  return await decodeColdStorageValue(new Uint8Array(buf));
-}
-
-export async function getColdStorageItem(
-  key: string,
-): Promise<unknown | null> {
-  const nodeStorage = getActiveNodeStorage();
-  if (nodeStorage) {
-    try {
-      return await readNodeColdStorageItem(nodeStorage, key);
-    } catch {
-      return null;
-    }
-  }
-
-  if (isTauri) {
-    try {
-      return await readTauriColdStorageItem(key);
-    } catch {
-      return null;
-    }
-  }
-
-  try {
-    return await readOpfsColdStorageItem(key);
-  } catch {
-    return null;
-  }
-}
-
-async function compressColdStorageValue(
-  value: unknown,
-): Promise<Uint8Array | null> {
-  try {
-    const json = JSON.stringify(value);
-    return await new Promise<Uint8Array>((resolve, reject) => {
-      fflateCompress(SHARED_TEXT_ENCODER.encode(json), (err, result) => {
-        if (err) return reject(err);
-
-        resolve(result);
-      });
-    });
-  } catch (error) {
-    console.error("Cold storage compression failed:", error);
-    return null;
-  }
-}
-
-async function writeSqlColdStorageItem(
-  nodeStorage: NodeStorage,
-  key: string,
-  value: unknown,
-): Promise<boolean> {
-  try {
-    await nodeStorage.sql.coldStorage.set(key, value);
-    return true;
-  } catch (error) {
-    console.error("Cold storage PostgreSQL write failed:", error);
-    return false;
-  }
-}
-
-async function writeNodeColdStorageItem(
-  nodeStorage: NodeStorage,
-  key: string,
-  compressed: Uint8Array,
-): Promise<boolean> {
-  try {
-    await nodeStorage.setItem("coldstorage/" + key, compressed);
-    return true;
-  } catch (error) {
-    console.error("Cold storage node write failed:", error);
-    return false;
-  }
-}
-
-async function writeTauriColdStorageItem(
-  key: string,
-  compressed: Uint8Array,
-): Promise<boolean> {
-  try {
-    await mkdir("./coldstorage", {
-      recursive: true,
-      baseDir: BaseDirectory.AppData,
-    });
-    await writeFile("./coldstorage/" + key + ".json", compressed, {
-      baseDir: BaseDirectory.AppData,
-    });
-    return true;
-  } catch (error) {
-    console.error("Cold storage Tauri write failed:", error);
-    return false;
-  }
-}
-
-async function writeOpfsColdStorageItem(
-  key: string,
-  compressed: Uint8Array,
-): Promise<boolean> {
-  try {
-    const opfs = await navigator.storage.getDirectory();
-    const file = await opfs.getFileHandle("coldstorage_" + key + ".json", {
-      create: true,
-    });
-    const writable = await file.createWritable();
-    await writable.write(new Uint8Array(compressed));
-    await writable.close();
-    return true;
-  } catch (error) {
-    console.error("Cold storage OPFS write failed:", error);
-    return false;
-  }
-}
-
-export async function setColdStorageItem(
-  key: string,
-  value: unknown,
-): Promise<boolean> {
-  console.log("setting cold storage item", key);
-
-  const nodeStorage = getActiveNodeStorage();
-  if (nodeStorage?.sql.isEnabled()) {
-    return await writeSqlColdStorageItem(nodeStorage, key, value);
-  }
-
-  const compressed = await compressColdStorageValue(value);
-  if (!compressed) return false;
-
-  if (nodeStorage) {
-    return await writeNodeColdStorageItem(nodeStorage, key, compressed);
-  }
-  if (isTauri) return await writeTauriColdStorageItem(key, compressed);
-  return await writeOpfsColdStorageItem(key, compressed);
 }
 
 async function listNodeColdStorageKeys(
@@ -505,28 +325,6 @@ export async function confirmIncompleteColdStorageOperation(
   return await alertConfirm(message);
 }
 
-function restoreColdData(
-  coldData: unknown,
-): { messages: Message[]; chatPatch: ChatUpdate } | null {
-  const messagesParsed = coldStorageMessageListSchema.safeParse(coldData);
-  if (messagesParsed.success) {
-    return {
-      messages: messagesParsed.data,
-      chatPatch: { lastDate: Date.now() },
-    };
-  }
-
-  const recordParsed = coldStorageChatRecordSchema.safeParse(coldData);
-  if (!recordParsed.success) return null;
-  const record = recordParsed.data;
-  const chatPatch: ChatUpdate = { lastDate: Date.now() };
-  if (record.hypaV2Data) chatPatch.hypaV2Data = record.hypaV2Data;
-  if (record.hypaV3Data) chatPatch.hypaV3Data = record.hypaV3Data;
-  if (record.scriptstate) chatPatch.scriptstate = record.scriptstate;
-  if (record.localLore) chatPatch.localLore = record.localLore;
-  return { messages: record.message, chatPatch };
-}
-
 /**
  * Restores cold-storage-backed messages when the first message of a chat is
  * only a cold-storage pointer.
@@ -558,9 +356,18 @@ export async function restoreColdStorageMessagesIfNeeded(
   return {
     messages: [
       {
+        chatId: crypto.randomUUID(),
+        illustrations: [],
         time: Date.now(),
         data: `[Cold storage data could not be loaded. Key: ${coldDataKey}]`,
         role: "char",
+        saying: "",
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       },
     ],
     chatPatch: { lastDate: Date.now() },
@@ -583,16 +390,15 @@ function collectMessageIds(messages: Message[]): string[] {
  * otherwise a bounded recent window is loaded.
  */
 export async function preLoadChat(
-  options: { full?: boolean; generation?: boolean } = {},
+  options?: { full?: boolean; generation?: boolean },
 ) {
+  void options;
   const chatId = activeSelection.chatId;
   if (!chatId || !hasSqlStorage()) return;
 
   try {
     const sql = await getSqlStorage();
-    const messages = await sql.message.list(chatId, {
-      mode: options.full ? "full" : "generation",
-    });
+    const messages = await loadChatMessages(sql, chatId);
     const { messages: restoredMessages, chatPatch } =
       await restoreColdStorageMessagesIfNeeded(messages);
     if (chatPatch) {
@@ -638,7 +444,7 @@ export async function loadChatDataForTarget(
           .catch(() => null),
       ),
     sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
-    sql.message.list(chatId, { mode: "full" }).catch((): Message[] => []),
+    loadChatMessages(sql, chatId).catch((): Message[] => []),
   ]);
   if (!chatFields) return null;
 

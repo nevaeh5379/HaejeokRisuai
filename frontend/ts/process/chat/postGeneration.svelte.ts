@@ -2,6 +2,7 @@ import { get } from "svelte/store";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { CharEmotion } from "../../character/stores.svelte";
 import { tokenizeNum } from "../../tokenizer/tokenizer";
 import * as m from "src/paraglide/messages";
@@ -167,7 +168,7 @@ function handleModelEmotionResponse(
   try {
     commitEmotionFromText(context.currentChar, context.state, response.result);
   } catch (error) {
-    context.throwError(m.errors_httpError() + `${error}`);
+    context.throwError(m.errors_httpError() + String(error));
   }
 }
 
@@ -195,7 +196,7 @@ async function buildImageGenerationTranscript() {
   const chatId = activeSelection.chatId;
   if (!chatId) return "";
   const sql = await getSqlStorage();
-  const messages = await sql.message.list(chatId, { mode: "full" });
+  const messages = await loadChatMessages(sql, chatId);
   let transcript = "";
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === "char") {

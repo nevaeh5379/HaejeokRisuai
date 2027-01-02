@@ -356,12 +356,10 @@ const droppedAssetIndicesSchema = z.array(z.number());
  */
 export function parseDroppedAssetIndices(encoded: string): number[] | null {
   try {
-    const parsed: unknown = JSON.parse(encoded);
-    const result = droppedAssetIndicesSchema.safeParse(parsed);
+    const result = droppedAssetIndicesSchema.safeParse(JSON.parse(encoded));
     if (!result.success) return null;
     return result.data.filter((index) => Number.isInteger(index));
-  } catch (error) {
-    console.error("Failed to parse dropped asset indices", error);
+  } catch {
     return null;
   }
 }

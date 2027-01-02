@@ -98,8 +98,8 @@ async function signJwt(
 
 async function readTokenError(response: Response): Promise<string> {
   try {
-    const errorData: unknown = await response.json();
-    return JSON.stringify(errorData);
+    const text = await response.text();
+    return text || response.status.toString();
   } catch {
     return response.status.toString();
   }
@@ -118,8 +118,7 @@ async function fetchGoogleAccessToken(jwt: string): Promise<string> {
     throw new Error(`Failed to refresh google access token: ${errorText}`);
   }
 
-  const data: unknown = await response.json();
-  const parsed = vertexTokenResponseSchema.safeParse(data);
+  const parsed = vertexTokenResponseSchema.safeParse(await response.json());
   const token = parsed.success ? parsed.data.access_token : undefined;
   if (!token) throw new Error("No google access token in the response");
   return token;

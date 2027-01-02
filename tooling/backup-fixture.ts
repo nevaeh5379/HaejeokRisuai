@@ -17,6 +17,7 @@ import { Packr } from "msgpackr";
 import { createBackupContainerEntryHeader } from "@risuai/backup-core/container/stream";
 import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/container/entryPolicy";
 import { LEGACY_COMPRESSED_DATABASE_HEADER_BYTES } from "@risuai/backup-core/format/legacyHeaders";
+import type { PromptSettings } from "@risuai/protocol/domain/promptTypes.ts";
 
 export const COMPRESSED_HEADER = Buffer.from(
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
@@ -95,7 +96,7 @@ export function frameBackupEntry(entry: BackupEntry): Buffer {
   ]);
 }
 
-export function encodeFixtureDatabase(database: unknown): Buffer {
+export function encodeFixtureDatabase(database: FixtureBackupDatabase): Buffer {
   const packr = new Packr({ useRecords: false });
   const packed = packr.encode(database);
   return Buffer.concat([COMPRESSED_HEADER, deflateSync(packed)]);
@@ -124,7 +125,7 @@ export interface FixtureBackupDatabase {
   autoSuggestPrompt?: string;
   translatorPrompt?: string;
   instructChatTemplate?: string;
-  promptSettings?: unknown;
+  promptSettings?: PromptSettings;
   formatVersion?: number;
 }
 
@@ -144,31 +145,108 @@ export interface TestLocalBackupOptions {
   paddingAssetKey?: string;
 }
 
-export function buildTestLocalBackup(
-  options: TestLocalBackupOptions = {},
-): Buffer {
-  // 1x1 transparent PNG (smallest valid PNG, 67 bytes).
-  const tinyPng = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-    "base64",
-  );
-  const characterId =
-    options.characterId ?? "aaaaaaaa-1111-4222-8333-444444444444";
-  const chatId = options.chatId ?? "bbbbbbbb-1111-4222-8333-444444444444";
-  const characterName = options.characterName ?? "Fixture Bot";
-  const paddingAssetBytes = options.paddingAssetBytes ?? 0;
-  const paddingAssetKey = options.paddingAssetKey ?? "assets/e2e-padding.bin";
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+const DEFAULT_CHARACTER_ID = "aaaaaaaa-1111-4222-8333-444444444444";
+const DEFAULT_CHAT_ID = "bbbbbbbb-1111-4222-8333-444444444444";
+const MAX_PADDING_ASSET_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Validates and returns the requested padding asset byte size.
+ * 요청된 패딩 자산 바이트 크기를 검증하고 반환함.
+ *
+ * @param paddingAssetBytes - Requested padding asset size in bytes. 요청된 패딩 자산 크기(바이트).
+ * @returns Validated byte count. 검증된 바이트 수.
+ */
+function assertPaddingAssetSize(paddingAssetBytes: number): number {
   if (
     !Number.isSafeInteger(paddingAssetBytes) ||
     paddingAssetBytes < 0 ||
-    paddingAssetBytes > 16 * 1024 * 1024
+    paddingAssetBytes > MAX_PADDING_ASSET_BYTES
   ) {
     throw new TypeError(
       "Fixture padding asset size must be between 0 and 16 MiB",
     );
   }
+  return paddingAssetBytes;
+}
 
-  const database: FixtureBackupDatabase = {
+/**
+ * Builds the default fixture character with one sample chat.
+ * 샘플 채팅 하나를 포함한 기본 픽스처 캐릭터를 생성함.
+ *
+ * @param characterId - Character identifier. 캐릭터 식별자.
+ * @param chatId - Chat identifier. 채팅 식별자.
+ * @param characterName - Display name for the character. 캐릭터 표시 이름.
+ * @returns Populated fixture character. 채워진 픽스처 캐릭터.
+ */
+function createFixtureCharacter(
+  characterId: string,
+  chatId: string,
+  characterName: string,
+): FixtureCharacter {
+  return {
+    chaId: characterId,
+    type: "character",
+    name: characterName,
+    image: "assets/test-fixture-bot.png",
+    firstMessage: "Fixture greeting",
+    description: "A character created by the e2e fixture builder.",
+    personality: "",
+    scenario: "",
+    creatorNotes: "",
+    systemPrompt: "",
+    postHistoryInstructions: "",
+    alternativeGreetings: [],
+    tags: ["e2e"],
+    creator: "e2e",
+    chub: { active: false },
+    bias: [],
+    virtualMemory: [{ title: "note", content: "" }],
+    customScripts: [],
+    loreBooks: [],
+    totalChatLore: [],
+    defaultPrompt: "",
+    utilityPrompt: "",
+    uiDisplayName: "",
+    emotionImages: [],
+    customBackground: "",
+    dataSource: "e2e",
+    chats: [
+      {
+        id: chatId,
+        name: "Fixture Chat",
+        message: [
+          {
+            chatId: "m1",
+            role: "user",
+            data: "Restore test message from the fixture.",
+          },
+          { chatId: "m2", role: "char", data: "Fixture greeting" },
+        ],
+        note: "",
+        lastDate: Date.now(),
+      },
+    ],
+  };
+}
+
+/**
+ * Builds the deterministic database object stored in a local backup fixture.
+ * 로컬 백업 픽스처에 저장할 결정적 데이터베이스 객체를 구성함.
+ *
+ * @param options - Optional fixture identifiers and names. 선택적 픽스처 식별자 및 이름.
+ * @returns Fixture backup database payload. 픽스처 백업 데이터베이스 페이로드.
+ */
+function createFixtureDatabase(
+  options: TestLocalBackupOptions,
+): FixtureBackupDatabase {
+  const characterId = options.characterId ?? DEFAULT_CHARACTER_ID;
+  const chatId = options.chatId ?? DEFAULT_CHAT_ID;
+  const characterName = options.characterName ?? "Fixture Bot";
+  return {
     username: "Backup Tester",
     userIcon: "assets/test-user-icon.png",
     didFirstSetup: true,
@@ -183,89 +261,46 @@ export function buildTestLocalBackup(
       },
     ],
     selectedPersona: 0,
-    characters: [
-      {
-        chaId: characterId,
-        type: "character",
-        name: characterName,
-        image: "assets/test-fixture-bot.png",
-        firstMessage: "Fixture greeting",
-        description: "A character created by the e2e fixture builder.",
-        personality: "",
-        scenario: "",
-        creatorNotes: "",
-        systemPrompt: "",
-        postHistoryInstructions: "",
-        alternativeGreetings: [],
-        tags: ["e2e"],
-        creator: "e2e",
-        chub: { active: false },
-        bias: [],
-        virtualMemory: [{ title: "note", content: "" }],
-        customScripts: [],
-        loreBooks: [],
-        totalChatLore: [],
-        defaultPrompt: "",
-        utilityPrompt: "",
-        uiDisplayName: "",
-        emotionImages: [],
-        customBackground: "",
-        dataSource: "e2e",
-        chats: [
-          {
-            id: chatId,
-            name: "Fixture Chat",
-            message: [
-              {
-                chatId: "m1",
-                role: "user",
-                data: "Restore test message from the fixture.",
-              },
-              { chatId: "m2", role: "char", data: "Fixture greeting" },
-            ],
-            note: "",
-            lastDate: Date.now(),
-          },
-        ],
-      },
-    ],
+    characters: [createFixtureCharacter(characterId, chatId, characterName)],
     characterOrder: [characterId],
     botPresets: [{ name: "Fixture Preset", temperature: 0.8 }],
     botPresetsId: 0,
   };
+}
 
-  const paddingAsset =
-    paddingAssetBytes > 0 ? Buffer.allocUnsafe(paddingAssetBytes) : null;
-  if (paddingAsset) {
-    for (let index = 0; index < paddingAsset.length; index++) {
-      paddingAsset[index] = index % 251;
-    }
+/**
+ * Allocates a deterministic padding buffer when a positive size is requested.
+ * 양수 크기가 요청된 경우 결정적 패딩 버퍼를 할당함.
+ *
+ * @param paddingAssetBytes - Padding asset size in bytes. 패딩 자산 크기(바이트).
+ * @returns Allocated buffer or null when zero bytes are requested. 할당된 버퍼 또는 0바이트일 때 null.
+ */
+function createPaddingAsset(paddingAssetBytes: number): Buffer | null {
+  if (paddingAssetBytes <= 0) return null;
+  const buffer = Buffer.allocUnsafe(paddingAssetBytes);
+  for (let index = 0; index < buffer.length; index++) {
+    buffer[index] = index % 251;
   }
+  return buffer;
+}
 
-  const packr = new Packr({ useRecords: false });
+export function buildTestLocalBackup(
+  options: TestLocalBackupOptions = {},
+): Buffer {
+  const paddingAssetBytes = assertPaddingAssetSize(
+    options.paddingAssetBytes ?? 0,
+  );
+  const paddingAssetKey = options.paddingAssetKey ?? "assets/e2e-padding.bin";
+  const database = createFixtureDatabase(options);
+  const paddingAsset = createPaddingAsset(paddingAssetBytes);
+
   const entries: BackupEntry[] = [
-    {
-      name: "assets/test-fixture-bot.png",
-      data: tinyPng,
-    },
-    {
-      name: "assets/test-user-icon.png",
-      data: tinyPng,
-    },
-    ...(paddingAsset
-      ? [
-          {
-            name: paddingAssetKey,
-            data: paddingAsset,
-          },
-        ]
-      : []),
+    { name: "assets/test-fixture-bot.png", data: TINY_PNG },
+    { name: "assets/test-user-icon.png", data: TINY_PNG },
+    ...(paddingAsset ? [{ name: paddingAssetKey, data: paddingAsset }] : []),
     {
       name: LEGACY_DATABASE_ENTRY_NAME,
-      data: Buffer.concat([
-        COMPRESSED_HEADER,
-        deflateSync(packr.encode(database)),
-      ]),
+      data: encodeFixtureDatabase(database),
     },
   ];
 

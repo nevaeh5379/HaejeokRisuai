@@ -31,8 +31,8 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "NativeUpdater")
 public class NativeUpdaterPlugin extends Plugin {
-    private static final String UPDATE_MANIFEST_URL =
-        "https://github.com/nevaeh5379/HaejeokRisuai/releases/latest/download/android-update.json";
+    private static final String UPDATE_MANIFEST_BASE =
+        "https://github.com/nevaeh5379/HaejeokRisuai/releases/download/";
     private static final int BUFFER_SIZE = 256 * 1024;
     private static final int MAX_MANIFEST_BYTES = 256 * 1024;
     private static final long MAX_APK_BYTES = 512L * 1024L * 1024L;
@@ -45,7 +45,7 @@ public class NativeUpdaterPlugin extends Plugin {
     public void check(PluginCall call) {
         executor.execute(() -> {
             try {
-                UpdateManifest update = fetchManifest();
+                UpdateManifest update = fetchManifest(call);
                 long currentCode = getCurrentVersionCode();
                 JSObject result = new JSObject();
                 result.put("available", update.versionCode > currentCode);
@@ -63,7 +63,7 @@ public class NativeUpdaterPlugin extends Plugin {
     public void downloadAndInstall(PluginCall call) {
         executor.execute(() -> {
             try {
-                UpdateManifest update = fetchManifest();
+                UpdateManifest update = fetchManifest(call);
                 if (update.versionCode <= getCurrentVersionCode()) {
                     call.reject("The installed version is already up to date");
                     return;
@@ -123,8 +123,12 @@ public class NativeUpdaterPlugin extends Plugin {
         }
     }
 
-    private UpdateManifest fetchManifest() throws Exception {
-        HttpURLConnection connection = openConnection(UPDATE_MANIFEST_URL);
+    private UpdateManifest fetchManifest(PluginCall call) throws Exception {
+        String tag = call.getString("tag");
+        if (tag == null || !tag.matches("b[0-9]+|v[0-9]{2}[.]([1-9]|1[0-2])[.][1-9][0-9]*")) {
+            throw new IllegalArgumentException("Invalid release tag");
+        }
+        HttpURLConnection connection = openConnection(UPDATE_MANIFEST_BASE + tag + "/android-update.json");
         try {
             long declaredLength = connection.getContentLengthLong();
             if (declaredLength > MAX_MANIFEST_BYTES) {

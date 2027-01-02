@@ -118,7 +118,7 @@
 
                 <div>
                     <label for="setting-theme-select" class="block text-xs font-medium text-textcolor/90 mb-1.5">테마 프리셋</label>
-                    <SelectInput id="setting-theme-select" value={settings.theme} size="sm" onchange={(e) => onChange('theme', parseThemeKey(readEventValue(e)))}>
+                    <SelectInput id="setting-theme-select" value={settings.theme} size="sm" onchange={(e: Event) => onChange('theme', parseThemeKey(readEventValue(e)))}>
                         {#each Object.entries(THEMES) as [key, info] (key)}
                             <option value={key}>{info.name}</option>
                         {/each}
@@ -184,7 +184,7 @@
 
                     <div>
                         <label for="setting-header-layout" class="block text-xs font-medium text-textcolor/90 mb-1.5">헤더 레이아웃</label>
-                        <SelectInput id="setting-header-layout" value={settings.headerLayout} size="sm" onchange={(e) => onChange('headerLayout', selectOptionValue(readEventValue(e), HEADER_LAYOUT_OPTIONS, settings.headerLayout))}>
+                        <SelectInput id="setting-header-layout" value={settings.headerLayout} size="sm" onchange={(e: Event) => onChange('headerLayout', selectOptionValue(readEventValue(e), HEADER_LAYOUT_OPTIONS, settings.headerLayout))}>
                             {#each HEADER_LAYOUT_OPTIONS as opt (opt.value)}
                                 <option value={opt.value}>{opt.label}</option>
                             {/each}
@@ -252,7 +252,7 @@
 
                 <div class="border-t border-darkborderc/60 pt-3">
                     <label for="setting-avatar-shape" class="block text-xs font-medium text-textcolor/90 mb-1.5">아바타 모양</label>
-                    <SelectInput id="setting-avatar-shape" value={settings.avatarShape} size="sm" onchange={(e) => onChange('avatarShape', selectOptionValue(readEventValue(e), AVATAR_SHAPE_OPTIONS, settings.avatarShape))}>
+                    <SelectInput id="setting-avatar-shape" value={settings.avatarShape} size="sm" onchange={(e: Event) => onChange('avatarShape', selectOptionValue(readEventValue(e), AVATAR_SHAPE_OPTIONS, settings.avatarShape))}>
                         {#each AVATAR_SHAPE_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -327,7 +327,7 @@
 
                 <div>
                     <label for="setting-img-format" class="block text-xs font-medium text-textcolor/90 mb-1.5">이미지 포맷</label>
-                    <SelectInput id="setting-img-format" value={settings.imageFormat} size="sm" onchange={(e) => onChange('imageFormat', selectOptionValue(readEventValue(e), IMAGE_FORMAT_OPTIONS, settings.imageFormat))}>
+                    <SelectInput id="setting-img-format" value={settings.imageFormat} size="sm" onchange={(e: Event) => onChange('imageFormat', selectOptionValue(readEventValue(e), IMAGE_FORMAT_OPTIONS, settings.imageFormat))}>
                         {#each IMAGE_FORMAT_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -336,7 +336,7 @@
 
                 <div>
                     <label for="setting-img-resolution" class="block text-xs font-medium text-textcolor/90 mb-1.5">캡처 해상도 배율</label>
-                    <SelectInput id="setting-img-resolution" value={resolutionValue} size="sm" onchange={(e) => {
+                    <SelectInput id="setting-img-resolution" value={resolutionValue} size="sm" onchange={(e: Event) => {
                         const v = readEventValue(e)
                         onChange('imageResolution', v === 'auto' ? 'auto' : Number(v))
                     }}>
@@ -348,7 +348,7 @@
 
                 <div>
                     <label for="setting-split-image" class="block text-xs font-medium text-textcolor/90 mb-1.5">긴 로그 분할 방식</label>
-                    <SelectInput id="setting-split-image" value={settings.splitImage} size="sm" onchange={(e) => onChange('splitImage', selectOptionValue(readEventValue(e), SPLIT_IMAGE_OPTIONS, settings.splitImage))}>
+                    <SelectInput id="setting-split-image" value={settings.splitImage} size="sm" onchange={(e: Event) => onChange('splitImage', selectOptionValue(readEventValue(e), SPLIT_IMAGE_OPTIONS, settings.splitImage))}>
                         {#each SPLIT_IMAGE_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -358,7 +358,7 @@
 
                 <div>
                     <label for="setting-max-image-height" class="block text-xs font-medium text-textcolor/90 mb-1.5">조각당 최대 높이 (px)</label>
-                    <NumberInput id="setting-max-image-height" value={settings.maxImageHeight} size="sm" min={1000} onChange={(e) => onChange('maxImageHeight', Math.max(1000, readEventNumber(e) || 10000))} fullwidth />
+                    <NumberInput id="setting-max-image-height" value={settings.maxImageHeight} size="sm" min={1000} onChange={(e: Event) => onChange('maxImageHeight', Math.max(1000, readEventNumber(e) || 10000))} fullwidth />
                 </div>
 
                 <div class="border-t border-darkborderc/60 pt-2.5">
@@ -372,12 +372,12 @@
 
                 <div>
                     <label for="setting-preview-width" class="block text-xs font-medium text-textcolor/90 mb-1.5">미리보기 너비 (px)</label>
-                    <NumberInput id="setting-preview-width" value={settings.previewWidth} size="sm" min={320} onChange={(e) => onChange('previewWidth', Math.max(320, readEventNumber(e) || 800))} fullwidth />
+                    <NumberInput id="setting-preview-width" value={settings.previewWidth} size="sm" min={320} onChange={(e: Event) => onChange('previewWidth', Math.max(320, readEventNumber(e) || 800))} fullwidth />
                 </div>
 
                 <div>
                     <label for="setting-preview-font-size" class="block text-xs font-medium text-textcolor/90 mb-1.5">기본 글꼴 크기 (px)</label>
-                    <NumberInput id="setting-preview-font-size" value={settings.previewFontSize} size="sm" min={10} onChange={(e) => onChange('previewFontSize', Math.max(10, readEventNumber(e) || 16))} fullwidth />
+                    <NumberInput id="setting-preview-font-size" value={settings.previewFontSize} size="sm" min={10} onChange={(e: Event) => onChange('previewFontSize', Math.max(10, readEventNumber(e) || 16))} fullwidth />
                 </div>
             </div>
 
@@ -395,7 +395,7 @@
                 <div class="border-t border-darkborderc/60 pt-3 space-y-3">
                     <div>
                         <label for="setting-html-scale-mode" class="block text-xs font-medium text-textcolor/90 mb-1.5">HTML 스케일 모드</label>
-                        <SelectInput id="setting-html-scale-mode" value={settings.htmlScaleMode} size="sm" onchange={(e) => onChange('htmlScaleMode', selectOptionValue(readEventValue(e), SCALE_MODE_OPTIONS, settings.htmlScaleMode))}>
+                        <SelectInput id="setting-html-scale-mode" value={settings.htmlScaleMode} size="sm" onchange={(e: Event) => onChange('htmlScaleMode', selectOptionValue(readEventValue(e), SCALE_MODE_OPTIONS, settings.htmlScaleMode))}>
                             {#each SCALE_MODE_OPTIONS as opt (opt.value)}
                                 <option value={opt.value}>{opt.label}</option>
                             {/each}
@@ -426,7 +426,7 @@
 
                 <div>
                     <label for="setting-image-align" class="block text-xs font-medium text-textcolor/90 mb-1.5">정렬</label>
-                    <SelectInput id="setting-image-align" value={settings.imageAlign ?? 'left'} size="sm" onchange={(e) => onChange('imageAlign', selectOptionValue(readEventValue(e), IMAGE_ALIGN_OPTIONS, settings.imageAlign ?? 'left'))}>
+                    <SelectInput id="setting-image-align" value={settings.imageAlign ?? 'left'} size="sm" onchange={(e: Event) => onChange('imageAlign', selectOptionValue(readEventValue(e), IMAGE_ALIGN_OPTIONS, settings.imageAlign ?? 'left'))}>
                         {#each IMAGE_ALIGN_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -435,7 +435,7 @@
 
                 <div>
                     <label for="setting-image-style" class="block text-xs font-medium text-textcolor/90 mb-1.5">프레임 스타일</label>
-                    <SelectInput id="setting-image-style" value={settings.imageStyle ?? 'none'} size="sm" onchange={(e) => onChange('imageStyle', selectOptionValue(readEventValue(e), IMAGE_STYLE_OPTIONS, settings.imageStyle ?? 'none'))}>
+                    <SelectInput id="setting-image-style" value={settings.imageStyle ?? 'none'} size="sm" onchange={(e: Event) => onChange('imageStyle', selectOptionValue(readEventValue(e), IMAGE_STYLE_OPTIONS, settings.imageStyle ?? 'none'))}>
                         {#each IMAGE_STYLE_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -464,7 +464,7 @@
                         <div class="space-y-2.5 bg-darkbutton/40 p-3 rounded-lg border border-darkborderc/80">
                             <div>
                                 <label for="setting-crop-ratio" class="block text-[11px] font-medium text-textcolor/90 mb-1">크롭 비율</label>
-                                <SelectInput id="setting-crop-ratio" value={settings.imageCropAspectRatio ?? 'original'} size="sm" onchange={(e) => onChange('imageCropAspectRatio', selectOptionValue(readEventValue(e), CROP_ASPECT_RATIO_OPTIONS, settings.imageCropAspectRatio ?? 'original'))}>
+                                <SelectInput id="setting-crop-ratio" value={settings.imageCropAspectRatio ?? 'original'} size="sm" onchange={(e: Event) => onChange('imageCropAspectRatio', selectOptionValue(readEventValue(e), CROP_ASPECT_RATIO_OPTIONS, settings.imageCropAspectRatio ?? 'original'))}>
                                     {#each CROP_ASPECT_RATIO_OPTIONS as opt (opt.value)}
                                         <option value={opt.value}>{opt.label}</option>
                                     {/each}
@@ -481,7 +481,7 @@
                             {#if settings.imageCropAspectRatio === 'custom'}
                                 <div>
                                     <label for="setting-crop-height" class="block text-[11px] font-medium text-textcolor/90 mb-1">사용자 지정 세로 배율</label>
-                                    <NumberInput id="setting-crop-height" value={settings.imageCropHeight ?? 1} size="sm" min={0.5} onChange={(e) => onChange('imageCropHeight', readEventNumber(e) || 1)} fullwidth />
+                                    <NumberInput id="setting-crop-height" value={settings.imageCropHeight ?? 1} size="sm" min={0.5} onChange={(e: Event) => onChange('imageCropHeight', readEventNumber(e) || 1)} fullwidth />
                                 </div>
                             {/if}
                         </div>

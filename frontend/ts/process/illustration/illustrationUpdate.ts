@@ -7,8 +7,6 @@ import {
 } from "@risuai/protocol/src/illustrationRunner.ts";
 import type { IllustrationTarget } from "@risuai/protocol/src/illustration.ts";
 import { loadChatDataForTarget } from "../coldstorage/coldstorage.svelte";
-import { mutateSqlMessage } from "../../storage/sql/sqlCommitCoordinator";
-import { sqlMessageData } from "../../storage/sql/sqlCommit";
 import { safeStructuredClone } from "../../util/polyfill";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type { Message } from "@risuai/protocol/domain/database.ts";
@@ -21,6 +19,83 @@ export type IllustrationChat = ChatFields & { message: Message[] };
 export interface ResolvedIllustrationTarget {
   char: CharacterFields;
   chat: IllustrationChat;
+}
+
+/**
+ * Lightweight character illustration settings paired with chat existence check.
+ * 채팅 존재 여부 확인과 함께 조회한 경량 캐릭터 삽화 설정.
+ */
+export interface ResolvedIllustrationChar {
+  illustration: CharacterFields["illustration"];
+}
+
+/**
+ * Single located message along with its chat's active branch identifier.
+ * 채팅의 활성 브랜치 식별자와 함께 찾은 단일 메시지.
+ */
+export interface LocatedTargetMessage {
+  message: Message;
+  activeBranchId: string | undefined;
+}
+
+const TARGET_MESSAGE_PAGE_SIZE = 50;
+
+/**
+ * Reads only the character's illustration configuration and verifies the target
+ * chat exists without loading any messages.
+ * 메시지를 전혀 불러오지 않고 캐릭터의 삽화 설정과 대상 채팅의 존재 여부만 조회함.
+ *
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param target - Character and chat identifiers. 캐릭터 및 채팅 식별자.
+ * @returns Character illustration settings, or null for groups or missing targets. 캐릭터 삽화 설정, 그룹이거나 대상이 없으면 null.
+ */
+export async function resolveTargetIllustrationSettings(
+  storage: SqlStorage,
+  target: Pick<IllustrationTarget, "characterId" | "chatId">,
+): Promise<ResolvedIllustrationChar | null> {
+  const [char, chat] = await Promise.all([
+    storage.character
+      .read(target.characterId, "illustration")
+      .catch(() => null),
+    storage.chat.read(target.chatId, "id").catch(() => null),
+  ]);
+  if (!char || !chat) return null;
+  return { illustration: char.illustration };
+}
+
+/**
+ * Locates a single target message via bounded `message.page` reads instead of
+ * hydrating the entire conversation with `message.list`.
+ * `message.list`로 전체 대화를 적재하는 대신 제한된 `message.page` 조회로
+ * 단일 대상 메시지를 찾음.
+ *
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param target - Character, chat, and message identifiers. 캐릭터·채팅·메시지 식별자.
+ * @returns Located message and active branch ID, or null if absent. 찾은 메시지와 활성 브랜치 ID, 없으면 null.
+ */
+export async function readTargetMessage(
+  storage: SqlStorage,
+  target: Pick<IllustrationTarget, "characterId" | "chatId" | "messageId">,
+): Promise<LocatedTargetMessage | null> {
+  const [char, chat] = await Promise.all([
+    storage.character.read(target.characterId, "name").catch(() => null),
+    storage.chat.read(target.chatId, "activeBranchId").catch(() => null),
+  ]);
+  if (!char || !chat) return null;
+  let before: number | undefined;
+  for (;;) {
+    const page = await storage.message.page(
+      target.chatId,
+      before,
+      TARGET_MESSAGE_PAGE_SIZE,
+    );
+    const found = page.messages.find((entry) => entry.chatId === target.messageId);
+    if (found) {
+      return { message: found, activeBranchId: chat.activeBranchId };
+    }
+    if (!page.hasMore || page.offset <= 0) return null;
+    before = page.offset;
+  }
 }
 
 interface UpdateValidation {
@@ -82,31 +157,32 @@ function isUpdateInvalidated(validation: UpdateValidation): boolean {
   return !latestMessage || latestMessage.data !== originalData;
 }
 
-function buildUpdateOutcome(
-  target: IllustrationTarget,
-  position: number,
-  record: IllustrationRecord,
-  originalData: string,
-) {
-  return {
-    commit: {
-      baseRevision: 0,
-      root: { upserts: [], deletes: [] },
-      characters: [],
-      chats: [],
-      chatManifests: [],
-      messages: [
-        {
-          id: target.messageId,
-          chatId: target.chatId,
-          position,
-          data: sqlMessageData(record.message),
-        },
-      ],
-      messageManifests: [],
+function cloneTargetMessage(
+  resident: Message | undefined,
+  stored: {
+    chatId?: string;
+    illustrations?: Message["illustrations"];
+    role: Message["role"];
+    data: string;
+  },
+  messageId: string,
+): Message {
+  return safeStructuredClone(
+    resident ?? {
+      chatId: stored.chatId ?? messageId,
+      illustrations: stored.illustrations ?? [],
+      role: stored.role,
+      data: stored.data,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     },
-    result: { ...record, originalData },
-  };
+  );
 }
 
 async function prepareIllustrationUpdate(
@@ -127,10 +203,8 @@ async function prepareIllustrationUpdate(
   const resident = resolved.chat.message.find(
     (message) => message.chatId === target.messageId,
   );
-  const message: Message = safeStructuredClone(
-    resident ?? stored.message,
-  );
-  const item = message.illustrations?.find(
+  const message = cloneTargetMessage(resident, stored.message, target.messageId);
+  const item = message.illustrations.find(
     (illustration) => illustration.id === target.illustrationId,
   );
   if (!item) return null;
@@ -156,7 +230,7 @@ async function prepareIllustrationUpdate(
   ) {
     return null;
   }
-  return buildUpdateOutcome(target, stored.position, record, originalData);
+  return { ...record, originalData };
 }
 
 async function mirrorUpdatedResident(
@@ -168,7 +242,7 @@ async function mirrorUpdatedResident(
     (message) => message.chatId === target.messageId,
   );
   if (!resident) return;
-  const residentItem = resident.illustrations?.find(
+  const residentItem = resident.illustrations.find(
     (illustration) => illustration.id === target.illustrationId,
   );
   if (
@@ -178,7 +252,7 @@ async function mirrorUpdatedResident(
     return;
   }
   resident.data = result.message.data;
-  resident.illustrations = result.message.illustrations;
+  resident.illustrations = result.message.illustrations ?? [];
 }
 
 /**
@@ -200,9 +274,30 @@ export async function update(
   change: (record: IllustrationRecord) => void,
 ) {
   const storage = await getSqlStorage();
-  const result = await mutateSqlMessage(storage, () =>
-    prepareIllustrationUpdate(storage, target, version, change),
-  );
-  if (result) await mirrorUpdatedResident(target, version, result);
-  return result;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { revision } = await storage.getState();
+    const result = await prepareIllustrationUpdate(storage, target, version, change);
+    if (!result) return null;
+    try {
+      await storage.message.update(target.messageId, {
+        data: result.message.data,
+        illustrations: result.message.illustrations,
+      }, revision);
+    } catch (error) {
+      if (error instanceof Error && isRevisionConflict(error) && attempt < 4) continue;
+      throw error;
+    }
+    await mirrorUpdatedResident(target, version, result);
+    return result;
+  }
+  return null;
+}
+
+/** Recognizes local and remote revision conflicts. 로컬 및 원격 리비전 충돌을 식별한다. */
+function isRevisionConflict(error: Error): boolean {
+  return (
+        "currentRevision" in error ||
+        ("data" in error && error.data !== null && typeof error.data === "object" &&
+          "code" in error.data && error.data.code === "CONFLICT")
+      );
 }

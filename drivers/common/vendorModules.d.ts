@@ -6,9 +6,21 @@
  */
 
 declare module "pg" {
+  /** Bind parameter accepted by `pg` queries. `pg` 쿼리가 허용하는 바인드 매개변수. */
+  export type PgBindValue =
+    | string
+    | number
+    | boolean
+    | bigint
+    | Uint8Array
+    | Date
+    | null
+    | undefined
+    | object;
+
   /** Result of a `pg` query. `pg` 쿼리 결과. */
   export interface QueryResult {
-    rows: import("../../shared/protocol/json.ts").JsonObject[];
+    rows: ReadonlyArray<object>;
     rowCount?: number | null;
     command?: string;
   }
@@ -17,7 +29,7 @@ declare module "pg" {
   export interface PoolClient {
     query(
       text: string,
-      values?: readonly import("../../shared/protocol/json.ts").SqlBindValue[],
+      values?: ReadonlyArray<PgBindValue>,
     ): Promise<QueryResult>;
     release(): void;
   }
@@ -37,7 +49,7 @@ declare module "pg" {
     connect(): Promise<PoolClient>;
     query(
       text: string,
-      values?: readonly import("../../shared/protocol/json.ts").SqlBindValue[],
+      values?: ReadonlyArray<PgBindValue>,
     ): Promise<QueryResult>;
     end(): Promise<void>;
   }
@@ -48,16 +60,31 @@ declare module "pg" {
 }
 
 declare module "oracledb" {
+  /** Options accepted by `OracleConnection.execute`. Oracle 연결 실행 옵션. */
+  export interface OracleExecuteOptions {
+    outFormat?: number;
+    fetchInfo?: Record<string, { type: number }>;
+    bindDefs?: Record<string, { type: number; maxSize?: number }>;
+  }
+
+  /** Bind value accepted by `OracleConnection.execute`. Oracle 연결 실행이 허용하는 바인드 값. */
+  export type OracleBindValue =
+    | string
+    | number
+    | boolean
+    | Date
+    | Uint8Array
+    | null
+    | undefined;
+
   /** Connection returned by the Oracle driver. Oracle 드라이버가 반환하는 연결. */
   export interface OracleConnection {
     execute(
       sql: string,
-      binds?:
-        | readonly import("../../shared/protocol/json.ts").SqlBindValue[]
-        | import("../../shared/protocol/json.ts").JsonObject,
-      options?: import("../../shared/protocol/json.ts").JsonObject,
+      binds?: ReadonlyArray<OracleBindValue> | object,
+      options?: OracleExecuteOptions,
     ): Promise<{
-      rows?: import("../../shared/protocol/json.ts").JsonValue[][];
+      rows?: ReadonlyArray<object>;
     }>;
     close(): Promise<void>;
   }

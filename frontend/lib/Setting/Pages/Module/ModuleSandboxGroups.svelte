@@ -34,7 +34,8 @@
   async function loadModuleCatalog(sql: ISqlStorage) {
     const total = await sql.module.count();
     if (total === 0) return [];
-    return sql.module.list({ offset: 0, limit: total }, ...MODULE_CATALOG_KEYS);
+    const rows = await sql.module.list({ offset: 0, limit: total }, ...MODULE_CATALOG_KEYS);
+    return rows.filter((row) => !row.mcp);
   }
 
   const sandboxQuery = createSqlQuery({

@@ -11,7 +11,7 @@
     import ModuleSandboxGroups from "src/lib/Setting/Pages/Module/ModuleSandboxGroups.svelte";
 import { exportModule, exportModuleLegacy, importModule, refreshModules } from "src/ts/process/modules/modules";
     import type { RisuModule, ModuleFolder } from "@risuai/protocol/domain/modules.ts";
-    import { SquarePen, TrashIcon, Globe, Share2Icon, PlusIcon, HardDriveUpload, Waypoints, UserIcon, FolderPlus, FolderIcon, ChevronDown, ChevronRight, FolderInput, GripVertical } from "@lucide/svelte";
+    import { SquarePen, TrashIcon, Globe, Share2Icon, PlusIcon, HardDriveUpload, UserIcon, FolderPlus, FolderIcon, ChevronDown, ChevronRight, FolderInput, GripVertical } from "@lucide/svelte";
     import { v4 } from "uuid";
     import { safeStructuredClone } from "src/ts/util/polyfill";
     import { tooltip } from "src/ts/gui/tooltip";
@@ -19,7 +19,6 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import { SvelteSet } from "svelte/reactivity";
     import { onDestroy } from "svelte";
-    import { importMCPModule } from "src/ts/process/mcp/mcp";
     import { convertModuleToCharacter } from "src/ts/character/convert";
     import { checkCharOrder } from "src/ts/character/order";
     import { getModelInfo } from "src/ts/model/modellist";
@@ -28,7 +27,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     import {
         addModuleFolder,
         installModule,
-        listModuleCatalog,
+        listStandardModuleCatalog,
         loadModuleById,
         removeModule,
         removeModuleFolder,
@@ -65,7 +64,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             trackSettingKeys(moduleSettingKeys);
             const sql = await getSqlStorage();
             const [catalog, settings] = await Promise.all([
-                listModuleCatalog(sql),
+                listStandardModuleCatalog(sql),
                 sql.setting.getMany(moduleSettingKeys),
             ]);
             return {
@@ -242,7 +241,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
      */
     async function moveModule(moduleId: string, folderId?: string, targetIndex?: number): Promise<void> {
         const sql = await getSqlStorage();
-        const catalog = await listModuleCatalog(sql);
+        const catalog = await listStandardModuleCatalog(sql);
         const folderById = new Map(catalog.map((module) => [module.id, module.folderId]));
         const remainingIds = catalog
             .map((module) => module.id)
@@ -477,11 +476,6 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             <UserIcon />
         </button>
         <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={() => {
-            void importMCPModule()
-        }}>
-            <Waypoints />
-        </button>
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={() => {
             void importModule()
         }}>
             <HardDriveUpload  />
@@ -522,9 +516,6 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                 <GripVertical size={18} />
             </div>
         {/if}
-        {#if rmodule.mcp}
-            <Waypoints size={18} class="mr-2 shrink-0" />
-        {/if}
         <span class="text-lg truncate">{rmodule.name}</span>
         <div class="grow flex justify-end items-center">
             {#if charConversionMode}
@@ -547,39 +538,30 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                 }}>
                     <Globe size={18}/>
                 </button>
-                {#if !rmodule.mcp}
-                    <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.download()} onclick={async (e) => {
-                        e.stopPropagation()
-                        const sel = parseInt(await alertSelect([`CharX (${m.recommended()})`, `RisuM (Legacy)`]))
-                        const loaded = await loadModuleById(rmodule.id)
-                        if (!loaded) return
-                        if(sel === 0){
-                            void exportModule(loaded)
-                        }
-                        else{
-                            void exportModuleLegacy(loaded)
-                        }
-                        charConversionMode = false
-                    }}>
-                        <Share2Icon size={18}/>
-                    </button>
-                    <button data-testid="edit-module" aria-label={`${m.edit()}: ${rmodule.name}`} class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.edit()} onclick={async (e) => {
-                        e.stopPropagation()
-                        const loaded = await loadModuleById(rmodule.id)
-                        if (!loaded) return
-                        tempModule = safeStructuredClone(loaded)
-                        mode = 2
-                    }}>
-                        <SquarePen size={18}/>
-                    </button>
-                {:else}
-                    <button class="text-textcolor2 mr-2 cursor-not-allowed">
-                        <Share2Icon size={18}/>
-                    </button>
-                    <button class="text-textcolor2 mr-2 cursor-not-allowed">
-                        <SquarePen size={18}/>
-                    </button>
-                {/if}
+                <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.download()} onclick={async (e) => {
+                    e.stopPropagation()
+                    const sel = parseInt(await alertSelect([`CharX (${m.recommended()})`, `RisuM (Legacy)`]))
+                    const loaded = await loadModuleById(rmodule.id)
+                    if (!loaded) return
+                    if(sel === 0){
+                        void exportModule(loaded)
+                    }
+                    else{
+                        void exportModuleLegacy(loaded)
+                    }
+                    charConversionMode = false
+                }}>
+                    <Share2Icon size={18}/>
+                </button>
+                <button data-testid="edit-module" aria-label={`${m.edit()}: ${rmodule.name}`} class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.edit()} onclick={async (e) => {
+                    e.stopPropagation()
+                    const loaded = await loadModuleById(rmodule.id)
+                    if (!loaded) return
+                    tempModule = safeStructuredClone(loaded)
+                    mode = 2
+                }}>
+                    <SquarePen size={18}/>
+                </button>
                 <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.moveToFolder()} onclick={async (e) => {
                     e.stopPropagation()
                     await moveModuleToFolder(rmodule)

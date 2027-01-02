@@ -31,7 +31,7 @@ export interface RealtimeWebSocket {
   readonly readyState: number;
   send(frame: string): void;
   ping?(): void;
-  once(event: "close" | "error", listener: () => void): unknown;
+  once(event: "close" | "error", listener: () => void): void;
 }
 
 /**
@@ -49,19 +49,19 @@ export interface RealtimeEventHubOptions {
  * WebSocket 인증 후 전달되는 연결 메타데이터.
  */
 export interface RealtimeWebSocketOptions {
-  readonly clientId?: unknown;
-  readonly lastEventId?: unknown;
+  readonly clientId?: string | null;
+  readonly lastEventId?: string | number | null;
 }
 
 /**
- * Raw generation-state update received at the HTTP boundary.
- * HTTP 경계에서 수신한 원시 생성 상태 갱신값.
+ * Validated generation-state update received at the HTTP boundary.
+ * HTTP 경계에서 수신한 검증된 생성 상태 갱신값.
  */
 export interface GenerationStateInput {
-  readonly chatId?: unknown;
-  readonly lifecycleId?: unknown;
-  readonly state?: unknown;
-  readonly error?: unknown;
+  readonly chatId: string;
+  readonly lifecycleId: string;
+  readonly state: GenerationLifecycleState;
+  readonly error?: string;
 }
 
 /**
@@ -84,11 +84,11 @@ export interface RealtimeEventHub {
   ): void;
   updateGenerationState(
     input: GenerationStateInput | null | undefined,
-    sourceClientId: unknown,
+    sourceClientId?: string | null,
   ): GenerationStateRecord | null;
   cancelGeneration(
     chatId: string,
-    sourceClientId: unknown,
+    sourceClientId?: string | null,
   ): GenerationStateRecord | null;
   listActiveGenerations(): GenerationStateRecord[];
   clientCount(): number;
@@ -132,42 +132,18 @@ interface HubState {
 }
 
 /**
- * Parses a raw value into an accepted generation lifecycle state.
- * 원시 값을 허용된 생성 생명주기 상태로 파싱한다.
- *
- * @param value - Value to inspect. 검사할 값.
- * @returns Lifecycle state, or null when unaccepted. 허용된 생명주기 상태 (미허용 시 null).
- */
-function acceptedLifecycleState(
-  value: unknown,
-): GenerationLifecycleState | null {
-  if (
-    value === "started" ||
-    value === "finished" ||
-    value === "failed" ||
-    value === "aborted"
-  ) {
-    return value;
-  }
-  return null;
-}
-
-/**
  * Normalizes a client identifier for use in realtime records.
  * 실시간 레코드용 클라이언트 식별자를 정규화한다.
  *
  * @param value - Raw client identifier. 원시 클라이언트 식별자.
  * @returns Trimmed identifier up to 128 characters, or null. 최대 128자의 정리된 식별자 (없거나 초과 시 null).
  */
-export function normalizeClientId(value: unknown): string | null {
+export function normalizeClientId(
+  value?: string | null,
+): string | null {
   if (typeof value !== "string") return null;
   const trimmed: string = value.trim();
   return trimmed.length > 0 && trimmed.length <= 128 ? trimmed : null;
-}
-
-/** Trims a string value, or returns an empty string for non-strings. 문자열을 정리하며 비문자열이면 빈 문자열을 반환한다. */
-function trimmedText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 /** Writes an event using the SSE wire format. 이벤트를 SSE 형식으로 기록한다. */
@@ -247,24 +223,25 @@ function pruneGenerationStates(state: HubState): void {
 
 /** Extracts the failure message for a failed generation. 실패한 생성의 오류 메시지를 추출한다. */
 function failureErrorText(
-  input: GenerationStateInput | null | undefined,
+  input: GenerationStateInput,
   failed: boolean,
 ): string | undefined {
   if (!failed) return undefined;
-  return typeof input?.error === "string" ? input.error.slice(0, 8000) : undefined;
+  return typeof input.error === "string"
+    ? input.error.slice(0, 8000)
+    : undefined;
 }
 
-/** Validates and builds a generation record from raw HTTP input. 원시 HTTP 입력에서 생성 레코드를 검증하고 생성한다. */
+/** Validates and builds a generation record from validated HTTP input. 검증된 HTTP 입력에서 생성 레코드를 생성한다. */
 function buildGenerationRecord(
   input: GenerationStateInput | null | undefined,
-  sourceClientId: unknown,
+  sourceClientId: string | null | undefined,
   updatedAt: number,
 ): GenerationStateRecord | null {
-  const chatId: string = trimmedText(input?.chatId);
-  const lifecycleId: string = trimmedText(input?.lifecycleId);
-  const lifecycleState: GenerationLifecycleState | null =
-    acceptedLifecycleState(input?.state);
-  if (lifecycleState === null) return null;
+  if (!input) return null;
+  const chatId: string = input.chatId.trim();
+  const lifecycleId: string = input.lifecycleId.trim();
+  const lifecycleState: GenerationLifecycleState = input.state;
   if (
     chatId.length === 0 ||
     chatId.length > 256 ||
@@ -291,8 +268,10 @@ function listActiveGenerationsState(
   return [...state.activeGenerations.values()];
 }
 
-/** Checks whether a raw last-event-id cursor carries a value. 원시 last-event-id 커서에 값이 있는지 확인한다. */
-function hasCursorValue(rawLastEventId: unknown): boolean {
+/** Checks whether a last-event-id cursor carries a value. last-event-id 커서에 값이 있는지 확인한다. */
+function hasCursorValue(
+  rawLastEventId: string | number | null | undefined,
+): boolean {
   if (typeof rawLastEventId === "number") {
     return Number.isFinite(rawLastEventId);
   }
@@ -316,7 +295,7 @@ function needsResync(
 function replayClient(
   state: HubState,
   client: RealtimeClient,
-  rawLastEventId: unknown,
+  rawLastEventId: string | number | null | undefined,
 ): void {
   if (!hasCursorValue(rawLastEventId)) return;
   const lastEventId: number = Number(rawLastEventId);
@@ -447,7 +426,7 @@ function connectWebSocketClient(
 function updateGenerationStateIn(
   state: HubState,
   input: GenerationStateInput | null | undefined,
-  sourceClientId: unknown,
+  sourceClientId?: string | null,
 ): GenerationStateRecord | null {
   pruneGenerationStates(state);
   const record: GenerationStateRecord | null = buildGenerationRecord(
@@ -474,7 +453,7 @@ function updateGenerationStateIn(
 function cancelGenerationIn(
   state: HubState,
   chatId: string,
-  sourceClientId: unknown,
+  sourceClientId?: string | null,
 ): GenerationStateRecord | null {
   pruneGenerationStates(state);
   const active = state.activeGenerations.get(chatId);
@@ -528,12 +507,12 @@ export function createRealtimeEventHub(
     },
     updateGenerationState: (
       input: GenerationStateInput | null | undefined,
-      sourceClientId: unknown,
+      sourceClientId?: string | null,
     ): GenerationStateRecord | null =>
       updateGenerationStateIn(state, input, sourceClientId),
     cancelGeneration: (
       chatId: string,
-      sourceClientId: unknown,
+      sourceClientId?: string | null,
     ): GenerationStateRecord | null =>
       cancelGenerationIn(state, chatId, sourceClientId),
     listActiveGenerations: (): GenerationStateRecord[] =>

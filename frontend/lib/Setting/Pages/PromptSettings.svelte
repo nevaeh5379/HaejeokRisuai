@@ -1,12 +1,12 @@
 <script lang="ts">
+    import { usePresetSave, useRootSettingsSave } from "src/ts/setting/settingsSave";
 
 import { ArrowLeft, PlusIcon, TrashIcon, ChevronsUpDown, ChevronDown } from "@lucide/svelte";
     import * as m from "src/paraglide/messages";
     import PromptDataItem from "src/lib/UI/PromptDataItem.svelte";
 import { tokenizePreset } from "src/ts/process/chat/prompt";
     import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
-    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -38,10 +38,10 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         promptTemplate: PromptItem[];
     };
     const defaultActivePreset: EditablePreset = {
-        ...createPresetSettings(),
+        ...presetSchema.parse({}),
         promptTemplate: [],
     };
-    let activePreset = $state<EditablePreset>(structuredClone($state.snapshot(defaultActivePreset)));
+    let activePreset = $state<EditablePreset>(structuredClone(defaultActivePreset));
     let lastPresetSnapshot = "";
     let previousPresetSnapshot: EditablePreset | null = null;
 
@@ -58,25 +58,6 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         auxModelUnderModelSettings: false,
         doNotChangeFallbackModels: false,
     };
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
-
-    async function updateActivePreset(patch: PresetUpdate) {
-        if (Object.keys(patch).length === 0) return;
-        const sql = await getSqlStorage();
-        let active = await sql.preset.active.get();
-        if (!active) {
-            const first = await sql.preset.list({ offset: 0, limit: 1 });
-            if (first.length === 0) return;
-            active = sql.preset.ref(first[0].id);
-        }
-        await active.update(patch);
-    }
 
     /**
      * Assigns one changed editable preset field into a partial update map.
@@ -122,7 +103,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         },
     });
     let appSettings = $state<Pick<SettingFields, PromptSettingKey>>(
-        structuredClone($state.snapshot(defaultPromptSettings)),
+        structuredClone(defaultPromptSettings),
     );
     let lastSettingsSnapshot = "";
     let previousSettingsSnapshot: Pick<SettingFields, PromptSettingKey> | null = null;
@@ -141,31 +122,46 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            const { name, image, ...settings } = await sql.preset.read(
+                targetId,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
 
+    let loadedPresetId: string | null = null;
+    const presetSave = usePresetSave();
+    const settingsSave = useRootSettingsSave();
+
     $effect(() => {
         const data = presetQuery.data;
         if (!data) return;
+        const presetChanged = data.id !== loadedPresetId;
+        const draft = data.id ? presetSave.draft(data.id) : undefined;
+        if (draft && !presetChanged) return;
+        const settingsSnapshot = $state.snapshot(data.settings);
         const next: EditablePreset = {
-            ...structuredClone($state.snapshot(data.settings)),
-            promptTemplate: structuredClone($state.snapshot(data.settings.promptTemplate ?? [])),
+            ...settingsSnapshot,
+            ...draft,
+            promptTemplate: draft?.promptTemplate ?? settingsSnapshot.promptTemplate ?? [],
         };
         const serialized = JSON.stringify(next);
-        if (serialized === lastPresetSnapshot) return;
+        loadedPresetId = data.id;
+        if (!presetChanged && serialized === lastPresetSnapshot) return;
         activePreset = next;
         lastPresetSnapshot = serialized;
-        previousPresetSnapshot = structuredClone($state.snapshot(next));
+        previousPresetSnapshot = structuredClone(next);
     });
 
     $effect(() => {
@@ -175,22 +171,22 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (serialized === lastPresetSnapshot) return;
         const previous = previousPresetSnapshot;
         lastPresetSnapshot = serialized;
-        previousPresetSnapshot = structuredClone($state.snapshot(snapshot));
+        previousPresetSnapshot = snapshot;
         if (!previous) return;
         const patch = buildPresetPatch(previous, snapshot);
-        if (Object.keys(patch).length > 0) {
-            void updateActivePreset(patch);
+        if (loadedPresetId && Object.keys(patch).length > 0) {
+            presetSave.schedule(patch, loadedPresetId);
         }
     });
 
     $effect(() => {
-        if (settingsQuery.data == null) return;
-        const incoming = structuredClone($state.snapshot({ ...defaultPromptSettings, ...settingsQuery.data }));
+        if (settingsQuery.data == null || settingsSave.pending) return;
+        const incoming = $state.snapshot({ ...defaultPromptSettings, ...settingsQuery.data });
         const serialized = JSON.stringify(incoming);
         if (serialized === lastSettingsSnapshot) return;
         appSettings = incoming;
         lastSettingsSnapshot = serialized;
-        previousSettingsSnapshot = structuredClone($state.snapshot(incoming));
+        previousSettingsSnapshot = structuredClone(incoming);
     });
 
     $effect(() => {
@@ -200,16 +196,14 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (serialized === lastSettingsSnapshot) return;
         const previous = previousSettingsSnapshot;
         lastSettingsSnapshot = serialized;
-        previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
+        previousSettingsSnapshot = snapshot;
         if (!previous) return;
-        void (async () => {
-            const sql = await getSqlStorage();
-            for (const key of promptSettingKeys) {
-                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
-                    await sql.setting.set(key, snapshot[key]);
-                }
-            }
-        })();
+        const changedKeys = promptSettingKeys.filter(
+            (key) => JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key]),
+        );
+        for (const key of changedKeys) {
+            settingsSave.set(key, snapshot[key]);
+        }
     });
 
   interface Props {

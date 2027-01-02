@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useSettingsSave } from "src/ts/setting/debouncedWrite";
   import * as m from "src/paraglide/messages";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -46,8 +47,23 @@ import {
       );
     },
   });
-  const globalIllustration = $derived(settingsQuery.data?.illustration);
-  const char = $derived(characterId ? charQuery.data ?? undefined : undefined);
+  const illustrationSave = useSettingsSave();
+  let globalDraft = $state.raw<IllustrationSettings>();
+  let characterDraft = $state.raw<{ id: string; value: IllustrationOverrides }>();
+  const globalIllustration = $derived(globalDraft ?? settingsQuery.data?.illustration);
+  const char = $derived.by(() => {
+    if (!characterId) return undefined;
+    if (characterDraft?.id === characterId) return characterDraft.value;
+    return charQuery.data ?? undefined;
+  });
+
+  $effect(() => {
+    if (settingsQuery.data && !illustrationSave.pending) globalDraft = undefined;
+  });
+
+  $effect(() => {
+    if (charQuery.data && !illustrationSave.pending) characterDraft = undefined;
+  });
   const own = $derived(
     characterId
       ? char ?? {}
@@ -93,7 +109,7 @@ import {
    */
   function set<K extends keyof IllustrationSettings>(key: K, value: IllustrationSettings[K] | undefined) {
     if (characterId) {
-      const current = charQuery.data;
+      const current = char;
       if (!current) return;
       const next: IllustrationOverrides = { ...current };
       if (value === undefined) {
@@ -101,7 +117,9 @@ import {
       } else {
         next[key] = value;
       }
-      void saveCharacterIllustration(characterId, next);
+      const id = characterId;
+      characterDraft = { id, value: next };
+      illustrationSave.schedule(() => saveCharacterIllustration(id, next), id);
     } else {
       const next: IllustrationSettings = {
         ...DEFAULT_ILLUSTRATION_SETTINGS,
@@ -112,7 +130,8 @@ import {
       } else {
         next[key] = value;
       }
-      void saveGlobalIllustration(next);
+      globalDraft = next;
+      illustrationSave.schedule(() => saveGlobalIllustration(next));
     }
   }
 

@@ -100,13 +100,7 @@
 // ============================================================================
 
 /** JSON-compatible value exchanged with plugins through the sandbox. */
-type PluginJsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | PluginJsonValue[]
-  | { [key: string]: PluginJsonValue };
+type PluginJsonValue = string | number | boolean | null | object;
 
 /** JSON-compatible object exchanged with plugins through the sandbox. */
 type PluginJsonObject = { [key: string]: PluginJsonValue };
@@ -1197,7 +1191,7 @@ interface SafeLocalPluginStorage {
    * @param value - Value to store (any JSON-serializable value)
    * @returns Promise that resolves when item is stored
    */
-  setItem<T>(key: string, value: T): Promise<void>;
+  setItem(key: string, value: PluginJsonValue): Promise<void>;
 
   /**
    * Removes an item from storage

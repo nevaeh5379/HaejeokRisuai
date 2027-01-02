@@ -1,6 +1,7 @@
 <script lang="ts">
   import { BotIcon, PencilIcon, RefreshCcwIcon } from "@lucide/svelte";
   import { getModelInfo } from "src/ts/model/modellist";
+  import { getChatScreenContext } from "./chatScreenContext.svelte";
   import { capitalize } from "src/ts/util/util";
   import * as m from "src/paraglide/messages";
   import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
@@ -34,10 +35,14 @@
     onLoadTranslationForEdit,
   }: Props = $props();
 
+  const sharedChatScreen = getChatScreenContext();
+
   let modelShortName = $derived(
     renderedGenerationInfo
       ? capitalize(
-          getModelInfo(renderedGenerationInfo.model ?? "").shortName ?? "",
+          getModelInfo(renderedGenerationInfo.model ?? "", {
+            customModels: sharedChatScreen?.chatSettings.customModels,
+          }).shortName ?? "",
         )
       : "",
   );

@@ -1345,6 +1345,9 @@
   "text": "Text",
   "UISize": "Chat Text Size",
   "chatLimitSize": "Chat Width Size",
+  "updateChannel": "Update channel",
+  "updateStable": "Stable",
+  "updateBuild": "Development builds",
   "newVersion": "Update found, do you want to install?",
   "remindLaterQuestion": "When should I remind you?",
   "remindIgnore": "Ignore",
@@ -2618,5 +2621,9 @@
   "settingsSectionChat": "Chat",
   "settingsSectionInterface": "Interface",
   "settingsSectionSystem": "System",
-  "pluginCustomSettings": "Plugin Custom Settings"
+  "pluginCustomSettings": "Plugin Custom Settings",
+  "mcp": "MCP",
+  "importMcp": "Import MCP",
+  "noMcps": "No MCP servers installed",
+  "chatMcpInfo": "Enable or disable MCP servers for this chat or character."
 }

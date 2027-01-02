@@ -16,6 +16,7 @@
   import LongTermMemorySettings from "./Pages/LongTermMemorySettings.svelte";
   import ThanksPage from "./Pages/ThanksPage.svelte";
   import ModuleSettings from "./Pages/Module/ModuleSettings.svelte";
+  import McpSettings from "./Pages/Mcp/McpSettings.svelte";
   import HotkeySettings from "./Pages/HotkeySettings.svelte";
   import StorageSettings from "./Pages/StorageSettings.svelte";
   import { SettingsMenuIndex, type MobileBotTarget } from "src/ts/core/stores.svelte";
@@ -108,6 +109,8 @@
     />
   {:else if menuIndex === 19}
     <LongTermMemorySettings />
+  {:else if menuIndex === 20}
+    <McpSettings />
   {:else if menuIndex === 77}
     <ThanksPage />
   {/if}

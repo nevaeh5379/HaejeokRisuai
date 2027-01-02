@@ -10,7 +10,9 @@
         RefreshCwIcon,
         SearchIcon
     } from '@lucide/svelte'
-    import * as m from "src/paraglide/messages";import type { JsonObject } from '@risuai/protocol/json.ts'
+    import * as m from "src/paraglide/messages";
+    import type { DbCellValue } from '../dbExplorerHelpers'
+    import type { NodePostgresTableRow } from '../types'
     import type { TableContextMenuData } from '../types'
 
     interface Props {
@@ -19,10 +21,10 @@
         visibleNames: string[]
         hasHiddenColumns?: boolean
         onClose: () => void
-        onCopyValue: (val: unknown) => void
-        onCopyRowJson: (row: JsonObject) => void
-        onViewDetail: (row: JsonObject) => void
-        onSearchValue: (val: unknown) => void
+        onCopyValue: (val: DbCellValue | undefined) => void
+        onCopyRowJson: (row: NodePostgresTableRow) => void
+        onViewDetail: (row: NodePostgresTableRow) => void
+        onSearchValue: (val: DbCellValue | undefined) => void
         onHideColumn: (colName: string) => void
         onShowOnlyColumn: (colName: string) => void
         onShowAllColumns: () => void

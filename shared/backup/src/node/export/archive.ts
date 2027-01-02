@@ -1,4 +1,5 @@
 import type { LocalBackupMode, LocalBackupProgress } from "../../protocol/api.ts";
+import type { BackupDatabaseEncoder } from "../../boundaries/nodeBackup.ts";
 import { collectStreamedEssentialAssetKeys } from "../../export/assetScope.ts";
 import { createLocalBackupExportPlan } from "../../export/plan.ts";
 import { LEGACY_DATABASE_ENTRY_NAME } from "../../container/entryPolicy.ts";
@@ -47,7 +48,7 @@ export interface LocalBackupArchiveExportAdapter {
   listAssetKeys(): Promise<readonly string[]>;
   listInlayKeys(): Promise<readonly string[]>;
   openStorageEntry(key: string): Promise<OpenBackupStorageEntryResult>;
-  encodeDatabase(value: unknown): Promise<Uint8Array>;
+  encodeDatabase: BackupDatabaseEncoder;
 }
 
 export interface StreamLocalBackupArchiveInput {

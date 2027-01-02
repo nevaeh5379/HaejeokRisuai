@@ -12,10 +12,8 @@ import { getMatchGroup, type EffectHandlerEntry } from "./triggerEffectTypes";
 import type { TriggerRuntime } from "./triggerRuntime";
 import {
   getArrayItem,
-  getOptionalJsonItem,
-  jsonValueToVarString,
   parseJsonChatArrayText,
-  type OptionalJsonObject,
+  type DisplayChatEntry,
 } from "./triggerJson";
 import type { triggerscript } from "../../../../shared/protocol/domain/triggers.ts";
 
@@ -230,7 +228,7 @@ async function handleV2Wait(runtime: TriggerRuntime, effect: EffectLike): Promis
   await sleep(value * 1000);
 }
 
-function requireDisplayChats(runtime: TriggerRuntime): OptionalJsonObject[] {
+function requireDisplayChats(runtime: TriggerRuntime): DisplayChatEntry[] {
   const text = runtime.arg.displayData;
   if (!runtime.arg.displayMode || !text) {
     runtime.aborted = true;
@@ -241,6 +239,14 @@ function requireDisplayChats(runtime: TriggerRuntime): OptionalJsonObject[] {
   return json;
 }
 
+function formatDisplayContent(
+  content: DisplayChatEntry["content"],
+): string {
+  if (content === undefined) return "null";
+  if (typeof content === "string") return content;
+  return JSON.stringify(content);
+}
+
 function handleV2GetRequestState(
   runtime: TriggerRuntime,
   effect: EffectLike,
@@ -249,9 +255,8 @@ function handleV2GetRequestState(
   const json = requireDisplayChats(runtime);
   if (runtime.aborted) return;
   const index = runtime.resolveNumber(effect.index, effect.indexType);
-  const entry = getArrayItem(json, index);
-  const content = entry ? getOptionalJsonItem(entry, "content") : undefined;
-  runtime.setVarText(effect.outputVar, jsonValueToVarString(content));
+  const content = getArrayItem(json, index)?.content;
+  runtime.setVarText(effect.outputVar, formatDisplayContent(content));
 }
 
 function handleV2SetRequestState(
@@ -276,9 +281,8 @@ function handleV2GetRequestStateRole(
   const json = requireDisplayChats(runtime);
   if (runtime.aborted) return;
   const index = runtime.resolveNumber(effect.index, effect.indexType);
-  const entry = getArrayItem(json, index);
-  const role = entry ? getOptionalJsonItem(entry, "role") : undefined;
-  runtime.setVarText(effect.outputVar, jsonValueToVarString(role));
+  const role = getArrayItem(json, index)?.role;
+  runtime.setVarText(effect.outputVar, role ?? "null");
 }
 
 function handleV2SetRequestStateRole(

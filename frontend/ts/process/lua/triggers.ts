@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { rawTriggerScriptSchema } from "@risuai/protocol/domain/triggerSchema.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -14,39 +14,8 @@ import {
   loadActiveScriptingCharacter,
 } from "./helpers";
 import { runScripted } from "./index";
-import type { Chat } from "./types";
-
-const rawTriggerEffectSchema = z.looseObject({
-  type: z.string(),
-  code: z.string().optional(),
-});
-
-const rawTriggerSchema = z.looseObject({
-  effect: z.array(rawTriggerEffectSchema).optional(),
-  lowLevelAccess: z.boolean().optional(),
-  subModel: z.string().optional(),
-  sourceModuleId: z.string().optional(),
-  sandboxOwnerModuleIds: z.array(z.string()).optional(),
-  sandboxGroupId: z.string().optional(),
-  sandboxInstanceId: z.string().optional(),
-  sandboxModuleIds: z.array(z.string()).optional(),
-});
-
-const luaChatMessageSchema = z.object({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
-
-const editResultSchema = z.union([
-  z.string(),
-  z.array(luaChatMessageSchema),
-]);
+import type { LuaHandlerResult } from "./runHelpers";
+import type { Chat, ScriptMeta } from "./types";
 
 type RunnableTrigger = {
   effect?: Array<{ type?: string; code?: string }>;
@@ -70,7 +39,7 @@ type TriggerInvocation = {
   char: TriggerCharacter;
   chat?: Chat;
   chatTarget?: ChatExecutionTarget;
-  meta?: object;
+  meta?: ScriptMeta;
 };
 
 
@@ -84,12 +53,12 @@ type TriggerInvocation = {
  */
 function applyEditResult(
   current: string | OpenAIChat[],
-  result: unknown,
+  result: LuaHandlerResult,
 ): string | OpenAIChat[] {
-  if (result === undefined || result === null) return current;
-  if (typeof result === "string") return result;
-  const parsed = editResultSchema.safeParse(result);
-  return parsed.success ? parsed.data : current;
+  if (result === undefined || result === null || typeof result === "boolean") {
+    return current;
+  }
+  return result;
 }
 
 /**
@@ -133,8 +102,7 @@ function parseRawTriggerString(
   }
   let parsed: RunnableTrigger | null = null;
   try {
-    const json: unknown = JSON.parse(raw);
-    const checked = rawTriggerSchema.safeParse(json);
+    const checked = rawTriggerScriptSchema.safeParse(JSON.parse(raw));
     if (checked.success) parsed = { ...checked.data, lowLevelAccess };
   } catch {
     parsed = null;
@@ -157,7 +125,7 @@ function parseRawTriggerObject(
     : existing?.lowLevelFalse;
   if (cached !== undefined) return cached;
 
-  const checked = rawTriggerSchema.safeParse(raw);
+  const checked = rawTriggerScriptSchema.safeParse(raw);
   const parsed = checked.success ? { ...checked.data, lowLevelAccess } : null;
   const entry = existing ?? {};
   if (lowLevelAccess) entry.lowLevelTrue = parsed;
@@ -177,7 +145,7 @@ function parseRawTriggerObject(
  * @returns Parsed runnable trigger, or null when invalid. 해석된 실행 가능 트리거, 유효하지 않으면 null.
  */
 function parseRawTrigger(
-  raw: unknown,
+  raw: string | object | null | undefined,
   lowLevelAccess: boolean,
 ): RunnableTrigger | null {
   if (typeof raw === "string") return parseRawTriggerString(raw, lowLevelAccess);
@@ -396,7 +364,7 @@ export async function runLuaEditTrigger(
   mode: string,
   content: string,
   ...options: [
-    meta?: object,
+    meta?: ScriptMeta,
     chatTarget?: ChatExecutionTarget,
     preloadedModules?: readonly RisuModule[],
   ]
@@ -406,7 +374,7 @@ export async function runLuaEditTrigger(
   mode: string,
   content: OpenAIChat[],
   ...options: [
-    meta?: object,
+    meta?: ScriptMeta,
     chatTarget?: ChatExecutionTarget,
     preloadedModules?: readonly RisuModule[],
   ]
@@ -416,7 +384,7 @@ export async function runLuaEditTrigger(
   mode: string,
   content: string | OpenAIChat[],
   ...options: [
-    meta?: object,
+    meta?: ScriptMeta,
     chatTarget?: ChatExecutionTarget,
     preloadedModules?: readonly RisuModule[],
   ]
@@ -425,43 +393,39 @@ export async function runLuaEditTrigger(
   const normalizedMode = normalizeEditMode(mode);
   if (normalizedMode === null) return content;
 
-  try {
-    let data: string | OpenAIChat[] = content;
-    const runtime = await loadEditTriggerRuntime(
-      char,
-      chatTarget,
-      preloadedModules,
-      normalizedMode === "editDisplay",
-    );
-    if (!runtime) return content;
-    for (const trigger of runtime.triggers) {
-      const code = getLuaTriggerCode(trigger);
-      if (code === null) continue;
-      for (const owner of getSandboxOwners(trigger)) {
-        const runResult = await runScripted(
+  let data: string | OpenAIChat[] = content;
+  const runtime = await loadEditTriggerRuntime(
+    char,
+    chatTarget,
+    preloadedModules,
+    normalizedMode === "editDisplay",
+  );
+  if (!runtime) return content;
+  for (const trigger of runtime.triggers) {
+    const code = getLuaTriggerCode(trigger);
+    if (code === null) continue;
+    for (const owner of getSandboxOwners(trigger)) {
+      const runResult = await runScripted(
+        code,
+        buildTriggerArg(
+          {
+            char,
+            chat: runtime.chat,
+            chatTarget,
+            meta,
+            mode: normalizedMode,
+            data,
+            lowLevelAccess: false,
+          },
+          trigger,
           code,
-          buildTriggerArg(
-            {
-              char,
-              chat: runtime.chat,
-              chatTarget,
-              meta,
-              mode: normalizedMode,
-              data,
-              lowLevelAccess: false,
-            },
-            trigger,
-            code,
-            owner,
-          ),
-        );
-        data = applyEditResult(data, runResult.res);
-      }
+          owner,
+        ),
+      );
+      data = applyEditResult(data, runResult.res);
     }
-    return data;
-  } catch {
-    return content;
   }
+  return data;
 }
 
 /**
@@ -472,7 +436,7 @@ export async function runLuaInteractionTrigger(
   type: "button" | "form",
   char: TriggerCharacter,
   triggerKey: string,
-  ...options: [meta?: object, chatTarget?: ChatExecutionTarget]
+  ...options: [meta?: ScriptMeta, chatTarget?: ChatExecutionTarget]
 ): Promise<Awaited<ReturnType<typeof runScripted>> | undefined> {
   const [meta, chatTarget] = options;
   const mode = type === "button" ? "onButtonClick" : "onFormSubmit";

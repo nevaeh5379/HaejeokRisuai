@@ -1,14 +1,24 @@
+import { z } from "zod";
+import { serializeRecordEntry } from "../../boundaries/value";
+import {
+  serializeOpaqueStorageValue,
+  type OpaqueRpcValue,
+} from "../../boundaries/rpc";
 import {
   allowedDbKeys,
   type PluginDatabase,
-  type PluginDatabaseFields,
-  type PluginDatabaseKey,
 } from "./databaseTypes";
+import {
+  loadBatchedPluginDatabaseFields,
+  parsePresetDatabaseKey,
+  parseSettingDatabaseKey,
+  type PresetDatabaseKey,
+  type SettingDatabaseKey,
+} from "./databaseBatchReader";
 import { v4 } from "uuid";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
-  loadAllPluginSnapshots,
   loadCharacterSnapshot,
   loadChatSnapshot,
   saveCharacterSnapshot,
@@ -16,7 +26,11 @@ import {
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
-import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+import { loadPluginRecords } from "./pluginRecords";
+import type {
+  PresetFields,
+  PresetUpdate,
+} from "@risuai/protocol/domain/preset.ts";
 import { changeUserPersona } from "src/ts/character/persona";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
@@ -25,15 +39,11 @@ import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   PluginMetadata,
   PluginScript,
-  PluginStorageValue,
 } from "@risuai/protocol/domain/pluginTypes.ts";
-import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
   toLegacyCharacterSnapshot,
   toLegacyChatSnapshot,
-  toLegacyPersona,
-  toLegacyPlugin,
   fromLegacyCharacter,
   type LegacyCharacter,
 } from "../../legacyObjects";
@@ -58,37 +68,6 @@ const moduleCollectionSync = new ModuleCollectionSync();
 const personaCollectionSync = new PersonaCollectionSync();
 
 type SnapshotTarget = number | string;
-
-async function loadActivePersonaFromStorage(
-  storage: ISqlStorage,
-): Promise<PersonaFields | null> {
-  const active = await storage.persona.active.get();
-  if (active) return active.get();
-  const first = await storage.persona.list(
-    { offset: 0, limit: 1 },
-    "name",
-    "icon",
-    "personaPrompt",
-    "note",
-    "largePortrait",
-  );
-  return first[0] ?? null;
-}
-
-async function readActivePresetField<K extends keyof PresetFields>(
-  key: K,
-  storage: ISqlStorage,
-): Promise<PresetFields[K] | undefined> {
-  const active = await storage.preset.active.get();
-  if (active) {
-    const fields = await active.get(key);
-    return fields[key];
-  }
-  const first = await storage.preset.list({ offset: 0, limit: 1 });
-  if (first.length === 0) return undefined;
-  const fields = await storage.preset.read(first[0].id, key);
-  return fields[key];
-}
 
 async function updateActivePresetFields(
   patch: PresetUpdate,
@@ -168,20 +147,6 @@ export async function savePluginCharacters(
     count: values.length,
   });
   await characterCollectionSync.syncAll(values);
-}
-export async function loadPluginRecords(): Promise<RisuPlugin[]> {
-  logger.debug("loading plugin records");
-  const fromSnapshot = await loadAllPluginSnapshots();
-  if (fromSnapshot) return fromSnapshot;
-
-  const storage = await getSqlStorage();
-  const plugins = await storage.plugin.loadAll();
-  return await Promise.all(
-    plugins.map(async (plugin) => {
-      const loaded = await storage.plugin.script.load(plugin.id);
-      return toLegacyPlugin(plugin, loaded?.script ?? "");
-    }),
-  );
 }
 /**
  * Loads every installed module as a legacy object straight from SQL storage.
@@ -276,7 +241,9 @@ export async function getPluginCharacter(): Promise<
   if (!chaId) return undefined;
   return (await loadPluginCharacter(chaId)) ?? undefined;
 }
-export async function setPluginCharacter(value: LegacyCharacter): Promise<void> {
+export async function setPluginCharacter(
+  value: LegacyCharacter,
+): Promise<void> {
   logger.debug("setting current plugin character");
   const chaId = activeSelection.chaId;
   if (!chaId) return;
@@ -314,244 +281,13 @@ export function setPluginArgument(
   });
 }
 
-/**
- * Loads every plugin custom storage entry as a plain record.
- * 플러그인 사용자 정의 저장소의 모든 항목을 일반 레코드로 불러옴.
- *
- * @param storage - SQL storage instance to read from. 조회할 SQL 저장소 인스턴스.
- * @returns Record mapping stored keys to values. 저장된 키와 값을 매핑한 레코드.
- */
-async function loadPluginCustomStorageMap(
-  storage: ISqlStorage,
-): Promise<Record<string, PluginStorageValue>> {
-  const count = await storage.pluginCustomStorage.count();
-  if (count === 0) return {};
-  const keys = await storage.pluginCustomStorage.keys({
-    offset: 0,
-    limit: count,
-  });
-  const entries = await Promise.all(
-    keys.map(async (key) => {
-      const value = await storage.pluginCustomStorage.get(key);
-      return [key, value] as const;
-    }),
-  );
-  const result: Record<string, PluginStorageValue> = {};
-  for (const [key, value] of entries) {
-    result[key] = value;
-  }
-  return result;
-}
-
-type PresetDatabaseKey =
-  | "moduleIntergration"
-  | "temperature"
-  | "maxContext"
-  | "maxResponse"
-  | "frequencyPenalty"
-  | "PresensePenalty"
-  | "seperateModelsForAxModels"
-  | "seperateModels";
-
-type SettingDatabaseKey =
-  | "pluginV2"
-  | "askRemoval"
-  | "theme"
-  | "textTheme"
-  | "lineHeight"
-  | "customCSS"
-  | "guiHTML"
-  | "colorSchemeName"
-  | "characterOrder";
-
-/**
- * Parses a database key into a preset field key, or returns `null`.
- * 데이터베이스 키를 프리셋 필드 키로 파싱하거나, 없으면 `null`을 반환함.
- *
- * @param key - Database key to parse. 파싱할 데이터베이스 키.
- * @returns Preset field key, or `null`. 프리셋 필드 키이거나 `null`.
- */
-function parsePresetDatabaseKey(key: string): PresetDatabaseKey | null {
-  switch (key) {
-    case "moduleIntergration":
-    case "temperature":
-    case "maxContext":
-    case "maxResponse":
-    case "frequencyPenalty":
-    case "PresensePenalty":
-    case "seperateModelsForAxModels":
-    case "seperateModels":
-      return key;
-    default:
-      return null;
-  }
-}
-
-/**
- * Parses a database key into a setting field key, or returns `null`.
- * 데이터베이스 키를 설정 필드 키로 파싱하거나, 없으면 `null`을 반환함.
- *
- * @param key - Database key to parse. 파싱할 데이터베이스 키.
- * @returns Setting field key, or `null`. 설정 필드 키이거나 `null`.
- */
-function parseSettingDatabaseKey(key: string): SettingDatabaseKey | null {
-  switch (key) {
-    case "pluginV2":
-    case "askRemoval":
-    case "theme":
-    case "textTheme":
-    case "lineHeight":
-    case "customCSS":
-    case "guiHTML":
-    case "colorSchemeName":
-    case "characterOrder":
-      return key;
-    default:
-      return null;
-  }
-}
-
-/**
- * Reads one plugin database field from storage, preserving its field type.
- * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존함.
- *
- * @param key - Database key to read. 읽을 데이터베이스 키.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스.
- * @returns Field value, or `undefined` when absent. 필드 값, 없으면 `undefined`.
- */
-/**
- * Parses a database key into a special (non-preset, non-setting) key.
- * 데이터베이스 키를 특수(프리셋·설정 아님) 키로 파싱함.
- *
- * @param key - Database key to parse. 파싱할 데이터베이스 키.
- * @returns Special key, or `null`. 특수 키이거나 `null`.
- */
-type SpecialDatabaseKey =
-  | "enabledModules"
-  | "personas"
-  | "selectedPersona"
-  | "pluginCustomStorage";
-
-function parseSpecialDatabaseKey(key: string): SpecialDatabaseKey | null {
-  switch (key) {
-    case "enabledModules":
-    case "personas":
-    case "selectedPersona":
-    case "pluginCustomStorage":
-      return key;
-    default:
-      return null;
-  }
-}
-
-async function readPresetDatabaseEntry(
-  key: PresetDatabaseKey,
-  storage: ISqlStorage,
-): Promise<Partial<PluginDatabaseFields>> {
-  switch (key) {
-    case "moduleIntergration":
-      return { moduleIntergration: await readActivePresetField(key, storage) };
-    case "temperature":
-      return { temperature: await readActivePresetField(key, storage) };
-    case "maxContext":
-      return { maxContext: await readActivePresetField(key, storage) };
-    case "maxResponse":
-      return { maxResponse: await readActivePresetField(key, storage) };
-    case "frequencyPenalty":
-      return { frequencyPenalty: await readActivePresetField(key, storage) };
-    case "PresensePenalty":
-      return { PresensePenalty: await readActivePresetField(key, storage) };
-    case "seperateModelsForAxModels":
-      return {
-        seperateModelsForAxModels: await readActivePresetField(key, storage),
-      };
-    case "seperateModels":
-      return { seperateModels: await readActivePresetField(key, storage) };
-  }
-}
-
-async function readSettingDatabaseEntry(
-  key: SettingDatabaseKey,
-  storage: ISqlStorage,
-): Promise<Partial<PluginDatabaseFields>> {
-  switch (key) {
-    case "pluginV2":
-      return { pluginV2: await storage.setting.get(key) };
-    case "askRemoval":
-      return { askRemoval: await storage.setting.get(key) };
-    case "theme":
-      return { theme: await storage.setting.get(key) };
-    case "textTheme":
-      return { textTheme: await storage.setting.get(key) };
-    case "lineHeight":
-      return { lineHeight: await storage.setting.get(key) };
-    case "customCSS":
-      return { customCSS: await storage.setting.get(key) };
-    case "guiHTML":
-      return { guiHTML: await storage.setting.get(key) };
-    case "colorSchemeName":
-      return { colorSchemeName: await storage.setting.get(key) };
-    case "characterOrder":
-      return { characterOrder: await storage.setting.get(key) };
-  }
-}
-
-async function readSpecialDatabaseEntry(
-  key: SpecialDatabaseKey,
-  storage: ISqlStorage,
-): Promise<Partial<PluginDatabaseFields>> {
-  switch (key) {
-    case "enabledModules":
-      return { enabledModules: (await storage.setting.get(key)) ?? [] };
-    case "personas": {
-      const active = await loadActivePersonaFromStorage(storage);
-      return { personas: active ? [toLegacyPersona(active)] : [] };
-    }
-    case "selectedPersona": {
-      const active = await loadActivePersonaFromStorage(storage);
-      return { selectedPersona: active?.position ?? 0 };
-    }
-    case "pluginCustomStorage":
-      return { pluginCustomStorage: await loadPluginCustomStorageMap(storage) };
-  }
-}
-
-/**
- * Reads one plugin database field from storage, preserving its field type.
- * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존함.
- *
- * @param key - Database key to read. 읽을 데이터베이스 키.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스.
- * @returns Partial field entry, or an empty object when not synchronously readable.
- * 동기적으로 읽을 수 없는 경우 빈 객체인 부분 필드 항목.
- */
-async function readDatabaseKey(
-  key: PluginDatabaseKey,
-  storage: ISqlStorage,
-): Promise<Partial<PluginDatabaseFields>> {
-  const presetKey = parsePresetDatabaseKey(key);
-  if (presetKey) return readPresetDatabaseEntry(presetKey, storage);
-  const settingKey = parseSettingDatabaseKey(key);
-  if (settingKey) return readSettingDatabaseEntry(settingKey, storage);
-  const specialKey = parseSpecialDatabaseKey(key);
-  if (specialKey) return readSpecialDatabaseEntry(specialKey, storage);
-  throw new Error(`Database key requires asynchronous loading: ${key}`);
-}
-
 export async function getPluginDatabase(
   includeOnly: string[] | "all" = "all",
 ): Promise<DatabaseSnapshotTransfer> {
   logger.debug("preparing plugin database snapshot");
   const sql = await getSqlStorage();
   const includeSet = includeOnly === "all" ? null : new SvelteSet(includeOnly);
-  let database: Partial<PluginDatabaseFields> = {};
-  for (const key of allowedDbKeys) {
-    if (includeSet && !includeSet.has(key)) continue;
-    if (key === "characters" || key === "modules" || key === "plugins") {
-      continue;
-    }
-    database = { ...database, ...(await readDatabaseKey(key, sql)) };
-  }
+  const database = await loadBatchedPluginDatabaseFields(sql, includeSet);
   return prepareDatabaseSnapshot({
     database,
     allowedKeys: allowedDbKeys,
@@ -562,27 +298,7 @@ export async function getPluginDatabase(
   });
 }
 
-/**
- * Validates that a runtime value is an array of strings.
- * 런타임 값이 문자열 배열인지 검증함.
- *
- * @param value - Runtime value to validate. 검증할 런타임 값.
- * @param key - Database key, for error messages. 오류 메시지에 사용할 데이터베이스 키.
- * @returns Validated string array. 검증된 문자열 배열.
- */
-function parseStringArray(value: unknown, key: PluginDatabaseKey): string[] {
-  if (!Array.isArray(value)) {
-    throw new TypeError(`Plugin database ${key} must be an array`);
-  }
-  const result: string[] = [];
-  for (const entry of value) {
-    if (typeof entry !== "string") {
-      throw new TypeError("Module IDs must be strings");
-    }
-    result.push(entry);
-  }
-  return result;
-}
+const stringArraySchema = z.array(z.string());
 
 /**
  * Applies one preset database field, skipping absent values.
@@ -643,7 +359,11 @@ async function applyPresetDatabaseField(
 ): Promise<void> {
   switch (key) {
     case "moduleIntergration":
-      await setPresetFieldIfDefined("moduleIntergration", value.moduleIntergration, storage);
+      await setPresetFieldIfDefined(
+        "moduleIntergration",
+        value.moduleIntergration,
+        storage,
+      );
       break;
     case "temperature":
       await setPresetFieldIfDefined("temperature", value.temperature, storage);
@@ -655,16 +375,32 @@ async function applyPresetDatabaseField(
       await setPresetFieldIfDefined("maxResponse", value.maxResponse, storage);
       break;
     case "frequencyPenalty":
-      await setPresetFieldIfDefined("frequencyPenalty", value.frequencyPenalty, storage);
+      await setPresetFieldIfDefined(
+        "frequencyPenalty",
+        value.frequencyPenalty,
+        storage,
+      );
       break;
     case "PresensePenalty":
-      await setPresetFieldIfDefined("PresensePenalty", value.PresensePenalty, storage);
+      await setPresetFieldIfDefined(
+        "PresensePenalty",
+        value.PresensePenalty,
+        storage,
+      );
       break;
     case "seperateModelsForAxModels":
-      await setPresetFieldIfDefined("seperateModelsForAxModels", value.seperateModelsForAxModels, storage);
+      await setPresetFieldIfDefined(
+        "seperateModelsForAxModels",
+        value.seperateModelsForAxModels,
+        storage,
+      );
       break;
     case "seperateModels":
-      await setPresetFieldIfDefined("seperateModels", value.seperateModels, storage);
+      await setPresetFieldIfDefined(
+        "seperateModels",
+        value.seperateModels,
+        storage,
+      );
       break;
   }
 }
@@ -705,15 +441,25 @@ async function applySettingDatabaseField(
       await setSettingFieldIfDefined("guiHTML", value.guiHTML, storage);
       break;
     case "colorSchemeName":
-      await setSettingFieldIfDefined("colorSchemeName", value.colorSchemeName, storage);
+      await setSettingFieldIfDefined(
+        "colorSchemeName",
+        value.colorSchemeName,
+        storage,
+      );
       break;
     case "characterOrder":
-      await setSettingFieldIfDefined("characterOrder", value.characterOrder, storage);
+      await setSettingFieldIfDefined(
+        "characterOrder",
+        value.characterOrder,
+        storage,
+      );
       break;
   }
 }
 
-async function applyCharactersDatabaseField(value: PluginDatabase): Promise<void> {
+async function applyCharactersDatabaseField(
+  value: PluginDatabase,
+): Promise<void> {
   const characters = value.characters;
   if (!Array.isArray(characters)) {
     throw new TypeError("Plugin database characters must be an array");
@@ -746,7 +492,7 @@ async function applyEnabledModulesDatabaseField(
   value: PluginDatabase,
   storage: ISqlStorage,
 ): Promise<void> {
-  const modules = parseStringArray(value.enabledModules, "enabledModules");
+  const modules = stringArraySchema.parse(value.enabledModules);
   await storage.setting.set("enabledModules", [...new Set(modules)]);
 }
 
@@ -775,7 +521,9 @@ async function applyPluginsDatabaseField(
  *
  * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
  */
-async function applyPersonasDatabaseField(value: PluginDatabase): Promise<void> {
+async function applyPersonasDatabaseField(
+  value: PluginDatabase,
+): Promise<void> {
   const personas = value.personas;
   if (!Array.isArray(personas)) {
     throw new TypeError("Plugin database personas must be an array");
@@ -814,7 +562,13 @@ async function applyPluginCustomStorageDatabaseField(
   for (const [customKey, customValue] of Object.entries(
     value.pluginCustomStorage,
   )) {
-    await storage.pluginCustomStorage.set(customKey, customValue);
+    if (customValue === undefined) continue;
+    await storage.pluginCustomStorage.set(
+      customKey,
+      typeof customValue === "string"
+        ? customValue
+        : JSON.stringify(customValue),
+    );
   }
 }
 
@@ -857,8 +611,14 @@ async function applyOtherDatabaseField(
     case "pluginCustomStorage":
       await applyPluginCustomStorageDatabaseField(value, storage);
       break;
-    default:
-      await storage.pluginCustomStorage.set(key, value[key]);
+    default: {
+      const serialized = serializeRecordEntry(value, key);
+      if (serialized === undefined) {
+        await storage.pluginCustomStorage.delete(key);
+      } else {
+        await storage.pluginCustomStorage.set(key, serialized);
+      }
+    }
   }
 }
 
@@ -866,8 +626,6 @@ export async function setPluginDatabase(
   value: PluginDatabase,
   lite = false,
 ): Promise<void> {
-  const untypedValue: unknown = value;
-  if (!untypedValue || typeof untypedValue !== "object") return;
   logger.debug("setting plugin database: {keys}", {
     keys: Object.keys(value).join(", "),
   });
@@ -890,16 +648,20 @@ export async function setPluginDatabase(
 }
 
 export const pluginStorage = {
-  getItem: async (key: string): Promise<PluginStorageValue> => {
+  getItem: async (key: string): Promise<string | null> => {
     logger.debug("pluginStorage.getItem: {key}", { key });
     const sql = await getSqlStorage();
     const value = await sql.pluginCustomStorage.get(key);
     return value === undefined ? null : value;
   },
-  setItem: async (key: string, value: PluginStorageValue) => {
+  setItem: async (key: string, value: OpaqueRpcValue | undefined) => {
     logger.debug("pluginStorage.setItem: {key}", { key });
     const sql = await getSqlStorage();
-    return sql.pluginCustomStorage.set(key, value);
+    const serialized = serializeOpaqueStorageValue(value);
+    if (serialized === undefined) {
+      return sql.pluginCustomStorage.delete(key);
+    }
+    return sql.pluginCustomStorage.set(key, serialized);
   },
   removeItem: async (key: string) => {
     logger.debug("pluginStorage.removeItem: {key}", { key });
@@ -937,12 +699,9 @@ export const pluginStorage = {
 
 export async function getPluginDatabaseView(): Promise<PluginDatabase> {
   const sql = await getSqlStorage();
-  let view: PluginDatabase = { ...(await loadPluginCustomStorageMap(sql)) };
-  for (const key of allowedDbKeys) {
-    if (key === "characters" || key === "modules" || key === "plugins") {
-      continue;
-    }
-    view = { ...view, ...(await readDatabaseKey(key, sql)) };
-  }
-  return view;
+  const fields = await loadBatchedPluginDatabaseFields(sql, null);
+  return {
+    ...(fields.pluginCustomStorage ?? {}),
+    ...fields,
+  };
 }

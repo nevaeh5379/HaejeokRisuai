@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { describeBoundaryError } from "@risuai/protocol/boundaries/error.ts";
     import * as m from "src/paraglide/messages";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import ModelList from "src/lib/UI/ModelList.svelte";
@@ -111,7 +112,7 @@
 
             alertNormal(m.successExport())
         } catch (error) {
-            void alertError(`${error}`)
+            void alertError(describeBoundaryError(error))
         }
     }
 
@@ -128,7 +129,7 @@
                 lore.push(...imported)
             }
         } catch (error) {
-            void alertError(`${error}`)
+            void alertError(describeBoundaryError(error))
         }
     }
 

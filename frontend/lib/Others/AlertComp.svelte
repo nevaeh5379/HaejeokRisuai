@@ -1,5 +1,6 @@
 <script lang="ts">
 
+  import { onBoundaryError } from "@risuai/protocol/boundaries/error.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import {
@@ -25,6 +26,7 @@
   import { appVer } from "../../ts/core/appVersion";
   import { translateStackTrace } from "../../ts/util/sourcemap";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
   import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
   import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
   import {
@@ -46,10 +48,17 @@
   import AlertCompCardExport from "./AlertCompCardExport.svelte";
   import AlertCompRequestLogs from "./AlertCompRequestLogs.svelte";
 
+  type StackTraceTranslationUiState =
+    | "idle"
+    | "translating"
+    | "translated"
+    | "not-applicable"
+    | "failed";
+
   let showDetails = $state(false);
   let translatedStackTrace = $state("");
-  let stackTraceTranslationFailed = $state(false);
-  let isTranslating = $state(false);
+  let stackTraceTranslationState = $state<StackTraceTranslationUiState>("idle");
+  let stackTraceAbortController: AbortController | null = null;
   let persistedBranchGraphChat = $state<Chat | null>(null);
   let persistedBranchGraph = $state<SqlChatBranchGraphData | null>(null);
   let branchGraphLoading = $state(false);
@@ -118,7 +127,7 @@
       const chatId = activeSelection.chatId;
       if (!chatId) return [];
       const sql = await getSqlStorage();
-      return sql.message.list(chatId);
+      return loadChatMessages(sql, chatId);
     },
   });
   let activeMessages = $derived(messagesQuery.data ?? []);
@@ -166,9 +175,9 @@
       `Risu environment: ${risuEnvironment}`,
     ];
 
-    if (stackTraceTranslationFailed) {
+    if (stackTraceTranslationState === "failed") {
       lines.push(m.stackTraceTranslationFailed());
-    } else if (isTranslating) {
+    } else if (stackTraceTranslationState === "translating") {
       lines.push(m.translating());
     }
 
@@ -213,49 +222,58 @@
   }
 
   $effect.pre(() => {
+    void $alertStore.type;
+    void $alertStore.stackTrace;
+    stackTraceAbortController?.abort();
+    stackTraceAbortController = null;
     showDetails = false;
     translatedStackTrace = "";
-    stackTraceTranslationFailed = false;
-    isTranslating = false;
+    stackTraceTranslationState = "idle";
     if (btn) {
       btn.focus();
     }
+    return () => {
+      stackTraceAbortController?.abort();
+      stackTraceAbortController = null;
+    };
   });
 
   $effect(() => {
+    const rawStackTrace = $alertStore.stackTrace;
     if (
       $alertStore.type === "error" &&
-      $alertStore.stackTrace &&
-      !translatedStackTrace &&
-      !stackTraceTranslationFailed &&
-      !isTranslating
+      rawStackTrace &&
+      stackTraceTranslationState === "idle"
     ) {
-      void loadTranslatedTrace();
+      void loadTranslatedTrace(rawStackTrace);
     }
   });
 
-  async function loadTranslatedTrace() {
-    if (
-      isTranslating ||
-      translatedStackTrace ||
-      stackTraceTranslationFailed ||
-      !$alertStore.stackTrace
-    ) {
+  async function loadTranslatedTrace(rawStackTrace: string) {
+    if (stackTraceTranslationState !== "idle" || !rawStackTrace) {
       return;
     }
-    isTranslating = true;
+    const controller = new AbortController();
+    stackTraceAbortController = controller;
+    stackTraceTranslationState = "translating";
     try {
-      const result = await translateStackTrace($alertStore.stackTrace);
-      if (result.didTranslate) {
+      const result = await translateStackTrace(
+        rawStackTrace,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (result.status === "translated") {
         translatedStackTrace = result.stackTrace;
-      } else {
-        stackTraceTranslationFailed = true;
       }
+      stackTraceTranslationState = result.status;
     } catch (e) {
+      if (controller.signal.aborted) return;
       console.error("Failed to translate stack trace:", e);
-      stackTraceTranslationFailed = true;
+      stackTraceTranslationState = "failed";
     } finally {
-      isTranslating = false;
+      if (stackTraceAbortController === controller) {
+        stackTraceAbortController = null;
+      }
     }
   }
 
@@ -299,12 +317,14 @@
       }
       persistedBranchGraph = snapshot;
       branchGraphLoading = false;
-    })().catch((error) => {
-      // Keep the immediate snapshot non-interactive when the persistent
-      // graph could not be loaded; closing the modal resets this state.
-      if (generation === branchGraphLoadGeneration) branchGraphLoading = true;
-      console.error("[BranchGraph] Failed to load persistent graph", error);
-    });
+    })().catch(
+      onBoundaryError((error) => {
+        // Keep the immediate snapshot non-interactive when the persistent
+        // graph could not be loaded; closing the modal resets this state.
+        if (generation === branchGraphLoadGeneration) branchGraphLoading = true;
+        console.error("[BranchGraph] Failed to load persistent graph", error);
+      }),
+    );
   });
 </script>
 
@@ -499,7 +519,10 @@
                     <CopyIcon size={14} />
                   {/if}
                 </button>
-                <pre class="stack-trace">{stackTraceCodeBlock}</pre>
+                <pre
+                  class="stack-trace"
+                  data-translation-state={stackTraceTranslationState}
+                >{stackTraceCodeBlock}</pre>
               </div>
             {/if}
           </div>

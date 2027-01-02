@@ -3,57 +3,107 @@ import type {
   SqlCharacterListItem,
   SqlChatListItem,
 } from "@risuai/storage-core/sqlStorage";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
-import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
+import type {
+  ChatFields,
+  ChatUpdate,
+  ExactChatUpdate,
+} from "@risuai/protocol/domain/chat.ts";
 import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { ModuleFields } from "@risuai/protocol/domain/module.ts";
+import type { PromptFields } from "@risuai/protocol/domain/prompt.ts";
 import { Preset } from "@risuai/protocol/domain/preset.ts";
 import { Character } from "@risuai/protocol/domain/character.ts";
+import { GroupChat } from "@risuai/protocol/domain/groupChat.ts";
 import { Chat } from "@risuai/protocol/domain/chat.ts";
 import { Persona } from "@risuai/protocol/domain/persona.ts";
 import { Module } from "@risuai/protocol/domain/module.ts";
-import { parseKnownSettingKeys } from "@risuai/drivers/common/settingKeys";
-import {
-  projectFields,
-  withProperty,
-} from "@risuai/drivers/common/fieldProjection";
+import { projectFields } from "@risuai/drivers/common/fieldProjection";
 import {
   characterFieldsBase,
   chatFieldsBase,
+  groupChatFieldsBase,
   moduleFieldsBase,
   presetFieldsBase,
 } from "@risuai/drivers/common/projectionBases";
-import { SettingBatchReader } from "src/api/rpc/settingBatchReader";
-import { SqlReadCache } from "./sqlReadCache";
+import protocolSettings from "@risuai/protocol/settings.ts";
+import {
+  DBCache,
+  type DBCacheFieldPatch,
+  type DBCacheFields,
+  type DBCacheView,
+} from "./dbCache";
 import { onStorageChanged } from "./storageEvents.svelte";
 
-type CachedFieldMap = JsonObject;
+const HEAVY_SETTING_KEYS: ReadonlySet<string> = new Set<string>(
+  protocolSettings.DEFERRED_SETTING_KEYS.filter(
+    (key) => key !== "customTokenizer",
+  ),
+);
+const SETTING_BATCH_CHUNK_SIZE = 256;
+
+interface CachedPluginStorageEntry {
+  readonly value: string | undefined;
+  readonly cacheable: boolean;
+}
+
+const DB_CACHE_MAX_ENTRIES = 512;
+const MAX_CACHED_MESSAGE_LISTS = 2;
+const MAX_CACHED_PLUGIN_STORAGE_BYTES = 32 * 1024;
 
 /**
- * Converts a projected record into a plain key/value field map for caching.
- * 캐싱을 위해 투영된 레코드를 일반 키/값 필드 맵으로 변환함.
+ * Counts UTF-8 byte length of `text`, stopping immediately once `maxBytes` is
+ * exceeded without allocating an encoded buffer.
+ * 인코딩 버퍼를 할당하지 않고 `text`의 UTF-8 바이트 길이를 세며 `maxBytes`를
+ * 초과하는 즉시 중단함.
  *
- * @param value - Projected record value. 투영된 레코드 값.
- * @returns Field map preserving own properties. 자체 속성을 유지한 필드 맵.
+ * @param text - String to measure. 측정할 문자열.
+ * @param maxBytes - Maximum allowed byte count. 허용되는 최대 바이트 수.
+ * @returns UTF-8 byte length, or null when `maxBytes` is exceeded.
+ * UTF-8 바이트 길이, `maxBytes` 초과 시 null.
  */
-function toFieldMap(value: object): JsonObject {
-  let fields: JsonObject = {};
-  for (const [key, field] of Object.entries(value)) {
-    fields = withProperty(fields, key, field);
+function measureStringBytes(text: string, maxBytes: number): number | null {
+  if (maxBytes < 0 || text.length > maxBytes) return null;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+    if (bytes > maxBytes) return null;
   }
-  return fields;
+  return bytes;
 }
 
 /**
- * Builds a stable cache key for a record field projection.
- * 레코드 필드 투영용 안정적인 캐시 키를 생성함.
+ * Checks whether a plugin custom storage string fits within the cache byte cap
+ * without allocating an encoded buffer.
+ * 인코딩 버퍼를 할당하지 않고 플러그인 사용자 저장소 문자열이 캐시 바이트 상한
+ * 이내인지 확인함.
  *
- * @param id - Record identifier. 레코드 식별자.
- * @param keys - Requested field keys. 요청된 필드 키 목록.
- * @returns Canonical cache key. 정규화된 캐시 키.
+ * @param value - Candidate string value to cache. 캐시 후보 문자열 값.
+ * @returns True when the value should be cached. 캐시해도 안전하면 true.
+ */
+function shouldCachePluginStorageValue(value: string | undefined): boolean {
+  return (
+    value === undefined ||
+    measureStringBytes(value, MAX_CACHED_PLUGIN_STORAGE_BYTES) !== null
+  );
+}
+
+/**
+ * Builds a canonical cache key from an ID and requested field names.
+ * ID와 요청된 필드 이름으로 정규화된 캐시 키를 생성함.
  */
 function fieldsCacheKey(id: string, keys: readonly PropertyKey[]): string {
   const uniqueKeys = [...new Set(keys.map(String))].sort();
@@ -61,261 +111,305 @@ function fieldsCacheKey(id: string, keys: readonly PropertyKey[]): string {
 }
 
 /**
- * Rebuilds a typed projection from cached fields and its protocol base.
- * 캐시된 필드와 프로토콜 기준 객체로 타입이 지정된 투영 결과를 재구성함.
- *
- * @param base - Protocol projection base. 프로토콜 투영 기준 객체.
- * @param keys - Requested field keys. 요청된 필드 키 목록.
- * @param fields - Cached field values. 캐시된 필드 값.
- * @returns Projected record with cached values applied. 캐시된 값을 적용한 투영 레코드.
+ * Projects a partial cached row onto a fresh protocol base.
+ * 부분 캐시 행을 새 프로토콜 기준 객체에 투영함.
  */
-function projectCachedFields<T extends object, K extends keyof T>(
+function projectPartialRow<T extends object, K extends keyof T>(
   base: T,
+  row: Partial<T>,
   keys: readonly K[],
-  fields: CachedFieldMap,
 ): Pick<T, K> {
   let full = base;
   for (const key of keys) {
-    const name = String(key);
-    if (Object.hasOwn(fields, name)) {
-      full = withProperty(full, name, fields[name]);
+    if (Object.hasOwn(row, key)) {
+      full = { ...full, [key]: row[key] };
     }
   }
   return projectFields(full, keys);
 }
 
 /**
- * Shared read cache wrapper for an initialized SQL storage instance.
- * 초기화된 SQL 저장소 인스턴스용 공유 읽기 캐시 래퍼.
+ * Checks whether a group patch modifies any coupled membership array field.
+ * 그룹 패치가 연동된 멤버십 배열 필드 중 하나라도 수정하는지 확인함.
+ *
+ * @param patch - Submitted group update patch. 제출된 그룹 업데이트 패치.
+ * @returns True when any membership array key is present. 멤버십 배열 키가 하나라도 있으면 true.
  */
-class StorageReadCacheContext {
-  private readonly source: ISqlStorage;
-  private readonly settingReader: SettingBatchReader;
-  private readonly presetActiveCache = new SqlReadCache<string, string | null>({
-    maxEntries: 1,
-  });
-  private readonly presetReadCache = new SqlReadCache<string, CachedFieldMap>({
-    maxEntries: 8,
-  });
-  private readonly personaActiveCache = new SqlReadCache<string, string | null>({
-    maxEntries: 1,
-  });
-  private readonly personaReadCache = new SqlReadCache<string, PersonaFields>({
-    maxEntries: 8,
-  });
-  private readonly characterReadCache = new SqlReadCache<string, CachedFieldMap>({
-    maxEntries: 32,
-  });
-  private readonly characterCountCache = new SqlReadCache<string, number>({
-    maxEntries: 1,
-  });
-  private readonly characterListCache = new SqlReadCache<
-    string,
-    SqlCharacterListItem[]
-  >({ maxEntries: 8 });
-  private readonly chatReadCache = new SqlReadCache<string, CachedFieldMap>({
-    maxEntries: 32,
-  });
-  private readonly chatCountCache = new SqlReadCache<string, number>({
-    maxEntries: 8,
-  });
-  private readonly chatListCache = new SqlReadCache<string, SqlChatListItem[]>({
-    maxEntries: 8,
-  });
-  private readonly moduleReadCache = new SqlReadCache<string, ModuleFields>({
-    maxEntries: 8,
-  });
-  private readonly moduleReadManyCache = new SqlReadCache<string, ModuleFields[]>({
-    maxEntries: 8,
-  });
-  private readonly moduleListCache = new SqlReadCache<string, CachedFieldMap[]>({
-    maxEntries: 8,
-  });
-  private readonly moduleCountCache = new SqlReadCache<string, number>({
-    maxEntries: 1,
-  });
+function touchesGroupMembership(patch: Partial<GroupChatFields>): boolean {
+  return (
+    Object.hasOwn(patch, "characters") ||
+    Object.hasOwn(patch, "characterTalks") ||
+    Object.hasOwn(patch, "characterActive")
+  );
+}
+
+/**
+ * Strips coupled membership fields from a group patch so those fields reload
+ * from storage after the driver rebuilds member rows.
+ * 드라이버가 멤버 행을 재구성한 뒤 저장소에서 다시 읽도록 그룹 패치에서
+ * 연동된 멤버십 필드를 제외함.
+ *
+ * @param patch - Submitted group update patch. 제출된 그룹 업데이트 패치.
+ * @returns Patch containing only non-membership fields. 멤버십 필드를 제외한 패치.
+ */
+function omitGroupMembershipFields(
+  patch: Partial<GroupChatFields>,
+): Partial<GroupChatFields> {
+  const copy: Partial<GroupChatFields> = { ...patch };
+  delete copy.characters;
+  delete copy.characterTalks;
+  delete copy.characterActive;
+  return copy;
+}
+
+/**
+ * Unified single-layer `DBCache` wrapper applied identically across all
+ * storage platforms (Android SQLite, Tauri SQLite, Web Worker, Node RPC).
+ * 모든 저장소 플랫폼(Android SQLite, Tauri SQLite, Web Worker, Node RPC)에
+ * 동일하게 적용되는 통합 단층 `DBCache` 래퍼.
+ */
+class DBCacheStorageContext {
+  private readonly cache = new DBCache({ maxEntries: DB_CACHE_MAX_ENTRIES });
+  private readonly settings: DBCacheFields<SettingFields>;
+  private readonly presets: DBCacheFields<PresetFields>;
+  private readonly characters: DBCacheFields<CharacterFields>;
+  private readonly groups: DBCacheFields<GroupChatFields>;
+  private readonly chats: DBCacheFields<ChatFields>;
+  private readonly activeIdView: DBCacheView<string | null>;
+  private readonly countView: DBCacheView<number>;
+  private readonly personaView: DBCacheView<PersonaFields>;
+  private readonly characterListView: DBCacheView<SqlCharacterListItem[]>;
+  private readonly chatListView: DBCacheView<SqlChatListItem[]>;
+  private readonly moduleView: DBCacheView<ModuleFields>;
+  private readonly moduleManyView: DBCacheView<ModuleFields[]>;
+  private readonly moduleListView: DBCacheView<Array<Partial<ModuleFields>>>;
+  private readonly promptView: DBCacheView<PromptFields>;
+  private readonly messageListView: DBCacheView<string[]>;
+  private readonly pluginStorageValueView: DBCacheView<CachedPluginStorageEntry>;
+  private readonly recentMessageKeys: string[] = [];
   private readonly unsubscribers: Array<() => void> = [];
 
   /**
-   * Creates the read cache context bound to a mutation-wrapped storage instance.
-   * 변경 추적 래퍼가 적용된 저장소 인스턴스에 연결된 읽기 캐시 컨텍스트를 생성함.
+   * Creates a unified `DBCache` storage context around `source`.
+   * `source`를 감싸는 통합 `DBCache` 저장소 컨텍스트를 생성함.
    *
    * @param source - Mutation-wrapped SQL storage. 변경 추적 래퍼가 적용된 SQL 저장소.
    */
   constructor(source: ISqlStorage) {
-    this.source = source;
-    this.settingReader = new SettingBatchReader(async (keys) => {
-      const knownKeys = parseKnownSettingKeys(keys);
-      if (knownKeys.length === 0) return {};
-      const values = await this.source.setting.getMany(knownKeys);
-      let result: JsonObject = {};
-      for (const [key, value] of Object.entries(values)) {
-        result = withProperty(result, key, value);
-      }
-      return result;
+    this.settings = this.cache.fields<SettingFields>({
+      namespace: "setting",
+      chunkSize: SETTING_BATCH_CHUNK_SIZE,
+      skipCache: (key) => HEAVY_SETTING_KEYS.has(key),
+      load: (_id, keys) => source.setting.getMany(keys),
     });
+    this.presets = this.cache.fields<PresetFields>({
+      namespace: "preset",
+      load: (id, keys) => source.preset.read(id, ...keys),
+    });
+    this.characters = this.cache.fields<CharacterFields>({
+      namespace: "character",
+      load: (id, keys) => source.character.read(id, ...keys),
+    });
+    this.groups = this.cache.fields<GroupChatFields>({
+      namespace: "group",
+      load: (id, keys) => source.group.read(id, ...keys),
+    });
+    this.chats = this.cache.fields<ChatFields>({
+      namespace: "chat",
+      load: (id, keys) => source.chat.read(id, ...keys),
+    });
+    this.activeIdView = this.cache.view<string | null>();
+    this.countView = this.cache.view<number>();
+    this.personaView = this.cache.view<PersonaFields>();
+    this.characterListView = this.cache.view<SqlCharacterListItem[]>();
+    this.chatListView = this.cache.view<SqlChatListItem[]>();
+    this.moduleView = this.cache.view<ModuleFields>();
+    this.moduleManyView = this.cache.view<ModuleFields[]>();
+    this.moduleListView = this.cache.view<Array<Partial<ModuleFields>>>();
+    this.promptView = this.cache.view<PromptFields>();
+    this.messageListView = this.cache.view<string[]>();
+    this.pluginStorageValueView = this.cache.view<CachedPluginStorageEntry>();
     this.subscribeInvalidation();
   }
 
   /**
-   * Subscribes cache invalidation to storage mutation events.
-   * 저장소 변경 이벤트에 캐시 무효화를 구독함.
+   * Releases all cached entries and event listeners.
+   * 모든 캐시 항목과 이벤트 구독을 해제함.
    */
+  dispose(): void {
+    for (const unsubscribe of this.unsubscribers) unsubscribe();
+    this.unsubscribers.length = 0;
+    this.recentMessageKeys.length = 0;
+    this.cache.clear();
+  }
+
+  /**
+   * Wraps `storage` domains with the single unified `DBCache`.
+   * `storage` 도메인들을 단일 통합 `DBCache`로 감쌈.
+   *
+   * @param storage - Mutation-wrapped SQL storage. 변경 추적이 적용된 SQL 저장소.
+   * @returns Storage facade backed by `DBCache`. `DBCache`가 적용된 저장소 파사드.
+   */
+  wrap(storage: ISqlStorage): ISqlStorage {
+    return {
+      ...storage,
+      setting: this.wrapSetting(storage.setting),
+      preset: this.wrapPreset(storage.preset),
+      persona: this.wrapPersona(storage.persona),
+      character: this.wrapCharacter(storage.character),
+      group: this.wrapGroup(storage.group),
+      chat: this.wrapChat(storage.chat),
+      module: this.wrapModule(storage.module),
+      prompt: this.wrapPrompt(storage.prompt),
+      message: this.wrapMessage(storage.message),
+      pluginCustomStorage: this.wrapPluginCustomStorage(
+        storage.pluginCustomStorage,
+      ),
+    };
+  }
+
   private subscribeInvalidation(): void {
     this.unsubscribers.push(
       onStorageChanged("setting", (changedKey) => {
         this.invalidateSettingKey(changedKey);
       }),
-      onStorageChanged("preset", () => {
-        this.presetActiveCache.clear();
-        this.presetReadCache.clear();
-        this.settingReader.forget("activeBotPresetId");
+      onStorageChanged("preset", (changedKey) => {
+        if (changedKey) {
+          this.cache.invalidateTag(`preset:field:${changedKey}`);
+          return;
+        }
+        this.cache.invalidateTag("preset");
+        this.cache.invalidateTag("setting:field:activeBotPresetId");
       }),
       onStorageChanged("persona", () => {
-        this.personaActiveCache.clear();
-        this.personaReadCache.clear();
-        this.settingReader.forget("activePersonaId");
-        this.settingReader.forget("selectedPersona");
+        this.cache.invalidateTag("persona");
+        this.cache.invalidateTag("setting:field:activePersonaId");
+        this.cache.invalidateTag("setting:field:selectedPersona");
       }),
       ...this.subscribeRecordInvalidation(),
     );
   }
 
-  /**
-   * Invalidates setting-backed caches for one changed key or all keys.
-   * 변경된 하나의 키 또는 모든 키에 대해 설정 기반 캐시를 무효화함.
-   *
-   * @param changedKey - Changed setting key, or undefined for all keys. 변경된 설정 키 또는 전체 키 시 undefined.
-   */
   private invalidateSettingKey(changedKey?: string): void {
     if (!changedKey) {
-      this.settingReader.clearAll();
-      this.presetActiveCache.clear();
-      this.personaActiveCache.clear();
-      this.personaReadCache.clear();
+      this.cache.invalidateTag("setting");
+      this.cache.invalidateTag("preset:active");
+      this.cache.invalidateTag("persona");
       return;
     }
-    this.settingReader.forget(changedKey);
+    this.cache.invalidateTag(`setting:field:${changedKey}`);
     if (changedKey === "activeBotPresetId") {
-      this.presetActiveCache.clear();
+      this.cache.invalidateTag("preset:active");
     }
     if (
       changedKey === "activePersonaId" ||
       changedKey === "selectedPersona" ||
       changedKey === "personas"
     ) {
-      this.personaActiveCache.clear();
-      this.personaReadCache.clear();
+      this.cache.invalidateTag("persona");
     }
   }
 
-  /**
-   * Creates invalidation subscriptions for record and content domains.
-   * 레코드 및 콘텐츠 도메인용 무효화 구독을 생성함.
-   *
-   * @returns Unsubscribe callbacks. 구독 해제 콜백 목록.
-   */
   private subscribeRecordInvalidation(): Array<() => void> {
     return [
-      onStorageChanged("character", () => {
-        this.characterReadCache.clear();
-        this.characterCountCache.clear();
-        this.characterListCache.clear();
+      onStorageChanged("character", (changedKey) => {
+        if (changedKey) {
+          this.cache.invalidateTag("character:list");
+          this.cache.invalidateTag(`character:field:${changedKey}`);
+          this.cache.invalidateTag(`group:field:${changedKey}`);
+          return;
+        }
+        this.cache.invalidateTag("character");
+        this.cache.invalidateTag("group");
       }),
-      onStorageChanged("chat", () => {
-        this.chatReadCache.clear();
-        this.chatCountCache.clear();
-        this.chatListCache.clear();
+      onStorageChanged("chat", (changedKey) => {
+        if (changedKey) {
+          this.cache.invalidateTag("chat:list");
+          this.cache.invalidateTag(`chat:field:${changedKey}`);
+          return;
+        }
+        this.cache.invalidateTag("chat");
+        this.clearMessageCache();
       }),
       onStorageChanged("branch", () => {
-        this.chatReadCache.clear();
-        this.chatListCache.clear();
+        this.cache.invalidateTag("chat");
+        this.clearMessageCache();
       }),
       onStorageChanged("message", () => {
-        this.chatListCache.clear();
+        this.cache.invalidateTag("chat:list");
+        this.cache.invalidateTag("chat:field:lastDate");
+        this.clearMessageCache();
       }),
       onStorageChanged("module", () => {
-        this.moduleReadCache.clear();
-        this.moduleReadManyCache.clear();
-        this.moduleListCache.clear();
-        this.moduleCountCache.clear();
-        this.settingReader.clearAll();
+        this.cache.invalidateTag("module");
+        this.cache.invalidateTag("setting");
       }),
       onStorageChanged("prompt", () => {
-        this.settingReader.clearAll();
+        this.cache.invalidateTag("prompt");
+        this.cache.invalidateTag("setting");
       }),
       onStorageChanged("plugin", () => {
-        this.settingReader.clearAll();
+        this.cache.invalidateTag("setting");
+      }),
+      onStorageChanged("pluginCustomStorage", () => {
+        this.cache.invalidateTag("pluginCustomStorage");
       }),
     ];
   }
 
-  /**
-   * Releases cache entries and storage event subscriptions.
-   * 캐시 항목과 저장소 이벤트 구독을 해제함.
-   */
-  dispose(): void {
-    for (const unsubscribe of this.unsubscribers) unsubscribe();
-    this.unsubscribers.length = 0;
-    this.settingReader.clearAll();
-    this.presetActiveCache.clear();
-    this.presetReadCache.clear();
-    this.personaActiveCache.clear();
-    this.personaReadCache.clear();
-    this.characterReadCache.clear();
-    this.characterCountCache.clear();
-    this.characterListCache.clear();
-    this.chatReadCache.clear();
-    this.chatCountCache.clear();
-    this.chatListCache.clear();
-    this.moduleReadCache.clear();
-    this.moduleReadManyCache.clear();
-    this.moduleListCache.clear();
-    this.moduleCountCache.clear();
+  private clearMessageCache(): void {
+    this.recentMessageKeys.length = 0;
+    this.cache.invalidateTag("message");
   }
 
-  /**
-   * Wraps storage domains with shared read caches while preserving mutations.
-   * 변경 기능을 유지하면서 저장소 도메인을 공유 읽기 캐시로 감쌈.
-   *
-   * @param storage - Mutation-wrapped SQL storage. 변경 추적이 적용된 SQL 저장소.
-   * @returns Storage with cached reads. 읽기 캐시가 적용된 저장소.
-   */
-  wrap(storage: ISqlStorage): ISqlStorage {
+  private async runWriteThrough<T extends object>(options: {
+    domain: string;
+    fields: DBCacheFields<T>;
+    id: string;
+    patch: DBCacheFieldPatch<T>;
+    dropPatch?: DBCacheFieldPatch<T>;
+    writePatch?: DBCacheFieldPatch<T>;
+    write: () => Promise<void>;
+  }): Promise<void> {
+    const domainVersion = this.cache.captureVersions([options.domain]);
+    options.fields.drop(options.id, options.dropPatch ?? options.patch);
+    await options.write();
+    if (this.cache.areVersionsCurrent([options.domain], domainVersion)) {
+      options.fields.write(options.id, options.writePatch ?? options.patch);
+    }
+  }
+
+  private wrapSetting(setting: ISqlStorage["setting"]): ISqlStorage["setting"] {
     return {
-      ...storage,
-      setting: {
-        ...storage.setting,
-        get: <K extends keyof SettingFields>(
-          key: K,
-        ): Promise<SettingFields[K] | undefined> => this.readSetting(key),
-        getMany: <K extends keyof SettingFields>(
-          keys: readonly K[],
-        ): Promise<Partial<Pick<SettingFields, K>>> =>
-          this.settingReader.readBatched(keys),
+      ...setting,
+      get: async <K extends keyof SettingFields>(
+        key: K,
+      ): Promise<SettingFields[K] | undefined> => {
+        const values = await this.settings.readPartial("root", [key]);
+        return values[key];
       },
-      preset: this.wrapPreset(storage.preset),
-      persona: this.wrapPersona(storage.persona),
-      character: this.wrapCharacter(storage.character),
-      chat: this.wrapChat(storage.chat),
-      module: this.wrapModule(storage.module),
+      getMany: <K extends keyof SettingFields>(
+        keys: readonly K[],
+      ): Promise<Partial<Pick<SettingFields, K>>> =>
+        this.settings.readPartial("root", keys),
     };
   }
 
-  private async readSetting<K extends keyof SettingFields>(
-    key: K,
-  ): Promise<SettingFields[K] | undefined> {
-    const values = await this.settingReader.readBatched([key]);
-    return values[key];
-  }
-
   private wrapPreset(preset: ISqlStorage["preset"]): ISqlStorage["preset"] {
+    const updatePreset = (id: string, patch: Partial<PresetFields>) =>
+      this.runWriteThrough({
+        domain: "preset",
+        fields: this.presets,
+        id,
+        patch,
+        write: () => preset.update(id, patch),
+      });
     const wrapRef = (id: string): Preset =>
       new Preset(
         id,
         <K extends keyof PresetFields>(...keys: [K, ...K[]]) =>
-          this.readPreset(preset, id, ...keys),
-        (patch) => preset.update(id, patch),
+          this.presets.read(id, keys, presetFieldsBase),
+        (patch) => updatePreset(id, patch),
       );
     return {
       ...preset,
@@ -327,42 +421,37 @@ class StorageReadCacheContext {
       read: <K extends keyof PresetFields>(
         id: string,
         ...keys: [K, ...K[]]
-      ) => this.readPreset(preset, id, ...keys),
+      ) => this.presets.read(id, keys, presetFieldsBase),
+      update: updatePreset,
       active: {
         get: async () => {
-          const activeId = await this.presetActiveCache.get("active", {
-            tags: ["preset:active"],
+          const activeId = await this.activeIdView.get("preset:active", {
+            tags: ["preset", "preset:active"],
             load: async () => (await preset.active.get())?.id ?? null,
           });
           return activeId ? wrapRef(activeId) : null;
         },
         set: (id) => preset.active.set(id),
       },
-      create: async (name) => {
-        const created = await preset.create(name);
+      create: async (name, initial) => {
+        const created = await preset.create(name, initial);
         return wrapRef(created.id);
       },
     };
   }
 
-  private async readPreset<K extends keyof PresetFields>(
-    preset: ISqlStorage["preset"],
-    id: string,
-    ...keys: [K, ...K[]]
-  ): Promise<Pick<PresetFields, K>> {
-    const cacheKey = fieldsCacheKey(id, keys);
-    const fields = await this.presetReadCache.get(cacheKey, {
-      tags: [`preset:${id}`],
-      load: async () => toFieldMap(await preset.read(id, ...keys)),
-    });
-    return projectCachedFields(presetFieldsBase(), keys, fields);
-  }
-
   private wrapPersona(persona: ISqlStorage["persona"]): ISqlStorage["persona"] {
+    const readPersona = async (id: string): Promise<PersonaFields> => {
+      const value = await this.personaView.get(`persona:${id}`, {
+        tags: ["persona", `persona:${id}`],
+        load: () => persona.read(id),
+      });
+      return { ...value };
+    };
     const wrapRef = (id: string): Persona =>
       new Persona(
         id,
-        () => this.readPersona(persona, id),
+        () => readPersona(id),
         (patch) => persona.update(id, patch),
       );
     return {
@@ -372,44 +461,41 @@ class StorageReadCacheContext {
         await persona.load(id);
         return wrapRef(id);
       },
-      read: (id) => this.readPersona(persona, id),
+      read: readPersona,
       active: {
         get: async () => {
-          const activeId = await this.personaActiveCache.get("active", {
-            tags: ["persona:active"],
+          const activeId = await this.activeIdView.get("persona:active", {
+            tags: ["persona", "persona:active"],
             load: async () => (await persona.active.get())?.id ?? null,
           });
           return activeId ? wrapRef(activeId) : null;
         },
         set: (id) => persona.active.set(id),
       },
-      create: async (name) => {
-        const created = await persona.create(name);
+      create: async (name, initial) => {
+        const created = await persona.create(name, initial);
         return wrapRef(created.id);
       },
     };
   }
 
-  private async readPersona(
-    persona: ISqlStorage["persona"],
-    id: string,
-  ): Promise<PersonaFields> {
-    const value = await this.personaReadCache.get(id, {
-      tags: [`persona:${id}`],
-      load: () => persona.read(id),
-    });
-    return { ...value };
-  }
-
   private wrapCharacter(
     character: ISqlStorage["character"],
   ): ISqlStorage["character"] {
+    const updateCharacter = (id: string, patch: Partial<CharacterFields>) =>
+      this.runWriteThrough({
+        domain: "character",
+        fields: this.characters,
+        id,
+        patch,
+        write: () => character.update(id, patch),
+      });
     const wrapRef = (id: string): Character =>
       new Character(
         id,
         <K extends keyof CharacterFields>(...keys: [K, ...K[]]) =>
-          this.readCharacter(character, id, ...keys),
-        (patch) => character.update(id, patch),
+          this.characters.read(id, keys, characterFieldsBase),
+        (patch) => updateCharacter(id, patch),
       );
     return {
       ...character,
@@ -425,43 +511,94 @@ class StorageReadCacheContext {
       read: <K extends keyof CharacterFields>(
         id: string,
         ...keys: [K, ...K[]]
-      ) => this.readCharacter(character, id, ...keys),
+      ) => this.characters.read(id, keys, characterFieldsBase),
+      update: updateCharacter,
       count: () =>
-        this.characterCountCache.get("count", {
-          tags: ["character:count"],
+        this.countView.get("character:count", {
+          tags: ["character", "character:count"],
           load: () => character.count(),
         }),
       list: async (options) => {
-        const cacheKey = `${options.offset}:${options.limit}`;
-        const rows = await this.characterListCache.get(cacheKey, {
-          tags: ["character:list"],
-          load: () => character.list(options),
-        });
+        const rows = await this.characterListView.get(
+          `character:list:${options.offset}:${options.limit}`,
+          {
+            tags: ["character", "character:list"],
+            load: () => character.list(options),
+          },
+        );
         return [...rows];
       },
     };
   }
 
-  private async readCharacter<K extends keyof CharacterFields>(
-    character: ISqlStorage["character"],
-    id: string,
-    ...keys: [K, ...K[]]
-  ): Promise<Pick<CharacterFields, K>> {
-    const cacheKey = fieldsCacheKey(id, keys);
-    const fields = await this.characterReadCache.get(cacheKey, {
-      tags: [`character:${id}`],
-      load: async () => toFieldMap(await character.read(id, ...keys)),
-    });
-    return projectCachedFields(characterFieldsBase(), keys, fields);
+  private wrapGroup(group: ISqlStorage["group"]): ISqlStorage["group"] {
+    const updateGroup = (id: string, patch: Partial<GroupChatFields>) => {
+      const rebuildsMembers = touchesGroupMembership(patch);
+      return this.runWriteThrough({
+        domain: "group",
+        fields: this.groups,
+        id,
+        patch,
+        dropPatch: rebuildsMembers
+          ? {
+              ...patch,
+              characters: undefined,
+              characterTalks: undefined,
+              characterActive: undefined,
+            }
+          : patch,
+        writePatch: rebuildsMembers ? omitGroupMembershipFields(patch) : patch,
+        write: () => group.update(id, patch),
+      });
+    };
+    const wrapRef = (id: string): GroupChat =>
+      new GroupChat(
+        id,
+        <K extends keyof GroupChatFields>(...keys: [K, ...K[]]) =>
+          this.groups.read(id, keys, groupChatFieldsBase),
+        (patch) => updateGroup(id, patch),
+      );
+    return {
+      ...group,
+      ref: wrapRef,
+      load: async (id) => {
+        await group.load(id);
+        return wrapRef(id);
+      },
+      create: async (name, chaId) => {
+        const created = await group.create(name, chaId);
+        return wrapRef(created.id);
+      },
+      read: <K extends keyof GroupChatFields>(
+        id: string,
+        ...keys: [K, ...K[]]
+      ) => this.groups.read(id, keys, groupChatFieldsBase),
+      update: updateGroup,
+    };
   }
 
   private wrapChat(chat: ISqlStorage["chat"]): ISqlStorage["chat"] {
+    const updateChat = <T extends ExactChatUpdate<T>>(id: string, patch: T) =>
+      this.runWriteThrough({
+        domain: "chat",
+        fields: this.chats,
+        id,
+        patch,
+        write: () => chat.update(id, patch),
+      });
     const wrapRef = (id: string): Chat =>
       new Chat(
         id,
         <K extends keyof ChatFields>(...keys: [K, ...K[]]) =>
-          this.readChat(chat, id, ...keys),
-        (patch) => chat.update(id, patch),
+          this.chats.read(id, keys, chatFieldsBase),
+        (patch: ChatUpdate) =>
+          this.runWriteThrough({
+            domain: "chat",
+            fields: this.chats,
+            id,
+            patch,
+            write: () => chat.update(id, patch),
+          }),
       );
     return {
       ...chat,
@@ -475,16 +612,17 @@ class StorageReadCacheContext {
         return wrapRef(created.id);
       },
       read: <K extends keyof ChatFields>(id: string, ...keys: [K, ...K[]]) =>
-        this.readChat(chat, id, ...keys),
+        this.chats.read(id, keys, chatFieldsBase),
+      update: updateChat,
       count: (characterId) =>
-        this.chatCountCache.get(characterId, {
-          tags: [`chat:count:${characterId}`],
+        this.countView.get(`chat:count:${characterId}`, {
+          tags: ["chat", `chat:count:${characterId}`],
           load: () => chat.count(characterId),
         }),
       list: async (characterId, options) => {
-        const cacheKey = `${characterId}\u0000${options?.offset ?? ""}\u0000${options?.limit ?? ""}`;
-        const rows = await this.chatListCache.get(cacheKey, {
-          tags: [`chat:list:${characterId}`],
+        const cacheKey = `chat:list:${characterId}\u0000${options?.offset ?? ""}\u0000${options?.limit ?? ""}`;
+        const rows = await this.chatListView.get(cacheKey, {
+          tags: ["chat", "chat:list", `chat:list:${characterId}`],
           load: () => chat.list(characterId, options),
         });
         return [...rows];
@@ -492,24 +630,18 @@ class StorageReadCacheContext {
     };
   }
 
-  private async readChat<K extends keyof ChatFields>(
-    chat: ISqlStorage["chat"],
-    id: string,
-    ...keys: [K, ...K[]]
-  ): Promise<Pick<ChatFields, K>> {
-    const cacheKey = fieldsCacheKey(id, keys);
-    const fields = await this.chatReadCache.get(cacheKey, {
-      tags: [`chat:${id}`],
-      load: async () => toFieldMap(await chat.read(id, ...keys)),
-    });
-    return projectCachedFields(chatFieldsBase(), keys, fields);
-  }
-
   private wrapModule(module: ISqlStorage["module"]): ISqlStorage["module"] {
+    const readModule = async (id: string): Promise<ModuleFields> => {
+      const value = await this.moduleView.get(`module:${id}`, {
+        tags: ["module", `module:${id}`],
+        load: () => module.read(id),
+      });
+      return { ...value };
+    };
     const wrapRef = (id: string): Module =>
       new Module(
         id,
-        () => this.readModule(module, id),
+        () => readModule(id),
         (patch) => module.update(id, patch),
       );
     return {
@@ -519,25 +651,31 @@ class StorageReadCacheContext {
         await module.load(id);
         return wrapRef(id);
       },
-      create: async (name) => {
-        const created = await module.create(name);
+      create: async (name, initial) => {
+        const created = await module.create(name, initial);
         return wrapRef(created.id);
       },
-      read: (id) => this.readModule(module, id),
-      readMany: (ids) => this.readManyModules(module, ids),
+      read: readModule,
+      readMany: async (ids) => {
+        const rows = await this.moduleManyView.get(
+          `module:readMany:${ids.join("\u0000")}`,
+          {
+            tags: ["module", "module:readMany"],
+            load: () => module.readMany(ids),
+          },
+        );
+        return rows.map((row) => ({ ...row }));
+      },
       count: () =>
-        this.moduleCountCache.get("count", {
-          tags: ["module:count"],
+        this.countView.get("module:count", {
+          tags: ["module", "module:count"],
           load: () => module.count(),
         }),
       list: async (options, ...keys) => {
-        const cacheKey = `list:${options.offset}:${options.limit}:${fieldsCacheKey("", keys)}`;
-        const rows = await this.moduleListCache.get(cacheKey, {
-          tags: ["module:list"],
-          load: async () => {
-            const listed = await module.list(options, ...keys);
-            return listed.map((row) => toFieldMap(row));
-          },
+        const cacheKey = `module:list:${options.offset}:${options.limit}:${fieldsCacheKey("", keys)}`;
+        const rows = await this.moduleListView.get(cacheKey, {
+          tags: ["module", "module:list"],
+          load: () => module.list(options, ...keys),
         });
         const projectKeys: Array<keyof ModuleFields> = [
           "id",
@@ -545,57 +683,102 @@ class StorageReadCacheContext {
           ...keys,
         ];
         return rows.map((row) =>
-          projectCachedFields(moduleFieldsBase(), projectKeys, row),
+          projectPartialRow(moduleFieldsBase(), row, projectKeys),
         );
       },
     };
   }
 
-  private async readModule(
-    module: ISqlStorage["module"],
-    id: string,
-  ): Promise<ModuleFields> {
-    const value = await this.moduleReadCache.get(id, {
-      tags: [`module:${id}`],
-      load: () => module.read(id),
-    });
-    return { ...value };
+  private wrapPrompt(prompt: ISqlStorage["prompt"]): ISqlStorage["prompt"] {
+    return {
+      ...prompt,
+      read: async () => {
+        const value = await this.promptView.get("prompt:read", {
+          tags: ["prompt"],
+          load: () => prompt.read(),
+        });
+        return { ...value };
+      },
+    };
   }
 
-  private async readManyModules(
-    module: ISqlStorage["module"],
-    ids: readonly string[],
-  ): Promise<ModuleFields[]> {
-    const cacheKey = ids.join("\u0000");
-    const rows = await this.moduleReadManyCache.get(cacheKey, {
-      tags: ["module:readMany"],
-      load: () => module.readMany(ids),
-    });
-    return rows.map((row) => ({ ...row }));
+  private wrapMessage(message: ISqlStorage["message"]): ISqlStorage["message"] {
+    return {
+      ...message,
+      list: async (chatId) => {
+        const cacheKey = `message:list:${chatId}`;
+        const rows = await this.messageListView.get(cacheKey, {
+          tags: ["message", `message:${chatId}`],
+          load: () => message.list(chatId),
+        });
+        this.trackCachedMessageKey(cacheKey);
+        return [...rows];
+      },
+    };
+  }
+
+  private wrapPluginCustomStorage(
+    pluginCustomStorage: ISqlStorage["pluginCustomStorage"],
+  ): ISqlStorage["pluginCustomStorage"] {
+    return {
+      ...pluginCustomStorage,
+      get: async (key) => {
+        const entry = await this.pluginStorageValueView.get(
+          `pluginCustomStorage:value:${key}`,
+          {
+            tags: ["pluginCustomStorage"],
+            load: async () => {
+              const value = await pluginCustomStorage.get(key);
+              return {
+                value,
+                cacheable: shouldCachePluginStorageValue(value),
+              };
+            },
+            shouldCache: (loaded) => loaded.cacheable,
+          },
+        );
+        return entry.value;
+      },
+      count: () =>
+        this.countView.get("pluginCustomStorage:count", {
+          tags: ["pluginCustomStorage"],
+          load: () => pluginCustomStorage.count(),
+        }),
+    };
+  }
+
+  private trackCachedMessageKey(cacheKey: string): void {
+    const existingIndex = this.recentMessageKeys.indexOf(cacheKey);
+    if (existingIndex !== -1) this.recentMessageKeys.splice(existingIndex, 1);
+    this.recentMessageKeys.push(cacheKey);
+    while (this.recentMessageKeys.length > MAX_CACHED_MESSAGE_LISTS) {
+      const oldest = this.recentMessageKeys.shift();
+      if (oldest !== undefined) this.cache.deleteKey(oldest);
+    }
   }
 }
 
 let activeDispose: (() => void) | null = null;
 
 /**
- * Wraps storage read methods with shared caches and invalidates them on storage events.
- * 저장소 읽기 메서드를 공유 캐시로 감싸고 저장소 이벤트 시 무효화함.
+ * Wraps storage with the single unified `DBCache` and invalidates on storage events.
+ * 저장소를 단일 통합 `DBCache`로 감싸고 저장소 이벤트 시 무효화함.
  *
  * @param storage - Mutation-wrapped SQL storage instance. 변경 추적이 적용된 SQL 저장소 인스턴스.
- * @returns Cached storage facade. 읽기 캐시가 적용된 저장소 파사드.
+ * @returns Cached storage facade. `DBCache`가 적용된 저장소 파사드.
  */
-export function wrapWithStorageReadCaches(storage: ISqlStorage): ISqlStorage {
+export function wrapWithDBCache(storage: ISqlStorage): ISqlStorage {
   activeDispose?.();
-  const context = new StorageReadCacheContext(storage);
+  const context = new DBCacheStorageContext(storage);
   activeDispose = () => context.dispose();
   return context.wrap(storage);
 }
 
 /**
- * Releases the active read cache subscriptions and entries.
- * 활성 읽기 캐시 구독과 항목을 해제함.
+ * Releases the active `DBCache` subscriptions and entries.
+ * 활성 `DBCache` 구독과 항목을 해제함.
  */
-export function releaseStorageReadCaches(): void {
+export function releaseDBCache(): void {
   activeDispose?.();
   activeDispose = null;
 }

@@ -2,12 +2,12 @@ import type { ChatModelResponse } from "./types.ts";
 import type { ProviderRoute } from "./providerRouting.ts";
 import { resolveProviderRoute } from "./providerRouting.ts";
 
-export type ProviderHandler<TRequest, TContext = unknown> = (
+export type ProviderHandler<TRequest, TContext = object> = (
   request: TRequest,
   context?: TContext,
 ) => Promise<ChatModelResponse>;
 
-export type ProviderHandlers<TRequest, TContext = unknown> = Partial<
+export type ProviderHandlers<TRequest, TContext = object> = Partial<
   Record<ProviderRoute, ProviderHandler<TRequest, TContext>>
 >;
 
@@ -15,13 +15,13 @@ export interface ProviderExecutor<TRequest> {
   execute(format: number, request: TRequest): Promise<ChatModelResponse>;
 }
 
-export interface ExecuteProviderRouteOptions<TContext = unknown> {
+export interface ExecuteProviderRouteOptions<TContext = object> {
   unknownModelMessage?: string;
   unsupportedRouteMessage?: (route: ProviderRoute) => string;
   context?: TContext;
 }
 
-function canExecuteProviderRoute<TRequest, TContext = unknown>(
+function canExecuteProviderRoute<TRequest, TContext = object>(
   format: number,
   handlers: ProviderHandlers<TRequest, TContext>,
 ): boolean {
@@ -29,7 +29,7 @@ function canExecuteProviderRoute<TRequest, TContext = unknown>(
   return Boolean(route && typeof handlers[route] === "function");
 }
 
-async function executeProviderRoute<TRequest, TContext = unknown>(
+async function executeProviderRoute<TRequest, TContext = object>(
   format: number,
   request: TRequest,
   handlers: ProviderHandlers<TRequest, TContext>,

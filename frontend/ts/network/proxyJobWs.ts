@@ -1,38 +1,31 @@
 import { z } from "zod";
 
-export type ProxyJobWsEvent =
-  | { type: "job_accepted"; jobId: string }
-  | {
-      type: "upstream_headers";
-      status: number;
-      headers: Record<string, string>;
-    }
-  | { type: "chunk"; dataBase64: string }
-  | { type: "error"; status?: number; message: string }
-  | { type: "done" }
-  | { type: "ping"; ts: number };
-
 const proxyJobWsEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("job_accepted"), jobId: z.string() }),
-  z.object({
+  z.strictObject({ type: z.literal("job_accepted"), jobId: z.string() }),
+  z.strictObject({
     type: z.literal("upstream_headers"),
     status: z.number(),
     headers: z.record(z.string(), z.string()),
   }),
-  z.object({ type: z.literal("chunk"), dataBase64: z.string() }),
-  z.object({
+  z.strictObject({ type: z.literal("chunk"), dataBase64: z.string() }),
+  z.strictObject({
     type: z.literal("error"),
     status: z.optional(z.number()),
     message: z.string(),
   }),
-  z.object({ type: z.literal("done") }),
-  z.object({ type: z.literal("ping"), ts: z.number() }),
+  z.strictObject({ type: z.literal("done") }),
+  z.strictObject({ type: z.literal("ping"), ts: z.number() }),
 ]);
+
+/**
+ * WebSocket event emitted by the proxy streaming job endpoint.
+ * 프록시 스트리밍 작업 엔드포인트가 발행하는 WebSocket 이벤트 타입.
+ */
+export type ProxyJobWsEvent = z.infer<typeof proxyJobWsEventSchema>;
 
 export function parseProxyJobWsEvent(raw: string): ProxyJobWsEvent | null {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    const result = proxyJobWsEventSchema.safeParse(parsed);
+    const result = proxyJobWsEventSchema.safeParse(JSON.parse(raw));
     return result.success ? result.data : null;
   } catch {
     return null;

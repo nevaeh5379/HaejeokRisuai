@@ -1,18 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { Hono, MiddlewareHandler } from "hono";
-import { z } from "zod";
 import {
+  applyIllustrationAction,
+  composeIllustrationPrompts,
+  illustrationTargetSchema,
   isIllustrationBusy,
   needsIllustrationTags,
-  prepareIllustrationRegeneration,
-  retainIllustrationImageTags,
+  parseIllustrationSettings,
   resolveIllustrationSettings,
-  illustrationSourceHash,
   summarizeIllustrationError,
   type Illustration,
   type IllustrationAction,
   type IllustrationJobResponse,
-  type IllustrationMessage,
   type IllustrationOverrides,
   type IllustrationSettings,
   type IllustrationStatus,
@@ -21,10 +20,6 @@ import {
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { SettingFields } from "../../../../shared/protocol/domain/setting.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
-import type {
-  SqlCommit,
-  SqlCommitResult,
-} from "../../../../shared/protocol/src/sqlCommit.ts";
 import {
   canUpdateIllustration,
   createIllustrationRunner,
@@ -41,7 +36,16 @@ import {
 } from "../../../../shared/protocol/src/imageGeneration.ts";
 import { loadImageGenerationSettings } from "./imageGenerationSettings.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
-import { parseIllustrationSettings } from "./illustrationSettings.ts";
+import {
+  illustrationErrorMessage,
+  illustrationErrorStatus,
+  isRevisionConflict,
+} from "../boundaries/error.ts";
+import { withHonoJsonBody } from "../boundaries/httpJson.ts";
+import {
+  prepareIllustrationAcceptance,
+  type PreparedIllustrationAcceptance,
+} from "../boundaries/illustration.ts";
 import {
   parseTagRequest,
   runTagRequest,
@@ -55,7 +59,6 @@ const MAX_PENDING_JOBS = 8;
 const MAX_PENDING_REQUEST_BYTES = 32 * 1024 * 1024;
 const MAX_TAG_REQUEST_BYTES = 16 * 1024 * 1024;
 const UPDATE_ATTEMPTS = 5;
-const TARGET_ID_MAX_LENGTH = 256;
 
 class IllustrationQueueFullError extends Error {
   constructor() {
@@ -88,7 +91,8 @@ type Storage = IllustrationStorageReader & {
    * Reads the SQL revision used to reject stale message commits.
    * 오래된 메시지 저장을 거부하기 위한 SQL 리비전을 읽는다.
    */
-  getStorageSyncSummary(): Promise<{ revision: number }>;
+  getState: ISqlStorage["getState"];
+  updateMessage: ISqlStorage["message"]["update"];
 };
 
 /**
@@ -98,11 +102,7 @@ type Storage = IllustrationStorageReader & {
 interface Dependencies {
   /** Resolves the currently active SQL storage backend. 현재 활성 SQL 저장소를 반환한다. */
   getStorage(): Storage;
-  /**
-   * Commits a revision-guarded mutation through the SQL notification path.
-   * SQL 변경 알림 경로로 리비전 검증 변경을 저장한다.
-   */
-  commit(commit: SqlCommit): Promise<SqlCommitResult>;
+  onMessageUpdated?(chatId: string): void;
   imageRuntime: ImageGenerationRuntime;
   /** Saves image data durably and returns its inlay ID. 이미지 데이터를 영구 저장하고 인레이 ID를 반환한다. */
   storeImage(data: string): Promise<string>;
@@ -120,7 +120,7 @@ interface ExecutorContext {
   accepting: Set<string>;
   pendingJobs: number;
   pendingRequestBytes: number;
-  acceptance: Promise<unknown>;
+  acceptance: Promise<void>;
 }
 
 /** Detached runner surface returned by the shared illustration runner. 공통 삽화 실행기가 반환하는 독립 실행기 표면. */
@@ -136,12 +136,11 @@ interface AcceptanceRelease {
 interface IllustrationRouteOptions {
   auth?: MiddlewareHandler;
   limiter?: MiddlewareHandler;
-  jsonParser?: unknown;
 }
 
 /** Bound handlers consumed by the route registration. 라우트 등록이 사용하는 바인딩된 핸들러. */
 interface IllustrationRouteHandlers {
-  accept(raw: unknown): Promise<IllustrationJobResponse>;
+  accept(prepared: PreparedIllustrationAcceptance): Promise<IllustrationJobResponse>;
   get(target: IllustrationTarget): Promise<IllustrationJobResponse>;
 }
 
@@ -186,96 +185,34 @@ export function createIllustrationStorageView(storage: ISqlStorage): Storage {
           : await storage.message.page(chatId, undefined, limit);
       return {
         activeBranchId: chat.activeBranchId,
-        message: (page?.messages ?? []).map((message) => ({
-          chatId: message.chatId,
-          data: message.data,
-          role: message.role,
-          time: message.time,
-        })),
+        message: page?.messages ?? [],
       };
     },
-    loadChatMessagePage: async (
+    loadChatMessagePage: (
       chatId: string,
       before: number | undefined,
       limit: number,
-    ) => {
-      const page = await storage.message.page(chatId, before, limit);
-      return {
-        messages: page.messages.map((message) => ({
-          chatId: message.chatId,
-          data: message.data,
-          role: message.role,
-          time: message.time,
-        })),
-        offset: page.offset,
-        hasMore: page.hasMore,
-      };
-    },
+    ) => storage.message.page(chatId, before, limit),
     loadSettingKey: <K extends keyof SettingFields>(key: K) =>
       storage.setting.get(key),
     loadCharacter: (id: string) => readCharacterView(storage, id),
-    getStorageSyncSummary: () =>
-      Promise.resolve({ revision: storage.getRevision() }),
+    getState: () => storage.getState(),
+    updateMessage: (id, patch, revision) => storage.message.update(id, patch, revision),
   };
-}
-
-/** Checks whether a string contains C0 control characters. 문자열에 C0 제어 문자가 포함되었는지 확인한다. */
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    if (value.charCodeAt(index) <= 31) return true;
-  }
-  return false;
-}
-
-const illustrationTargetEnvelopeSchema = z.object({
-  characterId: z.unknown().optional(),
-  chatId: z.unknown().optional(),
-  messageId: z.unknown().optional(),
-  illustrationId: z.unknown().optional(),
-});
-
-const illustrationJobInputSchema = illustrationTargetEnvelopeSchema.extend({
-  version: z.unknown().optional(),
-  action: z.unknown().optional(),
-  tagRequest: z.unknown().optional(),
-  selectedImageId: z.string().optional().catch(undefined),
-});
-
-const retryBodySchema = z.object({
-  action: z.unknown().optional(),
-});
-
-/** Validates a target identifier field value. 대상 식별자 필드 값을 검증한다. */
-function validateTargetField(value: unknown, key: string): string {
-  if (
-    typeof value !== "string" ||
-    !value.length ||
-    value.length > TARGET_ID_MAX_LENGTH ||
-    hasControlCharacter(value)
-  ) {
-    throw new TypeError(`Invalid ${key}`);
-  }
-  return value;
 }
 
 /**
  * Validates target IDs at the HTTP boundary and copies accepted fields.
  * HTTP 입력의 대상 ID를 검증하고 허용된 필드만 복사한다.
  */
-function normalizeTarget(value: unknown): IllustrationTarget {
-  const parsed = illustrationTargetEnvelopeSchema.safeParse(value);
+function normalizeTarget(
+  value: Record<string, string | undefined>,
+): IllustrationTarget {
+  const parsed = illustrationTargetSchema.safeParse(value);
   if (!parsed.success) {
     throw new TypeError("Invalid illustration target");
   }
-  return {
-    characterId: validateTargetField(parsed.data.characterId, "characterId"),
-    chatId: validateTargetField(parsed.data.chatId, "chatId"),
-    messageId: validateTargetField(parsed.data.messageId, "messageId"),
-    illustrationId: validateTargetField(
-      parsed.data.illustrationId,
-      "illustrationId",
-    ),
-  };
+  return parsed.data;
 }
 
 /** Guarded slot transition inputs. 검증된 슬롯 전환 입력. */
@@ -298,55 +235,6 @@ interface PreparedSlotUpdate {
   located: { position: number };
   record: IllustrationRecord;
   previous: { imageId?: string; status: IllustrationStatus };
-}
-
-/** Checks whether a commit failure carries a usable current revision. 커밋 실패에 사용 가능한 현재 리비전이 있는지 확인한다. */
-function isRevisionConflict(error: unknown): boolean {
-  if (!(error instanceof Error) || !("currentRevision" in error)) return false;
-  return Number.isSafeInteger(error.currentRevision);
-}
-
-/** Builds the message payload for an illustration commit without the chat key. 채팅 키를 제외한 삽화 커밋 메시지 페이로드를 생성한다. */
-function illustrationMessageData(message: IllustrationMessage): {
-  role: IllustrationMessage["role"];
-  data: string;
-  illustrations?: Illustration[];
-} {
-  const data: {
-    role: IllustrationMessage["role"];
-    data: string;
-    illustrations?: Illustration[];
-  } = { role: message.role, data: message.data };
-  if (message.illustrations !== undefined) {
-    data.illustrations = message.illustrations;
-  }
-  return data;
-}
-
-/** Builds the revision-guarded commit for a slot transition. 슬롯 전환용 리비전 검증 커밋을 생성한다. */
-function buildIllustrationCommit(
-  target: IllustrationTarget,
-  revision: number,
-  located: { position: number },
-  record: IllustrationRecord,
-): SqlCommit {
-  return {
-    baseRevision: revision,
-    action: "illustration",
-    root: { upserts: [], deletes: [] },
-    characters: [],
-    chats: [],
-    chatManifests: [],
-    messages: [
-      {
-        id: target.messageId,
-        chatId: target.chatId,
-        position: located.position,
-        data: illustrationMessageData(record.message),
-      },
-    ],
-    messageManifests: [],
-  };
 }
 
 /** Notifies progress only when the image or a non-busy status changes. 이미지 또는 비바쁨 상태가 변경된 경우에만 진행률을 알린다. */
@@ -394,18 +282,15 @@ async function attemptUpdate(
   attempt: number,
 ): Promise<UpdateOutcome> {
   const storage = deps.getStorage();
-  const { revision } = await storage.getStorageSyncSummary();
+  const { revision } = await storage.getState();
   const prepared = await prepareSlotUpdate(deps, options);
   if (!prepared) return { kind: "missing" };
   try {
-    await deps.commit(
-      buildIllustrationCommit(
-        prepared.target,
-        revision,
-        prepared.located,
-        prepared.record,
-      ),
-    );
+    await storage.updateMessage(prepared.target.messageId, {
+      data: prepared.record.message.data,
+      illustrations: prepared.record.message.illustrations,
+    }, revision);
+    deps.onMessageUpdated?.(prepared.target.chatId);
     notifyIllustrationProgress(
       deps,
       prepared.target,
@@ -468,48 +353,6 @@ async function resolveIllustrationContext(
   };
 }
 
-/** Parsed job input fields. 파싱된 잡 입력 필드. */
-interface ParsedJobInput {
-  target: IllustrationTarget;
-  version: number;
-  action?: IllustrationAction;
-  tagRequest: unknown;
-  selectedImageId?: string;
-}
-
-/** Validates the action discriminator of an acceptance request. 접수 요청의 액션 판별자를 검증한다. */
-function parseJobAction(value: unknown): IllustrationAction | undefined {
-  if (value === undefined) return undefined;
-  if (value === "retry" || value === "regenerate" || value === "rewrite") {
-    return value;
-  }
-  throw new TypeError("Invalid illustration action");
-}
-
-/** Validates target, version, and action of an acceptance request. 접수 요청의 대상, 버전, 액션을 검증한다. */
-function parseIllustrationJobInput(raw: unknown): ParsedJobInput {
-  const parsed = illustrationJobInputSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new TypeError("Invalid illustration target");
-  }
-  const target = normalizeTarget(raw);
-  const version = parsed.data.version;
-  if (
-    typeof version !== "number" ||
-    !Number.isSafeInteger(version) ||
-    version < 1
-  ) {
-    throw new TypeError("Invalid illustration version");
-  }
-  return {
-    target,
-    version,
-    action: parseJobAction(parsed.data.action),
-    tagRequest: parsed.data.tagRequest,
-    selectedImageId: parsed.data.selectedImageId,
-  };
-}
-
 /** Finds the currently persisted slot item for a target. 대상의 현재 저장된 슬롯 항목을 찾는다. */
 async function findExistingSlot(
   deps: Dependencies,
@@ -528,38 +371,6 @@ interface AcceptanceActionOptions {
   selectedImageId?: string;
 }
 
-/** Applies the user action part of an acceptance transition. 접수 전환의 사용자 액션을 적용한다. */
-function applyAcceptanceAction(
-  item: Illustration,
-  message: IllustrationMessage,
-  branchId: string | undefined,
-  options: AcceptanceActionOptions,
-): void {
-  if (!message.data.includes(item.token)) {
-    throw new TypeError("Illustration position was removed");
-  }
-  if (options.action === "regenerate") {
-    prepareIllustrationRegeneration(
-      item,
-      options.selectedImageId,
-      options.illustration.generationCount,
-    );
-  }
-  item.version++;
-  if (options.action === "retry" && item.batch) {
-    item.batch.version = item.version;
-  }
-  item.branchId = branchId;
-  item.sourceHash = illustrationSourceHash(message);
-  if (options.action === "rewrite") {
-    retainIllustrationImageTags(item);
-    delete item.batch;
-    delete item.tags;
-    delete item.prompt;
-    delete item.negativePrompt;
-  }
-}
-
 /** Builds the record change applied when an acceptance succeeds. 접수 성공 시 적용할 레코드 변경 콜백을 생성한다. */
 function buildAcceptanceChange(
   runId: string,
@@ -572,7 +383,11 @@ function buildAcceptanceChange(
       throw new TypeError("Illustration is assigned to the app executor");
     }
     if (options.action && !isIllustrationBusy(item.status)) {
-      applyAcceptanceAction(item, message, branchId, options);
+      applyIllustrationAction(item, message, branchId, {
+        action: options.action,
+        generationCount: options.illustration.generationCount,
+        selectedImageId: options.selectedImageId,
+      });
     }
     if (
       needsIllustrationTags(
@@ -595,10 +410,10 @@ function buildAcceptanceChange(
 async function runAcceptance(
   context: ExecutorContext,
   runner: NodeIllustrationRunner,
-  raw: unknown,
+  prepared: PreparedIllustrationAcceptance,
   accounting: AcceptanceRelease,
 ): Promise<IllustrationJobResponse> {
-  const input = parseIllustrationJobInput(raw);
+  const input = prepared.parse();
   const target = input.target;
   if (runner.has(target, input.version)) {
     return getIllustrationJob(context, runner, target);
@@ -660,14 +475,14 @@ async function runAcceptance(
 function acceptIllustrationJob(
   context: ExecutorContext,
   runner: NodeIllustrationRunner,
-  raw: unknown,
+  prepared: PreparedIllustrationAcceptance,
 ): Promise<IllustrationJobResponse> {
   let requestBytes: number;
   try {
     if (context.pendingJobs >= MAX_PENDING_JOBS) {
       throw new IllustrationQueueFullError();
     }
-    requestBytes = Buffer.byteLength(JSON.stringify(raw));
+    requestBytes = prepared.requestBytes;
     if (requestBytes > MAX_TAG_REQUEST_BYTES + 4096) {
       throw new TypeError("Illustration request exceeds 16 MiB");
     }
@@ -691,11 +506,14 @@ function acceptIllustrationJob(
   };
   const task = context.acceptance
     .catch(() => {})
-    .then(() => runAcceptance(context, runner, raw, accounting))
+    .then(() => runAcceptance(context, runner, prepared, accounting))
     .finally(() => {
       if (!accounting.handedToRunner) accounting.release();
     });
-  context.acceptance = task.catch(() => {});
+  context.acceptance = task.then(
+    () => undefined,
+    () => undefined,
+  );
   return task;
 }
 
@@ -739,34 +557,6 @@ async function getIllustrationJob(
   return { runId: context.runId, illustration: item };
 }
 
-/** Forces the retry action on a retry-route body. retry 라우트 본문에 retry 액션을 설정한다. */
-function withRetryAction(body: unknown): unknown {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return { action: "retry" };
-  }
-  const parsed = retryBodySchema.safeParse(body);
-  const action = parsed.success ? parsed.data.action : undefined;
-  return { ...body, action: action ?? "retry" };
-}
-
-/** Maps a caught acceptance error to a client message. 접수 오류를 클라이언트 메시지로 매핑한다. */
-function illustrationErrorMessage(error: unknown): string {
-  if (
-    error instanceof TypeError ||
-    error instanceof IllustrationQueueFullError
-  ) {
-    return error.message;
-  }
-  return "Unable to start the illustration";
-}
-
-/** Maps a caught acceptance error to its HTTP status. 접수 오류의 HTTP 상태 코드를 결정한다. */
-function illustrationErrorStatus(error: unknown): 400 | 429 | 500 {
-  if (error instanceof IllustrationQueueFullError) return 429;
-  if (error instanceof TypeError) return 400;
-  return 500;
-}
-
 /**
  * Registers authenticated create, retry, and query routes.
  * Accepted POST requests return HTTP 202 and internal errors map to generic messages.
@@ -786,15 +576,19 @@ function registerIllustrationRoutes(
     if (guards.length) app.use(route, ...guards);
     app.post(route, async (c) => {
       try {
-        const body = await c.req.json().catch(() => undefined);
-        const input = route.endsWith("/retry")
-          ? withRetryAction(body)
-          : body;
-        return c.json(await handlers.accept(input), 202);
+        return await withHonoJsonBody(c, async (body) =>
+          c.json(
+            await handlers.accept(
+              prepareIllustrationAcceptance(body, route.endsWith("/retry")),
+            ),
+            202,
+          ),
+        );
       } catch (error) {
+        const isQueueFull = error instanceof IllustrationQueueFullError;
         return c.json(
-          { error: illustrationErrorMessage(error) },
-          illustrationErrorStatus(error),
+          { error: illustrationErrorMessage(error, isQueueFull) },
+          illustrationErrorStatus(error, isQueueFull),
         );
       }
     });
@@ -828,13 +622,11 @@ function createNodeIllustrationRunner(
       (await resolveIllustrationContext(deps, target)).illustration
         .tagRequestMode,
     createTags: (target, record) => runTagRequest(tagRequests, target, record),
-    prompts: async (tags, target) => {
-      const { illustration } = await resolveIllustrationContext(deps, target);
-      return {
-        prompt: [illustration.basePrompt, tags].filter(Boolean).join(", "),
-        negativePrompt: illustration.negativePrompt,
-      };
-    },
+    prompts: async (tags, target) =>
+      composeIllustrationPrompts(
+        (await resolveIllustrationContext(deps, target)).illustration,
+        tags,
+      ),
     createImage: async (prompt, negative, target) => {
       const { char } = await resolveIllustrationContext(deps, target);
       const imageSettings = await loadImageGenerationSettings(
@@ -877,8 +669,8 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
     inputs: context.inputs,
   };
   const runner = createNodeIllustrationRunner(deps, tagRequests);
-  const accept = (raw: unknown) =>
-    acceptIllustrationJob(context, runner, raw);
+  const accept = (prepared: PreparedIllustrationAcceptance) =>
+    acceptIllustrationJob(context, runner, prepared);
   const get = (target: IllustrationTarget) =>
     getIllustrationJob(context, runner, target);
   return {

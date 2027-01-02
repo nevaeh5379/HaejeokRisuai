@@ -11,15 +11,25 @@ import {
   anthropicBatchResultLineSchema,
   anthropicBatchStatusResponseSchema,
   type AnthropicBatchContent,
+  type AnthropicBatchCreateResponse,
   type AnthropicBatchResultLine,
 } from "./schemas";
 import { formatAnthropicContentText } from "./format";
 import type { AnthropicRequestBody } from "./types";
 
+type AnthropicBatchRequestBody = {
+  requests: Array<{ custom_id: string; params: AnthropicRequestBody }>;
+};
+
+type AnthropicBatchLogResponse =
+  | AnthropicBatchResultLine
+  | AnthropicBatchCreateResponse
+  | string;
+
 type BatchContext = {
   replacerURL: string;
   headers: Record<string, string>;
-  batchRequestBody: unknown;
+  batchRequestBody: AnthropicBatchRequestBody;
   batchRequestUrl: string;
   statusUrl: string;
   resultsUrl: string;
@@ -36,14 +46,12 @@ type BatchResultContext = {
 };
 
 function parseBatchResultLine(raw: string): AnthropicBatchResultLine | null {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    const result = anthropicBatchResultLineSchema.safeParse(JSON.parse(raw));
+    return result.success ? result.data : null;
   } catch {
     return null;
   }
-  const result = anthropicBatchResultLineSchema.safeParse(parsed);
-  return result.success ? result.data : null;
 }
 
 function formatBatchErrorMessage(
@@ -64,7 +72,7 @@ function formatBatchErrorMessage(
 
 function logBatchResult(
   resultContext: BatchResultContext,
-  response: unknown,
+  response: AnthropicBatchLogResponse,
   success: boolean,
 ): void {
   const { context, resultsStatus } = resultContext;
@@ -205,8 +213,9 @@ async function fetchBatchStatus(
     controller.error(new Error(statusResponseText));
     return "stop";
   }
-  const rawStatus: unknown = await statusRes.json();
-  const parsed = anthropicBatchStatusResponseSchema.safeParse(rawStatus);
+  const parsed = anthropicBatchStatusResponseSchema.safeParse(
+    await statusRes.json(),
+  );
   const status = parsed.success ? parsed.data.processing_status : undefined;
   if (status !== "ended") return "continue";
   return await fetchBatchResults(resultContext);
@@ -244,15 +253,15 @@ type SubmitClaudeBatchResult =
   | {
       ok: true;
       batchId: string;
-      batchRequestBody: unknown;
+      batchRequestBody: AnthropicBatchRequestBody;
       batchRequestUrl: string;
     }
   | { ok: false; response: requestDataResponse };
 
 type ClaudeBatchLogOptions = {
   headers: Record<string, string>;
-  batchRequestBody: unknown;
-  response: unknown;
+  batchRequestBody: AnthropicBatchRequestBody;
+  response: AnthropicBatchLogResponse;
   success: boolean;
   url: string;
   chatId: string | undefined;
@@ -316,24 +325,36 @@ async function submitClaudeBatch(
 
 type ClaudeBatchSubmitContext = {
   headers: Record<string, string>;
-  batchRequestBody: unknown;
+  batchRequestBody: AnthropicBatchRequestBody;
   batchRequestUrl: string;
   arg: RequestDataArgumentExtended;
   resp: Response;
 };
 
+function parseClaudeBatchCreateResponse(
+  rawText: string,
+): AnthropicBatchCreateResponse | null {
+  try {
+    const parsed = anthropicBatchCreateResponseSchema.safeParse(
+      JSON.parse(rawText),
+    );
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 async function parseClaudeBatchSubmitResponse(
   context: ClaudeBatchSubmitContext,
 ): Promise<SubmitClaudeBatchResult> {
   const { headers, batchRequestBody, batchRequestUrl, arg, resp } = context;
-  const rawResponse: unknown = await resp.json();
-  const parsed = anthropicBatchCreateResponseSchema.safeParse(rawResponse);
-  const batchId = parsed.success ? parsed.data.id : undefined;
-  if (!batchId) {
+  const rawText = await resp.text();
+  const parsed = parseClaudeBatchCreateResponse(rawText);
+  if (!parsed?.id) {
     logClaudeBatchRequest({
       headers,
       batchRequestBody,
-      response: rawResponse,
+      response: rawText,
       success: false,
       url: batchRequestUrl,
       chatId: arg.chatId,
@@ -347,10 +368,11 @@ async function parseClaudeBatchSubmitResponse(
       },
     };
   }
+  const batchId = parsed.id;
   logClaudeBatchRequest({
     headers,
     batchRequestBody,
-    response: rawResponse,
+    response: parsed,
     success: true,
     url: batchRequestUrl,
     chatId: arg.chatId,

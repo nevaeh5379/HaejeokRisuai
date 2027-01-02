@@ -2,8 +2,12 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { get, writable } from "svelte/store";
 import * as m from "src/paraglide/messages";
 import { z } from "zod";
-import { isTauri, isNodeServer } from "src/ts/core/platform";
+import { isCapacitor, isTauri, isNodeServer } from "src/ts/core/platform";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
+import {
+  createBoundaryAlertErrorHandler,
+  resolveBoundaryAlertErrorText,
+} from "../boundaries/error";
 
 import { alertStore as alertStoreImported } from "../core/stores.svelte";
 
@@ -74,42 +78,36 @@ async function ask(d: alertData): Promise<string> {
 }
 
 /** Zod schema validating the card export dialog response. 카드 내보내기 대화상자 응답을 검증하는 Zod 스키마. */
-const cardExportResponseSchema = z.object({
+const cardExportResponseSchema = z.strictObject({
   type: z.string(),
   type2: z.string(),
 });
 
 /**
+ * Selects the localized network failure sub message for the given runtime flags.
+ * 주어진 런타임 플래그에 맞는 지역화된 네트워크 실패 하위 메시지를 선택함.
+ *
+ * @param env - Platform and fetch transport flags. 플랫폼 및 페치 전송 플래그.
+ * @returns Localized network error sub message. 지역화된 네트워크 오류 하위 메시지.
+ */
+export function selectNetworkFetchSubmsg(env: {
+  isTauri: boolean;
+  isCapacitor: boolean;
+  isNodeServer: boolean;
+  usePlainFetch: boolean;
+}): string {
+  if (!env.isTauri && !env.isCapacitor && !env.isNodeServer) {
+    return m.errors_networkFetchWeb();
+  }
+  if (env.usePlainFetch) return m.errors_networkFetchPlain();
+  return m.errors_networkFetch();
+}
+
+/**
  * Extracts the display text and stack trace from an arbitrary alert error.
  * 임의의 알림 오류에서 표시 텍스트와 스택 트레이스를 추출함.
- *
- * @param msg - Raw error value passed to `alert.error`. `alert.error`에 전달된 원본 오류 값.
- * @returns Trimmed text with optional stack trace. 선택적 스택 트레이스가 포함된 정리된 텍스트.
  */
-function resolveErrorText(msg: unknown): {
-  text: string;
-  stackTrace: string | undefined;
-} {
-  let stackTrace: string | undefined = undefined;
-  let text: string;
-
-  if (typeof msg === "string") {
-    text = msg;
-  } else {
-    try {
-      if (msg instanceof Error) {
-        stackTrace = msg.stack;
-        text = msg.message;
-      } else {
-        text = String(JSON.stringify(msg));
-      }
-    } catch {
-      text = `${msg}`;
-    }
-  }
-
-  return { text: text.trim(), stackTrace };
-}
+export const resolveErrorText = resolveBoundaryAlertErrorText;
 
 /**
  * Resolves the localized sub message for known network failure texts.
@@ -118,7 +116,7 @@ function resolveErrorText(msg: unknown): {
  * @param text - Trimmed error text. 정리된 오류 텍스트.
  * @returns Localized sub message, empty for other errors. 지역화된 하위 메시지, 다른 오류이면 빈 문자열.
  */
-async function resolveErrorSubmsg(text: string): Promise<string> {
+export async function resolveErrorSubmsg(text: string): Promise<string> {
   const isNetworkError =
     text.includes("Failed to fetch") ||
     text.includes("NetworkError when attempting to fetch resource.");
@@ -132,9 +130,12 @@ async function resolveErrorSubmsg(text: string): Promise<string> {
     // Fall back to the standard network error message.
   }
 
-  if (!isTauri && !isNodeServer) return m.errors_networkFetchWeb();
-  if (usePlainFetch) return m.errors_networkFetchPlain();
-  return m.errors_networkFetch();
+  return selectNetworkFetchSubmsg({
+    isTauri,
+    isCapacitor,
+    isNodeServer,
+    usePlainFetch,
+  });
 }
 
 /** Show a TOS dialog once per acceptance key and remember the answer. */
@@ -262,20 +263,17 @@ export const alert = {
   },
 
   /** Show an error alert. Accepts an Error and keeps its stack trace. */
-  async error(msg: unknown) {
-    console.error(msg);
-
-    const { text, stackTrace } = resolveErrorText(msg);
-    if (["{}"].includes(text)) return;
-
-    const submsg = await resolveErrorSubmsg(text);
-    show({
-      type: "error",
-      msg: text,
-      submsg: submsg,
-      stackTrace: stackTrace,
-    });
-  },
+  error: createBoundaryAlertErrorHandler(
+    resolveErrorSubmsg,
+    ({ text, submsg, stackTrace }) => {
+      show({
+        type: "error",
+        msg: text,
+        submsg,
+        stackTrace,
+      });
+    },
+  ),
 
   /** Show a progress alert. */
   progress(

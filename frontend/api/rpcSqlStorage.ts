@@ -1,8 +1,4 @@
-//TODO Files requiring code review
-import type { z } from "zod";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
-import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
-import type { SqlCommit, SqlCommitResult } from "../../shared/protocol/src/sqlCommit.ts";
 import type {
   IPluginStorage,
   ISqlStorage,
@@ -11,30 +7,7 @@ import type {
   SqlStorageSyncSummary,
   State,
 } from "../../shared/storage/src/sqlStorage.ts";
-import type { JsonObject } from "../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
-import {
-  booleanSchema,
-  decodeDatabaseSnapshotResult,
-  sqlCommitResultSchema,
-  stateSchema,
-  storageSyncSummarySchema,
-  toShallowJsonObject,
-} from "./rpc/wireSchemas.ts";
 import type { FetchTransport } from "./transport.ts";
-import type {
-  StorageRpcSocketTransport,
-  StorageRpcWireArg,
-} from "./storageRpcWebSocket.ts";
-import type { RpcDomainContext } from "./rpc/domainContext.ts";
-import { HttpRpcSender } from "./rpc/httpRpcSender.ts";
-import {
-  RecordFieldBatchReader,
-  type RecordDomain,
-} from "./rpc/recordFieldReader.ts";
-import { ReadCoalescer } from "./rpc/readCoalescer.ts";
-import { RpcExecutor } from "./rpc/rpcExecutor.ts";
-import { SettingBatchReader } from "./rpc/settingBatchReader.ts";
 import {
   createAuthorNoteDomain,
   createCharacterDomain,
@@ -60,24 +33,26 @@ import {
   createStatsDomain,
   createTableDomain,
 } from "./rpc/systemDomains.ts";
+import {
+  createStorageTrpcClient,
+  type StorageTrpcClient,
+  type StorageTrpcConnection,
+  type StorageTrpcWebSocketOptions,
+} from "./rpc/trpcClient.ts";
+
+export type { StorageTrpcWebSocketOptions } from "./rpc/trpcClient.ts";
 
 /**
- * Transport-agnostic {@link ISqlStorage} client that communicates with any
- * `BackendApiRouter` (Dedicated Web Worker, external Node server, or Tauri
- * loopback server) over the unified `/api/v1/storage/rpc` HTTP contract.
- * 통합된 `/api/v1/storage/rpc` HTTP 계약으로 임의의 `BackendApiRouter`(전용 Web
- * Worker, 외부 Node 서버, 또는 Tauri 루프백 서버)와 통신하는 전송 계층 비의존
- * {@link ISqlStorage} 클라이언트.
+ * Transport-agnostic {@link ISqlStorage} client backed by tRPC over HTTP batching
+ * or WebSocket across Web Worker, external Node server, Tauri, and Android.
+ * Web Worker·외부 Node 서버·Tauri·Android 전역에서 HTTP 배치 또는 WebSocket 기반
+ * tRPC로 통신하는 전송 계층 비의존 {@link ISqlStorage} 클라이언트.
  */
 export class RpcSqlStorage implements ISqlStorage {
   readonly backendKind: SqlBackendKind;
-  private readonly executor: RpcExecutor;
-  private readonly coalescer: ReadCoalescer;
-  private readonly settingReader: SettingBatchReader;
-  private readonly recordReader: RecordFieldBatchReader;
-  private readonly wsTransport?: StorageRpcSocketTransport;
+  private readonly connection: StorageTrpcConnection;
+  private readonly trpc: StorageTrpcClient;
   private readonly onClose?: () => void;
-  private readonly context: RpcDomainContext;
   private enabled = false;
   private currentRevision = 0;
 
@@ -104,227 +79,56 @@ export class RpcSqlStorage implements ISqlStorage {
   assetCatalog: ISqlStorage["assetCatalog"];
 
   /**
-   * Creates an {@link RpcSqlStorage} client backed by the given {@link FetchTransport}.
-   * 지정된 {@link FetchTransport}에 기반한 {@link RpcSqlStorage} 클라이언트를 생성함.
+   * Creates an {@link RpcSqlStorage} client backed by tRPC.
+   * tRPC에 기반한 {@link RpcSqlStorage} 클라이언트를 생성함.
    *
    * @param transport - HTTP or Web Worker fetch transport. HTTP 또는 Web Worker fetch 전송 계층.
    * @param backendKind - Backend kind reported to the frontend. 프론트엔드에 보고할 백엔드 종류.
    * @param onClose - Optional teardown callback (e.g. terminating a Web Worker). 선택적 정리 콜백(예: Web Worker 종료).
-   * @param wsTransport - Optional WebSocket transport for RPC multiplexing. RPC 멀티플렉싱용 선택적 WebSocket 전송 계층.
+   * @param wsOptions - Optional WebSocket tRPC link configuration. 선택적 WebSocket tRPC 링크 설정.
    */
   constructor(
     transport: FetchTransport,
     backendKind: SqlBackendKind = "web-sqlite",
     onClose?: () => void,
-    wsTransport?: StorageRpcSocketTransport,
+    wsOptions?: StorageTrpcWebSocketOptions,
   ) {
     this.backendKind = backendKind;
     this.onClose = onClose;
-    this.wsTransport = wsTransport;
-    this.coalescer = new ReadCoalescer();
-    this.recordReader = new RecordFieldBatchReader(async (domain, id, fields) => {
-      const raw = await this.rpcRaw(domain, "read", [id, ...fields]);
-      return raw === undefined ? undefined : toShallowJsonObject(raw);
-    });
-    this.settingReader = new SettingBatchReader(async (keys) => {
-      const raw = await this.rpcRaw("setting", "getMany", [keys]);
-      return parseJsonObject(raw) ?? {};
-    });
-    this.executor = new RpcExecutor({
-      http: new HttpRpcSender(transport),
-      wsTransport,
-      coalescer: this.coalescer,
-      recordReader: this.recordReader,
-      invalidateReadCache: (domain, changedKey) =>
-        this.invalidateReadCache(domain, changedKey),
-      evictDomainReadsOnly: (root) => this.coalescer.evictDomain(root),
-    });
-    this.context = this.buildContext();
-    this.table = createTableDomain(this.context);
-    this.stats = createStatsDomain(this.context);
-    this.revision = createRevisionDomain(this.context);
-    this.character = createCharacterDomain(this.context);
-    this.group = createGroupDomain(this.context);
-    this.chat = createChatDomain(this.context);
-    this.message = createMessageDomain(this.context);
-    this.branch = createBranchDomain(this.context);
-    this.plugin = createPluginDomain(this.context);
-    this.authorNote = createAuthorNoteDomain(this.context);
-    this.persona = createPersonaDomain(this.context);
-    this.preset = createPresetDomain(this.context);
-    this.lorebook = createLorebookDomain(this.context);
-    this.module = createModuleDomain(this.context);
-    this.prompt = createPromptDomain(this.context);
-    this.script = createScriptDomain(this.context);
-    this.pluginCustomStorage = createPluginCustomStorageDomain(this.context);
-    this.setting = createSettingDomain(this.context);
-    this.coldStorage = createColdStorageDomain(this.context);
-    this.restore = createRestoreDomain(this.context);
-    this.assetCatalog = createAssetCatalogDomain(this.context);
-  }
+    this.connection = createStorageTrpcClient(transport, wsOptions);
+    this.trpc = this.connection.client;
 
-  /**
-   * Builds the shared RPC context handed to every domain factory.
-   * 모든 도메인 팩토리에 전달되는 공유 RPC 컨텍스트를 생성함.
-   */
-  private buildContext(): RpcDomainContext {
-    return {
-      rpc: <T>(
-        domain: string,
-        method: string,
-        schema: z.ZodType<T>,
-        args?: StorageRpcWireArg[],
-      ): Promise<T> => this.rpc(domain, method, schema, args),
-      rpcVoid: (
-        domain: string,
-        method: string,
-        args?: StorageRpcWireArg[],
-      ): Promise<void> => this.rpcVoid(domain, method, args),
-      rpcRaw: (
-        domain: string,
-        method: string,
-        args?: StorageRpcWireArg[],
-      ): Promise<unknown> => this.rpcRaw(domain, method, args),
-      readSettingsBatched: <K extends keyof SettingFields>(
-        keys: readonly K[],
-      ): Promise<Partial<Pick<SettingFields, K>>> =>
-        this.readSettingsBatched(keys),
-      readRecordFields: (
-        domain: RecordDomain,
-        id: string,
-        keys: readonly string[],
-      ): Promise<JsonObject> => this.readRecordFieldsBatched(domain, id, keys),
-      forgetSetting: (key: string) => {
-        this.settingReader.forget(key);
-      },
-      noteRevision: (revision: number) => {
-        this.currentRevision = revision;
-      },
+    const noteRevision = (revision: number): void => {
+      this.currentRevision = revision;
     };
-  }
 
-  /**
-   * Invalidates short-lived read coalescing entries for a storage domain (or all domains when omitted).
-   * When `domain` is `"setting"` and `changedKey` is provided, only that setting key is evicted
-   * so unrelated cached settings remain warm.
-   *
-   * 지정한 저장소 도메인(생략 시 전체 도메인)의 단기 읽기 병합 항목을 무효화함.
-   * `domain`이 `"setting"`이고 `changedKey`가 주어지면 해당 설정 키만 제거하여
-   * 관련 없는 캐시된 설정을 그대로 유지함.
-   *
-   * @param domain - Optional root domain name to invalidate. 무효화할 루트 도메인 이름.
-   * @param changedKey - Optional single setting key to evict instead of clearing all settings. 전체 설정을 비우는 대신 제거할 단일 설정 키.
-   */
-  invalidateReadCache(domain?: string, changedKey?: string): void {
-    if (!domain) {
-      this.coalescer.invalidateAll();
-      this.settingReader.clearAll();
-      this.recordReader.clearCache();
-      return;
-    }
-    const root = domain.split(".")[0];
-    if (root === "message" || root === "branch") {
-      this.coalescer.evictMessageReads();
-    }
-    if (root === "setting") {
-      if (changedKey) {
-        this.settingReader.forget(changedKey);
-      } else {
-        this.settingReader.clearAll();
-      }
-    }
-    this.coalescer.evictDomain(root);
-    this.recordReader.invalidateDomain(root);
-  }
-
-  /**
-   * Batches concurrent `setting.get` and `setting.getMany` calls into a single
-   * `setting.getMany` RPC per turn while keeping lightweight scalar keys
-   * coalesced by key (never caching heavy deferred payloads) and deduplicating
-   * overlapping in-flight reads for the same key.
-   *
-   * 동시 발생하는 `setting.get`과 `setting.getMany` 호출을 턴당 단일
-   * `setting.getMany` RPC로 병합하며, 대용량 지연 페이로드를 제외한 경량 설정
-   * 키만 키 단위로 코얼레싱하고 동일 키의 진행 중 조회를 중복 제거함.
-   *
-   * @param keys - Setting keys to read. 읽을 설정 키 목록.
-   * @returns Partial map of found keys to their values. 조회된 키-값 부분 맵.
-   */
-  private readSettingsBatched<K extends keyof SettingFields>(
-    keys: readonly K[],
-  ): Promise<Partial<Pick<SettingFields, K>>> {
-    return this.settingReader.readBatched(keys);
-  }
-
-  /**
-   * Coalesces concurrent `character.read` or `chat.read` calls targeting the
-   * same record ID within a single microtask into one RPC requesting the union
-   * of their columns, then slices each caller's requested keys.
-   *
-   * 단일 마이크로태스크 내에서 동일 레코드 ID를 대상으로 발생하는 동시
-   * `character.read` 또는 `chat.read` 호출을 컬럼 합집합 단일 RPC로 병합한 뒤
-   * 각 호출자가 요청한 키만 잘라 반환함.
-   *
-   * @param domain - Target record domain (`"character"` or `"chat"`). 대상 레코드 도메인(`"character"` 또는 `"chat"`).
-   * @param id - Record identifier. 레코드 식별자.
-   * @param keys - Requested field names. 요청한 필드 이름 목록.
-   * @returns Partial record containing only the requested keys. 요청한 키만 담은 부분 레코드.
-   */
-  private readRecordFieldsBatched(
-    domain: RecordDomain,
-    id: string,
-    keys: readonly string[],
-  ): Promise<JsonObject> {
-    return this.recordReader.readFields(domain, id, keys);
-  }
-
-  /**
-   * Invokes one storage RPC through the executor and validates the result with
-   * `schema`.
-   * 실행기를 통해 하나의 저장소 RPC를 호출하고 스키마로 결과를 검증함.
-   */
-  private async rpc<T>(
-    domain: string,
-    method: string,
-    schema: z.ZodType<T>,
-    args: StorageRpcWireArg[] = [],
-  ): Promise<T> {
-    return schema.parse(await this.executor.call(domain, method, args));
-  }
-
-  /**
-   * Invokes one storage RPC through the executor, discarding its return value.
-   * 실행기를 통해 하나의 저장소 RPC를 호출하고 반환값을 무시함.
-   */
-  private async rpcVoid(
-    domain: string,
-    method: string,
-    args: StorageRpcWireArg[] = [],
-  ): Promise<void> {
-    await this.executor.call(domain, method, args);
-  }
-
-  /**
-   * Invokes one storage RPC through the executor and returns the raw decoded
-   * wire value.
-   * 실행기를 통해 하나의 저장소 RPC를 호출하고 원시 디코딩 와이어 값을 반환함.
-   */
-  private rpcRaw(
-    domain: string,
-    method: string,
-    args: StorageRpcWireArg[] = [],
-  ): Promise<unknown> {
-    return this.executor.call(domain, method, args);
+    this.table = createTableDomain(this.trpc);
+    this.stats = createStatsDomain(this.trpc);
+    this.revision = createRevisionDomain(this.trpc, noteRevision);
+    this.character = createCharacterDomain(this.trpc);
+    this.group = createGroupDomain(this.trpc);
+    this.chat = createChatDomain(this.trpc);
+    this.message = createMessageDomain(this.trpc);
+    this.branch = createBranchDomain(this.trpc);
+    this.plugin = createPluginDomain(this.trpc);
+    this.authorNote = createAuthorNoteDomain(this.trpc);
+    this.persona = createPersonaDomain(this.trpc);
+    this.preset = createPresetDomain(this.trpc);
+    this.lorebook = createLorebookDomain(this.trpc);
+    this.module = createModuleDomain(this.trpc);
+    this.prompt = createPromptDomain(this.trpc);
+    this.script = createScriptDomain(this.trpc);
+    this.pluginCustomStorage = createPluginCustomStorageDomain(this.trpc);
+    this.setting = createSettingDomain(this.trpc);
+    this.coldStorage = createColdStorageDomain(this.trpc);
+    this.restore = createRestoreDomain(this.trpc, noteRevision);
+    this.assetCatalog = createAssetCatalogDomain(this.trpc);
   }
 
   isEnabled(): boolean {
     return this.enabled;
   }
 
-  /**
-   * Returns the cached storage revision number.
-   * 캐시된 저장소 리비전 번호를 반환한다.
-   */
   private readCachedRevision(): number {
     return this.currentRevision;
   }
@@ -334,14 +138,14 @@ export class RpcSqlStorage implements ISqlStorage {
   }
 
   async getState(): Promise<State> {
-    const state = await this.rpc("root", "getState", stateSchema);
+    const state = await this.trpc.root.getState.query();
     this.currentRevision = state.revision;
     return state;
   }
 
   async init(): Promise<boolean> {
     if (this.enabled) return true;
-    const ok = await this.rpc("root", "init", booleanSchema);
+    const ok = await this.trpc.root.init.mutate();
     if (ok) {
       await this.getState();
       this.enabled = true;
@@ -351,35 +155,31 @@ export class RpcSqlStorage implements ISqlStorage {
 
   async close(): Promise<void> {
     this.enabled = false;
-    this.wsTransport?.close();
-    await this.rpcVoid("root", "close").catch(() => {});
+    this.connection.close();
+    try {
+      await this.trpc.root.close.mutate();
+    } catch {
+      // Ignore transport failures while closing the storage backend.
+      // 저장소 백엔드를 닫는 동안의 전송 실패는 무시함.
+    }
     this.onClose?.();
   }
 
   async getStorageSyncSummary(): Promise<SqlStorageSyncSummary | null> {
-    const summary = await this.rpc(
-      "root",
-      "getStorageSyncSummary",
-      storageSyncSummarySchema,
-    );
+    const summary = await this.trpc.root.getStorageSyncSummary.query();
     if (summary) this.currentRevision = summary.revision;
     return summary;
   }
 
   async exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null> {
-    const snap = decodeDatabaseSnapshotResult(
-      await this.rpcRaw("root", "exportSnapshot"),
-    );
+    const snap = await this.trpc.root.exportSnapshot.query();
     if (snap) this.currentRevision = snap.revision;
     return snap;
   }
 
-  async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    const res = await this.rpc("root", "commit", sqlCommitResultSchema, [
-      commit,
-    ]);
-    this.currentRevision = res.revision;
-    return res;
+  /** Clears live data and records the server revision. 현재 데이터를 비우고 서버 리비전을 기록한다. */
+  async reset(): Promise<void> {
+    this.currentRevision = await this.trpc.root.reset.mutate();
   }
 
   async replace(
@@ -387,7 +187,7 @@ export class RpcSqlStorage implements ISqlStorage {
     onProgress?: (status: string, progress?: number) => void,
   ): Promise<boolean> {
     onProgress?.("Replacing database...", 0.1);
-    const ok = await this.rpc("root", "replace", booleanSchema, [database]);
+    const ok = await this.trpc.root.replace.mutate(database);
     await this.getState();
     onProgress?.("Database replacement complete", 1);
     return ok;

@@ -4,24 +4,14 @@ import {
   writeItemsConcurrently,
   type RestoredAssetBatch,
 } from "@risuai/backup-core/restore/batch";
-import { z } from "zod";
 import { forageStorage } from "../../../core/globalApi.svelte";
-
-const forageReadySchema = z.object({
-  ready: z.function(),
-});
-
-const forageDbInfoContainerSchema = z.object({
-  _dbInfo: z.unknown(),
-});
 import { NodeStorage } from "../../../storage/files/nodeStorage";
+import {
+  readForageIdbInfo,
+  type ForageIdbInfo,
+} from "../../../boundaries/backup";
 
 export type LocalBackupAssetRestoreMode = "node" | "tauri" | "browser";
-
-interface ForageIdbInfo {
-  db: IDBDatabase;
-  storeName: string;
-}
 
 async function writeTauriAssetBatch(
   batch: RestoredAssetBatch,
@@ -56,30 +46,12 @@ async function writeTauriAssetBatch(
   );
 }
 
-/**
- * Parses forage's private `_dbInfo` record into a validated IndexedDB handle.
- * 포리지의 비공개 `_dbInfo` 레코드를 검증된 IndexedDB 핸들로 파싱함.
- */
-function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
-  if (typeof IDBDatabase !== "function") return null;
-  const schema = z.object({
-    db: z.instanceof(IDBDatabase),
-    storeName: z.string(),
-  });
-  const parsed = schema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
 async function getLocalForageIdb(): Promise<ForageIdbInfo | null> {
   try {
-    const storage: object = forageStorage.realStorage;
-    const readyParsed = forageReadySchema.safeParse(storage);
-    if (!readyParsed.success) return null;
-    await Reflect.apply(readyParsed.data.ready, storage, []);
-    const infoParsed = forageDbInfoContainerSchema.safeParse(storage);
-    return infoParsed.success
-      ? parseForageIdbInfo(infoParsed.data._dbInfo)
-      : null;
+    const storage = forageStorage.realStorage;
+    if (!("setDriver" in storage)) return null;
+    await storage.ready();
+    return readForageIdbInfo(storage);
   } catch {
     return null;
   }
@@ -121,7 +93,7 @@ async function writeBrowserAssetBatch(
       });
       return;
     }
-  } catch (error: unknown) {
+  } catch (error) {
     console.warn(
       "IndexedDB bulk asset write failed, falling back to per-item writes:",
       error,

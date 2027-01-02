@@ -9,13 +9,17 @@ import {
   type Driver,
   type QueryResult,
 } from "kysely";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
 import {
   executeStatements,
   type ISqliteExecutor,
   type SqliteBatchStatement,
+  type SqliteRow,
 } from "../adapters/executor.ts";
-import { bytesToBase64 } from "./binaryEncoding.ts";
+import { onBoundaryError } from "../../../shared/protocol/boundaries/error.ts";
+import {
+  normalizeBindParams,
+  type NormalizedBindValue,
+} from "../boundaries/sqlCells.ts";
 import { SqliteRelationalPlugin } from "./kyselyPlugin.ts";
 import type { SqliteWriteBatchController } from "./sqlHelpers.ts";
 import { classifySqlStatement } from "./sqlTokenizer.ts";
@@ -24,12 +28,10 @@ import type { SqliteDatabase } from "./type.ts";
 const MAX_BATCH_STATEMENTS = 128;
 const MAX_BATCH_BIND_BYTES = 256 * 1024;
 
-type NormalizedBindValue = string | number | null;
-
 interface Deferred<T> {
   readonly promise: Promise<T>;
   resolve(value: T): void;
-  reject(reason: unknown): void;
+  reject(reason: Error): void;
 }
 
 interface ActiveTransactionState {
@@ -57,7 +59,7 @@ class SqliteRollbackSignal extends Error {
  */
 function createDeferred<T>(): Deferred<T> {
   let resolveFn: (value: T) => void = () => {};
-  let rejectFn: (reason: unknown) => void = () => {};
+  let rejectFn: (reason: Error) => void = () => {};
   const promise = new Promise<T>((resolve, reject) => {
     resolveFn = resolve;
     rejectFn = reject;
@@ -67,70 +69,6 @@ function createDeferred<T>(): Deferred<T> {
     resolve: resolveFn,
     reject: rejectFn,
   };
-}
-
-/**
- * Serializes an object with `JSON.stringify`, exposing the real runtime possibility
- * of an `undefined` return (for example, objects whose `toJSON` returns `undefined`).
- * 객체를 `JSON.stringify`로 직렬화하며 `toJSON`이 `undefined`를 반환하는 경우 등
- * 런타임에 `undefined`가 반환될 수 있음을 타입으로 반영한다.
- *
- * @param value - Non-null object parameter. null이 아닌 객체 매개변수.
- * @returns JSON string, or `undefined` when omitted by `toJSON`. JSON 문자열 또는 `toJSON`에 의해 생략되면 `undefined`.
- */
-function safeJsonStringify(value: object): string | undefined {
-  return JSON.stringify(value);
-}
-
-/**
- * Normalizes an object parameter into a SQLite-safe scalar bind value.
- * 객체 매개변수를 SQLite 안전한 스칼라 바인드 값으로 정규화한다.
- *
- * @param value - Non-null object parameter. null이 아닌 객체 매개변수.
- * @returns Normalized scalar bind value. 정규화된 스칼라 바인드 값.
- */
-function normalizeObjectBindValue(value: object): NormalizedBindValue {
-  if (value instanceof Date) return value.toISOString();
-  if (value instanceof Uint8Array) return bytesToBase64(value);
-  return safeJsonStringify(value) ?? null;
-}
-
-/**
- * Normalizes a single Kysely query parameter into a SQLite-safe bind value.
- * Kysely 쿼리 매개변수 하나를 SQLite 안전한 바인드 값으로 정규화한다.
- *
- * @param value - Raw parameter from Kysely. Kysely가 전달한 원시 매개변수.
- * @returns Normalized scalar bind value. 정규화된 스칼라 바인드 값.
- */
-function normalizeBindValue(value: unknown): NormalizedBindValue {
-  if (value === undefined || value === null) return null;
-  switch (typeof value) {
-    case "boolean":
-      return value ? 1 : 0;
-    case "bigint":
-      return Number(value);
-    case "number":
-      return Number.isFinite(value) ? value : null;
-    case "string":
-      return value;
-    case "object":
-      return normalizeObjectBindValue(value);
-    default:
-      return String(value);
-  }
-}
-
-/**
- * Normalizes a compiled parameter list into SQLite-safe scalar bind values.
- * 컴파일된 매개변수 목록을 SQLite 안전한 스칼라 바인드 값 배열로 정규화한다.
- *
- * @param parameters - Raw Kysely parameter list. 원시 Kysely 매개변수 목록.
- * @returns Normalized bind parameter array. 정규화된 바인드 매개변수 배열.
- */
-function normalizeBindParams(
-  parameters: CompiledQuery["parameters"],
-): readonly NormalizedBindValue[] {
-  return parameters.map((value) => normalizeBindValue(value));
 }
 
 /**
@@ -183,7 +121,7 @@ class SqliteExecutorConnection implements DatabaseConnection {
   private readonly batchBuffer: SqliteBatchStatement[] = [];
   private batchBytes = 0;
   private bridgeConnection: DatabaseConnection | null = null;
-  private pendingRows: readonly JsonObject[] = [];
+  private pendingRows: readonly SqliteRow[] = [];
 
   constructor(rootExecutor: ISqliteExecutor) {
     this.rootExecutor = rootExecutor;
@@ -256,10 +194,12 @@ class SqliteExecutorConnection implements DatabaseConnection {
         }
       }),
     );
-    const guardedTxPromise = txPromise.catch((error: unknown) => {
-      readyDeferred.reject(error);
-      throw error;
-    });
+    const guardedTxPromise = txPromise.catch(
+      onBoundaryError((normalized) => {
+        readyDeferred.reject(normalized);
+        throw normalized;
+      }),
+    );
     this.txState = { finishDeferred, txPromise: guardedTxPromise };
     try {
       await readyDeferred.promise;
@@ -282,9 +222,11 @@ class SqliteExecutorConnection implements DatabaseConnection {
       await this.flushBatch();
     } catch (error) {
       state.finishDeferred.reject(new SqliteRollbackSignal());
-      await state.txPromise.catch((txError: unknown) => {
-        if (!(txError instanceof SqliteRollbackSignal)) throw txError;
-      });
+      await state.txPromise.catch(
+        onBoundaryError((txError) => {
+          if (!(txError instanceof SqliteRollbackSignal)) throw txError;
+        }),
+      );
       this.txState = null;
       throw error;
     }
@@ -384,11 +326,63 @@ class SqliteExecutorConnection implements DatabaseConnection {
 }
 
 /**
+ * Direct-handoff FIFO async mutex serializing access to the single SQLite
+ * Kysely connection in O(1) amortized scheduling per lock/unlock so concurrent
+ * transactions queue cleanly without thundering-herd wakeups, and
+ * non-transactional reads never piggyback onto an active transaction.
+ * 단일 SQLite Kysely 커넥션 접근을 잠금·해제당 분할 상환 O(1)로 직렬화하는
+ * 직접 인계 FIFO 비동기 뮤텍스. 동시 트랜잭션이 대량 재깨움 없이 순서대로
+ * 대기하게 하며, 비-트랜잭션 읽기가 활성 트랜잭션 핸들에 섞여 들어가는 문제를
+ * 방지한다.
+ */
+class ConnectionMutex {
+  private locked = false;
+  private readonly waiters: Array<() => void> = [];
+  private waiterHead = 0;
+
+  /**
+   * Acquires exclusive ownership of the connection, queuing behind prior holders.
+   * 이전 보유자 뒤에 대기한 뒤 커넥션의 독점 소유권을 획득한다.
+   */
+  lock(): Promise<void> {
+    if (!this.locked) {
+      this.locked = true;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.waiters.push(resolve);
+    });
+  }
+
+  /**
+   * Hands exclusive ownership directly to the next queued waiter, or unlocks.
+   * 다음 대기 호출자에게 독점 소유권을 직접 인계하거나, 대기자가 없으면 잠금을 해제한다.
+   */
+  unlock(): void {
+    if (this.waiterHead < this.waiters.length) {
+      const next = this.waiters[this.waiterHead];
+      this.waiterHead += 1;
+      if (this.waiterHead === this.waiters.length) {
+        this.waiters.length = 0;
+        this.waiterHead = 0;
+      } else if (this.waiterHead >= 64 && this.waiterHead * 2 >= this.waiters.length) {
+        this.waiters.splice(0, this.waiterHead);
+        this.waiterHead = 0;
+      }
+      next();
+    } else {
+      this.locked = false;
+    }
+  }
+}
+
+/**
  * Kysely `Driver` wrapping a single {@link SqliteExecutorConnection}.
  * 단일 {@link SqliteExecutorConnection}을 감싸는 Kysely `Driver`.
  */
 class SqliteExecutorDriver implements Driver {
   private readonly connection: SqliteExecutorConnection;
+  private readonly connectionMutex = new ConnectionMutex();
   private readonly executor: ISqliteExecutor;
   private destroyPromise: Promise<void> | null = null;
 
@@ -401,8 +395,9 @@ class SqliteExecutorDriver implements Driver {
     return Promise.resolve();
   }
 
-  acquireConnection(): Promise<DatabaseConnection> {
-    return Promise.resolve(this.connection);
+  async acquireConnection(): Promise<DatabaseConnection> {
+    await this.connectionMutex.lock();
+    return this.connection;
   }
 
   beginTransaction(): Promise<void> {
@@ -445,6 +440,7 @@ class SqliteExecutorDriver implements Driver {
   }
 
   releaseConnection(): Promise<void> {
+    this.connectionMutex.unlock();
     return Promise.resolve();
   }
 

@@ -1,7 +1,7 @@
-import type { JsonValue } from "../json";
 import type {
   ActiveChatView,
   CbsCharacter,
+  CbsArray,
   CbsCharacterEntry,
   CbsChatFields,
   CbsChatTarget,
@@ -85,7 +85,7 @@ const HASH_CODE = 35; // '#'
 type EachStreamFrame = {
   templateParts: string[] | null;
   rawBody: string;
-  array: readonly JsonValue[];
+  array: CbsArray;
   index: number;
   trimStartPending: boolean;
   trimEndLast: boolean;
@@ -481,7 +481,7 @@ function renderEachStreamChunk(frame: EachStreamFrame): string {
   if (frame.templateParts === null) {
     chunk = frame.rawBody;
   } else {
-    const entry = frame.array[idx];
+    const entry = frame.array.at(idx);
     const value = typeof entry === "string" ? entry : JSON.stringify(entry);
     const parts = frame.templateParts;
     chunk = parts.length === 2 ? parts[0] + value + parts[1] : parts.join(value);

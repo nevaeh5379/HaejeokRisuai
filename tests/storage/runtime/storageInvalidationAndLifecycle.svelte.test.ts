@@ -1,15 +1,13 @@
 import { flushSync } from "svelte";
 import { describe, expect, test } from "vitest";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import { parseRealtimeEvent } from "@risuai/protocol/src/realtimeEvents.ts";
 import {
-  createSqlCommitValidator,
-  deriveSqlCommitImpact,
-} from "@risuai/protocol/src/sqlCommit.ts";
-import { StoragePayloadError } from "../../../drivers/common/storageErrors.ts";
+  parseRealtimeEvent,
+  type RealtimeDatabaseChangeEvent,
+} from "@risuai/protocol/src/realtimeEvents.ts";
 import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
-import { describeStorageMutation } from "../../../backend/runtimes/node/storage/mutationEvents.ts";
+import { storageTrpcRouter } from "../../../backend/api/trpc/router.ts";
 import { openInMemorySqlStorage } from "../helpers/sqliteStorage.ts";
 import { readActiveChat } from "src/lib/ChatScreens/defaultChatScreenHelpers";
 import { mergeDatabaseChanges } from "src/ts/process/realtime/nodeRealtimeChangeQueue";
@@ -23,7 +21,6 @@ import {
   messagesQueryCache,
   messagesSqlCache,
 } from "src/ts/storage/sql/chatScreenQueryCaches";
-import { createEmptySqlCommit } from "src/ts/storage/sql/sqlCommit";
 import { createSqlQuery, type SqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import {
   getSqlStorage,
@@ -53,37 +50,31 @@ async function waitForQuerySettled<T>(query: SqlQuery<T>): Promise<void> {
 }
 
 /**
- * Real SQLite storage subclass exposing `invalidateReadCache` to verify
- * `wrapWithStorageEvents` bridge listener cleanup on reset.
- * `resetSqlStorage` 시 `wrapWithStorageEvents` 브리지 리스너 해제를 검증하기 위해
- * `invalidateReadCache`를 노출하는 실제 SQLite 저장소 하위 클래스.
- */
-class ObservableSqliteStorage extends SqliteStorage {
-  readonly invalidations: Array<{ domain: string; changedKey?: string }> = [];
-
-  invalidateReadCache(domain: string, changedKey?: string): void {
-    this.invalidations.push({ domain, changedKey });
-  }
-}
-
-/**
- * Verifies that `root.commit` invalidates `messagesQueryCache`,
- * `StorageReadCacheContext`, and reactive `storageVersion` counters.
- * `root.commit`이 `messagesQueryCache`, `StorageReadCacheContext` 및
+ * Verifies that `domain writes` invalidates `messagesQueryCache`,
+ * `DBCache`, and reactive `storageVersion` counters.
+ * `domain writes`이 `messagesQueryCache`, `DBCache` 및
  * 반응형 `storageVersion` 카운터를 무효화하는지 검증한다.
  */
-async function verifyRootCommitInvalidation(): Promise<void> {
+async function verifyDomainInvalidation(): Promise<void> {
   const handle = await openInMemorySqlStorage();
   try {
     setSqlStorageForTesting(handle.storage);
     const sql = await getSqlStorage();
     const character = await sql.character.create("Commit Hero");
     const chat = await sql.chat.create(character.id, "Initial Chat");
-    await sql.message.save(chat.id, {
+    await sql.message.create(chat.id, {
       chatId: "msg-1",
+      illustrations: [],
       role: "user",
       data: "before commit",
-      position: 0,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
 
     selectCharacter(character.id, chat.id);
@@ -99,22 +90,13 @@ async function verifyRootCommitInvalidation(): Promise<void> {
     const chatVersionBefore = storageVersion.chat;
     const personaVersionBefore = storageVersion.persona;
     const moduleVersionBefore = storageVersion.module;
-    const commit = createEmptySqlCommit(sql.getRevision(), "illustration");
-    commit.root.upserts.push({ key: "personas", value: [] });
-    commit.root.deletes.push("enabledModules");
-    commit.messages.push({
-      id: "msg-1",
-      chatId: chat.id,
-      position: 0,
-      data: { chatId: "msg-1", role: "user", data: "after commit" },
-    });
-    commit.chats.push({
-      id: chat.id,
-      characterId: character.id,
-      position: 0,
-      data: { id: chat.id, name: "Committed Chat" },
-    });
-    await sql.commit(commit);
+    await sql.setting.setMany({ personas: [] });
+    await sql.setting.delete("enabledModules");
+    await sql.message.createMany([{
+      id: "msg-1", chatId: chat.id, position: 0,
+      data: { role: "user", data: "after commit" },
+    }]);
+    await sql.chat.update(chat.id, { name: "Committed Chat" });
 
     expect(storageVersion.message).toBeGreaterThan(messageVersionBefore);
     expect(storageVersion.chat).toBeGreaterThan(chatVersionBefore);
@@ -149,11 +131,19 @@ async function verifyBranchActivationInvalidation(): Promise<void> {
     const sql = await getSqlStorage();
     const character = await sql.character.create("Branch Hero");
     const chat = await sql.chat.create(character.id, "Branch Chat");
-    await sql.message.save(chat.id, {
+    await sql.message.create(chat.id, {
       chatId: "msg-root",
+      illustrations: [],
       role: "char",
       data: "root greeting",
-      position: 0,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
     const rootBranch = (await sql.branch.list(chat.id))[0];
     if (!rootBranch) throw new Error("Expected root branch");
@@ -204,100 +194,167 @@ async function verifyBranchActivationInvalidation(): Promise<void> {
  * `chat.create` 및 `chat.folder.*` 실시간 변경 이벤트가 `chatsChanged`를
  * 설정하고 직렬화 파싱 및 병합 과정에서도 유지되는지 검증한다.
  */
-function verifyRealtimeChatMutationEvents(): void {
-  const createEvent = describeStorageMutation({
-    domain: "chat",
-    method: "create",
-    args: ["char-1", "New Chat"],
-    result: { id: "chat-99" },
-    revision: 2,
-  });
-  expect(createEvent).toEqual({
-    action: "chat-create",
-    characterIds: ["char-1"],
-    charactersChanged: true,
-    chatsChanged: true,
-    chatIds: ["chat-99"],
-  });
+async function verifyRealtimeChatMutationEvents(): Promise<void> {
+  const handle = await openInMemorySqlStorage();
+  try {
+    const events: RealtimeDatabaseChangeEvent[] = [];
+    const caller = storageTrpcRouter.createCaller({
+      getStorage: () => handle.storage,
+      sourceClientId: "client-a",
+      onMutation: (event) => {
+        events.push(event);
+      },
+    });
+    const char = await caller.character.create({ name: "Realtime Hero" });
+    events.length = 0;
 
-  const folderDeleteEvent = describeStorageMutation({
-    domain: "chat",
-    method: "folder.delete",
-    args: ["char-1", "folder-1"],
-    result: undefined,
-    revision: 3,
-  });
-  expect(folderDeleteEvent).toEqual({
-    action: "chat-folder-delete",
-    characterIds: ["char-1"],
-    charactersChanged: true,
-    chatsChanged: true,
-  });
+    const createdChat = await caller.chat.create({
+      characterId: char.id,
+      name: "New Chat",
+    });
+    const createEvent = events.at(-1);
+    expect(createEvent).toEqual({
+      action: "chat-create",
+      characterIds: [char.id],
+      charactersChanged: true,
+      chatsChanged: true,
+      chatIds: [createdChat.id],
+    });
 
-  const parsed = parseRealtimeEvent("database-change", folderDeleteEvent);
-  expect(parsed?.event).toBe("database-change");
-  if (parsed?.event === "database-change") {
-    expect(parsed.data.chatsChanged).toBe(true);
+    const folder = await caller.chat.folder.create({
+      characterId: char.id,
+      name: "Folder",
+    });
+    await caller.chat.folder.delete({
+      characterId: char.id,
+      folderId: folder.id,
+    });
+    const folderDeleteEvent = events.at(-1);
+    expect(folderDeleteEvent).toEqual({
+      action: "chat-folder-delete",
+      characterIds: [char.id],
+      charactersChanged: true,
+      chatsChanged: true,
+    });
+
+    const parsed = parseRealtimeEvent("database-change", folderDeleteEvent);
+    expect(parsed?.event).toBe("database-change");
+    if (parsed?.event === "database-change") {
+      expect(parsed.data.chatsChanged).toBe(true);
+    }
+
+    if (folderDeleteEvent) {
+      const merged = mergeDatabaseChanges(folderDeleteEvent, {
+        action: "character-update",
+        characterIds: [char.id],
+        charactersChanged: true,
+      });
+      expect(merged.chatsChanged).toBe(true);
+      expect(merged.charactersChanged).toBe(true);
+    }
+  } finally {
+    await handle.close();
   }
-
-  const merged = mergeDatabaseChanges(folderDeleteEvent, {
-    action: "character-update",
-    characterIds: ["char-1"],
-    charactersChanged: true,
-  });
-  expect(merged.chatsChanged).toBe(true);
-  expect(merged.charactersChanged).toBe(true);
 }
 
 /**
- * Verifies that commit impact includes chat manifests and character touches.
- * 커밋 영향도에 채팅 매니페스트와 캐릭터 터치를 반영하는지 검증함.
+ * Verifies that message-only realtime mutations keep `chatsChanged: false`
+ * while chat metadata mutations mark `chatsChanged: true` and win when merged.
+ * 메시지 전용 실시간 변경은 `chatsChanged: false`를 유지하고, 채팅 메타데이터
+ * 변경은 `chatsChanged: true`를 표시하며 병합 시 우선함을 검증함.
  */
-function verifyCommitImpactIncludesAllChangedRecords(): void {
-  const validateCommit = createSqlCommitValidator({
-    PayloadError: StoragePayloadError,
-  });
-  const chatImpact = deriveSqlCommitImpact(
-    validateCommit({
-      ...createEmptySqlCommit(0),
-      chatManifests: [{ characterId: "char-1", ids: [] }],
-    }),
-  );
-  expect(chatImpact.chatsChanged).toBe(true);
+async function verifyRealtimeMessageOnlyMutationEvents(): Promise<void> {
+  const handle = await openInMemorySqlStorage();
+  try {
+    const events: RealtimeDatabaseChangeEvent[] = [];
+    const caller = storageTrpcRouter.createCaller({
+      getStorage: () => handle.storage,
+      sourceClientId: "client-a",
+      onMutation: (event) => {
+        events.push(event);
+      },
+    });
+    const char = await caller.character.create({ name: "Msg Hero" });
+    const chat = await caller.chat.create({
+      characterId: char.id,
+      name: "Chat",
+    });
+    events.length = 0;
 
-  const touchImpact = deriveSqlCommitImpact(
-    validateCommit({
-      ...createEmptySqlCommit(0),
-      characterTouches: [{ id: "char-1", lastInteraction: 123 }],
-    }),
-  );
-  expect(touchImpact.charactersChanged).toBe(true);
-  expect(touchImpact.characterIds).toEqual(["char-1"]);
+    await caller.message.create({
+      chatId: chat.id,
+      message: {
+        chatId: "msg-1",
+        illustrations: [],
+        role: "user",
+        data: "hello",
+        saying: "",
+        time: 0,
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
+      },
+    });
+    const messageCreate = events.at(-1);
+    expect(messageCreate).toEqual({
+      action: "message-create",
+      chatIds: [chat.id],
+      charactersChanged: false,
+      chatsChanged: false,
+    });
+
+    await caller.message.delete({ id: "msg-1" });
+    const messageDelete = events.at(-1);
+    expect(messageDelete).toEqual({
+      action: "message-delete",
+      chatsChanged: false,
+    });
+
+    await caller.chat.update({ id: chat.id, patch: { name: "Renamed" } });
+    const chatUpdate = events.at(-1);
+    expect(chatUpdate).toEqual({
+      action: "chat-update",
+      chatIds: [chat.id],
+      charactersChanged: false,
+      chatsChanged: true,
+    });
+
+    if (messageCreate && messageDelete && chatUpdate) {
+      expect(mergeDatabaseChanges(messageCreate, messageDelete).chatsChanged).toBe(false);
+      expect(mergeDatabaseChanges(messageCreate, chatUpdate).chatsChanged).toBe(true);
+    }
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
- * Verifies that `resetSqlStorage` unsubscribes `wrapWithStorageEvents` bridge
- * listeners so detached backends stop receiving invalidations.
- * `resetSqlStorage`가 `wrapWithStorageEvents` 브리지 리스너를 해제해
- * 분리된 백엔드가 더 이상 무효화 알림을 받지 않는지 검증한다.
+ * Verifies that `resetSqlStorage` releases `DBCache` entries and listeners so
+ * a freshly attached storage never observes stale cached values.
+ * `resetSqlStorage`가 `DBCache` 항목과 구독을 해제해 새로 연결된 저장소가
+ * 이전 캐시 값을 읽지 않는지 검증한다.
  */
-async function verifyResetUnsubscribesBridgeListeners(): Promise<void> {
-  const storage = new ObservableSqliteStorage(
-    createNodeSqliteExecutor(":memory:"),
-  );
+async function verifyResetReleasesDBCache(): Promise<void> {
+  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
   try {
     await storage.init();
     setSqlStorageForTesting(storage);
+    const sql = await getSqlStorage();
+    const char = await sql.character.create("Reset Hero");
+    expect((await sql.character.read(char.id, "name")).name).toBe("Reset Hero");
 
-    notifyStorageChanged("chat");
-    expect(storage.invalidations).toEqual([
-      { domain: "chat", changedKey: undefined },
-    ]);
-
+    await storage.character.update(char.id, { name: "Fresh After Reset" });
     resetSqlStorage();
+    setSqlStorageForTesting(storage);
+    const reattached = await getSqlStorage();
 
+    expect((await reattached.character.read(char.id, "name")).name).toBe(
+      "Fresh After Reset",
+    );
     notifyStorageChanged("chat");
-    expect(storage.invalidations).toHaveLength(1);
   } finally {
     resetSqlStorage();
     await storage.close();
@@ -305,9 +362,9 @@ async function verifyResetUnsubscribesBridgeListeners(): Promise<void> {
 }
 
 describe("SQL storage invalidation, branch activation, realtime chat events, and listener lifecycle (ISqlStorage)", () => {
-  test("root.commit invalidates messagesQueryCache, StorageReadCacheContext, and storageVersion counters", verifyRootCommitInvalidation);
+  test("domain writes invalidates messagesQueryCache, DBCache, and storageVersion counters", verifyDomainInvalidation);
   test("branch.activate invalidates activeChatQueryCache and updates activeChatQuery", verifyBranchActivationInvalidation);
   test("realtime mutation events mark chatsChanged for chat.create and chat.folder.* and survive coalescing", verifyRealtimeChatMutationEvents);
-  test("commit impact includes chat manifests and character touches", verifyCommitImpactIncludesAllChangedRecords);
-  test("resetSqlStorage unsubscribes wrapWithStorageEvents bridge listeners", verifyResetUnsubscribesBridgeListeners);
+  test("message-only realtime mutations keep chatsChanged false unless merged with chat changes", verifyRealtimeMessageOnlyMutationEvents);
+  test("resetSqlStorage releases DBCache state and listeners", verifyResetReleasesDBCache);
 });

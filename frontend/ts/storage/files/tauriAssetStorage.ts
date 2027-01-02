@@ -78,7 +78,7 @@ export class TauriAssetStorage {
       })) {
         const path = `${directory}/${entry.name}`;
         if (entry.isDirectory) await visit(path);
-        else if (entry.isFile !== false) keys.push(path);
+        else if (!entry.isFile) keys.push(path);
       }
     };
     await visit(root);

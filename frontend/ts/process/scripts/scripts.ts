@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
-import { SqlReadCache } from "../../storage/sql/sqlReadCache";
+import { DBCache } from "../../storage/sql/dbCache";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "../../storage/sql/messagePersistence";
 import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 import {
@@ -14,6 +15,7 @@ import type { CharacterRuntimeFields } from "../../character/characterParseField
 import type {
   customscript,
   groupChat,
+  triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -36,7 +38,7 @@ import {
   getModuleRegexScripts,
   getModules,
 } from "../modules/modules";
-import { parseCustomScriptArray } from "../modules/moduleParsing";
+import { legacyCustomScriptSchema } from "../../storage/database/legacyEntitySchemas";
 import { runLuaEditTrigger } from "../lua";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { displayAllowList } from "./triggerAllowLists";
@@ -252,9 +254,9 @@ function appendScripts(target: customscript[], scripts: customscript[]) {
   for (const script of scripts) target.push(script);
 }
 
-const importedRegexSchema = z.object({
+const importedRegexSchema = z.strictObject({
   type: z.literal("regex"),
-  data: z.unknown(),
+  data: z.array(legacyCustomScriptSchema),
 });
 
 export async function importRegex(
@@ -265,14 +267,11 @@ export async function importRegex(
   if (!filedata) return target;
 
   try {
-    const raw: unknown = JSON.parse(Buffer.from(filedata).toString("utf-8"));
-    const imported = importedRegexSchema.safeParse(raw);
-    const parsed =
-      imported.success && imported.data.data
-        ? parseCustomScriptArray(imported.data.data)
-        : null;
-    if (parsed !== null) {
-      appendScripts(target, parsed);
+    const parsed = importedRegexSchema.safeParse(
+      JSON.parse(Buffer.from(filedata).toString("utf-8")),
+    );
+    if (parsed.success) {
+      appendScripts(target, parsed.data.data);
       return target;
     }
     void alertError("File invaid or corrupted");
@@ -400,16 +399,18 @@ async function loadModuleSelections(
   return { character: moduleCharacter, chat: moduleChat };
 }
 
-const displayTriggerCandidateSchema = z.looseObject({
+const displayTriggerCandidateSchema = z.object({
   type: z.string().optional(),
-  effect: z.array(z.looseObject({ type: z.string().optional() })).optional(),
+  effect: z.array(z.object({ type: z.string().optional() })).optional(),
 });
 
 const displayTriggerObjectCache = new WeakMap<object, boolean>();
 const displayTriggerStringCache = new Map<string, boolean>();
 const MAX_DISPLAY_TRIGGER_STRING_CACHE = 128;
 
-function evaluateDisplayTriggerCandidate(value: unknown): boolean {
+function evaluateDisplayTriggerCandidate(
+  value: triggerscript | z.infer<typeof displayTriggerCandidateSchema>,
+): boolean {
   const parsed = displayTriggerCandidateSchema.safeParse(value);
   if (!parsed.success || parsed.data.type !== "display") return false;
   return Boolean(
@@ -424,10 +425,15 @@ function evaluateDisplayTriggerCandidate(value: unknown): boolean {
 function isRunnableDisplayTriggerString(raw: string): boolean {
   const cached = displayTriggerStringCache.get(raw);
   if (cached !== undefined) return cached;
-  let result = false;
+  let result: boolean;
   try {
-    result = evaluateDisplayTriggerCandidate(JSON.parse(raw));
-  } catch { /* invalid JSON is not runnable */ }
+    const parsed = displayTriggerCandidateSchema.safeParse(JSON.parse(raw));
+    result = parsed.success
+      ? evaluateDisplayTriggerCandidate(parsed.data)
+      : false;
+  } catch {
+    result = false;
+  }
   if (displayTriggerStringCache.size >= MAX_DISPLAY_TRIGGER_STRING_CACHE) {
     const oldest = displayTriggerStringCache.keys().next().value;
     if (oldest !== undefined) displayTriggerStringCache.delete(oldest);
@@ -436,7 +442,9 @@ function isRunnableDisplayTriggerString(raw: string): boolean {
   return result;
 }
 
-function isRunnableDisplayTriggerEntry(raw: unknown): boolean {
+function isRunnableDisplayTriggerEntry(
+  raw: triggerscript | string | null | undefined,
+): boolean {
   if (typeof raw === "string") return isRunnableDisplayTriggerString(raw);
   if (typeof raw !== "object" || raw === null) return false;
   const cached = displayTriggerObjectCache.get(raw);
@@ -483,7 +491,7 @@ async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
           ...ALL_CHARACTER_READ_KEYS,
         ),
         input.sql.chat.read(input.selectedChatId, ...CHAT_READ_KEYS),
-        input.sql.message.list(input.selectedChatId),
+        loadChatMessages(input.sql, input.selectedChatId),
       ]);
     const displayChat = {
       ...displayChatFields,
@@ -518,7 +526,7 @@ async function runPluginScripts(
   return result;
 }
 
-const presetRegexCache = new SqlReadCache<string, customscript[]>({
+const presetRegexCache = new DBCache<customscript[]>({
   maxEntries: 2,
 });
 

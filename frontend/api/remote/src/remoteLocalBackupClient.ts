@@ -1,3 +1,4 @@
+import { toBoundaryError } from "@risuai/protocol/boundaries/error.ts";
 import type {
   LocalBackupDatabaseStreamAppendInput,
   LocalBackupDatabaseStreamFinalizeResult,
@@ -22,12 +23,12 @@ import {
   validateLocalBackupImportJobProgress,
   validateLocalBackupImportUploadState,
 } from "@risuai/backup-core/protocol/api";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import {
   errorBodyCode,
   errorBodyExpectedOffset,
   errorBodyMessage,
-  readJsonBody,
+  errorBodySchema,
+  readErrorBody,
 } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
 
@@ -170,7 +171,7 @@ export class RemoteLocalBackupClient {
     operation: () => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
-    let lastError: unknown;
+    let lastError: Error = new Error("Local backup import request failed.");
     for (
       let attempt = 1;
       attempt <= LOCAL_BACKUP_IMPORT_REQUEST_ATTEMPTS;
@@ -179,7 +180,7 @@ export class RemoteLocalBackupClient {
       try {
         return await operation();
       } catch (error) {
-        lastError = error;
+        lastError = toBoundaryError(error);
         if (signal?.aborted) throw error;
         const retryable =
           !(error instanceof RemoteLocalBackupError) ||
@@ -196,7 +197,7 @@ export class RemoteLocalBackupClient {
   }
 
   private async error(response: Response, fallback: string): Promise<never> {
-    const body = await readJsonBody(response);
+    const body = await readErrorBody(response);
     throw new RemoteLocalBackupError(
       errorBodyMessage(body, `${fallback} (HTTP ${response.status})`),
       errorBodyCode(body, "local_backup_api_error"),
@@ -257,7 +258,7 @@ export class RemoteLocalBackupClient {
 
   async finalizeDatabaseStream(
     id: string,
-    manifest: unknown,
+    manifest: object,
     signal?: AbortSignal,
   ): Promise<LocalBackupDatabaseStreamFinalizeResult> {
     const response = await this.apiClient.request(
@@ -465,24 +466,27 @@ export class RemoteLocalBackupClient {
     status: number,
     body: string,
   ): LocalBackupImportJobCompletion {
-    let parsed: unknown = null;
-    if (body.trim()) {
-      try {
-        parsed = JSON.parse(body);
-      } catch {
-        parsed = null;
-      }
-    }
+    const raw = body.trim();
     if (status < 200 || status >= 300) {
-      const record = parseJsonObject(parsed);
-      const error = record?.error;
-      const errorMessage =
-        typeof error === "string"
-          ? error
-          : `Could not import local backup (${status})`;
-      throw new Error(errorMessage);
+      let parsedError = null;
+      if (raw) {
+        try {
+          const result = errorBodySchema.safeParse(JSON.parse(raw));
+          parsedError = result.success ? result.data : null;
+        } catch {
+          parsedError = null;
+        }
+      }
+      throw new Error(
+        errorBodyMessage(
+          parsedError,
+          `Could not import local backup (${status})`,
+        ),
+      );
     }
-    return validateLocalBackupImportJobCompletion(parsed);
+    return validateLocalBackupImportJobCompletion(
+      raw ? JSON.parse(raw) : null,
+    );
   }
 
   async uploadImportFile(

@@ -31,13 +31,10 @@ export function highlightJson(code: string): string {
  * @param data - Raw JSON text. 원본 JSON 텍스트.
  * @returns Formatted JSON or original text. 포맷된 JSON 또는 원본 텍스트.
  */
+import { beautifyJsonText } from "src/ts/boundaries/jsonFormat";
+
 export function beautifyJSON(data: string): string {
-  try {
-    const parsed: unknown = JSON.parse(data);
-    return JSON.stringify(parsed, null, 2);
-  } catch {
-    return data;
-  }
+  return beautifyJsonText(data);
 }
 
 /**
@@ -48,7 +45,7 @@ export function beautifyJSON(data: string): string {
  */
 export function isLegalConfigured(): boolean {
   return Boolean(
-    import.meta.env.VITE_RISU_LEGAL_CONFIGURED ||
+    import.meta.env.HAEJEOK_VITE_LEGAL_CONFIGURED ||
       globalThis.__RISU_LEGAL_CONFIGURED__,
   );
 }

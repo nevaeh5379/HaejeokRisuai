@@ -735,6 +735,9 @@
   "noPluginSelected": "Mô hình được chọn làm plugin nhưng không có plugin nào được chọn.",
   "text": "Chữ",
   "UISize": "Kích thước văn bản trò chuyện",
+  "updateChannel": "Kênh cập nhật",
+  "updateStable": "Ổn định",
+  "updateBuild": "Bản phát triển",
   "newVersion": "Đã tìm thấy bản cập nhật, bạn có muốn cài đặt không?",
   "remindLaterQuestion": "Khi nào tôi nên nhắc bạn?",
   "remindIgnore": "Bỏ qua",
@@ -1611,5 +1614,9 @@
   "settingsSectionChat": "Trò chuyện",
   "settingsSectionInterface": "Giao diện",
   "settingsSectionSystem": "Hệ thống",
-  "pluginCustomSettings": "Cài đặt tùy chỉnh plugin"
+  "pluginCustomSettings": "Cài đặt tùy chỉnh plugin",
+  "mcp": "MCP",
+  "importMcp": "Nhập MCP",
+  "noMcps": "Chưa cài đặt máy chủ MCP nào",
+  "chatMcpInfo": "Bật hoặc tắt máy chủ MCP cho cuộc trò chuyện hoặc nhân vật này."
 }

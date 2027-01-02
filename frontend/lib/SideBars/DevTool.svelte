@@ -2,6 +2,7 @@
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { z } from "zod";
+  import { formatJsonText } from "src/ts/boundaries/jsonFormat";
   import { get } from "svelte/store";
   import type { OpenAIChat } from "@risuai/chat-core/types.ts";
     import TextInput from "../UI/GUI/TextInput.svelte";
@@ -16,6 +17,7 @@
     
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { v4 } from "uuid";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
@@ -52,8 +54,7 @@ import { v4 } from "uuid";
     }
 
     function formatPromptBlock(body: string): string {
-        const parsed: unknown = JSON.parse(body)
-        return '```json\n' + JSON.stringify(parsed, null, 2).replaceAll('```', '\\`\\`\\`') + '\n```\n'
+        return '```json\n' + formatJsonText(body).replaceAll('```', '\\`\\`\\`') + '\n```\n'
     }
 
     function joinSameRoleMessages(messages: OpenAIChat[]): OpenAIChat[] {
@@ -171,7 +172,7 @@ import { v4 } from "uuid";
             const chatId = activeSelection.chatId;
             if (!chatId) return [];
             const sql = await getSqlStorage();
-            return sql.message.list(chatId);
+            return loadChatMessages(sql, chatId);
         },
     });
     let messages = $derived(messagesQuery.data ?? []);
@@ -303,10 +304,13 @@ import { v4 } from "uuid";
             }
             const file = new TextDecoder().decode(selected.data)
             if(selected.name.endsWith('.json')){
-                const parsed: unknown = JSON.parse(file)
-                const result = z.array(z.string()).safeParse(parsed)
-                if(result.success){
-                    autopilot = result.data
+                try {
+                    const result = z.array(z.string()).safeParse(JSON.parse(file))
+                    if(result.success){
+                        autopilot = result.data
+                    }
+                } catch {
+                    // ignore invalid JSON file
                 }
             }
             if(selected.name.endsWith('.csv')){
@@ -333,14 +337,20 @@ import { v4 } from "uuid";
             const chatId = activeSelection.chatId
             if (!chatId) return
             const message = {
+                chatId: v4(),
+                illustrations: [],
                 role: 'user' as const,
                 data: autopilot[i],
-                chatId: v4(),
+                saying: '',
                 time: Date.now(),
+                generationInfo: {},
+                promptInfo: {},
+                name: '',
+                otherUser: false,
+                disabled: false,
+                isComment: false,
             }
-            const page = await sql.message.page(chatId, undefined, 1)
-            const position = page.total
-            await sql.message.save(chatId, { ...message, position })
+            await sql.message.create(chatId, message)
             if(isDoingChat()){
                 return
             }

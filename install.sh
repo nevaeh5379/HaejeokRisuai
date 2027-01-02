@@ -61,7 +61,8 @@ POSTGRES_PASSWORD=$postgres_password
 RUSTFS_ACCESS_KEY=$rustfs_access_key
 RUSTFS_SECRET_KEY=$rustfs_secret_key
 RESTIC_PASSWORD=$restic_password
-RISUAI_PORT=${HAEJEOK_RISUAI_PORT:-6001}
+HAEJEOK_IMAGE_TAG=${HAEJEOK_IMAGE_TAG:-latest}
+HAEJEOK_PORT=${HAEJEOK_PORT:-6001}
 RUSTFS_API_PORT=${HAEJEOK_RUSTFS_API_PORT:-9000}
 RUSTFS_CONSOLE_PORT=${HAEJEOK_RUSTFS_CONSOLE_PORT:-9001}
 RESTIC_REPOSITORY=/repository
@@ -112,7 +113,7 @@ if [ "$wait_count" -ge 90 ]; then
   docker compose --env-file .env logs --tail 100 risuai >&2 || true
   die "Haejeok RisuAI did not become ready within 180 seconds."
 fi
-port=$(sed -n 's/^RISUAI_PORT=//p' .env | tail -n 1)
+port=$(sed -n 's/^HAEJEOK_PORT=//p' .env | tail -n 1)
 [ -n "$port" ] || port=6001
 
 printf '\nHaejeok RisuAI is ready.\n'

@@ -9,7 +9,9 @@ import type {
 import { resolveRequestParserContext } from "../requestContext";
 import { applyAdditionalParameters } from "../shared";
 import { extractJSON } from "../../templates/jsonSchema";
-import { anthropicMessageResponseSchema } from "./schemas";
+import { stringifyBoundaryResponse } from "../../boundaries/request";
+import { parseAnthropicResponseWithRaw } from "../../boundaries/providerResponses";
+import type { AnthropicMessageResponse } from "./schemas";
 import { formatAnthropicContentText } from "./format";
 import type { AnthropicRequestBody } from "./types";
 
@@ -71,19 +73,21 @@ function buildBedrockParams(body: AnthropicRequestBody): AnthropicRequestBody {
 }
 
 async function formatBedrockResponse(
-  data: unknown,
+  decoded: { parsed: AnthropicMessageResponse | null; rawText: string },
   arg: RequestDataArgumentExtended,
   jsonSchemaEnabled: boolean,
   jsonSchema: string,
 ): Promise<requestDataResponse> {
-  const parsed = anthropicMessageResponseSchema.safeParse(data);
-  const response = parsed.success ? parsed.data : {};
+  if (!decoded.parsed) {
+    return { type: "fail", result: decoded.rawText };
+  }
+  const response = decoded.parsed;
   if (response.error) {
     return { type: "fail", result: JSON.stringify(response.error) };
   }
   const contents = response.content;
   if (!contents || contents.length === 0) {
-    return { type: "fail", result: JSON.stringify(data) };
+    return { type: "fail", result: decoded.rawText };
   }
   const resText = formatAnthropicContentText(contents);
   if (arg.extractJson && jsonSchemaEnabled) {
@@ -175,10 +179,14 @@ export async function executeAnthropicBedrock(
     interceptor: "anthropic_bedrock",
   });
   if (!res.ok) {
-    return { type: "fail", result: JSON.stringify(res.data) };
+    return { type: "fail", result: stringifyBoundaryResponse(res.data) };
   }
+  const decoded = parseAnthropicResponseWithRaw(res.data);
   return await formatBedrockResponse(
-    res.data,
+    {
+      parsed: decoded.parsed,
+      rawText: decoded.rawText || stringifyBoundaryResponse(res.data),
+    },
     arg,
     jsonSchemaEnabled,
     jsonSchema,

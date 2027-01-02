@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate GitHub release notes for rolling ``bNNNN`` builds.
+"""Generate GitHub release notes for rolling and stable builds.
 
 Collects the commits added since the previous build tag, groups them under
 the pull request that merged them, and writes a Markdown changelog. The
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 
@@ -45,11 +46,15 @@ def run(*command: str) -> str:
 
 def find_previous_tag(build_tag: str) -> str | None:
     """Return the newest build or version tag other than the current one."""
-    for pattern in ("b*", "v*"):
+    stable = build_tag.startswith("v")
+    for pattern in (("v*", "b*") if stable else ("b*",)):
         tags = run("git", "tag", "--list", pattern, "--sort=-version:refname").splitlines()
         for tag in tags:
-            if tag and tag != build_tag:
-                return tag
+            if tag == build_tag or not re.fullmatch(r"b[0-9]+|v[0-9]{2}\.[0-9]+\.[0-9]+", tag):
+                continue
+            if stable and tag.startswith("b") and run("git", "rev-parse", tag) == run("git", "rev-parse", "HEAD"):
+                continue
+            return tag
     return None
 
 

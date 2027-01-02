@@ -35,6 +35,11 @@ jobs:
               - 'tests/**'
               - 'deploy/**'
               - 'tooling/**'
+              - 'packaging/**'
+              - 'debian/**'
+              - '.github/workflows/arch-publish.yml'
+              - '.github/workflows/ppa-publish.yml'
+              - '.github/workflows/docker-build.yml'
               - 'index.html'
               - 'package.json'
               - 'pnpm-lock.yaml'
@@ -44,6 +49,7 @@ jobs:
               - 'svelte.config.*'
               - 'vitest.config.*'
               - '.github/actions/setup-node-pnpm/**'
+              - '.github/workflows/github-actions-builder.yml'
               - '.github/workflows/pr-check.yml'
             android:
               - 'android/**'
@@ -114,7 +120,7 @@ jobs:
       - name: Compile i18n messages
         run: pnpm run i18n:compile
       - name: Run ESLint
-        run: pnpm exec eslint shared drivers backend frontend
+        run: pnpm run lint
 
   typecheck:
     name: Linux / TypeScript Check (tsc)
@@ -158,12 +164,18 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-node-pnpm
-      - name: Validate Termux deployment scripts
+      - name: Validate deployment and release scripts
         shell: bash
         run: |
+          bash -n packaging/arch/build-arch-package.sh
+          bash -n packaging/ppa/build-source-package.sh
           bash -n deploy/termux/install.sh
           bash -n deploy/termux/haejeok.sh
           python3 tooling/release_downloads_test.py
+          python3 tooling/release_notes_test.py
+          node --test tooling/release/*.test.ts
+      - name: Check Node runtime dependencies
+        run: pnpm run check:runtime-dependencies
       - name: Build
         run: pnpm build
 
@@ -406,7 +418,7 @@ jobs:
         run: |
           results="${{ needs.eslint.result }} ${{ needs.typecheck.result }} ${{ needs.svelte-check.result }} ${{ needs.build.result }} ${{ needs.vitest.result }} ${{ needs.android-test.result }} ${{ needs.android-e2e-test.result }} ${{ needs.tauri-build-check.result }} ${{ needs.tauri-check.result }} ${{ needs.tauri-windows-check.result }} ${{ needs.e2e-test.result }}"
           echo "Job results: $results"
-          if echo "$results" | grep -qE "failure|cancelled"; then
+          if grep -qE "failure|cancelled" <<< "$results"; then
             echo "One or more PR checks failed or were cancelled."
             exit 1
           fi

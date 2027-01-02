@@ -1,14 +1,16 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { encodeJsonValue, encodeScript } from "../codecs/jsonCodec.ts";
+import { storedBotPresetDataSchema } from "../../common/domainSchemas.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
+import type { SettingScalarValue } from "../../common/settingsCodec.ts";
+import { encodeScript } from "../../postgres/jsonCodec.ts";
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import {
-  asJsonObject,
-  loadExtensionNodesStreamed,
+  loadExtensionContainerStreamed,
+  loadExtensionEncodedJsonStreamed,
+  loadExtensionObjectStreamed,
 } from "./extensionNodes.ts";
 import {
   CUSTOM_STORAGE_KEY_BATCH,
@@ -22,7 +24,7 @@ import {
   writeSettingRow,
 } from "./migrationHelpers.ts";
 
-const settingKeyRowSchema = z.object({
+const settingKeyRowSchema = z.strictObject({
   key: z.string(),
   value_type: z.enum([
     "null",
@@ -34,12 +36,12 @@ const settingKeyRowSchema = z.object({
     "object",
   ]),
 });
-const keyOnlyRowSchema = z.object({ key: z.string() });
-const eligibleFlagRowSchema = z.object({
+const keyOnlyRowSchema = z.strictObject({ key: z.string() });
+const eligibleFlagRowSchema = z.strictObject({
   eligible: z.union([z.number(), z.boolean()]),
 });
 
-const settingRowSchema = z.object({
+const settingRowSchema = z.strictObject({
   key: z.string(),
   value_type: z.enum([
     "null",
@@ -55,21 +57,21 @@ const settingRowSchema = z.object({
   number_value: z.number().nullable(),
   boolean_value: z.union([z.number(), z.boolean()]).nullable(),
 });
-const presetRowSchema = z.object({
+const presetRowSchema = z.strictObject({
   preset_id: z.string(),
   position: z.number(),
   name: z.string(),
   image: z.string(),
   api_type: z.string(),
   ai_model: z.string(),
-  data: z.unknown(),
+  data: storedBotPresetDataSchema,
   content_hash: z.string(),
 });
-const moduleIdRowSchema = z.object({
+const moduleIdRowSchema = z.strictObject({
   module_id: z.string(),
   position: z.number(),
 });
-const pluginRecordRowSchema = z.object({
+const pluginRecordRowSchema = z.strictObject({
   plugin_id: z.string(),
   position: z.number(),
   name: z.string(),
@@ -79,9 +81,12 @@ const pluginRecordRowSchema = z.object({
   update_url: z.string().nullable(),
   enabled: z.union([z.number(), z.boolean()]),
 });
-const pluginScriptRowSchema = z.object({ script: z.string() });
-const customStorageRowSchema = z.object({ key: z.string(), value: z.unknown() });
-const coldArchiveRowSchema = z.object({
+const pluginScriptRowSchema = z.strictObject({ script: z.string() });
+const customStorageRowSchema = z.strictObject({
+  key: z.string(),
+  value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+});
+const coldArchiveRowSchema = z.strictObject({
   archive_id: z.string(),
   archive_kind: z.string(),
 });
@@ -95,7 +100,7 @@ const coldArchiveRowSchema = z.object({
  */
 function decodeScalarSetting(
   row: z.infer<typeof settingRowSchema>,
-): JsonValue | undefined {
+): SettingScalarValue | undefined {
   if (row.value_type === "undefined") return undefined;
   if (row.value_type === "null") return null;
   if (row.value_type === "boolean") return Boolean(row.boolean_value);
@@ -287,24 +292,6 @@ async function tryDirectMigrateSettingNodes(
 }
 
 /**
- * Normalizes a decoded container setting value to match its declared root type.
- * 디코딩된 컨테이너 설정 값을 선언된 루트 타입에 맞게 정규화한다.
- *
- * @param decoded - Decoded extension node value. 디코딩된 확장 노드 값.
- * @param valueType - Declared container type. 선언된 컨테이너 타입.
- * @returns Normalized array or object value. 정규화된 배열 또는 객체 값.
- */
-function normalizeContainerSetting(
-  decoded: JsonValue | undefined,
-  valueType: "array" | "object",
-): JsonValue {
-  if (valueType === "array") {
-    return Array.isArray(decoded) ? decoded : [];
-  }
-  return asJsonObject(decoded) ?? {};
-}
-
-/**
  * Migrates one container (`array` or `object`) legacy v3 setting, preferring
  * direct SQL copying before falling back to streaming JS decoding.
  * 컨테이너(`array` 또는 `object`) 레거시 v3 설정 하나를 직접 SQL 복사로 우선
@@ -324,10 +311,16 @@ async function migrateContainerSetting(
   if (hasNodes && (await tryDirectMigrateSettingNodes(trx, key, valueType))) {
     return;
   }
-  const decoded = hasNodes
-    ? await loadExtensionNodesStreamed(trx, "setting_extension_nodes", key)
-    : undefined;
-  await writeSettingRow(trx, key, normalizeContainerSetting(decoded, valueType));
+  const fallback = valueType === "array" ? [] : {};
+  const value = hasNodes
+    ? await loadExtensionContainerStreamed(
+        trx,
+        "setting_extension_nodes",
+        key,
+        valueType,
+      )
+    : fallback;
+  await writeSettingRow(trx, key, value);
 }
 
 /**
@@ -499,18 +492,17 @@ export async function migrateLegacyV3Modules(
   for (const raw of recordsResult.rows) {
     const record = moduleIdRowSchema.parse(raw);
     const decoded = hasNodes
-      ? asJsonObject(
-          await loadExtensionNodesStreamed(
-            trx,
-            "module_extension_nodes",
-            record.module_id,
-          ),
+      ? await loadExtensionObjectStreamed(
+          trx,
+          "module_extension_nodes",
+          record.module_id,
         )
       : null;
-    const payload: JsonObject = decoded
-      ? { ...decoded, id: record.module_id }
-      : { id: record.module_id };
-    delete payload.position;
+    const payload: SqlRow = Object.fromEntries(
+      Object.entries(
+        decoded ? { ...decoded, id: record.module_id } : { id: record.module_id },
+      ).filter(([key]) => key !== "position"),
+    );
 
     await trx
       .insertInto("system.module_records")
@@ -597,13 +589,11 @@ export async function migrateLegacyV3Plugins(
 
     if (hasScripts) await copyLegacyV3PluginScript(trx, record.plugin_id);
     const decoded = hasNodes
-      ? (asJsonObject(
-          await loadExtensionNodesStreamed(
-            trx,
-            "plugin_extension_nodes",
-            record.plugin_id,
-          ),
-        ) ?? {})
+      ? ((await loadExtensionObjectStreamed(
+          trx,
+          "plugin_extension_nodes",
+          record.plugin_id,
+        )) ?? {})
       : {};
     await insertChunked(
       trx,
@@ -728,14 +718,13 @@ export async function migrateLegacyV3ColdArchives(
 
   for (const raw of idsResult.rows) {
     const archive = coldArchiveRowSchema.parse(raw);
-    const decoded = hasNodes
-      ? await loadExtensionNodesStreamed(
+    const serialized = hasNodes
+      ? await loadExtensionEncodedJsonStreamed(
           trx,
           "cold_extension_nodes",
           archive.archive_id,
         )
-      : undefined;
-    const payload = parseJsonValue(decoded) ?? null;
+      : "null";
 
     await trx
       .insertInto("cold.archives")
@@ -753,7 +742,7 @@ export async function migrateLegacyV3ColdArchives(
       .values({
         archive_id: archive.archive_id,
         key: "legacy",
-        value: JSON.stringify(encodeJsonValue(payload)),
+        value: serialized,
       })
       .execute();
   }

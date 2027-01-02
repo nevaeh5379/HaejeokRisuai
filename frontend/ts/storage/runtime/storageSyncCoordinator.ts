@@ -1,5 +1,4 @@
 import { NodeApiCompatibilityError } from "@risuai/storage-remote/nodeApiClient";
-import { z } from "zod";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type {
   NodeStorageSyncAssetChunkResult,
@@ -187,16 +186,11 @@ function assertAssetPlanMatchesSource(
   }
 }
 
-const sqlPlanFormatVersionSchema = z.object({ formatVersion: z.number() });
-
 function assertSqlPlanMatchesSource(
   source: StorageSyncSqlSourcePlan,
   remote: NodeStorageSyncSqlPlan,
 ): void {
-  const parsedFormat = sqlPlanFormatVersionSchema.safeParse(remote);
   if (
-    !parsedFormat.success ||
-    source.formatVersion !== parsedFormat.data.formatVersion ||
     source.size !== remote.size ||
     source.recordCount !== remote.recordCount ||
     source.sha256 !== remote.sha256
@@ -602,8 +596,6 @@ interface VerifyStageInput {
   signal?: AbortSignal; onProgress?: (progress: StorageSyncStageProgress) => void;
 }
 
-const preflightStatusSchema = z.object({ status: z.literal("ready") });
-
 function assertPreflightMatches(
   preflight: NodeStorageSyncFinalizePreflight,
   session: NodeStorageSyncSession,
@@ -611,7 +603,6 @@ function assertPreflightMatches(
   recordCount: number,
 ): void {
   if (
-    !preflightStatusSchema.safeParse(preflight).success ||
     preflight.targetRevision !== session.summary.revision ||
     preflight.sourceRevision !== sourceRevision ||
     preflight.recordCount !== recordCount

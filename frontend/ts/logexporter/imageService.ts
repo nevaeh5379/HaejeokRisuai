@@ -13,6 +13,7 @@ import { downloadBlob } from "./fileService";
 import { applyStyleProperties } from "./messageRenderer";
 import LogContainer from "src/lib/LogExporter/LogContainer.svelte";
 import type { LogRenderProps } from "./types";
+import { describeBoundaryError } from "../boundaries/error";
 
 /**
  * Image export pipeline for the Log Exporter.
@@ -104,11 +105,6 @@ function getImagePlaceholderDataUrl(): string {
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
   }
   return placeholderDataUrl;
-}
-
-function errorMessage(e: unknown): string {
-  if (e instanceof Error) return e.message;
-  return String(e);
 }
 
 // ─── Offscreen rendering ─────────────────────────────────────────────────────
@@ -254,7 +250,7 @@ async function captureElementToBlob(
     return blob;
   } catch (e) {
     throw new Error(
-      `Failed to capture element (${options.format}): ${errorMessage(e)}`,
+      `Failed to capture element (${options.format}): ${describeBoundaryError(e, String(e))}`,
       { cause: e },
     );
   }
@@ -512,9 +508,10 @@ export async function saveAsImage(
     try {
       render = await renderOffscreen(data, settings, colorPalette);
     } catch (e) {
-      throw new Error(`오프스크린 렌더링 실패: ${errorMessage(e)}`, {
-        cause: e,
-      });
+      throw new Error(
+        `오프스크린 렌더링 실패: ${describeBoundaryError(e, String(e))}`,
+        { cause: e },
+      );
     }
     try {
       await exportRenderedElement(render.element, {

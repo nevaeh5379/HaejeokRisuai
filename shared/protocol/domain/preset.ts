@@ -9,7 +9,7 @@ export interface PresetFields extends PresetSettings {
 }
 
 /** Identity and ordering are managed through the storage API. */
-export type PresetUpdate = Partial<Omit<PresetFields, "id" | "position">>;
+export type PresetUpdate = Partial<PresetFields>;
 
 /** Stateless handle; large prompt/configuration fields are read only on request. */
 export class Preset {

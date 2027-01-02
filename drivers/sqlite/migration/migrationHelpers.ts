@@ -1,19 +1,27 @@
 import { sql, type Insertable, type Transaction } from "kysely";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { canUseText, encodeJsonValue } from "../codecs/jsonCodec.ts";
+import { toBoundaryError } from "../../../shared/protocol/boundaries/error.ts";
+import {
+  applyGenerationInfo,
+  buildPluginExtensionPayload as buildPluginExtensionPayloadBoundary,
+  normalizeJsonText,
+  parseJsonText,
+  readSqlRowProperty,
+  writeSettingRow,
+  type GenerationInfoOverrides,
+} from "../boundaries/migrationCodec.ts";
+import type { SqlRow } from "../../common/sqlDialect.ts";
+import { encodeJsonValue } from "../../postgres/jsonCodec.ts";
 import type {
   splitCharacter,
   splitChat,
   splitMessage,
 } from "../codecs/relationalCodec.ts";
-import { nullableNumber } from "../codecs/relationalCodecCore.ts";
+import { nullableNumber } from "../../common/codecs/relationalCodecCore.ts";
 import { splitSetting } from "../codecs/settingsCodec.ts";
 import { safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
-import { asJsonObject } from "./extensionNodes.ts";
 
 export const MESSAGE_STREAM_BATCH = 25;
 export const GENERIC_STREAM_BATCH = 200;
@@ -65,25 +73,25 @@ export function normalizeLegacyPosition(position: number): number {
   return Math.max(0, Math.trunc(position));
 }
 
-export const tableNameRowSchema = z.object({ name: z.string() });
-export const legacyMetaRowSchema = z.object({
+export const tableNameRowSchema = z.strictObject({ name: z.string() });
+export const legacyMetaRowSchema = z.strictObject({
   revision: z.number(),
   initialized: z.union([z.number(), z.boolean()]),
 });
-export const authorNoteRowSchema = z.object({
+export const authorNoteRowSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   content: z.string(),
   content_hash: z.string(),
   updated_at: z.number(),
 });
-export const authorNoteSettingsRowSchema = z.object({
+export const authorNoteSettingsRowSchema = z.strictObject({
   allow_script_write: z.union([z.number(), z.boolean()]),
   updated_at: z.number(),
 });
-export const idRowSchema = z.object({ id: z.string() });
-export const characterTagRowSchema = z.object({ tag: z.string() });
-export const branchRowSchema = z.object({
+export const idRowSchema = z.strictObject({ id: z.string() });
+export const characterTagRowSchema = z.strictObject({ tag: z.string() });
+export const legacyBranchRowSchema = z.strictObject({
   chat_id: z.string(),
   id: z.string(),
   parent_branch_id: z.string().nullable(),
@@ -92,17 +100,17 @@ export const branchRowSchema = z.object({
   reason: z.enum(["root", "manual", "reroll"]),
   created_at: z.number(),
 });
-export const activeBranchRowSchema = z.object({
+export const activeBranchRowSchema = z.strictObject({
   chat_id: z.string(),
   branch_id: z.string(),
 });
-export const branchLinkRowSchema = z.object({
+export const branchLinkRowSchema = z.strictObject({
   chat_id: z.string(),
   message_id: z.string(),
   parent_message_id: z.string().nullable(),
   origin_branch_id: z.string(),
 });
-export const countRowSchema = z.object({
+export const countRowSchema = z.strictObject({
   count: z.union([z.number(), z.string()]),
 });
 /**
@@ -128,7 +136,7 @@ export const sqliteNullableTimestampSchema = z
     return Number.isFinite(parsedDate) ? parsedDate : null;
   });
 
-export type BranchRow = z.infer<typeof branchRowSchema>;
+export type LegacyBranchRow = z.infer<typeof legacyBranchRowSchema>;
 
 export const PLUGIN_CORE_KEYS = new Set([
   "id",
@@ -158,15 +166,14 @@ export interface MessageBatchBuffers {
   estimatedBytes: number;
 }
 
-/**
- * Optional generation metadata columns mapped into `generationInfo`.
- * `generationInfo`로 매핑할 선택적 생성 메타데이터 컬럼.
- */
-export interface GenerationInfoOverrides {
-  model: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-}
+export {
+  applyGenerationInfo,
+  normalizeJsonText,
+  parseJsonText,
+  readSqlRowProperty,
+  writeSettingRow,
+  type GenerationInfoOverrides,
+};
 
 const MAX_INSERT_CHUNK_BYTES = 128 * 1024;
 
@@ -202,7 +209,7 @@ function estimateInsertRowBytes(row: object): number {
  * @param table - Qualified target table name. 정규화된 대상 테이블 이름.
  * @param rows - Rows to insert. 삽입할 행 목록.
  */
-export async function insertChunked<TB extends keyof SqliteDatabase & string>(
+export async function insertChunked<TB extends keyof SqliteDatabase>(
   trx: Transaction<SqliteDatabase>,
   table: TB,
   rows: readonly Insertable<SqliteDatabase[TB]>[],
@@ -250,86 +257,6 @@ export async function loadExistingTables(
 }
 
 /**
- * Safely parses JSON text into a `JsonValue`, returning `null` if invalid.
- * JSON 텍스트를 `JsonValue`로 안전하게 파싱하고 유효하지 않으면 `null`을 반환한다.
- *
- * @param raw - Raw JSON text. 원시 JSON 텍스트.
- * @returns Parsed JSON value or `null`. 파싱된 JSON 값 또는 `null`.
- */
-export function parseJsonText(raw: string): JsonValue {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parseJsonValue(parsed) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Encodes a stored JSON string with `encodeJsonValue` while tolerating malformed legacy text.
- * 손상된 레거시 텍스트를 허용하면서 저장된 JSON 문자열을 `encodeJsonValue`로 재인코딩한다.
- *
- * @param raw - Raw JSON text. 원시 JSON 텍스트.
- * @returns Normalized JSON string safe for `relational-schema-v3`. `relational-schema-v3`에 안전한 정규화 JSON 문자열.
- */
-export function normalizeJsonText(raw: string): string {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return JSON.stringify(encodeJsonValue(parsed));
-  } catch {
-    return raw;
-  }
-}
-
-/**
- * Writes one setting into `system.settings` and, when non-scalar or non-UTF8-safe,
- * into `system.setting_values`.
- * 설정 하나를 `system.settings`에 기록하고, 비스칼라 또는 UTF-8 비안전 문자열은 `system.setting_values`에도 기록한다.
- *
- * @param trx - Active transaction. 활성 트랜잭션.
- * @param key - Setting key. 설정 키.
- * @param value - Decoded setting value. 디코딩된 설정 값.
- */
-export async function writeSettingRow(
-  trx: Transaction<SqliteDatabase>,
-  key: string,
-  value: JsonValue | undefined,
-): Promise<void> {
-  if (value === undefined) return;
-  const textVal = typeof value === "string" && canUseText(value) ? value : null;
-  const numVal =
-    typeof value === "number" && Number.isFinite(value) ? value : null;
-  const boolVal = typeof value === "boolean" ? value : null;
-  const isScalar = textVal !== null || numVal !== null || boolVal !== null;
-
-  await trx
-    .insertInto("system.settings")
-    .values({
-      key,
-      text_val: textVal,
-      num_val: numVal,
-      bool_val: boolVal,
-      updated_at: sqliteNow(),
-    })
-    .onConflict((oc) =>
-      oc.column("key").doUpdateSet({
-        text_val: textVal,
-        num_val: numVal,
-        bool_val: boolVal,
-        updated_at: sqliteNow(),
-      }),
-    )
-    .execute();
-
-  if (isScalar) return;
-  await insertChunked(
-    trx,
-    "system.setting_values",
-    splitSetting(key, value).values,
-  );
-}
-
-/**
  * Builds the `system.plugin_values` payload preserving default plugin extension
  * keys plus any extra fields from legacy plugin data.
  * 기본 플러그인 확장 키와 레거시 플러그인 데이터의 추가 필드를 보존하는 `system.plugin_values` 페이로드를 생성한다.
@@ -337,19 +264,8 @@ export async function writeSettingRow(
  * @param decoded - Decoded plugin extension object. 디코딩된 플러그인 확장 객체.
  * @returns Plugin extension payload. 플러그인 확장 페이로드.
  */
-export function buildPluginExtensionPayload(decoded: JsonObject): JsonObject {
-  const ext: JsonObject = {
-    arguments: decoded.arguments ?? {},
-    realArg: decoded.realArg ?? {},
-    customLink: decoded.customLink ?? [],
-    argMeta: decoded.argMeta ?? {},
-    allowedIPC: decoded.allowedIPC ?? [],
-  };
-  for (const [key, value] of Object.entries(decoded)) {
-    if (PLUGIN_CORE_KEYS.has(key) || Object.hasOwn(ext, key)) continue;
-    ext[key] = value;
-  }
-  return ext;
+export function buildPluginExtensionPayload(decoded: SqlRow): SqlRow {
+  return buildPluginExtensionPayloadBoundary(decoded, PLUGIN_CORE_KEYS);
 }
 
 /**
@@ -362,7 +278,7 @@ export function buildPluginExtensionPayload(decoded: JsonObject): JsonObject {
  */
 export function buildModuleValueRows(
   moduleId: string,
-  payload: JsonObject,
+  payload: SqlRow,
 ): Array<Insertable<SqliteDatabase["system.module_values"]>> {
   return splitSetting(moduleId, payload).values.map((row) => ({
     module_id: moduleId,
@@ -389,7 +305,7 @@ export function buildModuleValueRows(
  */
 export function buildPluginValueRows(
   pluginId: string,
-  decoded: JsonObject,
+  decoded: SqlRow,
 ): Array<Insertable<SqliteDatabase["system.plugin_values"]>> {
   const ext = buildPluginExtensionPayload(decoded);
   return splitSetting(pluginId, ext).values.map((row) => ({
@@ -532,7 +448,7 @@ export async function writeCharacterSplit(
       split.attributes.map((row) => ({
         character_id: characterId,
         key: row.key,
-        value: JSON.stringify(row.value),
+        value: JSON.stringify(encodeJsonValue(row.value)),
       })),
     );
   }
@@ -596,7 +512,7 @@ export async function writeChatSplit(
       split.attributes.map((attr) => ({
         chat_id: chatId,
         key: attr.key,
-        value: JSON.stringify(attr.value),
+        value: JSON.stringify(encodeJsonValue(attr.value)),
       })),
     );
   }
@@ -627,38 +543,6 @@ export async function writeChatSplit(
       })),
     );
   }
-}
-
-/**
- * Merges core generation metadata columns into `merged.generationInfo` when
- * at least one column is non-null.
- * 핵심 생성 메타데이터 컬럼 중 하나 이상이 null이 아닐 때 `merged.generationInfo`에 병합한다.
- *
- * @param merged - Target message JSON object. 대상 메시지 JSON 객체.
- * @param existing - Existing `generationInfo` value from extension or JSON payload. 확장 노드 또는 JSON 페이로드의 기존 `generationInfo` 값.
- * @param overrides - Core generation column values. 핵심 생성 컬럼 값.
- */
-export function applyGenerationInfo(
-  merged: JsonObject,
-  existing: JsonValue | undefined,
-  overrides: GenerationInfoOverrides,
-): void {
-  if (
-    overrides.model === null &&
-    overrides.inputTokens === null &&
-    overrides.outputTokens === null
-  ) {
-    return;
-  }
-  const generationInfo: JsonObject = { ...(asJsonObject(existing) ?? {}) };
-  if (overrides.model !== null) generationInfo.model = overrides.model;
-  if (overrides.inputTokens !== null) {
-    generationInfo.inputTokens = overrides.inputTokens;
-  }
-  if (overrides.outputTokens !== null) {
-    generationInfo.outputTokens = overrides.outputTokens;
-  }
-  merged.generationInfo = generationInfo;
 }
 
 /**
@@ -702,7 +586,7 @@ export function pushSplitMessageRows(
       chat_id: chatId,
       message_id: split.core.id,
       key: attr.key,
-      value: JSON.stringify(attr.value),
+      value: JSON.stringify(encodeJsonValue(attr.value)),
     };
     buffers.attrRows.push(attrRow);
     buffers.estimatedBytes += estimateInsertRowBytes(attrRow);
@@ -809,9 +693,9 @@ export async function tableHasRows(
 async function loadChatBranches(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
-): Promise<{ branchRows: BranchRow[]; branchIds: Set<string> }> {
+): Promise<{ branchRows: LegacyBranchRow[]; branchIds: Set<string> }> {
   const branchIds = new Set<string>();
-  const branchRows: BranchRow[] = [];
+  const branchRows: LegacyBranchRow[] = [];
   let offset = 0;
   let hasMore = true;
 
@@ -824,7 +708,7 @@ async function loadChatBranches(
       LIMIT ${GENERIC_STREAM_BATCH} OFFSET ${offset}
     `.execute(trx);
     for (const raw of result.rows) {
-      const row = branchRowSchema.parse(raw);
+      const row = legacyBranchRowSchema.parse(raw);
       branchIds.add(row.id);
       branchRows.push(row);
     }
@@ -1049,19 +933,23 @@ async function dropTablesInFkSafeOrder(
   let remaining = [...initialTables];
   while (remaining.length > 0) {
     const deferred: string[] = [];
-    let lastError: unknown = null;
+    let lastError: Error | null = null;
     for (const name of remaining) {
       try {
         await sql`DROP TABLE IF EXISTS ${sql.raw(quoteSqliteIdentifier(name))}`.execute(trx);
       } catch (error) {
         deferred.push(name);
-        lastError = error;
+        lastError = toBoundaryError(
+          error,
+          "Failed to reset partial relational-schema-v3 tables",
+        );
       }
     }
     if (deferred.length === remaining.length) {
-      throw lastError instanceof Error
-        ? lastError
-        : new Error("Failed to reset partial relational-schema-v3 tables");
+      throw (
+        lastError ??
+        new Error("Failed to reset partial relational-schema-v3 tables")
+      );
     }
     remaining = deferred;
   }

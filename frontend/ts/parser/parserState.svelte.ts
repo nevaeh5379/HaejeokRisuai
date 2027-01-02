@@ -4,7 +4,7 @@ import {
   onStorageChanged,
   storageVersion,
 } from "src/ts/storage/sql/storageEvents.svelte";
-import { SqlReadCache } from "src/ts/storage/sql/sqlReadCache";
+import { DBCache } from "src/ts/storage/sql/dbCache";
 import { isCapacitor } from "src/ts/core/platform";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
@@ -12,13 +12,14 @@ import type {
   DatabaseSettings,
   Message,
 } from "@risuai/protocol/domain/database.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import {
-  createPresetSettings,
+  PRESET_SETTING_KEYS,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
-import { normalizeSettingsDefaults } from "../storage/database/databaseDefaults";
-import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
+import { createDefaultDatabaseSettings } from "../storage/database/databaseSettingsSchema";
 import type { SettingsState } from "../setting/types";
 import { BoundedCache } from "../memory/boundedCache";
 import { getImageCacheLimit } from "../memory/imageCacheLimits";
@@ -49,11 +50,9 @@ export type ParserSettingsView = Pick<
   | "jailbreakToggle"
 >;
 
-const DEFAULT_PARSER_SETTINGS: ParserSettingsView = {
-  ...createPresetSettings(),
-  ...normalizeSettingsDefaults({}),
-};
-const DEFAULT_PARSER_PRESET: PresetSettings = createPresetSettings();
+const DEFAULT_PARSER_SETTINGS: ParserSettingsView =
+  createDefaultDatabaseSettings();
+const DEFAULT_PARSER_PRESET: PresetSettings = presetSchema.parse({});
 
 export type ParserModules = Awaited<ReturnType<typeof getModules>>;
 export type ParserModuleLorebooks = Awaited<
@@ -80,12 +79,39 @@ let activeParserPersonaPrompt: string | undefined;
 let activeParserModules: ParserModules | undefined;
 let activeParserModuleLorebooks: ParserModuleLorebooks | undefined;
 const activeParserContextFrames: ParserContextFrame[] = [];
-let syncedActiveCharacter = $state.raw<
-  CharacterRuntimeFields | undefined
->(undefined);
-let syncedActiveChat = $state.raw<ActiveChatView | undefined>(undefined);
-let syncedActiveUserName = $state.raw<string | undefined>(undefined);
-let syncedActivePersonaPrompt = $state.raw<string | undefined>(undefined);
+interface SyncedParserRoom {
+  character?: CharacterRuntimeFields;
+  chat?: ActiveChatView;
+  userName?: string;
+  personaPrompt?: string;
+  preset?: PresetSettings;
+  settings?: ParserSettingsView;
+  customModels?: SettingFields["customModels"];
+}
+
+let syncedParserRoom = $state.raw<SyncedParserRoom | null>(null);
+
+/**
+ * Loads the active preset settings from SQL storage for component-scoped
+ * `createSqlQuery` subscriptions so `{{model}}` and `{{axmodel}}` reflect the
+ * active preset without maintaining a permanent global cache.
+ * 컴포넌트 범위의 `createSqlQuery` 구독에서 활성 프리셋 설정을 SQL 저장소로부터
+ * 불러와 영구 전역 캐시 없이도 `{{model}}`, `{{axmodel}}`이 활성 프리셋을
+ * 반영하도록 함.
+ *
+ * @returns Active preset settings snapshot. 활성 프리셋 설정 스냅샷.
+ */
+export async function loadActiveParserPreset(): Promise<PresetSettings> {
+  const sql = await getSqlStorage();
+  const active = await sql.preset.active.get();
+  let targetId: string | null = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first[0]?.id ?? null;
+  }
+  if (!targetId) return DEFAULT_PARSER_PRESET;
+  return await sql.preset.read(targetId, ...PRESET_SETTING_KEYS);
+}
 
 /**
  * Publishes the active chat screen's already-loaded character, chat metadata,
@@ -98,6 +124,23 @@ let syncedActivePersonaPrompt = $state.raw<string | undefined>(undefined);
  *
  * @param room - Active room snapshot or `null` to clear. 활성 방 스냅샷 또는 해제용 `null`.
  */
+/**
+ * Builds an active chat view from synced room fields.
+ * 동기화된 방 필드로부터 활성 채팅 뷰를 생성함.
+ */
+function toSyncedChatView(
+  chat: ChatFields | null | undefined,
+  messages: Message[] | null | undefined,
+  messageOffset: number | undefined,
+): ActiveChatView | undefined {
+  if (!chat) return undefined;
+  return {
+    ...chat,
+    message: messages ?? [],
+    messageOffset: messageOffset ?? 0,
+  };
+}
+
 export function syncActiveParserRoom(
   room: {
     character?: CharacterRuntimeFields | null;
@@ -106,25 +149,24 @@ export function syncActiveParserRoom(
     messageOffset?: number;
     userName?: string | null;
     personaPrompt?: string | null;
+    preset?: PresetSettings | null;
+    settings?: ParserSettingsView | null;
+    customModels?: SettingFields["customModels"] | null;
   } | null,
 ): void {
   if (!room) {
-    syncedActiveCharacter = undefined;
-    syncedActiveChat = undefined;
-    syncedActiveUserName = undefined;
-    syncedActivePersonaPrompt = undefined;
+    syncedParserRoom = null;
     return;
   }
-  syncedActiveCharacter = room.character ?? undefined;
-  syncedActiveChat = room.chat
-    ? {
-        ...room.chat,
-        message: room.messages ?? [],
-        messageOffset: room.messageOffset ?? 0,
-      }
-    : undefined;
-  syncedActiveUserName = room.userName ?? undefined;
-  syncedActivePersonaPrompt = room.personaPrompt ?? undefined;
+  syncedParserRoom = {
+    character: room.character ?? undefined,
+    chat: toSyncedChatView(room.chat, room.messages, room.messageOffset),
+    userName: room.userName ?? undefined,
+    personaPrompt: room.personaPrompt ?? undefined,
+    preset: room.preset ?? undefined,
+    settings: room.settings ?? undefined,
+    customModels: room.customModels ?? undefined,
+  };
 }
 
 /**
@@ -137,9 +179,10 @@ export function syncActiveParserRoom(
 function resolveSyncedChat(
   target?: ChatExecutionTarget,
 ): ActiveChatView | undefined {
-  if (!syncedActiveChat) return undefined;
-  if (target?.chatId && syncedActiveChat.id !== target.chatId) return undefined;
-  return syncedActiveChat;
+  const syncedChat = syncedParserRoom?.chat;
+  if (!syncedChat) return undefined;
+  if (target?.chatId && syncedChat.id !== target.chatId) return undefined;
+  return syncedChat;
 }
 
 /**
@@ -281,7 +324,11 @@ export function resolveActiveChatView(
  * @returns Settings snapshot. 설정 스냅샷.
  */
 export function currentParserSettings(): ParserSettingsView {
-  return activeParserSettings ?? DEFAULT_PARSER_SETTINGS;
+  return (
+    activeParserSettings ??
+    syncedParserRoom?.settings ??
+    DEFAULT_PARSER_SETTINGS
+  );
 }
 
 /**
@@ -290,21 +337,7 @@ export function currentParserSettings(): ParserSettingsView {
  *
  * @returns Settings with an empty plugin list. 빈 플러그인 목록이 들어간 설정.
  */
-const DEFAULT_CBS_SETTINGS: DatabaseSettings = {
-  ...legacyDatabaseSchema.parse({}),
-  ...createPresetSettings(),
-  ...normalizeSettingsDefaults({}),
-  nanogptSubRequestModel: "",
-  nanogptSubRequestModelName: "",
-  nanogptSubProvider: "",
-  nanogptSubUseSubscriptionEndpoint: false,
-  ollamaSubModel: "",
-  ollamaSubModelName: "",
-  ollamaCloudSubModel: "",
-  ollamaCloudSubModelName: "",
-  personaNote: false,
-  sdProvider: "",
-};
+const DEFAULT_CBS_SETTINGS: DatabaseSettings = createDefaultDatabaseSettings();
 
 let cachedCbsSettingsSource: ParserSettingsView | undefined;
 let cachedCbsSettingsValue: DatabaseSettings | undefined;
@@ -326,7 +359,21 @@ export function currentCbsSettings(): DatabaseSettings {
  * @returns Preset snapshot. 프리셋 스냅샷.
  */
 export function currentParserPreset(): PresetSettings {
-  return activeParserPreset ?? DEFAULT_PARSER_PRESET;
+  return (
+    activeParserPreset ?? syncedParserRoom?.preset ?? DEFAULT_PARSER_PRESET
+  );
+}
+
+/**
+ * Returns the room-scoped custom models list synced from `DefaultChatScreen`.
+ * `DefaultChatScreen`에서 동기화된 채팅방 범위의 커스텀 모델 목록을 반환함.
+ *
+ * @returns Custom models list or `undefined` when no room is active. 커스텀 모델 목록 또는 활성 방이 없으면 `undefined`.
+ */
+export function currentParserCustomModels():
+  | SettingFields["customModels"]
+  | undefined {
+  return syncedParserRoom?.customModels;
 }
 
 /**
@@ -407,9 +454,11 @@ const PARSER_SETTING_KEYS = [
   "lowSpecMode",
   "returnCSSError",
   "chatParserCacheEntries",
+  "language",
+  "jailbreakToggle",
 ] as const;
 
-const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({
+const parserSettingsCache = new DBCache<ParserSettingsView>({
   maxEntries: 2,
 });
 
@@ -568,7 +617,7 @@ export function overrideParserContext(overrides: {
  * @returns Active or synced character. 활성 또는 동기화된 캐릭터.
  */
 export function currentParserCharacter(): CharacterRuntimeFields | null {
-  return activeParserCharacter ?? syncedActiveCharacter ?? null;
+  return activeParserCharacter ?? syncedParserRoom?.character ?? null;
 }
 
 /**
@@ -581,7 +630,7 @@ export function currentParserUserName(): string {
   return (
     activeParserUserName ??
     findLatestFrameField("userName") ??
-    syncedActiveUserName ??
+    syncedParserRoom?.userName ??
     "User"
   );
 }
@@ -606,7 +655,7 @@ export function currentParserPersonaPrompt(): string {
   return (
     activeParserPersonaPrompt ??
     findLatestFrameField("personaPrompt") ??
-    syncedActivePersonaPrompt ??
+    syncedParserRoom?.personaPrompt ??
     ""
   );
 }
@@ -750,11 +799,13 @@ export function hasAssetCaches(): boolean {
   return !!assetsCache && !!emoAssetsCache;
 }
 
+const syncedParserCharacter = $derived(syncedParserRoom?.character);
+
 $effect.root(() => {
   $effect(() => {
     const chaId = activeSelection.chaId;
     void storageVersion.character;
-    const synced = syncedActiveCharacter;
+    const synced = syncedParserCharacter;
     if (!chaId) return;
     void (async () => {
       try {

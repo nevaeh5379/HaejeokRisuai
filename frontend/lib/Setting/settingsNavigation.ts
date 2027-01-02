@@ -46,6 +46,7 @@ const menuTitles: Record<number, () => string> = {
   17: () => "저장소",
   18: () => m.prompt(),
   19: () => m.longTermMemory(),
+  20: () => m.mcp(),
   77: () => m.supporterThanks(),
 };
 

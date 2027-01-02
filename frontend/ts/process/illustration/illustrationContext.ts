@@ -8,6 +8,7 @@ import type {
 import { readIllustrationHistory } from "@risuai/protocol/src/illustrationStorage.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { getPersonaPrompt } from "../../util/util";
@@ -36,8 +37,30 @@ interface MemoryCandidate {
 
 /** Validates legacy cumulative supa-memory summaries at the cache boundary. */
 const legacySummarySchema = z.array(
-  z.looseObject({ id: z.string(), supa: z.string() }),
+  z.strictObject({ id: z.string(), supa: z.string() }),
 );
+
+function toIllustrationContextMessage(m: {
+  role: "user" | "char";
+  data: string;
+  chatId?: string;
+  illustrations?: Illustration[];
+}): Message {
+  return {
+    chatId: m.chatId ?? "",
+    illustrations: m.illustrations ?? [],
+    role: m.role,
+    data: m.data,
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  };
+}
 
 async function buildLorebookContext(
   request: IllustrationContextRequest,
@@ -68,13 +91,16 @@ async function buildLorebookContext(
     position,
     scanDepth,
   );
-  const scene = {
+  const scene = toIllustrationContextMessage({
     ...message,
     data: message.data.slice(0, message.data.indexOf(item.token)),
-  };
+  });
   const { loadLoreBookV3Prompt } = await import("../lorebook/lorebook.svelte");
   const lore = await loadLoreBookV3Prompt(chatTarget, {
-    chat: { ...chat, message: [...history, scene] },
+    chat: {
+      ...chat,
+      message: [...history.map(toIllustrationContextMessage), scene],
+    },
     moduleIds: chat.modules,
     chatVariables: safeStructuredClone(
       globalSettings.globalChatVariables ?? {},
@@ -88,14 +114,15 @@ function appendLegacySummaries(
   candidates: MemoryCandidate[],
   supa: string[],
 ): void {
-  let legacy: unknown;
+  let parsed: ReturnType<typeof legacySummarySchema.safeParse>;
   try {
-    legacy = JSON.parse(supa.slice(1).join("\n"));
+    parsed = legacySummarySchema.safeParse(
+      JSON.parse(supa.slice(1).join("\n")),
+    );
   } catch {
     // A malformed old cache must not trigger memory regeneration.
     return;
   }
-  const parsed = legacySummarySchema.safeParse(legacy);
   if (!parsed.success) return;
   for (const summary of parsed.data) {
     candidates.push({ chatMemos: [summary.id], text: summary.supa });
@@ -159,9 +186,6 @@ function collectNeededIds(
   supa: string[],
 ): Set<string> {
   const needed = new Set(candidates.flatMap((c) => c.chatMemos));
-  for (const candidate of candidates) {
-    for (const id of candidate.chatMemos) needed.add(id);
-  }
   if (supa[0] && !supa[0].startsWith("hypa:")) needed.add(supa[0]);
   return needed;
 }
