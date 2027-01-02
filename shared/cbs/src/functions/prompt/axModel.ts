@@ -8,7 +8,7 @@ import type { RegisterCallbackResult } from "../../types";
 export class AxModelCbsFunction extends CbsFunction {
   readonly name = "axmodel";
   readonly alias = [];
-  readonly description = "Returns the currently selected sub/auxiliary model ID. Used for specialized tasks like embedding or secondary processing.\n\nUsage:: {{axmodel}}";
+  readonly description = "Returns the currently selected sub/auxiliary model ID. Used for specialized tasks like embedding or secondary processing. For custom models, returns the model name.\n\nUsage:: {{axmodel}}";
 
   /**
    * Runs `{{axmodel}}` and returns the result.
@@ -19,6 +19,9 @@ export class AxModelCbsFunction extends CbsFunction {
    */
   execute(...[ctx]: CbsExecuteParams): RegisterCallbackResult {
       const db = ctx.getPresetSettings();
+      if (db.subModel?.startsWith("xcustom:::")) {
+        return ctx.getModelInfo(db.subModel).name;
+      }
       return db.subModel;
     }
 }
