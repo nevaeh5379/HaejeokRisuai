@@ -132,6 +132,11 @@ async function moveCharacterSelection(
   ctx: HotkeyContext,
   direction: -1 | 1,
 ): Promise<HotkeyActionOutcome> {
+  const selectedId = get(selectedCharID);
+  // Nothing is selected on the home screen; skip the storage queries entirely.
+  // 홈 화면 등에서는 선택된 캐릭터가 없으므로 저장소 조회를 생략함.
+  if (selectedId === -1) return "abort";
+
   const characterCount = await ctx.sql.character.count();
   const characters =
     characterCount > 0
@@ -141,12 +146,20 @@ async function moveCharacterSelection(
     .map((v, i) => ({ name: v.name, i, trashTime: v.trashTime }))
     .filter((v) => !v.trashTime)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const currentIndex = sorted.findIndex((v) => v.i === get(selectedCharID));
-  if (currentIndex === 0) return "abort";
+  const currentIndex = sorted.findIndex((v) => v.i === selectedId);
+  // A non-negative selection that is absent from the list means the stored index
+  // and the character list disagree, which is a bug rather than a normal state.
+  // 음수가 아닌 선택 인덱스가 목록에 없는 것은 저장 인덱스와 목록이 어긋난 버그 상태임.
+  if (currentIndex === -1) {
+    throw new Error(
+      `Selected character index ${selectedId} is missing from the character list`,
+    );
+  }
 
-  if (currentIndex >= sorted.length - 1) return "abort";
+  const nextIndex = currentIndex + direction;
+  if (nextIndex < 0 || nextIndex >= sorted.length) return "abort";
 
-  selectedCharID.set(sorted[currentIndex + direction].i);
+  selectedCharID.set(sorted[nextIndex].i);
   PlaygroundStore.set(0);
   OpenRealmStore.set(false);
   return "handled";
