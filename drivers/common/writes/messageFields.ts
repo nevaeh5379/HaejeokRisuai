@@ -1,6 +1,7 @@
 import type { ColumnType, Kysely, Selectable, Transaction, Updateable } from "kysely";
 import type { OpenAIChat } from "../../../shared/chat/types.ts";
 import type {
+  ContextTokenBreakdown,
   Message,
   MessageGenerationInfo,
   MessagePresetInfo,
@@ -10,8 +11,8 @@ import type {
   MessagePatch,
 } from "../../../shared/protocol/domain/message.ts";
 import type { MessageCreate } from "../../../shared/protocol/domain/storageWrites.ts";
-import type { Illustration } from "../../../shared/protocol/src/illustration.ts";
 import type {
+  MessageAttributeValue,
   MessageGenerationTable,
   MessagePromptInfoTable,
   MessagePromptTogglesTable,
@@ -48,11 +49,11 @@ export interface MessageFieldTables {
   "chat.message_attributes": {
     chat_id: string;
     message_id: string;
-    key: "illustrations";
+    key: "illustrations" | "generationInfo.contextBreakdown";
     value: ColumnType<
-      Illustration[],
-      Illustration[] | string,
-      Illustration[] | string
+      MessageAttributeValue,
+      MessageAttributeValue | string,
+      MessageAttributeValue | string
     >;
   };
 }
@@ -77,6 +78,12 @@ export interface MessageFieldDriverAdapter<DB> {
     chatId: string,
     messageId: string,
     illustrations: Message["illustrations"],
+  ): Promise<void>;
+  insertContextBreakdown(
+    trx: Transaction<DB>,
+    chatId: string,
+    messageId: string,
+    breakdown: ContextTokenBreakdown,
   ): Promise<void>;
   lockStorageRevision(trx: Transaction<DB>): Promise<number>;
   beginRevision(trx: Transaction<DB>, action: string): Promise<number>;
@@ -221,22 +228,38 @@ function buildGenerationInsert(
   };
 }
 
-async function replaceGeneration(
-  trx: Transaction<MessageFieldTables>,
-  chatId: string,
-  messageId: string,
+async function replaceGenerationWithAdapter<DB>(
+  adapter: MessageFieldDriverAdapter<DB>,
+  trx: Transaction<DB>,
+  target: MessageTarget,
   info: MessageGenerationInfo,
 ): Promise<void> {
-  await trx
+  const { chatId, messageId } = target;
+  const picked = adapter.pickTrxTables(trx);
+  await picked
     .deleteFrom("chat.message_generation")
     .where("chat_id", "=", chatId)
     .where("message_id", "=", messageId)
     .execute();
+  await picked
+    .deleteFrom("chat.message_attributes")
+    .where("chat_id", "=", chatId)
+    .where("message_id", "=", messageId)
+    .where("key", "=", "generationInfo.contextBreakdown")
+    .execute();
   if (Object.keys(info).length === 0) return;
-  await trx
+  await picked
     .insertInto("chat.message_generation")
     .values(buildGenerationInsert(chatId, messageId, info))
     .execute();
+  if (info.contextBreakdown !== undefined) {
+    await adapter.insertContextBreakdown(
+      trx,
+      chatId,
+      messageId,
+      info.contextBreakdown,
+    );
+  }
 }
 
 async function deletePromptRows(
@@ -263,6 +286,7 @@ async function deletePromptRows(
 
 interface MessageRelatedMaps {
   genById: Map<string, Selectable<MessageGenerationTable>>;
+  breakdownById: Map<string, ContextTokenBreakdown>;
   promptInfoById: Map<string, Selectable<MessagePromptInfoTable>>;
   togglesById: Map<string, Selectable<MessagePromptTogglesTable>[]>;
   itemsById: Map<string, OpenAIChat[]>;
@@ -293,6 +317,35 @@ function mapGenerationRow(
   const stageTiming = mapStageTiming(row);
   if (stageTiming) info.stageTiming = stageTiming;
   return info;
+}
+
+/**
+ * Indexes message attribute rows by message ID into illustrations and context breakdown maps.
+ * 메시지 속성 행을 메시지 ID별 일러스트레이션 및 컨텍스트 분류 맵으로 색인한다.
+ */
+function indexMessageAttributes(
+  attrRows: readonly {
+    message_id: string;
+    key: "illustrations" | "generationInfo.contextBreakdown";
+    value: MessageAttributeValue;
+  }[],
+): {
+  illustrationsById: Map<string, Message["illustrations"]>;
+  breakdownById: Map<string, ContextTokenBreakdown>;
+} {
+  const illustrationsById = new Map<string, Message["illustrations"]>();
+  const breakdownById = new Map<string, ContextTokenBreakdown>();
+  for (const row of attrRows) {
+    if (row.key === "illustrations" && Array.isArray(row.value)) {
+      illustrationsById.set(row.message_id, row.value);
+    } else if (
+      row.key === "generationInfo.contextBreakdown" &&
+      !Array.isArray(row.value)
+    ) {
+      breakdownById.set(row.message_id, row.value);
+    }
+  }
+  return { illustrationsById, breakdownById };
 }
 
 function mapPromptRow(
@@ -359,12 +412,11 @@ async function loadRelatedMaps(
             .execute()
         : Promise.resolve([]),
       loadPromptRows(db, foundIds, keySet.has("promptInfo")),
-      keySet.has("illustrations")
+      keySet.has("illustrations") || keySet.has("generationInfo")
         ? db
             .selectFrom("chat.message_attributes")
-            .select(["message_id", "value"])
+            .select(["message_id", "key", "value"])
             .where("message_id", "in", foundIds)
-            .where("key", "=", "illustrations")
             .execute()
         : Promise.resolve([]),
     ]);
@@ -380,12 +432,14 @@ async function loadRelatedMaps(
     list.push(item.payload);
     itemsById.set(item.message_id, list);
   }
+  const { illustrationsById, breakdownById } = indexMessageAttributes(attrRows);
   return {
     genById: new Map(genRows.map((r) => [r.message_id, r])),
+    breakdownById,
     promptInfoById: new Map(infoRows.map((r) => [r.message_id, r])),
     togglesById,
     itemsById,
-    illustrationsById: new Map(attrRows.map((r) => [r.message_id, r.value])),
+    illustrationsById,
   };
 }
 
@@ -401,6 +455,9 @@ function buildMessageFields(
     row.content_binary instanceof Uint8Array
       ? decodeBinary(row.content_binary)
       : (row.content_text ?? "");
+  const generationInfo = mapGenerationRow(maps.genById.get(id));
+  const breakdown = maps.breakdownById.get(id);
+  if (breakdown !== undefined) generationInfo.contextBreakdown = breakdown;
   return {
     chatId: id,
     illustrations: maps.illustrationsById.get(id) ?? [],
@@ -408,7 +465,7 @@ function buildMessageFields(
     data,
     saying: row.saying_character_id ?? "",
     time: row.sent_time != null ? readBigIntNumber(row.sent_time) : 0,
-    generationInfo: mapGenerationRow(maps.genById.get(id)),
+    generationInfo,
     promptInfo: mapPromptRow(id, maps),
     name: row.sender_name ?? "",
     otherUser: row.other_user === true,
@@ -526,7 +583,7 @@ async function createMessageWithAdapter<DB>(
       })
       .execute();
     const target = { chatId, messageId: id };
-    await replaceGeneration(picked, chatId, id, created.generationInfo);
+    await replaceGenerationWithAdapter(adapter, trx, target, created.generationInfo);
     await replacePromptInfoWithAdapter(adapter, trx, target, created.promptInfo);
     await replaceIllustrationsWithAdapter(
       adapter,
@@ -650,7 +707,7 @@ async function updateMessageWithAdapter<DB>(
     }
     const target = { chatId: existing.chat_id, messageId: id };
     if (patch.generationInfo !== undefined) {
-      await replaceGeneration(picked, existing.chat_id, id, patch.generationInfo);
+      await replaceGenerationWithAdapter(adapter, trx, target, patch.generationInfo);
     }
     if (patch.promptInfo !== undefined) {
       await replacePromptInfoWithAdapter(adapter, trx, target, patch.promptInfo);

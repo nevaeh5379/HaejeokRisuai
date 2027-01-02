@@ -175,10 +175,11 @@ function messageRelatedRows(
   const generation = relations.generation.get(key) ?? null;
   const promptInfo = relations.promptInfo.get(key) ?? null;
   return {
-    attributes: (relations.attributes.get(key) ?? []).map((row) => ({
-      key: row.key,
-      value: row.value,
-    })),
+    attributes: (relations.attributes.get(key) ?? []).map((row) =>
+      row.key === "illustrations"
+        ? { key: row.key, value: row.value }
+        : { key: row.key, value: row.value },
+    ),
     generation: generation
       ? {
           model: generation.model,

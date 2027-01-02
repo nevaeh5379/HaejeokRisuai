@@ -3,7 +3,9 @@
 import type { OpenAIChat } from "../../shared/chat/types.ts";
 import type { CharacterFields } from "../../shared/protocol/domain/character.ts";
 import type { ChatFields } from "../../shared/protocol/domain/chat.ts";
+import type { ContextTokenBreakdown } from "../../shared/protocol/domain/databaseRecords.ts";
 import type { GroupChatFields } from "../../shared/protocol/domain/groupChat.ts";
+import type { Illustration } from "../../shared/protocol/src/illustration.ts";
 import type { CharacterTables } from "../../shared/protocol/tables/character.ts";
 import type { ChatTables } from "../../shared/protocol/tables/chat.ts";
 import type { ColdTables } from "../../shared/protocol/tables/cold.ts";
@@ -196,10 +198,15 @@ export type ChatAttributeRow = ChatAttributeValueRow &
   Pick<ChatTables["chat.attributes"], "chat_id">;
 
 /** Attribute row of a message without its owner columns. 소유자 컬럼이 없는 메시지 속성 행. */
-export type MessageAttributeValueRow = {
-  key: "illustrations";
-  value: ChatTables["chat.message_attributes"]["value"];
-};
+export type MessageAttributeValueRow =
+  | {
+      key: "illustrations";
+      value: Illustration[];
+    }
+  | {
+      key: "generationInfo.contextBreakdown";
+      value: ContextTokenBreakdown;
+    };
 
 /** Row of `chat.message_attributes`. */
 export type MessageAttributeRow = MessageAttributeValueRow &

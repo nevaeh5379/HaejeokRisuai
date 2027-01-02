@@ -189,16 +189,27 @@ async function loadMessageRelations(
 
   if (mode === "graph") {
     const generations: MessageGenerationRow[] = [];
+    const attributes: MessageAttributeRow[] = [];
     await forEachBoundedMessageKeyChunk(chatIds, ids, async (chatChunk, idChunk) => {
-      const part = await trx
-        .selectFrom("chat.message_generation")
-        .selectAll()
-        .where("chat_id", "in", chatChunk)
-        .where("message_id", "in", idChunk)
-        .execute();
-      appendAll(generations, part);
+      const [genPart, attrPart] = await Promise.all([
+        trx
+          .selectFrom("chat.message_generation")
+          .selectAll()
+          .where("chat_id", "in", chatChunk)
+          .where("message_id", "in", idChunk)
+          .execute(),
+        trx
+          .selectFrom("chat.message_attributes")
+          .selectAll()
+          .where("chat_id", "in", chatChunk)
+          .where("message_id", "in", idChunk)
+          .where("key", "=", "generationInfo.contextBreakdown")
+          .execute(),
+      ]);
+      appendAll(generations, genPart);
+      appendAll(attributes, attrPart);
     });
-    return { ...empty, generations };
+    return { ...empty, attributes, generations };
   }
 
   const attributes: MessageAttributeRow[] = [];

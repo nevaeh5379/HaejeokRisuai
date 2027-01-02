@@ -7,6 +7,7 @@ import type {
 } from "../domain/database.ts";
 import type { SerializableHypaV2Data } from "../domain/hypaV2Data.ts";
 import type { SerializableHypaV3Data } from "../domain/hypaV3Data.ts";
+import type { ContextTokenBreakdown } from "../domain/databaseRecords.ts";
 import type { Illustration } from "../src/illustration.ts";
 
 export interface ChatsTable {
@@ -125,11 +126,13 @@ export interface MessageBranchLinksTable {
   origin_branch_id: string;
 }
 
+export type MessageAttributeValue = Illustration[] | ContextTokenBreakdown;
+
 export interface MessageAttributesTable {
   chat_id: string;
   message_id: string;
-  key: "illustrations";
-  value: Illustration[];
+  key: "illustrations" | "generationInfo.contextBreakdown";
+  value: MessageAttributeValue;
 }
 
 export interface MessageGenerationTable {
