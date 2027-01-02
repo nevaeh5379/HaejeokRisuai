@@ -89,7 +89,7 @@ export async function cacheThumbBufferLocally(
   }
 }
 
-/** Deletes cached thumbnail files whose names start with any removed hex path. 제거된 16진수 경로로 시작하는 캐시 썸네일 파일들을 삭제한다. */
+/** Deletes cached thumbnail files that belong to any removed hex path. 제거된 16진수 경로에 속한 캐시 썸네일 파일들을 삭제한다. */
 export async function removeThumbCacheFiles(
   thumbDir: string,
   hexPaths: readonly string[],
@@ -103,15 +103,28 @@ export async function removeThumbCacheFiles(
   }
 }
 
-/** Deletes cached thumbnail files matching any removed hex path. 제거된 16진수 경로와 일치하는 캐시 썸네일 파일들을 삭제한다. */
+/**
+ * Deletes cached thumbnail files matching any removed hex path.
+ * 제거된 16진수 경로와 일치하는 캐시 썸네일 파일들을 삭제한다.
+ *
+ * Cache file names are `${filename}_${width}x${height}.webp`, so the comparison
+ * includes the `_` separator to avoid deleting assets that merely share a prefix
+ * and to ignore empty or malformed hex paths.
+ * 캐시 파일 이름은 `${filename}_${width}x${height}.webp` 규칙을 따르므로, 비교 시 `_`
+ * 구분자를 포함해 접두사만 겹치는 다른 자산을 지우지 않고 빈 문자열이나 비정상 경로는
+ * 무시한다.
+ */
 async function removeMatchingThumbFiles(
   thumbDir: string,
   thumbFiles: string[],
   hexPaths: readonly string[],
 ): Promise<void> {
   for (const hexPath of hexPaths) {
+    const filename = normalizeAssetHexFilename(hexPath);
+    if (!filename) continue;
+    const prefix = `${filename}_`;
     for (const thumbFile of thumbFiles) {
-      if (thumbFile.startsWith(hexPath)) {
+      if (thumbFile.startsWith(prefix)) {
         await fs.promises
           .rm(path.join(thumbDir, thumbFile))
           .catch(() => {});
