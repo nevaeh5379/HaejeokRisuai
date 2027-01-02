@@ -5,6 +5,7 @@ import {
   buildContextUsageSegments,
   classifyChatHistoryPrompt,
   createContextPromptBuckets,
+  estimateFromLatestBreakdownAnchor,
   formatCompactTokenCount,
   getContextBreakdownTotal,
   tokenizeContextBuckets,
@@ -205,5 +206,42 @@ describe("contextUsage bucket isolation and plan trimming", () => {
     });
     expect(adjusted.chat).toBe(930);
     expect(adjusted.prompt).toBe(500);
+  });
+});
+
+describe("contextUsage anchored live estimation", () => {
+  it("preserves exact non-chat breakdown when a user turn is appended", async () => {
+    const result = await estimateFromLatestBreakdownAnchor({
+      messages: [
+        {
+          role: "char",
+          data: "assistant reply",
+          generationInfo: {
+            maxContext: 75000,
+            contextBreakdown: {
+              prompt: 8123,
+              persona: 1950,
+              description: 837,
+              lorebook: 16435,
+              memory: 0,
+              chat: 13422,
+            },
+          },
+        },
+        {
+          role: "user",
+          data: "new user turn",
+        },
+      ],
+      maxContext: 75000,
+      maxResponse: 33000,
+      tokenizeText: (text) => Promise.resolve(text.length * 10),
+    });
+
+    expect(result?.source).toBe("estimated");
+    expect(result?.breakdown.prompt).toBe(8123);
+    expect(result?.breakdown.lorebook).toBe(16435);
+    expect(result?.breakdown.chat).toBeGreaterThan(13422);
+    expect(result?.breakdown.chat).toBeLessThanOrEqual(75000 - 33000 - 27345);
   });
 });

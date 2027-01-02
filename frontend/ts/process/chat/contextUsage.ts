@@ -320,6 +320,124 @@ function matchLorebookEntries(
   return matched;
 }
 
+interface AnchorMessageLike {
+  role: string;
+  data?: string;
+  disabled?: boolean | "allBefore";
+  generationInfo?: {
+    contextBreakdown?: ContextTokenBreakdown;
+    maxContext?: number;
+  };
+}
+
+/**
+ * Finds the most recent assistant message with an exact context breakdown matching `maxContext`.
+ * `maxContext`가 일치하는 실측 컨텍스트 분류를 가진 가장 최근 어시스턴트 메시지를 찾음.
+ *
+ * @param messages - Ordered chat messages page. 정렬된 채팅 메시지 페이지.
+ * @param maxContext - Active maximum context token limit. 현재 최대 컨텍스트 토큰 한도.
+ * @returns Anchor index and breakdown, or `null` if none found. 기준 인덱스와 분류 또는 없으면 `null`.
+ */
+function findLatestBreakdownAnchor(
+  messages: ReadonlyArray<AnchorMessageLike>,
+  maxContext: number,
+): { index: number; breakdown: ContextTokenBreakdown } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg.disabled === "allBefore") return null;
+    const info = msg.generationInfo;
+    if (
+      msg.role === "char" &&
+      info?.contextBreakdown &&
+      info.maxContext === maxContext
+    ) {
+      return { index: i, breakdown: info.contextBreakdown };
+    }
+  }
+  return null;
+}
+
+/**
+ * Sums tokenized lengths of enabled non-empty messages from `startIndex` to the end.
+ * `startIndex`부터 끝까지 활성화된 비어 있지 않은 메시지의 토큰 수를 합산함.
+ *
+ * @param messages - Ordered chat messages page. 정렬된 채팅 메시지 페이지.
+ * @param startIndex - First index to tokenize. 토크나이징 시작 인덱스.
+ * @param tokenizeText - Async text tokenizer. 비동기 텍스트 토크나이저.
+ * @param signal - Optional abort signal. 선택적 중단 시그널.
+ * @returns Total added tokens, or `null` if aborted. 추가 토큰 합계 또는 중단 시 `null`.
+ */
+async function sumMessageTokensFrom(
+  messages: ReadonlyArray<AnchorMessageLike>,
+  startIndex: number,
+  tokenizeText: (text: string) => Promise<number>,
+  signal?: AbortSignal,
+): Promise<number | null> {
+  let addedTokens = 0;
+  for (let i = startIndex; i < messages.length; i++) {
+    if (signal?.aborted) return null;
+    const msg = messages[i];
+    if (msg.disabled === true || !msg.data?.trim()) continue;
+    const count = await tokenizeText(msg.data);
+    if (Number.isFinite(count) && count > 0) {
+      addedTokens += Math.round(count) + 4;
+    }
+  }
+  return addedTokens;
+}
+
+/**
+ * Extends the most recent assistant message's exact context breakdown with
+ * subsequent messages (e.g. newly appended user turns) so live usage stays
+ * consistent instead of falling back to unparsed CBS heuristics.
+ * 가장 최근 어시스턴트 메시지의 실측 컨텍스트 분류에 이후 추가된 메시지(예: 새 유저 턴)의
+ * 토큰을 반영해, 미파싱 CBS 추정으로 급변하지 않고 일관된 실시간 사용량을 유지함.
+ *
+ * @param options - Messages page, context limits, and tokenizer. 메시지 페이지·컨텍스트 한도·토크나이저.
+ * @returns Updated breakdown result, or `null` when no matching anchor breakdown exists. 갱신된 분류 결과 또는 기준 분류가 없으면 `null`.
+ */
+export async function estimateFromLatestBreakdownAnchor(options: {
+  messages: ReadonlyArray<AnchorMessageLike>;
+  maxContext: number;
+  maxResponse: number;
+  tokenizeText: (text: string) => Promise<number>;
+  signal?: AbortSignal;
+}): Promise<LiveContextUsageResult | null> {
+  const { messages, maxContext, maxResponse, tokenizeText, signal } = options;
+  const anchor = findLatestBreakdownAnchor(messages, maxContext);
+  if (!anchor) return null;
+  if (anchor.index === messages.length - 1) {
+    return { breakdown: anchor.breakdown, maxContext, source: "exact" };
+  }
+
+  const addedTokens = await sumMessageTokensFrom(
+    messages,
+    anchor.index,
+    tokenizeText,
+    signal,
+  );
+  if (addedTokens === null) return null;
+
+  const { breakdown } = anchor;
+  const nonChatTokens =
+    Math.max(0, breakdown.prompt) +
+    Math.max(0, breakdown.persona) +
+    Math.max(0, breakdown.description) +
+    Math.max(0, breakdown.lorebook) +
+    Math.max(0, breakdown.memory);
+  const chatBudget = Math.max(0, maxContext - nonChatTokens - maxResponse);
+  const nextChat = Math.min(
+    Math.max(breakdown.chat, chatBudget),
+    breakdown.chat + addedTokens,
+  );
+
+  return {
+    breakdown: { ...breakdown, chat: Math.round(nextChat) },
+    maxContext,
+    source: "estimated",
+  };
+}
+
 /**
  * Estimates live context usage for the active character and chat with bounded memory usage.
  * Uses exact recorded breakdown from the latest assistant message when still up to date,
@@ -347,6 +465,7 @@ export async function estimateLiveContextUsage(
   const maxContext = Math.max(0, preset.maxContext || 0);
   if (maxContext <= 0) return null;
 
+  const maxResponse = Math.max(0, preset.maxResponse || 0);
   const latestMessage = firstPage.messages.at(-1);
   if (
     latestMessage?.role === "char" &&
@@ -359,6 +478,18 @@ export async function estimateLiveContextUsage(
       source: "exact",
     };
   }
+
+  const { tokenize } = await import("src/ts/tokenizer/tokenizer");
+  if (signal?.aborted) return null;
+
+  const anchored = await estimateFromLatestBreakdownAnchor({
+    messages: firstPage.messages,
+    maxContext,
+    maxResponse,
+    tokenizeText: tokenize,
+    signal,
+  });
+  if (anchored) return anchored;
 
   const [settings, charFields, chatFields, activePersona] = await Promise.all([
     sql.setting.getMany([
@@ -395,9 +526,6 @@ export async function estimateLiveContextUsage(
     ),
     loadActivePersona(sql),
   ]);
-  if (signal?.aborted) return null;
-
-  const { tokenize } = await import("src/ts/tokenizer/tokenizer");
   if (signal?.aborted) return null;
 
   const countTexts = async (texts: string[]): Promise<number> => {
@@ -474,7 +602,6 @@ export async function estimateLiveContextUsage(
     descriptionTokens +
     lorebookTokens +
     memoryTokens;
-  const maxResponse = Math.max(0, preset.maxResponse || 0);
   const chatBudget = Math.max(0, maxContext - nonChatTokens - maxResponse);
 
   let chatTokens = 0;
