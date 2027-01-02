@@ -55,6 +55,7 @@ interface SahHarnessOptions {
   readonly exposeInstallOpfsSAHPoolVfs?: boolean;
   readonly exposeOpfsDb?: boolean;
   readonly streamOpfsChunkBytes?: number;
+  readonly sahMarkerExists?: boolean;
 }
 
 interface SahHarnessState {
@@ -286,6 +287,10 @@ function createHarnessOpfsEnv(
     hasSyncAccessHandleSupport: () =>
       options.hasSyncAccessHandleSupport ?? true,
     opfsRootFileExists: (dbPath) => Promise.resolve(opfsRootFiles.has(dbPath)),
+    sahMigrationMarkerExists: () =>
+      Promise.resolve(
+        options.sahMarkerExists ?? state.markerWrites.length > 0,
+      ),
     ...(options.streamOpfsChunkBytes
       ? {
           readOpfsRootFileChunks: (dbPath) => {
@@ -391,6 +396,7 @@ describe("createWasmSqliteExecutorFromModule — SAH pool persistence", () => {
     );
     const harness = createRealSqliteSahHarness(realSqlite3, {
       sahFiles: new Map([["/risuai-local.sqlite3", existingBytes]]),
+      sahMarkerExists: true,
     });
 
     const executor = await createWasmSqliteExecutorFromModule(
@@ -602,6 +608,7 @@ describe("createSqliteDriver — init failure cleanup", () => {
     );
     const harness = createRealSqliteSahHarness(realSqlite3, {
       sahFiles: new Map([["/risuai-local.sqlite3", unsupportedBytes]]),
+      sahMarkerExists: true,
     });
     const driver = createSqliteDriver({
       platform: "web",
@@ -687,5 +694,41 @@ describe("openOpfsFileHandle — nested OPFS directory traversal", () => {
       "/missing/sub/risuai-local.sqlite3",
     );
     expect(missingParent).toBeNull();
+  });
+});
+
+describe("createWasmSqliteExecutorFromModule — partial migration recovery", () => {
+  test("unlinks a corrupted unmarked SAH file and re-migrates from legacy OPFS", async () => {
+    const legacyBytes = createSeededSqliteBytes(
+      realSqlite3,
+      `
+        CREATE TABLE characters (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+        INSERT INTO characters (id, name) VALUES ('char-recovered', 'Recovered');
+      `,
+    );
+    const corruptedPartialBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const harness = createRealSqliteSahHarness(realSqlite3, {
+      sahFiles: new Map([["/risuai-local.sqlite3", corruptedPartialBytes]]),
+      opfsRootFiles: new Map([["/risuai-local.sqlite3", legacyBytes]]),
+      sahMarkerExists: false,
+    });
+
+    const executor = await createWasmSqliteExecutorFromModule(
+      harness.module,
+      "risuai-local.sqlite3",
+      harness.env,
+    );
+    try {
+      expect(harness.state.unlinkCalls).toEqual(["/risuai-local.sqlite3"]);
+      expect(harness.state.importCalls).toEqual(["/risuai-local.sqlite3"]);
+      expect(harness.state.markerWrites).toEqual(["/risuai-local.sqlite3"]);
+      const rows = await executor.query(
+        "SELECT id, name FROM characters WHERE id = ?",
+        ["char-recovered"],
+      );
+      expect(rows).toEqual([{ id: "char-recovered", name: "Recovered" }]);
+    } finally {
+      await executor.close();
+    }
   });
 });

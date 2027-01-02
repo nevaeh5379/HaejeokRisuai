@@ -105,6 +105,7 @@ export type LegacyMigrationChunkReader = () => Promise<
 export interface WasmOpfsEnvironment {
   readonly hasSyncAccessHandleSupport: () => boolean;
   readonly opfsRootFileExists: (dbPath: string) => Promise<boolean>;
+  readonly sahMigrationMarkerExists?: () => Promise<boolean>;
   readonly readOpfsRootFileChunks?: (
     dbPath: string,
     chunkBytes: number,
@@ -292,9 +293,23 @@ async function defaultReadOpfsRootFileChunks(
   };
 }
 
+/**
+ * Checks whether the SAH pool migration completion marker exists in OPFS root.
+ * OPFS 루트에 SAH 풀 마이그레이션 완료 마커가 존재하는지 확인한다.
+ *
+ * @returns `true` if `SAH_POOL_MARKER` exists. `SAH_POOL_MARKER`가 존재하면 `true`.
+ */
+async function defaultSahMigrationMarkerExists(): Promise<boolean> {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return false;
+  const root = await storage.getDirectory();
+  return (await openOpfsFileHandle(root, SAH_POOL_MARKER)) !== null;
+}
+
 const defaultOpfsEnvironment: WasmOpfsEnvironment = {
   hasSyncAccessHandleSupport: defaultHasSyncAccessHandleSupport,
   opfsRootFileExists: defaultOpfsRootFileExists,
+  sahMigrationMarkerExists: defaultSahMigrationMarkerExists,
   readOpfsRootFileChunks: defaultReadOpfsRootFileChunks,
   writeSahMigrationMarker: defaultWriteSahMigrationMarker,
 };
@@ -545,6 +560,55 @@ async function migrateLegacyOpfsToSahPool(
 }
 
 /**
+ * Opens an existing SAH pool database, validating it if the migration
+ * completion marker is absent and re-migrating from an intact legacy OPFS file
+ * if a crash left a partial/corrupted pool file behind.
+ * 기존 SAH 풀 데이터베이스를 연다. 마이그레이션 완료 마커가 없으면 무결성을
+ * 검증하고, 크래시로 인해 불완전하거나 손상된 풀 파일이 남은 경우 손상되지 않은
+ * 레거시 OPFS 파일에서 다시 마이그레이션한다.
+ *
+ * @param sqlite3 - Initialized SQLite WASM module. 초기화된 SQLite WASM 모듈.
+ * @param pool - Active SAH pool handle. 활성 SAH 풀 핸들.
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ * @returns Opened and verified SAH pool database handle. 열리고 검증된 SAH 풀 데이터베이스 핸들.
+ */
+async function openExistingSahPoolDatabase(
+  sqlite3: WasmSqliteModule,
+  pool: WasmSahPoolUtil,
+  dbPath: string,
+  env: WasmOpfsEnvironment,
+): Promise<SqliteWasmDatabase> {
+  const hasMarker = env.sahMigrationMarkerExists
+    ? await env.sahMigrationMarkerExists()
+    : true;
+  if (hasMarker) {
+    // Completed SAH databases are validated by schema checks during init.
+    // Avoid running a full quick_check on every normal startup.
+    return new pool.OpfsSAHPoolDb(dbPath);
+  }
+
+  let existing: SqliteWasmDatabase | null = null;
+  try {
+    existing = new pool.OpfsSAHPoolDb(dbPath);
+    validateDatabaseFile(existing);
+    await writeSahMigrationMarkerBestEffort(env, dbPath);
+    return existing;
+  } catch (error) {
+    try {
+      existing?.close();
+    } catch {
+      // Ignore cleanup failures before recovery or rethrow.
+    }
+    if (await env.opfsRootFileExists(dbPath)) {
+      pool.unlink(dbPath);
+      return migrateLegacyOpfsToSahPool(sqlite3, pool, dbPath, env);
+    }
+    throw error;
+  }
+}
+
+/**
  * Opens or migrates a database inside the acquired `opfs-sahpool` VFS.
  * 획득한 `opfs-sahpool` VFS 내부에서 데이터베이스를 열거나 마이그레이션한다.
  *
@@ -563,13 +627,13 @@ async function openInSahPool(
   const pool = await acquireSahPool(installOpfsSAHPoolVfs);
   try {
     if (pool.getFileNames().includes(dbPath)) {
-      // Existing SAH databases are validated by schema checks during init.
-      // Avoid running a full quick_check on every startup.
-      return {
-        db: new pool.OpfsSAHPoolDb(dbPath),
-        vfs: "opfs-sahpool",
-        sahPool: pool,
-      };
+      const existing = await openExistingSahPoolDatabase(
+        sqlite3,
+        pool,
+        dbPath,
+        env,
+      );
+      return { db: existing, vfs: "opfs-sahpool", sahPool: pool };
     }
 
     if (await env.opfsRootFileExists(dbPath)) {
