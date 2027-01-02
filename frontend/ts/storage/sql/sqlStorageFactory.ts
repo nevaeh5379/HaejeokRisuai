@@ -39,6 +39,7 @@ async function runTrackedMutation<T>(
   changedKeys?: readonly string[],
 ): Promise<T> {
   const finish = beginSave();
+  let succeeded = false;
   try {
     const result = await run();
     const domains = typeof domain === "string" ? [domain] : domain;
@@ -56,9 +57,10 @@ async function runTrackedMutation<T>(
     } else {
       notifyStorageChanged(...domains);
     }
+    succeeded = true;
     return result;
   } finally {
-    finish();
+    finish(succeeded);
   }
 }
 
@@ -500,11 +502,14 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
       status: () => inner.restore.status(),
       apply: async options => {
         const finish = beginSave();
+        let succeeded = false;
         try {
-          return await inner.restore.apply(options);
+          const result = await inner.restore.apply(options);
+          succeeded = true;
+          return result;
         } finally {
           notifyAllStorageChanged();
-          finish();
+          finish(succeeded);
         }
       },
     },
@@ -523,12 +528,14 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     },
     replace: async (database, onProgress) => {
       const finish = beginSave();
+      let succeeded = false;
       try {
         const result = await inner.replace(database, onProgress);
         notifyAllStorageChanged();
+        succeeded = true;
         return result;
       } finally {
-        finish();
+        finish(succeeded);
       }
     },
     authorNote: wrapAuthorNoteDomain(inner.authorNote),
