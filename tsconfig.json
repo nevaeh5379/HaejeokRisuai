@@ -50,7 +50,7 @@
     "backend/runtimes/worker/localSqliteWorker.ts",
     "drivers/sqlite/driver.ts",
     "drivers/sqlite/adapters/nodeAdapter.ts",
-    "drivers/sqlite/adapters/wasmAdapter.ts",
+    "drivers/sqlite/adapters/web/**/*.ts",
     "public/sw.js",
     "e2e/**/*.ts",
     "playwright.config.ts",

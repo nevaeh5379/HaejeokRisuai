@@ -110,10 +110,10 @@ function configuredFilename(
 }
 
 async function createWebExecutor(config: DriverConfig) {
-  const { createWasmSqliteExecutor } = await import(
-    "./adapters/wasmAdapter.ts"
+  const { createWebSqliteExecutor } = await import(
+    "./adapters/web/index.ts"
   );
-  return createWasmSqliteExecutor(
+  return createWebSqliteExecutor(
     configuredFilename(config, "risuai-local.sqlite3"),
   );
 }

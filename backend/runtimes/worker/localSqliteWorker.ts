@@ -1,5 +1,5 @@
 //TODO Files requiring code review
-import { createWasmSqliteExecutor } from "../../../drivers/sqlite/adapters/wasmAdapter.ts";
+import { createWebSqliteExecutor } from "../../../drivers/sqlite/adapters/web/index.ts";
 import { createSqliteDriver } from "../../../drivers/sqlite/driver.ts";
 import { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
@@ -15,7 +15,7 @@ const webSqliteDriver = createSqliteDriver({
       typeof config.filename === "string" && config.filename.trim()
         ? config.filename.trim()
         : "risuai-local.sqlite3";
-    return createWasmSqliteExecutor(filename);
+    return createWebSqliteExecutor(filename);
   },
 });
 registry.register(webSqliteDriver);
