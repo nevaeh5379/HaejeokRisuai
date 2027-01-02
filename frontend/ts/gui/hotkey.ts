@@ -132,10 +132,9 @@ async function moveCharacterSelection(
   ctx: HotkeyContext,
   direction: -1 | 1,
 ): Promise<HotkeyActionOutcome> {
-  const selectedId = get(selectedCharID);
   // Nothing is selected on the home screen; skip the storage queries entirely.
   // 홈 화면 등에서는 선택된 캐릭터가 없으므로 저장소 조회를 생략함.
-  if (selectedId === -1) return "abort";
+  if (get(selectedCharID) === -1) return "abort";
 
   const characterCount = await ctx.sql.character.count();
   const characters =
@@ -146,6 +145,11 @@ async function moveCharacterSelection(
     .map((v, i) => ({ name: v.name, i, trashTime: v.trashTime }))
     .filter((v) => !v.trashTime)
     .sort((a, b) => a.name.localeCompare(b.name));
+  const selectedId = get(selectedCharID);
+  // The user may have left the character screen while the queries were in flight.
+  // 쿼리 대기 중 사용자가 캐릭터 화면을 벗어났을 수 있음.
+  if (selectedId === -1) return "abort";
+
   const currentIndex = sorted.findIndex((v) => v.i === selectedId);
   // A non-negative selection that is absent from the list means the stored index
   // and the character list disagree, which is a bug rather than a normal state.
