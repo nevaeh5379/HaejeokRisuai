@@ -137,25 +137,80 @@ function defaultHasSyncAccessHandleSupport(): boolean {
 }
 
 /**
- * Checks whether a legacy SQLite database file exists at the OPFS root.
- * OPFS 루트에 레거시 SQLite 데이터베이스 파일이 존재하는지 확인한다.
+ * Narrow structural subset of `FileSystemFileHandle` needed to read an OPFS
+ * file in chunks.
+ * OPFS 파일을 청크 단위로 읽기 위해 필요한 `FileSystemFileHandle`의 최소 구조적 부분집합.
+ */
+export interface OpfsFileLike {
+  getFile(): Promise<Blob>;
+}
+
+/**
+ * Narrow structural subset of `FileSystemDirectoryHandle` used to traverse
+ * nested OPFS paths without requiring a browser global.
+ * 브라우저 전역 없이 중첩 OPFS 경로를 순회하기 위한 `FileSystemDirectoryHandle`의
+ * 최소 구조적 부분집합.
+ */
+export interface OpfsDirectoryLike {
+  getDirectoryHandle(
+    name: string,
+    options?: { create?: boolean },
+  ): Promise<OpfsDirectoryLike>;
+  getFileHandle(
+    name: string,
+    options?: { create?: boolean },
+  ): Promise<OpfsFileLike>;
+}
+
+/**
+ * Traverses parent directory components in OPFS and opens the final file
+ * handle without creating missing entries. Returns `null` when any parent
+ * directory or the target file does not exist.
+ * OPFS의 상위 디렉토리 구성 요소를 순회하며 없는 항목을 생성하지 않고 최종 파일
+ * 핸들을 연다. 상위 디렉토리나 대상 파일이 없으면 `null`을 반환한다.
+ *
+ * @param root - OPFS root directory handle. OPFS 루트 디렉토리 핸들.
+ * @param dbPath - Normalized OPFS path (e.g. `"/folder/risuai-local.sqlite3"`). 정규화된 OPFS 경로.
+ * @returns Matching file handle or `null`. 일치하는 파일 핸들 또는 `null`.
+ */
+export async function openOpfsFileHandle(
+  root: OpfsDirectoryLike,
+  dbPath: string,
+): Promise<OpfsFileLike | null> {
+  const parts = dbPath
+    .replace(/^\/+/, "")
+    .split("/")
+    .filter((segment) => segment.length > 0);
+  if (parts.length === 0) return null;
+
+  try {
+    let dir: OpfsDirectoryLike = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      dir = await dir.getDirectoryHandle(parts[i], { create: false });
+    }
+    return await dir.getFileHandle(parts[parts.length - 1], { create: false });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Checks whether a legacy SQLite database file exists in OPFS, traversing
+ * parent directory segments when `dbPath` contains subdirectories.
+ * `dbPath`에 하위 디렉토리가 포함된 경우 상위 디렉토리 구성 요소를 순회하며
+ * OPFS에 레거시 SQLite 데이터베이스 파일이 존재하는지 확인한다.
  *
  * @param dbPath - Normalized OPFS path. 정규화된 OPFS 경로.
- * @returns `true` if the file exists in the OPFS root directory. OPFS 루트 디렉토리에 파일이 존재하면 `true`.
+ * @returns `true` if the file exists in OPFS. OPFS에 파일이 존재하면 `true`.
  */
 async function defaultOpfsRootFileExists(dbPath: string): Promise<boolean> {
   const storage = readStorageManager();
   if (!storage || typeof storage.getDirectory !== "function") return false;
-  try {
-    const root = await storage.getDirectory();
-    await root.getFileHandle(dbPath.replace(/^\/+/, ""), { create: false });
-    return true;
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "NotFoundError") {
-      return false;
-    }
-    throw error;
-  }
+  const root = await storage.getDirectory();
+  return (await openOpfsFileHandle(root, dbPath)) !== null;
 }
 
 /**

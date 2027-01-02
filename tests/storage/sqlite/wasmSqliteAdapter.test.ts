@@ -9,6 +9,9 @@ import {
   SAH_POOL_CAPACITY,
   SAH_POOL_DIRECTORY,
   createWasmSqliteExecutorFromModule,
+  openOpfsFileHandle,
+  type OpfsDirectoryLike,
+  type OpfsFileLike,
   type WasmOpfsEnvironment,
   type WasmSahPoolUtil,
   type WasmSqliteModule,
@@ -518,5 +521,73 @@ describe("createSqliteDriver — init failure cleanup", () => {
     );
     expect(harness.state.pauseCalls).toBe(1);
     expect(harness.state.paused).toBe(true);
+  });
+});
+
+/**
+ * Builds an in-memory OPFS directory tree that enforces WHATWG File System
+ * single-segment name validation (rejecting names containing `/`).
+ * WHATWG File System 단일 세그먼트 이름 규칙(`/` 포함 거부)을 강제하는
+ * 인메모리 OPFS 디렉토리 트리를 생성한다.
+ *
+ * @param entries - Nested directory/file structure. 중첩 디렉토리/파일 구조.
+ * @returns {@link OpfsDirectoryLike} root handle. {@link OpfsDirectoryLike} 루트 핸들.
+ */
+function createVirtualOpfsDirectory(
+  entries: Readonly<Record<string, OpfsDirectoryLike | OpfsFileLike>>,
+): OpfsDirectoryLike {
+  const assertSingleSegment = (name: string): void => {
+    if (name.includes("/")) {
+      throw new TypeError(`Invalid path segment containing '/': ${name}`);
+    }
+  };
+  return {
+    getDirectoryHandle: (name) => {
+      assertSingleSegment(name);
+      const entry = entries[name];
+      if (!entry || !("getDirectoryHandle" in entry)) {
+        return Promise.reject(
+          new DOMException(`Directory not found: ${name}`, "NotFoundError"),
+        );
+      }
+      return Promise.resolve(entry);
+    },
+    getFileHandle: (name) => {
+      assertSingleSegment(name);
+      const entry = entries[name];
+      if (!entry || "getDirectoryHandle" in entry) {
+        return Promise.reject(
+          new DOMException(`File not found: ${name}`, "NotFoundError"),
+        );
+      }
+      return Promise.resolve(entry);
+    },
+  };
+}
+
+describe("openOpfsFileHandle — nested OPFS directory traversal", () => {
+  test("traverses parent directories and returns null for missing parents", async () => {
+    const fileHandle: OpfsFileLike = {
+      getFile: () => Promise.resolve(new Blob(["sqlite"])),
+    };
+    const root = createVirtualOpfsDirectory({
+      folder: createVirtualOpfsDirectory({
+        sub: createVirtualOpfsDirectory({
+          "risuai-local.sqlite3": fileHandle,
+        }),
+      }),
+    });
+
+    const found = await openOpfsFileHandle(
+      root,
+      "/folder/sub/risuai-local.sqlite3",
+    );
+    expect(found).toBe(fileHandle);
+
+    const missingParent = await openOpfsFileHandle(
+      root,
+      "/missing/sub/risuai-local.sqlite3",
+    );
+    expect(missingParent).toBeNull();
   });
 });
