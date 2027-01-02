@@ -8,6 +8,15 @@ import { z } from "zod";
 export const SAH_POOL_MARKER = ".risuai-sahpool-v1-migrated";
 
 /**
+ * Temporary marker written to OPFS root while a legacy-to-SAH migration is in
+ * progress, so an interrupted import can be positively identified on the next
+ * launch without ever deleting a non-migrating database.
+ * 레거시에서 SAH 풀로 마이그레이션이 진행 중일 때 OPFS 루트에 기록되는 임시 마커.
+ * 다음 실행 시 중단된 임포트만 정확히 판별하여 일반 데이터베이스가 삭제되는 일을 막는다.
+ */
+export const SAH_POOL_MIGRATING_MARKER = ".risuai-sahpool-v1-migrating";
+
+/**
  * Narrow structural subset of `FileSystemFileHandle` needed to read an OPFS
  * file in chunks.
  * OPFS 파일을 청크 단위로 읽기 위해 필요한 `FileSystemFileHandle`의 최소 구조적 부분집합.
@@ -49,6 +58,9 @@ export interface WebOpfsEnvironment {
   readonly hasSyncAccessHandleSupport: () => boolean;
   readonly opfsRootFileExists: (dbPath: string) => Promise<boolean>;
   readonly sahMigrationMarkerExists?: () => Promise<boolean>;
+  readonly sahMigrationInProgressExists?: () => Promise<boolean>;
+  readonly writeSahMigrationInProgressMarker?: (dbPath: string) => Promise<void>;
+  readonly clearSahMigrationInProgressMarker?: () => Promise<void>;
   readonly readOpfsRootFileChunks?: (
     dbPath: string,
     chunkBytes: number,
@@ -168,6 +180,63 @@ async function sahMigrationMarkerExists(): Promise<boolean> {
 }
 
 /**
+ * Checks whether an in-progress SAH migration marker exists in OPFS root.
+ * OPFS 루트에 진행 중 SAH 마이그레이션 마커가 존재하는지 확인한다.
+ *
+ * @returns `true` if `SAH_POOL_MIGRATING_MARKER` exists. `SAH_POOL_MIGRATING_MARKER`가 존재하면 `true`.
+ */
+async function sahMigrationInProgressExists(): Promise<boolean> {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return false;
+  const root = await storage.getDirectory();
+  return (await openOpfsFileHandle(root, SAH_POOL_MIGRATING_MARKER)) !== null;
+}
+
+/**
+ * Writes the temporary in-progress SAH migration marker to OPFS root.
+ * 진행 중 SAH 마이그레이션 임시 마커를 OPFS 루트에 기록한다.
+ *
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ */
+async function writeSahMigrationInProgressMarker(
+  dbPath: string,
+): Promise<void> {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return;
+  const root = await storage.getDirectory();
+  const handle = await root.getFileHandle(SAH_POOL_MIGRATING_MARKER, {
+    create: true,
+  });
+  const writable = await handle.createWritable();
+  try {
+    await writable.write(
+      JSON.stringify({
+        database: dbPath,
+        startedAt: new Date().toISOString(),
+      }),
+    );
+  } finally {
+    await writable.close();
+  }
+}
+
+/**
+ * Removes the temporary in-progress SAH migration marker from OPFS root.
+ * 진행 중 SAH 마이그레이션 임시 마커를 OPFS 루트에서 제거한다.
+ */
+async function clearSahMigrationInProgressMarker(): Promise<void> {
+  const storage = readStorageManager();
+  if (!storage || typeof storage.getDirectory !== "function") return;
+  const root = await storage.getDirectory();
+  try {
+    await root.removeEntry(SAH_POOL_MIGRATING_MARKER);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") return;
+    throw error;
+  }
+}
+
+/**
  * Opens a legacy OPFS database file as a sequential chunk reader so
  * `pool.importDb` can stream bytes in bounded memory without holding the full
  * database in RAM.
@@ -235,7 +304,9 @@ async function writeSahMigrationMarker(dbPath: string): Promise<void> {
  * @returns `true` only when explicitly opted in via environment variable. 환경 변수로 명시적으로 허용된 경우에만 `true`.
  */
 export function defaultAllowMemoryFallback(): boolean {
-  const metaParsed = importMetaEnvSchema.safeParse(import.meta);
+  // Reference `import.meta.env` directly so Vite statically inlines build-time
+  // `VITE_*` flags instead of leaving bare `import.meta` untouched.
+  const metaParsed = importMetaEnvSchema.safeParse({ env: import.meta.env });
   if (metaParsed.success) {
     const env = metaParsed.data.env;
     if (
@@ -275,10 +346,55 @@ export async function writeMarkerBestEffort(
   }
 }
 
+/**
+ * Best-effort wrapper around writing the in-progress migration marker.
+ * 진행 중 마이그레이션 마커 기록을 최선형(best-effort)으로 수행한다.
+ *
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
+ */
+export async function writeMigratingMarkerBestEffort(
+  env: WebOpfsEnvironment,
+  dbPath: string,
+): Promise<void> {
+  if (!env.writeSahMigrationInProgressMarker) return;
+  try {
+    await env.writeSahMigrationInProgressMarker(dbPath);
+  } catch (error) {
+    console.warn(
+      "[SqliteWeb] Failed to write SAH migration in-progress marker:",
+      error,
+    );
+  }
+}
+
+/**
+ * Best-effort wrapper around clearing the in-progress migration marker.
+ * 진행 중 마이그레이션 마커 제거를 최선형(best-effort)으로 수행한다.
+ *
+ * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
+ */
+export async function clearMigratingMarkerBestEffort(
+  env: WebOpfsEnvironment,
+): Promise<void> {
+  if (!env.clearSahMigrationInProgressMarker) return;
+  try {
+    await env.clearSahMigrationInProgressMarker();
+  } catch (error) {
+    console.warn(
+      "[SqliteWeb] Failed to clear SAH migration in-progress marker:",
+      error,
+    );
+  }
+}
+
 export const defaultOpfsEnvironment: WebOpfsEnvironment = {
   hasSyncAccessHandleSupport,
   opfsRootFileExists,
   sahMigrationMarkerExists,
+  sahMigrationInProgressExists,
+  writeSahMigrationInProgressMarker,
+  clearSahMigrationInProgressMarker,
   readOpfsRootFileChunks,
   writeSahMigrationMarker,
   allowMemoryFallback: defaultAllowMemoryFallback,

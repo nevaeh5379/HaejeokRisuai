@@ -9,6 +9,7 @@ import {
   SAH_POOL_CAPACITY,
   SAH_POOL_DIRECTORY,
   createWebSqliteExecutor,
+  defaultAllowMemoryFallback,
   openOpfsFileHandle,
   type OpfsDirectoryLike,
   type OpfsFileLike,
@@ -56,6 +57,7 @@ interface SahHarnessOptions {
   readonly exposeOpfsDb?: boolean;
   readonly streamOpfsChunkBytes?: number;
   readonly sahMarkerExists?: boolean;
+  readonly sahMigrationInProgress?: boolean;
   readonly allowMemoryFallback?: boolean;
 }
 
@@ -72,6 +74,7 @@ interface SahHarnessState {
   exportCalls: number;
   unlinkCalls: string[];
   markerWrites: string[];
+  migratingMarkerActive: boolean;
   opfsDbOpens: string[];
   pauseCalls: number;
   unpauseCalls: number;
@@ -292,6 +295,16 @@ function createHarnessOpfsEnv(
       Promise.resolve(
         options.sahMarkerExists ?? state.markerWrites.length > 0,
       ),
+    sahMigrationInProgressExists: () =>
+      Promise.resolve(state.migratingMarkerActive),
+    writeSahMigrationInProgressMarker: () => {
+      state.migratingMarkerActive = true;
+      return Promise.resolve();
+    },
+    clearSahMigrationInProgressMarker: () => {
+      state.migratingMarkerActive = false;
+      return Promise.resolve();
+    },
     ...(options.streamOpfsChunkBytes
       ? {
           readOpfsRootFileChunks: (dbPath) => {
@@ -345,6 +358,7 @@ function createRealSqliteSahHarness(
     exportCalls: 0,
     unlinkCalls: [],
     markerWrites: [],
+    migratingMarkerActive: options.sahMigrationInProgress ?? false,
     opfsDbOpens: [],
     pauseCalls: 0,
     unpauseCalls: 0,
@@ -682,7 +696,7 @@ describe("openOpfsFileHandle — nested OPFS directory traversal", () => {
 });
 
 describe("createWebSqliteExecutor — partial migration recovery", () => {
-  test("unlinks a corrupted unmarked SAH file and re-migrates from legacy OPFS", async () => {
+  test("unlinks and re-migrates only when the in-progress migration marker exists", async () => {
     const legacyBytes = createSeededSqliteBytes(
       realSqlite3,
       `
@@ -695,6 +709,7 @@ describe("createWebSqliteExecutor — partial migration recovery", () => {
       sahFiles: new Map([["/risuai-local.sqlite3", corruptedPartialBytes]]),
       opfsRootFiles: new Map([["/risuai-local.sqlite3", legacyBytes]]),
       sahMarkerExists: false,
+      sahMigrationInProgress: true,
     });
 
     const executor = await createWebSqliteExecutor("risuai-local.sqlite3", { sqlite3: harness.module, env: harness.env });
@@ -702,6 +717,7 @@ describe("createWebSqliteExecutor — partial migration recovery", () => {
       expect(harness.state.unlinkCalls).toEqual(["/risuai-local.sqlite3"]);
       expect(harness.state.importCalls).toEqual(["/risuai-local.sqlite3"]);
       expect(harness.state.markerWrites).toEqual(["/risuai-local.sqlite3"]);
+      expect(harness.state.migratingMarkerActive).toBe(false);
       const rows = await executor.query(
         "SELECT id, name FROM characters WHERE id = ?",
         ["char-recovered"],
@@ -709,6 +725,47 @@ describe("createWebSqliteExecutor — partial migration recovery", () => {
       expect(rows).toEqual([{ id: "char-recovered", name: "Recovered" }]);
     } finally {
       await executor.close();
+    }
+  });
+});
+
+describe("createWebSqliteExecutor — pool preservation and env opt-in", () => {
+  test("preserves an unmarked corrupted pool file when no migration was in progress", async () => {
+    const legacyBytes = createSeededSqliteBytes(
+      realSqlite3,
+      "CREATE TABLE t (id INTEGER PRIMARY KEY);",
+    );
+    const corruptedBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const harness = createRealSqliteSahHarness(realSqlite3, {
+      sahFiles: new Map([["/risuai-local.sqlite3", corruptedBytes]]),
+      opfsRootFiles: new Map([["/risuai-local.sqlite3", legacyBytes]]),
+      sahMarkerExists: false,
+      sahMigrationInProgress: false,
+    });
+
+    await expect(
+      createWebSqliteExecutor("risuai-local.sqlite3", {
+        sqlite3: harness.module,
+        env: harness.env,
+      }),
+    ).rejects.toThrow();
+    expect(harness.state.unlinkCalls).toEqual([]);
+    expect(harness.state.sahFiles.has("/risuai-local.sqlite3")).toBe(true);
+  });
+
+  test("defaultAllowMemoryFallback reads VITE_ALLOW_WASM_MEMORY_FALLBACK from env", () => {
+    const previous = process.env.VITE_ALLOW_WASM_MEMORY_FALLBACK;
+    try {
+      delete process.env.VITE_ALLOW_WASM_MEMORY_FALLBACK;
+      expect(defaultAllowMemoryFallback()).toBe(false);
+      process.env.VITE_ALLOW_WASM_MEMORY_FALLBACK = "true";
+      expect(defaultAllowMemoryFallback()).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.VITE_ALLOW_WASM_MEMORY_FALLBACK;
+      } else {
+        process.env.VITE_ALLOW_WASM_MEMORY_FALLBACK = previous;
+      }
     }
   });
 });

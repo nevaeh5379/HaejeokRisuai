@@ -212,24 +212,32 @@ async function acquirePool(
 }
 
 /**
- * Opens an existing SAH pool database. If the migration completion marker is
- * absent, validates the file with `PRAGMA quick_check`; if corrupted and an
- * intact legacy OPFS copy exists, unlinks the partial file and returns `null`
- * so the coordinator can re-migrate cleanly.
- * 기존 SAH 풀 데이터베이스를 연다. 마이그레이션 완료 마커가 없으면 `PRAGMA quick_check`로
- * 검증하고, 손상되었으며 레거시 OPFS 원본이 남아 있으면 부분 파일을 `unlink`하고
- * `null`을 반환해 조율자가 다시 마이그레이션할 수 있게 한다.
+ * Opens an existing SAH pool database. Only unlinks and returns `null` for
+ * recovery re-migration when the explicit in-progress migration marker proves
+ * a previous import was interrupted mid-flight; never deletes a non-migrating
+ * pool database on validation failure.
+ * 기존 SAH 풀 데이터베이스를 연다. 진행 중 마이그레이션 마커로 이전 임포트가
+ * 도중에 중단되었음이 명확히 확인된 경우에만 `unlink` 후 `null`을 반환해
+ * 복구 마이그레이션을 수행하며, 일반 풀 데이터베이스는 검증 실패 시에도 절대 삭제하지 않는다.
  *
  * @param pool - Active SAH pool handle. 활성 SAH 풀 핸들.
  * @param dbPath - Normalized OPFS database path. 정규화된 OPFS 데이터베이스 경로.
  * @param env - OPFS host environment hooks. OPFS 호스트 환경 훅.
- * @returns Opened database handle, or `null` when recovery migration is required. 열린 데이터베이스 핸들, 복구 마이그레이션이 필요하면 `null`.
+ * @returns Opened database handle, or `null` when interrupted migration recovery is required. 열린 데이터베이스 핸들, 중단된 마이그레이션 복구가 필요하면 `null`.
  */
 async function tryOpenExisting(
   pool: WebSahPoolUtil,
   dbPath: string,
   env: WebOpfsEnvironment,
 ): Promise<SqliteWasmDatabase | null> {
+  const migrationInProgress = env.sahMigrationInProgressExists
+    ? await env.sahMigrationInProgressExists()
+    : false;
+  if (migrationInProgress && (await env.opfsRootFileExists(dbPath))) {
+    pool.unlink(dbPath);
+    return null;
+  }
+
   const hasMarker = env.sahMigrationMarkerExists
     ? await env.sahMigrationMarkerExists()
     : true;
@@ -247,11 +255,7 @@ async function tryOpenExisting(
     try {
       existing?.close();
     } catch {
-      // Ignore cleanup failures before recovery or rethrow.
-    }
-    if (await env.opfsRootFileExists(dbPath)) {
-      pool.unlink(dbPath);
-      return null;
+      // Ignore cleanup failures before rethrowing.
     }
     throw error;
   }

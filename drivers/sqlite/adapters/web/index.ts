@@ -32,6 +32,8 @@ export {
 } from "./openDatabase.ts";
 export {
   SAH_POOL_MARKER,
+  SAH_POOL_MIGRATING_MARKER,
+  defaultAllowMemoryFallback,
   openOpfsFileHandle,
   type LegacyMigrationChunkReader,
   type OpfsDirectoryLike,

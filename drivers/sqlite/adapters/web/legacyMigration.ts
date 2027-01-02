@@ -6,7 +6,11 @@ import type {
   LegacyMigrationChunkReader,
   WebOpfsEnvironment,
 } from "./opfsFiles.ts";
-import { writeMarkerBestEffort } from "./opfsFiles.ts";
+import {
+  clearMigratingMarkerBestEffort,
+  writeMarkerBestEffort,
+  writeMigratingMarkerBestEffort,
+} from "./opfsFiles.ts";
 import type { WebSahPoolUtil, WebSqliteModule } from "./openDatabase.ts";
 import { readOpfsDbConstructor, validateDatabaseFile } from "./openDatabase.ts";
 
@@ -130,6 +134,7 @@ export async function migrateLegacyDatabase(
     env,
   );
 
+  await writeMigratingMarkerBestEffort(env, dbPath);
   try {
     await pool.importDb(dbPath, migrationSource);
     const migrated = new pool.OpfsSAHPoolDb(dbPath);
@@ -141,9 +146,11 @@ export async function migrateLegacyDatabase(
       throw error;
     }
     await writeMarkerBestEffort(env, dbPath);
+    await clearMigratingMarkerBestEffort(env);
     return migrated;
   } catch (error) {
     pool.unlink(dbPath);
+    await clearMigratingMarkerBestEffort(env);
     throw new Error(
       `Failed to migrate browser SQLite database to SAH pool: ${
         error instanceof Error ? error.message : String(error)
